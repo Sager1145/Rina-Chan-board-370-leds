@@ -862,8 +862,8 @@ final class GroupControlFanOutTests: XCTestCase {
 
 /// Minimal copy of `GroupFakeTransport` (private to `BoardGroupTests.swift`)
 /// extended with per-command failure/delay and SET_FRAME recording for the
-/// fan-out tests above.
-private final class GroupControlFakeTransport: RinaTransport {
+/// fan-out tests above and `MultiBoardCharacterizationTests`.
+final class GroupControlFakeTransport: RinaTransport {
     let kind: TransportKind = .bluetooth
     let preferredChunkBytes = 512
     var bootId = "aaaaaaaa"
