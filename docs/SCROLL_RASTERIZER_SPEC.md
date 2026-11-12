@@ -7,7 +7,7 @@ must be bit-identical to the WebUI so firmware-side restore/identity checks keep
 | name | value | app.js |
 |---|---|---|
 | fontId (`fontModel`) | `"ark_pixel_12px_fusion_bitmap_v4"` | 129 |
-| generatorVersion | `"webui-scrollgen-6.4.2"` | 3066 |
+| generatorVersion | `"webui-scrollgen-6.4.3"` | 3066 |
 | charSpacing | 0 (still add it between consecutive non-space glyphs) | 142 |
 | spaceColumns | 6 | 143 |
 | missing glyph | U+25A1 | 144 |
@@ -63,7 +63,8 @@ for (i, g) in glyphs:
     if next exists && !g.isSpace && !next.isSpace: x += charSpacing
 blit(g, x0):
     baseX = Int((Double(x0) + Double(g.xOffset)).rounded())   // JS Math.round: half → +∞
-    baseY = verticalOffset + g.dstY + g.yOffset                 // regular glyphs: 5 + 0 − 2 = 3
+    baseY = verticalOffset + g.dstY + g.yOffset − lift          // regular glyphs: 5 + 0 − 2 = 3
+    // lift = 1 for Han characters and kana (raised one row), 0 for Latin, digits, punctuation, emoji
     for gy in 0..<g.height: y = baseY + gy; skip if y<0 || y>=ROWS
       for gx in 0..<g.width: if pixel(g,gx,gy): x = baseX+gx; if 0<=x<width: bitmap[y][x] = true
 ```

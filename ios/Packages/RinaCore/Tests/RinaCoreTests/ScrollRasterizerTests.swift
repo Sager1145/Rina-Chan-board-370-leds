@@ -79,6 +79,35 @@ final class ScrollRasterizerTests: XCTestCase {
         XCTAssertEqual(litRows, Set(5...12))
     }
 
+    /// Han characters and kana sit one row higher than the font places them;
+    /// Latin letters, digits and punctuation stay where they were.
+    func testHanAndKanaAreRaisedOneRowAndLatinAndDigitsAreNot() throws {
+        let font = try loadFont()
+        func placement(_ text: String) throws -> (lit: [Int], glyphInk: [Int]) {
+            let scalar = try XCTUnwrap(text.unicodeScalars.first)
+            let glyph = font.glyph(for: scalar)
+            let ink = (0..<glyph.height).filter { $0 < glyph.rows.count && glyph.rows[$0].contains(true) }
+            let bitmap = ScrollRasterizer.buildBitmap(text: text, font: font)
+            let lit = (0..<MatrixGeometry.rows).filter { bitmap.rows[$0].contains(true) }
+            return (lit, ink.map { $0 + ScrollRasterizer.verticalOffset(font: font) + glyph.dstY + glyph.yOffset })
+        }
+        for raised in ["\u{6F22}", "\u{3042}", "\u{30A2}", "\u{30FC}", "\u{3005}"] { // 漢 あ ア ー 々
+            let result = try placement(raised)
+            XCTAssertFalse(result.lit.isEmpty, raised)
+            XCTAssertEqual(result.lit, result.glyphInk.map { $0 - 1 }, "\(raised) must be one row higher")
+        }
+        for unchanged in ["A", "g", "7", "!", "\u{3002}", "\u{FF21}"] { // 。 and fullwidth Ａ stay too
+            let result = try placement(unchanged)
+            XCTAssertFalse(result.lit.isEmpty, unchanged)
+            XCTAssertEqual(result.lit, result.glyphInk, "\(unchanged) must not move")
+        }
+        // Mixed text keeps every glyph's own rule and the same width.
+        let mixed = ScrollRasterizer.buildBitmap(text: "A\u{6F22}", font: font)
+        let separate = ScrollRasterizer.buildBitmap(text: "A", font: font).width
+            + font.glyph(for: Unicode.Scalar(0x6F22)!).advance
+        XCTAssertEqual(mixed.width, separate)
+    }
+
     func testFramesAreValidAndFirstFrameAfterRotationIsLit() throws {
         let font = try loadFont()
         let timeline = try ScrollRasterizer.makeTimeline(text: "A", font: font, fps: 10)

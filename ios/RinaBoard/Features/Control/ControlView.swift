@@ -358,7 +358,9 @@ struct ControlView: View {
 
     private var drawingCommandSection: some View {
         Section {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 110), spacing: 8)], spacing: 8) {
+            // One row of equal-width chips, like the two rows above: the
+            // five commands share the width they are given at any size.
+            HStack(spacing: 8) {
                 Button {
                     model.clear(connection: connection)
                 } label: {

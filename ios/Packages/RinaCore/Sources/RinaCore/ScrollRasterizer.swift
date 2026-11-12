@@ -62,7 +62,7 @@ public struct ScrollTimeline: Sendable {
 /// `rotateScrollTimelineToFirstLitFrame`) to produce bit-identical output.
 public enum ScrollRasterizer {
     public static let fontId = "ark_pixel_12px_fusion_bitmap_v4"
-    public static let generatorVersion = "webui-scrollgen-6.4.2"
+    public static let generatorVersion = "webui-scrollgen-6.4.3"
     public static let charSpacing = 0
     public static let spaceColumns = 6
     public static let maxTextChars = ScrollText.maxVisibleChars
@@ -93,6 +93,27 @@ public enum ScrollRasterizer {
         return min(max(0, rows - 1), max(0, (rows - lineHeight) / 2) + 2)
     }
 
+    /// Rows a character is raised above the font's own placement: 1 for Han
+    /// characters and kana, 0 for everything else (Latin letters, digits,
+    /// punctuation, symbols, emoji). The font draws CJK one row lower than
+    /// Latin text looks beside it, so mixed text reads as sagging without it.
+    public static func verticalLift(for scalar: Unicode.Scalar) -> Int {
+        switch scalar.value {
+        case 0x3005...0x3007,       // 々 〆 〇
+             0x3041...0x309F,       // Hiragana
+             0x30A1...0x30FF,       // Katakana, incl. ー
+             0x31F0...0x31FF,       // Katakana phonetic extensions
+             0xFF66...0xFF9F,       // Halfwidth katakana
+             0x3400...0x4DBF,       // CJK extension A
+             0x4E00...0x9FFF,       // CJK unified ideographs
+             0xF900...0xFAFF,       // CJK compatibility ideographs
+             0x20000...0x323AF:     // CJK extensions B and later
+            return 1
+        default:
+            return 0
+        }
+    }
+
     /// `buildTextScrollBitmap(text)` (app.js ~12110).
     public static func buildBitmap(
         text: String, font: ArkPixelFont, geometry: MatrixGeometry.Type = MatrixGeometry.self
@@ -119,7 +140,7 @@ public enum ScrollRasterizer {
         leading: Int, trailing: Int, minWidth: Int
     ) -> ScrollBitmap {
         let raw = text.isEmpty ? " " : text
-        let chars = raw.unicodeScalars.filter { !ScrollText.isEmojiFormatControl($0) }
+        let chars = Array(raw.unicodeScalars.filter { !ScrollText.isEmojiFormatControl($0) })
         let glyphs = chars.map { font.glyph(for: $0) }
 
         var contentWidth = 0
@@ -138,7 +159,8 @@ public enum ScrollRasterizer {
         for i in 0..<glyphs.count {
             let g = glyphs[i]
             if !g.isSpace {
-                blit(glyph: g, x0: x, verticalOffset: vOffset, geometry: geometry, into: &rows, width: width)
+                blit(glyph: g, x0: x, verticalOffset: vOffset - verticalLift(for: chars[i]),
+                     geometry: geometry, into: &rows, width: width)
             }
             x += g.advance
             if i + 1 < glyphs.count, !g.isSpace, !glyphs[i + 1].isSpace {

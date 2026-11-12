@@ -78,7 +78,7 @@ struct BoardSplitPage<Board: View, Status: View, Controls: View>: View {
             duoPage
             #endif
         } else if isSplit {
-            HStack(spacing: 0) {
+            HStack(spacing: Self.columnGap) {
                 VStack(spacing: 0) {
                     pinnedPreview
                     List {
@@ -91,7 +91,7 @@ struct BoardSplitPage<Board: View, Status: View, Controls: View>: View {
                 }
                 // Equal halves, measured against the page rather than laid
                 // out by the stack, so rotating keeps them equal.
-                .containerRelativeFrame(.horizontal, count: 2, span: 1, spacing: 0)
+                .containerRelativeFrame(.horizontal, count: 2, span: 1, spacing: Self.columnGap)
 
                 List {
                     Group {
@@ -163,6 +163,18 @@ struct BoardSplitPage<Board: View, Status: View, Controls: View>: View {
         }
     }
     #endif
+
+    /// Space between the two columns. A Mac window gives its lists a margin
+    /// only at the window edges, so without this the left column's cards
+    /// touch the right column's. iPad lists keep their own inset on both
+    /// sides, which already separates the columns.
+    private static var columnGap: CGFloat {
+        #if targetEnvironment(macCatalyst)
+        16
+        #else
+        0
+        #endif
+    }
 
     private var isSplit: Bool {
         #if targetEnvironment(macCatalyst)

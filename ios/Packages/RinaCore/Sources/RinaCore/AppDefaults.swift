@@ -25,6 +25,6 @@ public struct ScrollTextDefaults: Codable, Sendable, Equatable {
         brightnessPresets: [10, 25, 50, 80, 128, 160, 200],
         autoIntervalPresetsMs: [500, 1000, 2000, 3000, 5000, 7500, 10000],
         fontId: "ark_pixel_12px_fusion_bitmap_v4",
-        generatorVersion: "webui-scrollgen-6.4.2"
+        generatorVersion: "webui-scrollgen-6.4.3"
     )
 }
