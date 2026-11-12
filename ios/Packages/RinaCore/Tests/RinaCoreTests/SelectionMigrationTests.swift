@@ -47,6 +47,33 @@ final class SelectionMigrationTests: XCTestCase {
         }
     }
 
+    /// The old target only had to name an existing group; one that lost
+    /// members since is not a stitch that can play.
+    func testStitchedGroupWithTooFewMembersIsNotEngaged() {
+        let lone = SelectionMigration.LegacyGroup(id: UUID(), isStitched: true, memberIDs: ["B"])
+        let none = SelectionMigration.LegacyGroup(id: UUID(), isStitched: true, memberIDs: [])
+        let all = groups + [lone, none]
+
+        let one = SelectionMigration.migrate(legacyTarget: lone.id.uuidString, groups: all, lastBoardID: "A")
+        XCTAssertEqual(one.engagedStitchIDs, [])
+        XCTAssertEqual(one.selection.units, [.board("B")])
+
+        let zero = SelectionMigration.migrate(legacyTarget: none.id.uuidString, groups: all, lastBoardID: "A")
+        XCTAssertEqual(zero.engagedStitchIDs, [])
+        XCTAssertEqual(zero.selection.units, [.board("A")])
+        XCTAssertEqual(SelectionMigration.migrate(legacyTarget: none.id.uuidString, groups: all, lastBoardID: nil),
+                       .init(selection: .empty, engagedStitchIDs: []))
+    }
+
+    func testMirrorGroupWithNoMembersSelectsTheLastCurrentBoard() {
+        let hollow = SelectionMigration.LegacyGroup(id: UUID(), isStitched: false, memberIDs: [])
+        let result = SelectionMigration.migrate(
+            legacyTarget: hollow.id.uuidString, groups: groups + [hollow], lastBoardID: "C"
+        )
+        XCTAssertEqual(result, .init(selection: BoardSelection(units: [.board("C")], stitches: []),
+                                     engagedStitchIDs: []))
+    }
+
     func testMigratingIsRepeatable() {
         for target in [stitched.id.uuidString, mirror.id.uuidString, ""] {
             XCTAssertEqual(

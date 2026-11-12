@@ -35,6 +35,17 @@ final class OutputArbitrationTests: XCTestCase {
         return conflict
     }
 
+    /// The plan for confirming `option` in `now`, of the confirmation the
+    /// request raised in `asked` (the same state unless given).
+    private func confirmed(_ request: A.Request, choosing option: A.Option, in now: A.Context,
+                           askedIn asked: A.Context? = nil, file: StaticString = #filePath,
+                           line: UInt = #line) -> A.Plan? {
+        guard let conflict = conflict(A.decide(request, by: .user, in: asked ?? now), file: file, line: line) else {
+            return nil
+        }
+        return A.resolve(request, asked: conflict, choosing: option, in: now)
+    }
+
     // MARK: - Table 3.4
 
     func testRow01ChangingSelectionSendsNothingAndNeverAsks() {
@@ -120,7 +131,7 @@ final class OutputArbitrationTests: XCTestCase {
                     reason: .stitchPlaying, stitches: [stage.id], protectedBoards: ["A", "B", "C"], otherBoards: [],
                     options: [.proceed]
                 ), "\(content) in \(phase)")
-                XCTAssertEqual(A.resolve(request, choosing: .proceed, in: context(phase)),
+                XCTAssertEqual(confirmed(request, choosing: .proceed, in: context(phase)),
                                A.Plan(boards: ["A", "B", "C"], stopsPlayback: [stage.id]))
             }
         }
@@ -135,10 +146,10 @@ final class OutputArbitrationTests: XCTestCase {
                 reason: .stitchPlaying, stitches: [stage.id], protectedBoards: ["A", "B", "C"],
                 otherBoards: ["D", "E"], options: [.proceed, .onlyOtherBoards]
             ))
-            XCTAssertEqual(A.resolve(request, choosing: .proceed, in: ctx), A.Plan(
+            XCTAssertEqual(confirmed(request, choosing: .proceed, in: ctx), A.Plan(
                 boards: ["A", "B", "C", "D", "E"], interrupted: ["D"], stopsPlayback: [stage.id]
             ))
-            XCTAssertEqual(A.resolve(request, choosing: .onlyOtherBoards, in: ctx),
+            XCTAssertEqual(confirmed(request, choosing: .onlyOtherBoards, in: ctx),
                            A.Plan(boards: ["D", "E"], interrupted: ["D"]))
         }
         // Text across the stitch and other boards is synced text, not the
@@ -153,7 +164,7 @@ final class OutputArbitrationTests: XCTestCase {
             XCTAssertEqual(asked?.reason, .unstitch)
             XCTAssertEqual(asked?.protectedBoards, ["A", "B", "C"])
             XCTAssertEqual(asked?.options, [.proceed])
-            XCTAssertEqual(A.resolve(.unstitch(stage.id), choosing: .proceed, in: context(phase)), A.Plan(
+            XCTAssertEqual(confirmed(.unstitch(stage.id), choosing: .proceed, in: context(phase)), A.Plan(
                 boards: ["A", "B", "C"], stopsPlayback: phase.locksOutput ? [stage.id] : [], dissolves: [stage.id]
             ), "\(phase)")
         }
@@ -164,12 +175,12 @@ final class OutputArbitrationTests: XCTestCase {
             let asked = conflict(A.decide(.leaveStitch(board: "B"), by: .user, in: context(phase)))
             XCTAssertEqual(asked?.reason, .memberLeaves)
             XCTAssertEqual(asked?.protectedBoards, ["B"])
-            XCTAssertEqual(A.resolve(.leaveStitch(board: "B"), choosing: .proceed, in: context(phase)),
+            XCTAssertEqual(confirmed(.leaveStitch(board: "B"), choosing: .proceed, in: context(phase)),
                            A.Plan(boards: ["B"], leaving: ["B"]))
         }
         // Nothing is running to step out of.
         XCTAssertEqual(A.decide(.leaveStitch(board: "B"), by: .user, in: context(.standby)),
-                       .refuse(A.Refusal(reason: .notApplicable, boards: ["B"])))
+                       .refuse([A.Refusal(reason: .notApplicable, boards: ["B"])]))
     }
 
     func testRow13RemovingAMemberOrDeletingTheLayoutAsksInEveryPhase() {
@@ -180,11 +191,11 @@ final class OutputArbitrationTests: XCTestCase {
                 XCTAssertEqual(asked?.reason, .removal)
                 XCTAssertEqual(asked?.protectedBoards, ["B"])
                 // The remaining members stay stitched.
-                XCTAssertEqual(A.resolve(request, choosing: .proceed, in: context(phase)),
+                XCTAssertEqual(confirmed(request, choosing: .proceed, in: context(phase)),
                                A.Plan(boards: ["B"], stopsPlayback: stops), "\(phase)")
             }
             XCTAssertEqual(conflict(A.decide(.deleteLayout(stage.id), by: .user, in: context(phase)))?.reason, .removal)
-            XCTAssertEqual(A.resolve(.deleteLayout(stage.id), choosing: .proceed, in: context(phase)),
+            XCTAssertEqual(confirmed(.deleteLayout(stage.id), choosing: .proceed, in: context(phase)),
                            A.Plan(boards: ["A", "B", "C"], stopsPlayback: stops, dissolves: [stage.id]), "\(phase)")
         }
         // A board outside every stitch is forgotten without a question.
@@ -202,7 +213,7 @@ final class OutputArbitrationTests: XCTestCase {
             let asked = conflict(A.decide(.disconnect(board: "B"), by: .user, in: context(phase)))
             XCTAssertEqual(asked?.reason, .memberDisconnects)
             // Only that board is disconnected; nothing is stopped.
-            XCTAssertEqual(A.resolve(.disconnect(board: "B"), choosing: .proceed, in: context(phase)),
+            XCTAssertEqual(confirmed(.disconnect(board: "B"), choosing: .proceed, in: context(phase)),
                            A.Plan(boards: ["B"]))
         }
         XCTAssertEqual(A.decide(.disconnect(board: "B"), by: .user, in: context(.standby)),
@@ -216,7 +227,7 @@ final class OutputArbitrationTests: XCTestCase {
             for phase in locked {
                 let request = A.Request.maintenance(kind, board: "B")
                 XCTAssertEqual(conflict(A.decide(request, by: .user, in: context(phase)))?.reason, .memberMaintenance)
-                XCTAssertEqual(A.resolve(request, choosing: .proceed, in: context(phase)), A.Plan(boards: ["B"]))
+                XCTAssertEqual(confirmed(request, choosing: .proceed, in: context(phase)), A.Plan(boards: ["B"]))
             }
             XCTAssertEqual(A.decide(.maintenance(kind, board: "B"), by: .user, in: context(.standby)),
                            .proceed(A.Plan(boards: ["B"])))
@@ -237,9 +248,9 @@ final class OutputArbitrationTests: XCTestCase {
             reason: .stitchPlaying, stitches: [stage.id], protectedBoards: ["B"], otherBoards: [],
             options: [.proceed, .onlyTheseBoardsLeave]
         ))
-        XCTAssertEqual(A.resolve(request, choosing: .proceed, in: context(.playing)),
+        XCTAssertEqual(confirmed(request, choosing: .proceed, in: context(.playing)),
                        A.Plan(boards: ["B"], stopsPlayback: [stage.id]))
-        XCTAssertEqual(A.resolve(request, choosing: .onlyTheseBoardsLeave, in: context(.playing)),
+        XCTAssertEqual(confirmed(request, choosing: .onlyTheseBoardsLeave, in: context(.playing)),
                        A.Plan(boards: ["B"], leaving: ["B"]))
         // Hidden once the request covers every member (row 9).
         let whole = conflict(A.decide(.content(.face, boards: ["A", "B", "C"]), by: .user, in: context(.playing)))
@@ -259,7 +270,7 @@ final class OutputArbitrationTests: XCTestCase {
             XCTAssertEqual(asked, A.Conflict(
                 reason: .removal, stitches: [stage.id], protectedBoards: ["B"], otherBoards: [], options: [.proceed]
             ))
-            XCTAssertEqual(A.resolve(request, choosing: .proceed, in: context(phase, d: .video)), A.Plan(
+            XCTAssertEqual(confirmed(request, choosing: .proceed, in: context(phase, d: .video)), A.Plan(
                 boards: ["B", "D"], interrupted: ["D"], stopsPlayback: phase.locksOutput ? [stage.id] : []
             ), "\(phase)")
         }
@@ -267,11 +278,21 @@ final class OutputArbitrationTests: XCTestCase {
 
     func testRow21MemberTakenByAButtonOrAnotherDeviceLeavesAndIsNotPulledBack() {
         let left = A.memberState(.active, after: .leftTimeline)
-        XCTAssertEqual(left, .left)
+        XCTAssertEqual(left, .left(linked: true))
         // Neither a link flap nor time brings it back; only "rejoin" does.
-        XCTAssertEqual(A.memberState(left, after: .linkLost), .left)
-        XCTAssertEqual(A.memberState(left, after: .linkRestored), .left)
+        let away = A.memberState(left, after: .linkLost)
+        XCTAssertEqual(away, .left(linked: false))
+        XCTAssertEqual(A.memberState(away, after: .linkRestored), .left(linked: true))
         XCTAssertEqual(A.memberState(left, after: .rejoinRequested), .active)
+    }
+
+    func testRejoinAskedWhileTheMemberIsOfflineWaitsForItsLink() {
+        var state = A.memberState(.active, after: .leftTimeline)
+        state = A.memberState(state, after: .linkLost)
+        state = A.memberState(state, after: .rejoinRequested)
+        // Not active while unreachable; it comes back like any dropped member.
+        XCTAssertEqual(state, .dropped)
+        XCTAssertEqual(A.memberState(state, after: .linkRestored), .active)
     }
 
     func testRow22DroppedMemberRejoinsByItselfWhenItsLinkReturns() {
@@ -283,9 +304,9 @@ final class OutputArbitrationTests: XCTestCase {
     func testRow23WatchRequestThatWouldInterruptAStitchIsRefusedForThePhone() {
         for phase in locked {
             XCTAssertEqual(A.decide(.content(.face, boards: ["A", "B", "C"]), by: .watch, in: context(phase)),
-                           .refuse(A.Refusal(reason: .confirmOnPhone, boards: ["A", "B", "C"])))
+                           .refuse([A.Refusal(reason: .confirmOnPhone, boards: ["A", "B", "C"])]))
             XCTAssertEqual(A.decide(.content(.auto, boards: ["A", "B", "C", "D"]), by: .watch, in: context(phase)),
-                           .refuse(A.Refusal(reason: .confirmOnPhone, boards: ["A", "B", "C"])))
+                           .refuse([A.Refusal(reason: .confirmOnPhone, boards: ["A", "B", "C"])]))
         }
         // No interruption, no refusal.
         XCTAssertEqual(A.decide(.content(.face, boards: ["D"]), by: .watch, in: context(.playing)),
@@ -296,21 +317,23 @@ final class OutputArbitrationTests: XCTestCase {
         let ctx = A.Context(modes: ["B": .observedTimeline, "D": .idle])
         let request = A.Request.content(.face, boards: ["B"])
         XCTAssertEqual(conflict(A.decide(request, by: .user, in: ctx)), A.Conflict(
-            reason: .observedTimeline, stitches: [], protectedBoards: ["B"], otherBoards: [], options: [.proceed]
+            reason: .observedTimeline, stitches: [], protectedBoards: ["B"], observedBoards: ["B"],
+            otherBoards: [], options: [.proceed]
         ))
-        XCTAssertEqual(A.resolve(request, choosing: .proceed, in: ctx), A.Plan(boards: ["B"]))
+        XCTAssertEqual(confirmed(request, choosing: .proceed, in: ctx), A.Plan(boards: ["B"]))
         XCTAssertEqual(A.decide(request, by: .automatic, in: ctx),
-                       .refuse(A.Refusal(reason: .protected, boards: ["B"])))
+                       .refuse([A.Refusal(reason: .protected, boards: ["B"])]))
     }
 
     func testRow25AutomaticRequestTouchingALockedStitchIsRefusedSilently() {
         for phase in locked {
             for content in otherContent + [.text] {
                 XCTAssertEqual(A.decide(.content(content, boards: ["A", "B", "C"]), by: .automatic, in: context(phase)),
-                               .refuse(A.Refusal(reason: .protected, boards: ["A", "B", "C"])), "\(content) in \(phase)")
+                               .refuse([A.Refusal(reason: .protected, boards: ["A", "B", "C"])]), "\(content) in \(phase)")
             }
+            // Decided per board: D gets the face, B's row gets the reason.
             XCTAssertEqual(A.decide(.content(.face, boards: ["D", "B"]), by: .automatic, in: context(phase)),
-                           .refuse(A.Refusal(reason: .protected, boards: ["B"])))
+                           .proceed(A.Plan(boards: ["D"], skipped: [A.Refusal(reason: .protected, boards: ["B"])])))
         }
     }
 
@@ -319,11 +342,11 @@ final class OutputArbitrationTests: XCTestCase {
     func testAutomaticRequestNeverTakesOverTheSameOrAHigherTier() {
         let ctx = A.Context(modes: ["D": .video, "E": .auto, "F": .manualFace])
         XCTAssertEqual(A.decide(.content(.auto, boards: ["D"]), by: .automatic, in: ctx),
-                       .refuse(A.Refusal(reason: .outranked, boards: ["D"])))
+                       .refuse([A.Refusal(reason: .outranked, boards: ["D"])]))
         XCTAssertEqual(A.decide(.content(.video, boards: ["D"]), by: .automatic, in: ctx),
-                       .refuse(A.Refusal(reason: .outranked, boards: ["D"])))
+                       .refuse([A.Refusal(reason: .outranked, boards: ["D"])]))
         XCTAssertEqual(A.decide(.content(.face, boards: ["E", "F"]), by: .automatic, in: ctx),
-                       .refuse(A.Refusal(reason: .outranked, boards: ["E"])))
+                       .proceed(A.Plan(boards: ["F"], skipped: [A.Refusal(reason: .outranked, boards: ["E"])])))
         // A higher tier, or a board with nothing running, is fine.
         XCTAssertEqual(A.decide(.content(.video, boards: ["E"]), by: .automatic, in: ctx),
                        .proceed(A.Plan(boards: ["E"], interrupted: ["E"])))
@@ -335,31 +358,171 @@ final class OutputArbitrationTests: XCTestCase {
         let ctx = A.Context(modes: ["D": .idle, "E": .unknown])
         XCTAssertEqual(A.decide(.content(.face, boards: ["D", "E", "NEW"]), by: .user, in: ctx),
                        .awaitStatus(["E", "NEW"]))
+        // An automatic write skips only the board that has not reported.
+        let unknownE = [A.Refusal(reason: .statusUnknown, boards: ["E"])]
         XCTAssertEqual(A.decide(.content(.face, boards: ["D", "E"]), by: .automatic, in: ctx),
-                       .refuse(A.Refusal(reason: .statusUnknown, boards: ["E"])))
+                       .proceed(A.Plan(boards: ["D"], skipped: unknownE)))
         XCTAssertEqual(A.decide(.setting(boards: ["D", "E"]), by: .automatic, in: ctx),
-                       .refuse(A.Refusal(reason: .statusUnknown, boards: ["E"])))
+                       .proceed(A.Plan(boards: ["D"], skipped: unknownE)))
+        XCTAssertEqual(A.decide(.setting(boards: ["E"]), by: .automatic, in: ctx), .refuse(unknownE))
         XCTAssertEqual(A.decide(.setting(boards: ["D", "E"]), by: .user, in: ctx),
                        .proceed(A.Plan(boards: ["D", "E"])))
-        XCTAssertNil(A.resolve(.content(.face, boards: ["E"]), choosing: .proceed, in: ctx))
+        XCTAssertNil(confirmed(.content(.face, boards: ["E"]), choosing: .proceed, in: ctx,
+                               askedIn: A.Context(modes: ["E": .observedTimeline])))
+    }
+
+    func testNothingIsDecidedAboutAStitchWhileAMemberHasNotReported() {
+        // Relaunched while the stitch plays: B is linked, its status is not in.
+        var ctx = context(.playing)
+        ctx.modes["B"] = .unknown
+        let requests: [A.Request] = [
+            .maintenance(.reboot, board: "B"), .disconnect(board: "B"), .leaveStitch(board: "B"),
+            .removeMember(board: "A"), .forgetBoard("B"), .unstitch(stage.id), .deleteLayout(stage.id),
+            .formStitch(boards: ["A", "D"]),
+        ]
+        for request in requests {
+            XCTAssertEqual(A.decide(request, by: .user, in: ctx), .awaitStatus(["B"]), "\(request)")
+            XCTAssertEqual(A.decide(request, by: .automatic, in: ctx),
+                           .refuse([A.Refusal(reason: .statusUnknown, boards: ["B"])]), "\(request)")
+        }
+        // A board with no status may be on another device's timeline.
+        XCTAssertEqual(A.decide(.formStitch(boards: ["D", "NEW"]), by: .user, in: ctx), .awaitStatus(["NEW"]))
+        // Outside a stitch these never ask, so there is nothing to wait for.
+        XCTAssertEqual(A.decide(.disconnect(board: "NEW"), by: .user, in: ctx), .proceed(A.Plan(boards: ["NEW"])))
+        XCTAssertEqual(A.decide(.maintenance(.reboot, board: "NEW"), by: .user, in: ctx),
+                       .proceed(A.Plan(boards: ["NEW"])))
+        XCTAssertEqual(A.decide(.forgetBoard("NEW"), by: .user, in: ctx), .proceed(A.Plan(boards: ["NEW"])))
+    }
+
+    func testOfflineMemberIsNotWaitedFor() {
+        var ctx = context(.playing)
+        ctx.modes["B"] = .offline
+        let request = A.Request.content(.face, boards: ["A", "B", "C"])
+        XCTAssertEqual(conflict(A.decide(request, by: .user, in: ctx))?.protectedBoards, ["A", "C"])
+        XCTAssertEqual(confirmed(.unstitch(stage.id), choosing: .proceed, in: ctx),
+                       A.Plan(boards: ["A", "B", "C"], stopsPlayback: [stage.id], dissolves: [stage.id]))
+        XCTAssertEqual(A.decide(.disconnect(board: "B"), by: .user, in: ctx), .proceed(A.Plan(boards: ["B"])))
+        // Settings name it too; they are kept for when it is back.
+        XCTAssertEqual(A.decide(.setting(boards: ["A"]), by: .automatic, in: ctx),
+                       .proceed(A.Plan(boards: ["A", "B", "C"])))
+    }
+
+    func testStitchMemberOnAnotherDevicesTimelineIsNotOurStitchPlaying() {
+        // The stitch stands by here; a second phone started a group scroll on B.
+        var ctx = context(.standby)
+        ctx.modes["B"] = .observedTimeline
+
+        let face = A.Request.content(.face, boards: ["B"])
+        XCTAssertEqual(conflict(A.decide(face, by: .user, in: ctx)), A.Conflict(
+            reason: .observedTimeline, stitches: [], protectedBoards: ["B"], observedBoards: ["B"],
+            otherBoards: [], options: [.proceed]
+        ))
+        XCTAssertEqual(confirmed(face, choosing: .proceed, in: ctx), A.Plan(boards: ["B"]))
+
+        // The stitch's own text would take B off that playback, so it asks.
+        let text = A.Request.content(.text, boards: ["A", "B", "C"])
+        XCTAssertEqual(conflict(A.decide(text, by: .user, in: ctx)), A.Conflict(
+            reason: .observedTimeline, stitches: [], protectedBoards: ["B"], observedBoards: ["B"],
+            otherBoards: ["A", "C"], options: [.proceed, .onlyOtherBoards]
+        ))
+        XCTAssertEqual(confirmed(text, choosing: .proceed, in: ctx), A.Plan(boards: ["A", "B", "C"]))
+
+        // Nothing of ours is playing, so there is no playback to stop.
+        XCTAssertEqual(confirmed(.unstitch(stage.id), choosing: .proceed, in: ctx),
+                       A.Plan(boards: ["A", "B", "C"], dissolves: [stage.id]))
+        XCTAssertEqual(confirmed(.removeMember(board: "B"), choosing: .proceed, in: ctx), A.Plan(boards: ["B"]))
+        XCTAssertEqual(confirmed(.deleteLayout(stage.id), choosing: .proceed, in: ctx),
+                       A.Plan(boards: ["A", "B", "C"], dissolves: [stage.id]))
+        XCTAssertEqual(A.decide(.maintenance(.reboot, board: "B"), by: .user, in: ctx),
+                       .proceed(A.Plan(boards: ["B"])))
+    }
+
+    func testOneConfirmationNamesBothOurStitchAndBoardsOnAnotherDevicesTimeline() {
+        let ctx = context(.playing, d: .observedTimeline)
+        // Content across the playing stitch and an observed board.
+        XCTAssertEqual(conflict(A.decide(.content(.face, boards: ["A", "B", "C", "D", "E"]), by: .user, in: ctx)),
+                       A.Conflict(reason: .stitchPlaying, stitches: [stage.id], protectedBoards: ["A", "B", "C", "D"],
+                                  observedBoards: ["D"], otherBoards: ["E"], options: [.proceed, .onlyOtherBoards]))
+        // Only our playing member can step out of our playback.
+        XCTAssertEqual(confirmed(.content(.face, boards: ["B", "D"]), choosing: .onlyTheseBoardsLeave, in: ctx),
+                       A.Plan(boards: ["B", "D"], leaving: ["B"]))
+        // Stitching a member of the old stitch with an observed board.
+        let form = A.Request.formStitch(boards: ["B", "D", "E"])
+        XCTAssertEqual(conflict(A.decide(form, by: .user, in: ctx)), A.Conflict(
+            reason: .removal, stitches: [stage.id], protectedBoards: ["B", "D"], observedBoards: ["D"],
+            otherBoards: [], options: [.proceed]
+        ))
+        XCTAssertEqual(conflict(A.decide(.formStitch(boards: ["D", "E"]), by: .user, in: ctx)), A.Conflict(
+            reason: .observedTimeline, stitches: [], protectedBoards: ["D"], observedBoards: ["D"],
+            otherBoards: [], options: [.proceed]
+        ))
+    }
+
+    func testAutomaticRequestOfTheOwningActivityGoesOn() {
+        let cycle = UUID(), scroll = UUID()
+        var ctx = context(.playing, d: .auto, e: .auto)
+        ctx.modes["F"] = .auto
+        ctx.activities = ["A": scroll, "B": scroll, "C": scroll, "D": cycle, "E": cycle]
+        // The synced cycle's own tick; F runs the firmware's auto, not this cycle.
+        XCTAssertEqual(A.decide(.content(.face, boards: ["D", "E", "F"]), by: .automatic, continuing: cycle, in: ctx),
+                       .proceed(A.Plan(boards: ["D", "E"], skipped: [A.Refusal(reason: .outranked, boards: ["F"])])))
+        // The stitch re-anchoring one of its own members.
+        XCTAssertEqual(A.decide(.content(.text, boards: ["B"]), by: .automatic, continuing: scroll, in: ctx),
+                       .proceed(A.Plan(boards: ["B"])))
+        // Another activity, or none, is still a takeover.
+        XCTAssertEqual(A.decide(.content(.face, boards: ["D", "B"]), by: .automatic, continuing: cycle, in: ctx),
+                       .proceed(A.Plan(boards: ["D"], skipped: [A.Refusal(reason: .protected, boards: ["B"])])))
+        XCTAssertEqual(A.decide(.content(.face, boards: ["D", "E"]), by: .automatic, in: ctx),
+                       .refuse([A.Refusal(reason: .outranked, boards: ["D", "E"])]))
+        // Owning a board does not lift the first-status gate.
+        ctx.modes["E"] = .unknown
+        XCTAssertEqual(A.decide(.content(.face, boards: ["D", "E"]), by: .automatic, continuing: cycle, in: ctx),
+                       .proceed(A.Plan(boards: ["D"], skipped: [A.Refusal(reason: .statusUnknown, boards: ["E"])])))
+    }
+
+    func testAutomaticRefusalNamesEveryReason() {
+        let ctx = context(.playing, d: .video, e: .unknown)
+        XCTAssertEqual(A.decide(.content(.auto, boards: ["D", "B", "E"]), by: .automatic, in: ctx), .refuse([
+            A.Refusal(reason: .statusUnknown, boards: ["E"]), A.Refusal(reason: .protected, boards: ["B"]),
+            A.Refusal(reason: .outranked, boards: ["D"]),
+        ]))
+    }
+
+    func testChoosingOnlyTheOtherBoardsHoldsWhenTheConflictHasGone() {
+        let request = A.Request.content(.face, boards: ["A", "B", "C", "D", "E"])
+        let asked = context(.playing, d: .video)
+        // The scroll ended before the tap landed: the stitch's held frame
+        // is still not overwritten.
+        XCTAssertEqual(confirmed(request, choosing: .onlyOtherBoards, in: context(.ended, d: .video), askedIn: asked),
+                       A.Plan(boards: ["D", "E"], interrupted: ["D"]))
+        // Meanwhile D went onto another device's timeline: neither the
+        // boards asked about nor the newly protected one are written.
+        XCTAssertEqual(
+            confirmed(request, choosing: .onlyOtherBoards, in: context(.ended, d: .observedTimeline), askedIn: asked),
+            A.Plan(boards: ["E"])
+        )
+        // Going ahead with everything is unchanged.
+        XCTAssertEqual(confirmed(request, choosing: .proceed, in: context(.ended), askedIn: asked),
+                       A.Plan(boards: ["A", "B", "C", "D", "E"]))
     }
 
     func testConfirmationIsDecidedAgainOnTheStateAtConfirmTime() {
         let request = A.Request.content(.face, boards: ["A", "B", "C", "D"])
         // Asked while playing; the scroll ended before the person answered.
-        XCTAssertEqual(A.resolve(request, choosing: .proceed, in: context(.ended)),
+        XCTAssertEqual(confirmed(request, choosing: .proceed, in: context(.ended), askedIn: context(.playing)),
                        A.Plan(boards: ["A", "B", "C", "D"]))
         // Still a conflict, now paused: the same choice applies to the new facts.
-        XCTAssertEqual(A.resolve(request, choosing: .onlyOtherBoards, in: context(.paused)),
+        XCTAssertEqual(confirmed(request, choosing: .onlyOtherBoards, in: context(.paused), askedIn: context(.playing)),
                        A.Plan(boards: ["D"]))
         // The chosen way no longer exists: the stitch shrank to B alone, so
         // nobody would be left playing.
         let single = A.Request.content(.face, boards: ["B"])
-        XCTAssertNotNil(A.resolve(single, choosing: .onlyTheseBoardsLeave, in: context(.playing)))
+        XCTAssertNotNil(confirmed(single, choosing: .onlyTheseBoardsLeave, in: context(.playing)))
         let shrunk = A.Context(modes: ["B": .stitched(slot: 0, phase: .playing)],
                                stitches: [EngagedStitch(id: stage.id, memberIDs: ["B"])])
-        XCTAssertNil(A.resolve(single, choosing: .onlyTheseBoardsLeave, in: shrunk))
+        XCTAssertNil(confirmed(single, choosing: .onlyTheseBoardsLeave, in: shrunk, askedIn: context(.playing)))
         // The stitch is gone: an unstitch confirmed late does nothing.
-        XCTAssertNil(A.resolve(.unstitch(stage.id), choosing: .proceed, in: A.Context(modes: [:])))
+        XCTAssertNil(confirmed(.unstitch(stage.id), choosing: .proceed, in: A.Context(modes: [:]),
+                               askedIn: context(.standby)))
     }
 }

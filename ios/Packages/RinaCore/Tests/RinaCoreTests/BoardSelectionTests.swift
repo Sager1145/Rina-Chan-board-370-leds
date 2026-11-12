@@ -35,9 +35,25 @@ final class BoardSelectionTests: XCTestCase {
         let ticks = BoardSelection(units: [.board("X"), .board("D"), .board("Y")], stitches: [])
         XCTAssertEqual(ticks.units, [.board("X"), .board("D"), .board("Y")])
 
-        let stitched = ticks.normalised(stitches: [wall])
+        let stitched = ticks.updated(from: [], to: [wall])
         XCTAssertEqual(stitched.units, [.stitch(wall.id), .board("D")])
-        XCTAssertEqual(stitched.normalised(stitches: []).units, [.board("D")])
+        // Taken apart: the scope still covers the same boards.
+        let apart = stitched.updated(from: [wall], to: [])
+        XCTAssertEqual(apart.units, [.board("X"), .board("Y"), .board("D")])
+        XCTAssertEqual(apart.expand(stitches: []), stitched.expand(stitches: [wall]))
+    }
+
+    func testTakingApartTheOnlySelectedStitchKeepsItsBoardsSelected() {
+        let selection = BoardSelection(units: [.stitch(stage.id)], stitches: [stage, wall])
+        XCTAssertEqual(selection.updated(from: [stage, wall], to: [wall]).units,
+                       [.board("A"), .board("B"), .board("C")])
+        // A member regrouped into another stitch follows it there.
+        let regrouped = EngagedStitch(id: UUID(), memberIDs: ["C", "D"])
+        XCTAssertEqual(selection.updated(from: [stage], to: [regrouped]).units,
+                       [.board("A"), .board("B"), .stitch(regrouped.id)])
+        // A stitch that only lost a member stays the selected unit.
+        let smaller = EngagedStitch(id: stage.id, memberIDs: ["A", "C"])
+        XCTAssertEqual(selection.updated(from: [stage], to: [smaller]).units, [.stitch(stage.id)])
     }
 
     func testStoredFormIsAUnitsArrayOfBoardOrStitchObjects() throws {

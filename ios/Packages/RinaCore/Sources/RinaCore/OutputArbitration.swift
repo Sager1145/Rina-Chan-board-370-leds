@@ -7,7 +7,9 @@ import Foundation
 /// The one protected thing is a stitch that is preparing, playing or paused,
 /// plus a board another device is driving on a group timeline. Everything
 /// else is "latest explicit request wins", decided per board, so a request
-/// never disturbs a board it did not name.
+/// never disturbs a board it did not name. A person's request is answered
+/// as a whole (it may need one confirmation); an automatic one is answered
+/// board by board.
 public enum OutputArbitration {
     // MARK: - Inputs
 
@@ -49,8 +51,11 @@ public enum OutputArbitration {
         case observedTimeline
         /// Connected, but its first status has not arrived.
         case unknown
+        /// No link. Nothing reaches it, so there is nothing to wait for or
+        /// protect on it; a stitch member keeps its slot meanwhile.
+        case offline
 
-        /// `nil` while unknown.
+        /// `nil` while unknown or offline.
         public var tier: Tier? {
             switch self {
             case .idle, .manualFace: return .t0
@@ -58,11 +63,19 @@ public enum OutputArbitration {
             case .liveStream, .textScroll, .syncedText, .performance, .video, .lipSync, .debug: return .t2
             case .stitched(_, let phase): return phase.locksOutput ? .t3 : .t0
             case .observedTimeline: return .t3
-            case .unknown: return nil
+            case .unknown, .offline: return nil
             }
         }
 
         var isProtected: Bool { tier == .t3 }
+
+        /// A member of a stitch this app is preparing, playing or holding
+        /// paused. A board on another device's timeline is protected too,
+        /// but nothing of ours runs on it.
+        var locksStitch: Bool {
+            if case .stitched(_, let phase) = self { return phase.locksOutput }
+            return false
+        }
 
         var isBusy: Bool { tier == .t1 || tier == .t2 }
     }
@@ -118,10 +131,13 @@ public enum OutputArbitration {
         /// By `physicalBoardID`. A board with no entry counts as `.unknown`.
         public var modes: [String: BoardMode]
         public var stitches: [EngagedStitch]
+        /// By `physicalBoardID`: the activity this app runs on the board.
+        public var activities: [String: UUID]
 
-        public init(modes: [String: BoardMode], stitches: [EngagedStitch] = []) {
+        public init(modes: [String: BoardMode], stitches: [EngagedStitch] = [], activities: [String: UUID] = [:]) {
             self.modes = modes
             self.stitches = stitches
+            self.activities = activities
         }
 
         func mode(of board: String) -> BoardMode { modes[board] ?? .unknown }
@@ -131,7 +147,11 @@ public enum OutputArbitration {
         }
 
         func isLocked(_ stitch: EngagedStitch) -> Bool {
-            stitch.memberIDs.contains { mode(of: $0).isProtected }
+            stitch.memberIDs.contains { mode(of: $0).locksStitch }
+        }
+
+        func unknown(_ boards: [String]) -> [String] {
+            boards.filter { mode(of: $0) == .unknown }
         }
 
         func busy(_ boards: [String]) -> [String] {
@@ -155,14 +175,18 @@ public enum OutputArbitration {
         public var leaving: [String]
         /// Stitches taken apart.
         public var dissolves: [UUID]
+        /// Requested boards an automatic request leaves alone, one entry
+        /// per reason, for the status on each board's row.
+        public var skipped: [Refusal]
 
         public init(boards: [String], interrupted: [String] = [], stopsPlayback: [UUID] = [],
-                    leaving: [String] = [], dissolves: [UUID] = []) {
+                    leaving: [String] = [], dissolves: [UUID] = [], skipped: [Refusal] = []) {
             self.boards = boards
             self.interrupted = interrupted
             self.stopsPlayback = stopsPlayback
             self.leaving = leaving
             self.dissolves = dissolves
+            self.skipped = skipped
         }
     }
 
@@ -186,6 +210,9 @@ public enum OutputArbitration {
         public var stitches: [UUID]
         /// The boards the confirmation is about.
         public var protectedBoards: [String]
+        /// Of `protectedBoards`, those another device is driving: going on
+        /// takes them off that device's playback, whatever `reason` says.
+        public var observedBoards: [String] = []
         /// The requested boards that are free.
         public var otherBoards: [String]
         public var options: [Option]
@@ -214,63 +241,118 @@ public enum OutputArbitration {
     public enum Decision: Equatable, Sendable {
         case proceed(Plan)
         case confirm(Conflict)
-        case refuse(Refusal)
+        /// Nothing is done. One entry per reason.
+        case refuse([Refusal])
         /// Decide again once these boards have reported a status.
         case awaitStatus([String])
     }
 
     // MARK: - Decisions
 
-    public static func decide(_ request: Request, by initiator: Initiator, in context: Context) -> Decision {
-        if let gate = statusGate(request, by: initiator, in: context) { return gate }
-        if initiator == .automatic, case .content(let content, let boards) = request {
-            let blocking = boards.filter { board in
-                guard let tier = context.mode(of: board).tier else { return false }
-                return tier != .t0 && content.tier <= tier
-            }
-            if !blocking.isEmpty {
-                let protected = blocking.filter { context.mode(of: $0).isProtected }
-                return .refuse(protected.isEmpty
-                    ? Refusal(reason: .outranked, boards: blocking)
-                    : Refusal(reason: .protected, boards: protected))
-            }
+    /// - Parameter activity: for an automatic request, the activity it
+    ///   belongs to. On the boards that activity already runs on, the
+    ///   request is the activity going on (a cycle tick, a re-anchor, a
+    ///   replay after reconnect), not a takeover.
+    public static func decide(_ request: Request, by initiator: Initiator, continuing activity: UUID? = nil,
+                              in context: Context) -> Decision {
+        if initiator == .automatic, let decision = decideAutomatic(request, continuing: activity, in: context) {
+            return decision
+        }
+        let unknown = context.unknown(statusBoards(request, in: context))
+        guard unknown.isEmpty else {
+            return initiator == .automatic
+                ? .refuse([Refusal(reason: .statusUnknown, boards: unknown)])
+                : .awaitStatus(unknown)
         }
         switch evaluate(request, in: context) {
         case .free(let plan):
             return .proceed(plan)
         case .notApplicable(let boards):
-            return .refuse(Refusal(reason: .notApplicable, boards: boards))
+            return .refuse([Refusal(reason: .notApplicable, boards: boards)])
         case .conflict(let conflict, _):
             switch initiator {
             case .user: return .confirm(conflict)
-            case .watch: return .refuse(Refusal(reason: .confirmOnPhone, boards: conflict.protectedBoards))
-            case .automatic: return .refuse(Refusal(reason: .protected, boards: conflict.protectedBoards))
+            case .watch: return .refuse([Refusal(reason: .confirmOnPhone, boards: conflict.protectedBoards)])
+            case .automatic: return .refuse([Refusal(reason: .protected, boards: conflict.protectedBoards)])
             }
         }
     }
 
-    /// Decides again when the person confirms, against the state at that
-    /// moment: a conflict that has gone is simply carried out, one that
-    /// changed but still offers `option` is carried out on the new facts, and
-    /// anything else is `nil` (stale; ask the person to retry).
-    public static func resolve(_ request: Request, choosing option: Option, in context: Context) -> Plan? {
-        guard statusGate(request, by: .user, in: context) == nil else { return nil }
+    /// Decides again when the person confirms `option` of the confirmation
+    /// `asked`, against the state at that moment: a conflict that has gone
+    /// is simply carried out, one that changed but still offers `option` is
+    /// carried out on the new facts, and anything else is `nil` (stale; ask
+    /// the person to retry).
+    public static func resolve(_ request: Request, asked: Conflict, choosing option: Option,
+                               in context: Context) -> Plan? {
+        guard context.unknown(statusBoards(request, in: context)).isEmpty else { return nil }
+        let plan: Plan?
         switch evaluate(request, in: context) {
-        case .free(let plan): return plan
+        case .free(let free): plan = free
         case .notApplicable: return nil
-        case .conflict(_, let plans): return plans[option]
+        case .conflict(_, let plans): plan = plans[option]
         }
+        guard option == .onlyOtherBoards, var limited = plan else { return plan }
+        // The person chose not to send to the boards they were asked about;
+        // that holds even if those boards have become free since.
+        limited.boards.removeAll { asked.protectedBoards.contains($0) }
+        limited.interrupted.removeAll { asked.protectedBoards.contains($0) }
+        return limited.boards.isEmpty ? nil : limited
+    }
+
+    /// An automatic content or setting request goes to the boards it may
+    /// write and names the rest, so one busy board does not hold the others
+    /// back. `nil` for any other request.
+    private static func decideAutomatic(_ request: Request, continuing activity: UUID?,
+                                        in context: Context) -> Decision? {
+        let content: Content?
+        let targets: [String]
+        switch request {
+        case .content(let kind, let boards): (content, targets) = (kind, boards)
+        case .setting(let boards): (content, targets) = (nil, wholeStitches(boards, in: context))
+        default: return nil
+        }
+        var allowed: [String] = [], own: [String] = []
+        var unknown: [String] = [], protected: [String] = [], outranked: [String] = []
+        for board in targets {
+            let mode = context.mode(of: board)
+            if mode == .unknown {
+                unknown.append(board)
+            } else if let content {
+                if let activity, context.activities[board] == activity {
+                    allowed.append(board)
+                    own.append(board)
+                } else if mode.isProtected {
+                    protected.append(board)
+                } else if let tier = mode.tier, tier != .t0, content.tier <= tier {
+                    outranked.append(board)
+                } else {
+                    allowed.append(board)
+                }
+            } else {
+                allowed.append(board)
+            }
+        }
+        let skipped = [
+            Refusal(reason: .statusUnknown, boards: unknown), Refusal(reason: .protected, boards: protected),
+            Refusal(reason: .outranked, boards: outranked),
+        ].filter { !$0.boards.isEmpty }
+        if allowed.isEmpty, !skipped.isEmpty { return .refuse(skipped) }
+        return .proceed(Plan(
+            boards: allowed, interrupted: context.busy(allowed.filter { !own.contains($0) }), skipped: skipped
+        ))
     }
 
     // MARK: - Stitch members
 
-    public enum MemberState: Sendable {
+    public enum MemberState: Equatable, Sendable {
         case active
         /// Lost its link. Keeps its slot and rejoins by itself.
         case dropped
         /// Left on purpose (confirmed in the app, a button on the board,
-        /// another device). Rejoins only when asked.
-        case left
+        /// another device). Rejoins only when asked; `linked` follows its
+        /// link meanwhile, so a rejoin asked while it is away waits for it.
+        case left(linked: Bool)
     }
 
     public enum MemberEvent: Sendable {
@@ -284,8 +366,10 @@ public enum OutputArbitration {
         switch (state, event) {
         case (.active, .linkLost): return .dropped
         case (.dropped, .linkRestored): return .active
-        case (.active, .leftTimeline): return .left
-        case (.left, .rejoinRequested): return .active
+        case (.active, .leftTimeline): return .left(linked: true)
+        case (.left, .linkLost): return .left(linked: false)
+        case (.left, .linkRestored): return .left(linked: true)
+        case (.left(let linked), .rejoinRequested): return linked ? .active : .dropped
         default: return state
         }
     }
@@ -298,21 +382,34 @@ public enum OutputArbitration {
         case notApplicable([String])
     }
 
-    /// Nothing is written to a board whose state is not known yet, so it
-    /// cannot turn out to have been a stitch member. A person's setting is
-    /// let through: settings never break group timing.
-    private static func statusGate(_ request: Request, by initiator: Initiator, in context: Context) -> Decision? {
-        let boards: [String]
-        let isContent: Bool
+    /// The boards whose state the answer to `request` depends on. Nothing
+    /// is decided while one of them has not reported yet, so it cannot turn
+    /// out to have been playing a stitch or on another device's timeline.
+    /// A person's setting needs none: settings never break group timing.
+    private static func statusBoards(_ request: Request, in context: Context) -> [String] {
         switch request {
-        case .content(_, let targets): (boards, isContent) = (targets, true)
-        case .setting(let targets): (boards, isContent) = (targets, false)
-        default: return nil
+        case .content(_, let boards):
+            return boards
+        case .formStitch(let boards):
+            return wholeStitches(boards, in: context)
+        case .unstitch(let id), .deleteLayout(let id):
+            return context.stitches.first { $0.id == id }?.memberIDs ?? []
+        case .removeMember(let board), .forgetBoard(let board):
+            return context.stitch(containing: board)?.memberIDs ?? []
+        case .leaveStitch(let board), .disconnect(let board), .maintenance(_, let board):
+            // Outside a stitch these never ask, whatever the board shows.
+            return context.stitch(containing: board) == nil ? [] : [board]
+        case .changeSelection, .setting, .stitchTransport, .editStitchLayout, .boardMetadata:
+            return []
         }
-        let unknown = boards.filter { context.mode(of: $0) == .unknown }
-        guard !unknown.isEmpty else { return nil }
-        if initiator == .automatic { return .refuse(Refusal(reason: .statusUnknown, boards: unknown)) }
-        return isContent ? .awaitStatus(unknown) : nil
+    }
+
+    /// `boards` with every stitch member among them replaced by its whole
+    /// stitch, each board once.
+    private static func wholeStitches(_ boards: [String], in context: Context) -> [String] {
+        var seen = Set<String>()
+        return boards.flatMap { context.stitch(containing: $0)?.memberIDs ?? [$0] }
+            .filter { seen.insert($0).inserted }
     }
 
     private static func evaluate(_ request: Request, in context: Context) -> Evaluation {
@@ -325,10 +422,7 @@ public enum OutputArbitration {
 
         case .setting(let boards):
             // A setting sent to a stitch member goes to the whole stitch.
-            var seen = Set<String>()
-            let expanded = boards.flatMap { context.stitch(containing: $0)?.memberIDs ?? [$0] }
-                .filter { seen.insert($0).inserted }
-            return .free(Plan(boards: expanded))
+            return .free(Plan(boards: wholeStitches(boards, in: context)))
 
         case .stitchTransport(let id), .editStitchLayout(let id):
             guard let stitch = context.stitches.first(where: { $0.id == id }) else { return .notApplicable([]) }
@@ -339,14 +433,10 @@ public enum OutputArbitration {
             let previous = context.stitches.filter { stitch in boards.contains { stitch.memberIDs.contains($0) } }
             let plan = Plan(boards: boards, interrupted: context.busy(boards),
                             stopsPlayback: previous.filter(context.isLocked).map(\.id))
-            if !previous.isEmpty {
-                let taken = boards.filter { context.stitch(containing: $0) != nil }
-                return confirm(.removal, stitches: previous, boards: taken, plan: plan)
-            }
-            if !observed.isEmpty {
-                return confirm(.observedTimeline, stitches: [], boards: observed, plan: plan)
-            }
-            return .free(plan)
+            let asked = boards.filter { context.stitch(containing: $0) != nil || observed.contains($0) }
+            guard !asked.isEmpty else { return .free(plan) }
+            return confirm(previous.isEmpty ? .observedTimeline : .removal, stitches: previous, boards: asked,
+                           observed: observed, plan: plan)
 
         case .unstitch(let id):
             guard let stitch = context.stitches.first(where: { $0.id == id }) else { return .notApplicable([]) }
@@ -380,7 +470,7 @@ public enum OutputArbitration {
             return confirm(.memberDisconnects, stitches: [stitch], boards: [board], plan: Plan(boards: [board]))
 
         case .maintenance(_, let board):
-            guard let stitch = context.stitch(containing: board), context.mode(of: board).isProtected else {
+            guard let stitch = context.stitch(containing: board), context.mode(of: board).locksStitch else {
                 return .free(Plan(boards: [board]))
             }
             return confirm(.memberMaintenance, stitches: [stitch], boards: [board], plan: Plan(boards: [board]))
@@ -391,9 +481,12 @@ public enum OutputArbitration {
     }
 
     private static func evaluateContent(_ content: Content, boards: [String], in context: Context) -> Evaluation {
+        let observed = boards.filter { context.mode(of: $0) == .observedTimeline }
         // Text sent to exactly one stitch is that stitch's own playback, so
-        // resending it is never an interruption.
-        if content == .text, let stitch = context.stitches.first(where: { Set($0.memberIDs) == Set(boards) }) {
+        // resending it is never an interruption, unless it would take a
+        // member off another device's playback.
+        if content == .text, observed.isEmpty,
+           let stitch = context.stitches.first(where: { Set($0.memberIDs) == Set(boards) }) {
             return .free(Plan(boards: stitch.memberIDs, interrupted: context.busy(stitch.memberIDs)))
         }
         let protected = boards.filter { context.mode(of: $0).isProtected }
@@ -401,8 +494,9 @@ public enum OutputArbitration {
         let interrupted = context.busy(others)
         guard !protected.isEmpty else { return .free(Plan(boards: boards, interrupted: interrupted)) }
 
-        let stitches = context.stitches.filter { stitch in protected.contains { stitch.memberIDs.contains($0) } }
-        let members = protected.filter { context.stitch(containing: $0) != nil }
+        // Only what this app is playing can be stopped or stepped out of.
+        let members = protected.filter { context.mode(of: $0).locksStitch && context.stitch(containing: $0) != nil }
+        let stitches = context.stitches.filter { stitch in members.contains { stitch.memberIDs.contains($0) } }
         var options: [Option] = [.proceed]
         var plans: [Option: Plan] = [
             .proceed: Plan(boards: boards, interrupted: interrupted, stopsPlayback: stitches.map(\.id)),
@@ -422,7 +516,8 @@ public enum OutputArbitration {
         }
         let conflict = Conflict(
             reason: stitches.isEmpty ? .observedTimeline : .stitchPlaying,
-            stitches: stitches.map(\.id), protectedBoards: protected, otherBoards: others, options: options
+            stitches: stitches.map(\.id), protectedBoards: protected, observedBoards: observed,
+            otherBoards: others, options: options
         )
         return .conflict(conflict, plans: plans)
     }
@@ -437,10 +532,10 @@ public enum OutputArbitration {
     }
 
     private static func confirm(_ reason: Conflict.Reason, stitches: [EngagedStitch], boards: [String],
-                                plan: Plan) -> Evaluation {
+                                observed: [String] = [], plan: Plan) -> Evaluation {
         .conflict(
-            Conflict(reason: reason, stitches: stitches.map(\.id), protectedBoards: boards, otherBoards: [],
-                     options: [.proceed]),
+            Conflict(reason: reason, stitches: stitches.map(\.id), protectedBoards: boards,
+                     observedBoards: observed, otherBoards: [], options: [.proceed]),
             plans: [.proceed: plan]
         )
     }

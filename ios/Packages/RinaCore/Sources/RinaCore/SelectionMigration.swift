@@ -42,16 +42,20 @@ public enum SelectionMigration {
             let units = lastBoardID.map { [SelectionUnit.board($0)] } ?? []
             return Result(selection: BoardSelection(units: units, stitches: []), engagedStitchIDs: [])
         }
-        if group.isStitched {
+        // The old target only had to name an existing group, so a stitched
+        // one may have lost members since; too few to play is not a stitch.
+        if group.isStitched, group.memberIDs.count >= EngagedStitch.minMembers {
             let stitch = EngagedStitch(id: group.id, memberIDs: group.memberIDs)
             return Result(
                 selection: BoardSelection(units: [.stitch(group.id)], stitches: [stitch]),
                 engagedStitchIDs: [group.id]
             )
         }
-        // A mirror group is only a saved combination: select its boards.
+        // Otherwise the group is only a saved combination: select its
+        // boards, or the last board when it has none left.
+        let boards = group.memberIDs.isEmpty ? lastBoardID.map { [$0] } ?? [] : group.memberIDs
         return Result(
-            selection: BoardSelection(units: group.memberIDs.map(SelectionUnit.board), stitches: []),
+            selection: BoardSelection(units: boards.map(SelectionUnit.board), stitches: []),
             engagedStitchIDs: []
         )
     }

@@ -44,6 +44,9 @@ public struct EngagedStitch: Equatable, Sendable {
     /// `physicalBoardID`s in slot order.
     public var memberIDs: [String]
 
+    /// Fewer boards than this cannot play as a stitch.
+    public static let minMembers = 2
+
     public init(id: UUID, memberIDs: [String]) {
         self.id = id
         self.memberIDs = memberIDs
@@ -83,10 +86,16 @@ public struct BoardSelection: Equatable, Sendable, Codable {
         return out
     }
 
-    /// The same selection re-read against the current engaged stitches, for
-    /// when a stitch was formed or taken apart after the ticks were made.
-    public func normalised(stitches: [EngagedStitch]) -> BoardSelection {
-        BoardSelection(units: units, stitches: stitches)
+    /// The same scope after the engaged stitches changed from `old` to
+    /// `new`: a selected stitch that was taken apart becomes its former
+    /// members, and selected boards that were stitched become that stitch.
+    public func updated(from old: [EngagedStitch], to new: [EngagedStitch]) -> BoardSelection {
+        let ticks = units.flatMap { unit -> [SelectionUnit] in
+            guard case .stitch(let id) = unit, !new.contains(where: { $0.id == id }),
+                  let former = old.first(where: { $0.id == id }) else { return [unit] }
+            return former.memberIDs.map(SelectionUnit.board)
+        }
+        return BoardSelection(units: ticks, stitches: new)
     }
 
     /// The boards the selection covers, in unit order and then slot order,
