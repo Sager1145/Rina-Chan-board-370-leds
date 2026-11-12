@@ -92,10 +92,7 @@ private struct SettingsSplitLayout: View {
                 let activeDivision = division(in: proxy)
                 SettingsColumnPlacement(size: proxy.size, division: activeDivision) {
                     List {
-                        Group {
-                            SettingsCategoryRows(shown: shown) { workspace.selection = $0 }
-                        }
-                        .rinaTranslucentRows()
+                        SettingsCategoryRows(shown: shown) { workspace.selection = $0 }
                     }
                     .listSectionSpacing(.compact)
                     .rinaScrollBackground()
@@ -162,7 +159,7 @@ private struct SettingsStackLayout: View {
 
     private func categoryList(open: ((SettingsCategory) -> Void)?) -> some View {
         Form {
-            Group { SettingsCategoryRows(open: open) }.rinaTranslucentRows()
+            SettingsCategoryRows(open: open)
         }
         .listSectionSpacing(.compact)
         .rinaScrollBackground()
@@ -214,9 +211,11 @@ private struct SettingsCategoryRows: View {
             let rows = categories.filter { $0.section == section }
             if !rows.isEmpty {
                 Section {
-                    ForEach(rows) { row($0) }
+                    // The row surface goes on the rows, never on the section:
+                    // a heading must not be able to pick up a row's ground.
+                    ForEach(rows) { row($0) }.rinaTranslucentRows()
                 } header: {
-                    if let title = section.title { Text(title) }
+                    if let title = section.title { Text(title).smallSectionHeading() }
                 }
             }
         }

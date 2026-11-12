@@ -84,7 +84,7 @@ struct BoardSettingsView: View {
                     }
                     .disabled(!isConnected)
                 } header: {
-                    Text("维护")
+                    Text("维护").smallSectionHeading()
                 }
             }
             .rinaTranslucentRows()
@@ -143,7 +143,7 @@ private struct BoardNameSection: View {
                 Text(status).font(.footnote).foregroundStyle(.secondary)
             }
         } header: {
-            Text("璃奈板名称")
+            Text("璃奈板名称").smallSectionHeading()
         }
     }
 }

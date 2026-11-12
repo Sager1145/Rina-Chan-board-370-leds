@@ -92,7 +92,7 @@ struct AboutView: View {
                         Label("MakerWorld 模型文件", systemImage: "cube")
                     }
                 } header: {
-                    Text("项目")
+                    Text("项目").smallSectionHeading()
                 }
 
                 ForEach(Self.creditGroups) { group in
@@ -110,7 +110,7 @@ struct AboutView: View {
                             }
                         }
                     } header: {
-                        Text(group.title)
+                        Text(group.title).smallSectionHeading()
                     } footer: {
                         if let footer = group.footer { Text(footer) }
                     }

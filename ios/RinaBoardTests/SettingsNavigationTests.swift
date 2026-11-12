@@ -171,5 +171,12 @@ final class SettingsNavigationTests: XCTestCase {
         workspace.connectionError(for: .addBoard).wrappedValue = nil
         XCTAssertNil(workspace.connection.lastErrorMessage)
     }
-}
 
+    func testEveryCategoryGroupExceptTheControlCenterLinkHasAHeading() {
+        // The Control Center link stands alone at the top; every other group
+        // is told apart by its heading, not by a gap alone.
+        for section in SettingsCategorySection.allCases {
+            XCTAssertEqual(section.title == nil, section == .controlCenter, "\(section)")
+        }
+    }
+}

@@ -78,9 +78,10 @@ enum SettingsCategorySection: CaseIterable, Hashable {
 
     var title: LocalizedStringKey? {
         switch self {
-        case .controlCenter, .app: nil
+        case .controlCenter: nil
         case .boards: "璃奈板"
         case .currentBoard: "当前璃奈板"
+        case .app: "应用"
         }
     }
 }

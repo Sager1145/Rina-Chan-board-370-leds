@@ -87,7 +87,7 @@ struct DebugSerialMonitor: View {
             Toggle("显示全部可用指令", isOn: $showCommands)
                 .accessibilityIdentifier("debug.monitor.commands")
         } header: {
-            Text("命令终端")
+            Text("命令终端").smallSectionHeading()
         } footer: {
             Text("通过当前蓝牙／Wi-Fi 连接发送 RinaLink 指令。带参数的指令请使用 JSON；USB 串口命令不适用于此页面。")
         }
@@ -98,7 +98,7 @@ struct DebugSerialMonitor: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
             } header: {
-                Text("可用指令")
+                Text("可用指令").smallSectionHeading()
             } footer: {
                 Text("列出当前项目固件支持的全部 CMD 指令及常用查询。点选示例后可修改参数，再发送；设备实际支持情况取决于固件版本。")
             }
@@ -106,7 +106,7 @@ struct DebugSerialMonitor: View {
             ForEach(DebugCommandGroup.allCases) { group in
                 let templates = matches.filter { $0.group == group }
                 if !templates.isEmpty {
-                    Section(group.title) {
+                    Section {
                         ForEach(templates) { command in
                             Button {
                                 vm.monitorInput = command.example
@@ -120,6 +120,8 @@ struct DebugSerialMonitor: View {
                             }
                             .buttonStyle(.plain)
                         }
+                    } header: {
+                        Text(group.title).smallSectionHeading()
                     }
                 }
             }
@@ -158,7 +160,7 @@ struct DebugSerialMonitor: View {
                 }
             }
         } header: {
-            Text("收发记录（最新在前）")
+            Text("收发记录（最新在前）").smallSectionHeading()
         }
     }
 }

@@ -187,7 +187,7 @@ struct DebugView: View {
 
             Button("复制诊断摘要") { vm.copyDiagnostics(connection: connection) }
         } header: {
-            Text("概览")
+            Text("概览").smallSectionHeading()
         } footer: {
             Text("读数来自最近一次 GET_STATUS、GET_POWER 与 get_info；功耗由状态中的点亮数、亮度和颜色在本机估算。")
         }
@@ -257,7 +257,7 @@ struct DebugView: View {
             }
             .buttonStyle(.pill)
         } header: {
-            Text("日志")
+            Text("日志").smallSectionHeading()
         } footer: {
             Text(vm.isLogDisplayPaused
                  ? "列表已冻结，日志仍在后台收集。复制和分享会隐藏密码、令牌等敏感字段。"
@@ -332,7 +332,7 @@ struct DebugView: View {
                 Button("重启此面板", role: .destructive) { settings.confirmBoardReboot = true }
             }
         } header: {
-            Text("测试")
+            Text("测试").smallSectionHeading()
         } footer: {
             Text("选择图案仅更新本机预览；发送、按键模拟和维护操作会直接控制面板。")
         }
@@ -481,7 +481,7 @@ struct DebugView: View {
             }
 
         } header: {
-            Text("原始数据")
+            Text("原始数据").smallSectionHeading()
         } footer: {
             Text("字段直接来自固件回复，包含当前 App 尚未建模的未知键。发送指令请使用「终端」。")
         }

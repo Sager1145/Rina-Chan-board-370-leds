@@ -119,7 +119,7 @@ struct AddBoardView: View {
                 peripheralRow(peripheral)
             }
         } header: {
-            Text("蓝牙")
+            Text("蓝牙").smallSectionHeading()
         }
     }
 
@@ -221,7 +221,7 @@ struct AddBoardView: View {
                 .disabled(viewModel.manualHost.trimmingCharacters(in: .whitespaces).isEmpty)
             }
         } header: {
-            Text("家庭 Wi-Fi")
+            Text("家庭 Wi-Fi").smallSectionHeading()
         }
     }
 
@@ -245,7 +245,7 @@ struct AddBoardView: View {
                 Text(status).font(.footnote).foregroundStyle(.secondary)
             }
         } header: {
-            Text("热点直连")
+            Text("热点直连").smallSectionHeading()
         }
     }
 

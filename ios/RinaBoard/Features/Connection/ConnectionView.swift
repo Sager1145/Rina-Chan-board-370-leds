@@ -167,7 +167,7 @@ struct ConnectionView: View {
                 Button("添加璃奈板…") { workspace.selection = .addBoard }
             }
         } header: {
-            Text("当前璃奈板")
+            Text("当前璃奈板").smallSectionHeading()
         }
     }
 
@@ -249,7 +249,7 @@ struct ConnectionView: View {
                 boardRow(row)
             }
         } header: {
-            Text("璃奈板 · \(onlineCount) 块在线")
+            Text("璃奈板 · \(onlineCount) 块在线").smallSectionHeading()
         } footer: {
             Text("可连接多块璃奈板，点选要控制的板，其他板保持连接。多板 Wi-Fi 连接需处于同一网络；热点直连仅适用于当前加入的热点。")
         }
@@ -504,12 +504,14 @@ struct ConnectionPasswordSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section(network.ssid) {
+                Section {
                     if network.secure {
                         SecureField("密码", text: $workspace.passwordInput)
                     } else {
                         Text("开放网络，无需密码")
                     }
+                } header: {
+                    Text(network.ssid).smallSectionHeading()
                 }
             }
             .listSectionSpacing(.compact)

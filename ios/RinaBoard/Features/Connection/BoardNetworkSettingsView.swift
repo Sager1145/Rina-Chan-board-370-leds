@@ -89,7 +89,7 @@ struct BoardNetworkSettingsView: View {
                 LabeledContent("热点 IP", value: wifi.apIp ?? "—")
             }
         } header: {
-            Text("\(boardName) 的 Wi-Fi")
+            Text("\(boardName) 的 Wi-Fi").smallSectionHeading()
         } footer: {
             if !isConnected {
                 Text("连接璃奈板后可修改这些设置。")
@@ -186,7 +186,7 @@ struct BoardNetworkSettingsView: View {
             }
             .disabled(!isConnected)
         } header: {
-            Text("家庭 Wi-Fi")
+            Text("家庭 Wi-Fi").smallSectionHeading()
         }
     }
 
@@ -233,7 +233,7 @@ struct BoardNetworkSettingsView: View {
             }
             .disabled(workspace.apSSID.isEmpty)
         } header: {
-            Text("热点名称与密码")
+            Text("热点名称与密码").smallSectionHeading()
         }
         .disabled(!isConnected)
     }
@@ -275,7 +275,7 @@ struct BoardNetworkSettingsView: View {
                 Button("打开连接设置") { workspace.selection = .connection }
             }
         } header: {
-            Text("热点 IP")
+            Text("热点 IP").smallSectionHeading()
         } footer: {
             Text("仅保存热点 IP，不改变热点名称、密码或开启状态。")
         }
