@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// "应用" category (design guide §34): preferences that only affect this app.
+/// "通用" category (design guide §34): preferences that only affect this app.
 struct ApplicationSettingsView: View {
     @AppStorage(AppSettingsKey.showBoardPhoto) private var showBoardPhoto = true
     @AppStorage(AppSettingsKey.hapticsEnabled) private var hapticsEnabled = true
@@ -46,6 +46,6 @@ struct ApplicationSettingsView: View {
         }
         .listSectionSpacing(.compact)
         .rinaScrollBackground()
-        .navigationTitle("应用")
+        .navigationTitle("通用")
     }
 }

@@ -25,7 +25,7 @@ enum SettingsCategory: String, CaseIterable, Codable, Hashable, Identifiable {
         case .groups: "多板组"
         case .board: "面板"
         case .network: "Wi-Fi 与热点"
-        case .application: "应用"
+        case .application: "通用"
         case .debug: "调试"
         case .about: "关于"
         }
@@ -81,7 +81,8 @@ enum SettingsCategorySection: CaseIterable, Hashable {
         case .controlCenter: nil
         case .boards: "璃奈板"
         case .currentBoard: "当前璃奈板"
-        case .app: "应用"
+        // Its own catalog entry: "应用" is the debug log's source tag.
+        case .app: "settingsSection.app"
         }
     }
 }

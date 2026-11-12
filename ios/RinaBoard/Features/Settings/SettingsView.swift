@@ -78,9 +78,10 @@ struct SettingsView: View {
 // MARK: - Layouts
 
 /// The categories beside the selected page, as the two equal columns every
-/// other tab has (`BoardSplitPage`): plain grouped lists on one backdrop, no
-/// navigation bars. There is no board preview here, so the left column is
-/// only the category list.
+/// other tab has (`BoardSplitPage`), on one backdrop with no navigation bars.
+/// There is no board preview here, so the left column is only the category
+/// list: a native selection list, so the arrow keys move between categories
+/// and step over the group headings.
 private struct SettingsSplitLayout: View {
     @Environment(SettingsWorkspace.self) private var workspace
     @Environment(\.duoWorkspace) private var duoWorkspace
@@ -91,9 +92,10 @@ private struct SettingsSplitLayout: View {
             GeometryReader { proxy in
                 let activeDivision = division(in: proxy)
                 SettingsColumnPlacement(size: proxy.size, division: activeDivision) {
-                    List {
-                        SettingsCategoryRows(shown: shown) { workspace.selection = $0 }
+                    List(selection: shownCategory) {
+                        SettingsCategoryRows(presentation: .selection)
                     }
+                    .listStyle(.sidebar)
                     .listSectionSpacing(.compact)
                     .rinaScrollBackground()
                     .contentMargins(.top, 0, for: .scrollContent)
@@ -122,6 +124,14 @@ private struct SettingsSplitLayout: View {
             .environment(\.rinaBackdropIsShared, true)
         }
     }
+
+    /// The page on screen is the selected row. The list clearing its
+    /// selection is not a navigation: the page stays.
+    private var shownCategory: Binding<SettingsCategory?> {
+        Binding(get: { workspace.selection ?? workspace.lastVisited },
+                set: { if let category = $0 { workspace.selection = category } })
+    }
+
     private func division(in proxy: GeometryProxy) -> CGRect? {
         #if !targetEnvironment(macCatalyst)
         if #available(iOS 27.1, *), duoWorkspace {
@@ -144,12 +154,12 @@ private struct SettingsStackLayout: View {
                 if let category = workspace.selection {
                     SettingsDetail(category: category, isPassive: false, hidesBar: false)
                 } else {
-                    categoryList(open: { workspace.selection = $0 })
+                    categoryList(.buttons { workspace.selection = $0 })
                 }
             }
         } else {
             NavigationStack(path: path) {
-                categoryList(open: nil)
+                categoryList(.links)
                     .navigationDestination(for: SettingsCategory.self) { category in
                         SettingsDetail(category: category, isPassive: false, hidesBar: false)
                     }
@@ -157,9 +167,9 @@ private struct SettingsStackLayout: View {
         }
     }
 
-    private func categoryList(open: ((SettingsCategory) -> Void)?) -> some View {
+    private func categoryList(_ presentation: SettingsCategoryRows.Presentation) -> some View {
         Form {
-            SettingsCategoryRows(open: open)
+            SettingsCategoryRows(presentation: presentation)
         }
         .listSectionSpacing(.compact)
         .rinaScrollBackground()
@@ -184,10 +194,16 @@ private struct SettingsStackLayout: View {
 
 /// The category rows both layouts show, in one order.
 private struct SettingsCategoryRows: View {
-    /// The split layout's page on screen and how to open another. Without
-    /// them the rows are links for the stack they sit in.
-    var shown: SettingsCategory?
-    var open: ((SettingsCategory) -> Void)?
+    enum Presentation {
+        /// Links for the navigation stack the rows sit in.
+        case links
+        /// Buttons that open the page themselves (Duo menu routing).
+        case buttons((SettingsCategory) -> Void)
+        /// Rows of a `List(selection:)`, which opens the page.
+        case selection
+    }
+
+    let presentation: Presentation
 
     @Environment(SettingsWorkspace.self) private var workspace
     @Environment(BoardConnection.self) private var connection
@@ -213,7 +229,9 @@ private struct SettingsCategoryRows: View {
                 Section {
                     // The row surface goes on the rows, never on the section:
                     // a heading must not be able to pick up a row's ground.
-                    ForEach(rows) { row($0) }.rinaTranslucentRows()
+                    // Selectable rows keep the list's own, which is what
+                    // shows the selection.
+                    ForEach(rows) { row($0) }.rinaTranslucentRows(!isSelectionList)
                 } header: {
                     if let title = section.title { Text(title).smallSectionHeading() }
                 }
@@ -221,25 +239,33 @@ private struct SettingsCategoryRows: View {
         }
     }
 
+    private var isSelectionList: Bool {
+        if case .selection = presentation { true } else { false }
+    }
+
     @ViewBuilder
     private func row(_ category: SettingsCategory) -> some View {
-        if let open {
+        let identifier = "settings.category.\(category.rawValue)"
+        switch presentation {
+        case .links:
+            NavigationLink(value: category) { rowLabel(category) }
+                .accessibilityIdentifier(identifier)
+        case .buttons(let open):
             Button { open(category) } label: {
                 rowLabel(category)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            // Its own background replaces `rinaTranslucentRows()`' one, so the
-            // unselected rows repeat that surface.
-            .listRowBackground(category == shown
-                               ? Color.accentColor.opacity(0.18)
-                               : Color(.secondarySystemGroupedBackground).opacity(0.75))
-            .accessibilityAddTraits(category == shown ? .isSelected : [])
-            .accessibilityIdentifier("settings.category.\(category.rawValue)")
-        } else {
-            NavigationLink(value: category) { rowLabel(category) }
-                .accessibilityIdentifier("settings.category.\(category.rawValue)")
+            .accessibilityIdentifier(identifier)
+        case .selection:
+            rowLabel(category)
+                .tag(category)
+                // One element that acts like the button it replaces, so
+                // VoiceOver and the UI tests find the row as before.
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isButton)
+                .accessibilityIdentifier(identifier)
         }
     }
 

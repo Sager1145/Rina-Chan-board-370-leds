@@ -179,4 +179,25 @@ final class SettingsNavigationTests: XCTestCase {
             XCTAssertEqual(section.title == nil, section == .controlCenter, "\(section)")
         }
     }
+
+    func testNoGroupHeadingRepeatsARowBelowIt() {
+        // A heading reading the same as a row under it is one more row that
+        // cannot be tapped, and VoiceOver reads the name twice.
+        for category in SettingsCategory.allCases {
+            XCTAssertNotEqual(category.section.title, category.title, "\(category)")
+        }
+    }
+
+    func testAppGroupHeadingIsTranslatedInEveryLanguage() throws {
+        // The heading has its own catalog key, so a missing translation would
+        // show the key itself.
+        let key = "settingsSection.app"
+        XCTAssertEqual(SettingsCategorySection.app.title, LocalizedStringKey(key))
+        let expected = ["zh-Hans": "应用", "zh-Hant": "應用程式", "ja": "アプリ", "en": "App"]
+        for (language, heading) in expected {
+            let path = try XCTUnwrap(Bundle.main.path(forResource: language, ofType: "lproj"), language)
+            let bundle = try XCTUnwrap(Bundle(path: path))
+            XCTAssertEqual(bundle.localizedString(forKey: key, value: nil, table: nil), heading, language)
+        }
+    }
 }

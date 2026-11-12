@@ -1331,3 +1331,5 @@
 {"k": "数据无法解析：字段 %@ 的类型不符", "en": "The data could not be parsed: field %@ has the wrong type", "hant": "無法解析資料：欄位 %@ 的類型不符", "ja": "データを解析できません：フィールド %@ の型が一致しません"}
 {"k": "数据无法解析：字段 %@ 的内容无效", "en": "The data could not be parsed: field %@ has invalid content", "hant": "無法解析資料：欄位 %@ 的內容無效", "ja": "データを解析できません：フィールド %@ の内容が無効です"}
 {"k": "数据无法解析：格式不正确", "en": "The data could not be parsed: incorrect format", "hant": "無法解析資料：格式不正確", "ja": "データを解析できません：形式が正しくありません"}
+{"k":"settingsSection.app","hans":"应用","en":"App","hant":"應用程式","ja":"アプリ"}
+{"en": "General", "hant": "一般", "ja": "一般", "k": "通用"}
