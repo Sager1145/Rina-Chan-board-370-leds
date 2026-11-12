@@ -167,11 +167,12 @@ final class MacScrollStressHardwareTests: XCTestCase {
             return scanner.isScanning
         }
         try await wait("Exact two physical advertisements", timeout: 35) {
-            rigs.allSatisfy { rig in scanner.discoveredPeripherals.contains { $0.id == rig.peripheralID && $0.advertisedName == "RinaBoard-\(rig.id)" } }
+            rigs.allSatisfy { rig in scanner.discoveredPeripherals.contains { $0.advertisedName == "RinaBoard-\(rig.id)" } }
         }
         scanner.stopScan()
         for rig in rigs {
-            rig.ble.peripheralIdentifier = rig.peripheralID
+            // CoreBluetooth peripheral UUIDs are per host/app identity, so resolve by the unique advertised name.
+            rig.ble.peripheralIdentifier = try XCTUnwrap(scanner.discoveredPeripherals.first { $0.advertisedName == "RinaBoard-\(rig.id)" }?.id)
             try require(await rig.connection.connect(using: rig.ble), "\(rig.id): production BLE handshake: \(rig.connection.lastError ?? "failed")")
             try require(rig.connection.boardIdentity == rig.id && rig.connection.transportKind == .bluetooth, "\(rig.id): physical identity/carrier mismatch")
         }

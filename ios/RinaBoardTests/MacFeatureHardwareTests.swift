@@ -13,6 +13,12 @@ import XCTest
 @MainActor
 final class MacFeatureHardwareTests: XCTestCase {
     private let boardIDs = ["80B54EF48E09", "80B54EF74801"]
+    /// RINA_MAC_BLE_ONLY=1: the boards have no station Wi-Fi profile, so every
+    /// TCP carrier step and station-association assertion is skipped.
+    private let bleOnly: Bool = {
+        let environment = ProcessInfo.processInfo.environment
+        return environment["RINA_MAC_BLE_ONLY"] == "1" || environment["TEST_RUNNER_RINA_MAC_BLE_ONLY"] == "1"
+    }()
 
     private struct Failure: LocalizedError {
         let message: String
@@ -70,6 +76,9 @@ final class MacFeatureHardwareTests: XCTestCase {
         guard ProcessInfo.processInfo.environment["RINA_MAC_HARDWARE_TESTS"] == "1" else {
             throw XCTSkip("Set RINA_MAC_HARDWARE_TESTS=1 for the two real boards")
         }
+        if bleOnly {
+            print("[MacFeatureHardwareTests] bleOnly=true skipped=stationWiFiReadinessWait,staConnectedRequirement,stationCoexistenceAssertion,mixedBLEAndTCP,bothTCP,activeGroupCarrierSwitch,finalReturnToBLESelectCarrier,postbootStationWiFiReadinessWait")
+        }
         let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("rina-mac-features-\(UUID())")
         try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
         let suiteName = "rina.mac.hardware.\(UUID())"
@@ -95,9 +104,11 @@ final class MacFeatureHardwareTests: XCTestCase {
             try await connect(rigs, scanner: scanner)
             for rig in rigs {
                 let connection = rig.connection
-                try await wait("\(rig.id) provisioned station Wi-Fi readiness", timeout: 25) {
-                    let status = try await connection.getStatus()
-                    return status.wifi?.staConnected == true && status.wifi?.ip != nil && status.wifi?.ip != "0.0.0.0"
+                if !bleOnly {
+                    try await wait("\(rig.id) provisioned station Wi-Fi readiness", timeout: 25) {
+                        let status = try await connection.getStatus()
+                        return status.wifi?.staConnected == true && status.wifi?.ip != nil && status.wifi?.ip != "0.0.0.0"
+                    }
                 }
                 let status = try await connection.getStatus()
                 let faces = try FaceDocument(jsonData: await connection.getFaces())
@@ -122,7 +133,7 @@ final class MacFeatureHardwareTests: XCTestCase {
             for rig in rigs {
                 let original = try XCTUnwrap(rig.original)
                 try require(original.status.wifi?.boardId?.uppercased() == rig.id, "\(rig.id): status identity")
-                try require(original.status.wifi?.staConnected == true, "\(rig.id): provision test Wi-Fi before the BLE coexistence run")
+                try require(bleOnly || original.status.wifi?.staConnected == true, "\(rig.id): provision test Wi-Fi before the BLE coexistence run")
                 try require(rig.connection.transportKind == .bluetooth, "\(rig.id): coexistence commands must use production BLE")
                 try require((original.scroll.frameCount ?? 0) == 0 && original.scroll.firmwareScrollActive != true,
                             "\(rig.id): resident scroll cannot be backed up; refusing destructive timeline replacement")
@@ -167,7 +178,7 @@ final class MacFeatureHardwareTests: XCTestCase {
             groupStore.setMode(id: group.id, mode: .mirror)
             group = try XCTUnwrap(groupStore.groups.first { $0.id == group.id })
             activeGroup = group
-            for carrier in ["bothBLE", "mixedBLEAndTCP", "bothTCP"] {
+            for carrier in bleOnly ? ["bothBLE"] : ["bothBLE", "mixedBLEAndTCP", "bothTCP"] {
                 do {
                     if carrier == "mixedBLEAndTCP" {
                         try await selectCarrier(.wifi, rig: rigs[1], rigs: rigs, sessions: sessions, model: transportModel, boards: transportBoards)
@@ -199,7 +210,8 @@ final class MacFeatureHardwareTests: XCTestCase {
             }
             // Exercise the public transport selector in the reverse direction
             // before any restoration, retaining the original BLE carriers.
-            for rig in rigs {
+            // BLE-only: nothing left BLE, and selectCarrier asserts station Wi-Fi.
+            for rig in bleOnly ? [] : rigs {
                 do { try await selectCarrier(.bluetooth, rig: rig, rigs: rigs, sessions: sessions, model: transportModel, boards: transportBoards) }
                 catch { featureFailures.append("\(rig.id) return to BLE: \(error.localizedDescription)") }
             }
@@ -308,9 +320,9 @@ final class MacFeatureHardwareTests: XCTestCase {
         controls.setBrightness(probe, connection: connection)
         try await wait("\(rig.id) brightness") { (try await connection.getStatus()).renderer?.brightness == probe }
         let coexistence = try await connection.getStatus()
-        try require(coexistence.wifi?.staConnected == true && rig.connection.transportKind == .bluetooth,
+        try require((bleOnly || coexistence.wifi?.staConnected == true) && rig.connection.transportKind == .bluetooth,
                     "\(rig.id): Bluetooth command/readback while station Wi-Fi stays connected")
-        print("[MacFeatureHardwareTests] \(rig.id) bluetoothUsableWithWiFiEnabled=true")
+        if !bleOnly { print("[MacFeatureHardwareTests] \(rig.id) bluetoothUsableWithWiFiEnabled=true") }
         controls.setAutoInterval(1, connection: connection)
         try await wait("\(rig.id) auto interval") { (try await connection.getStatus()).renderer?.autoIntervalMs == 1000 }
         await controls.setColor(hex: "#315E99", connection: connection)
@@ -746,20 +758,26 @@ final class MacFeatureHardwareTests: XCTestCase {
                                              model: ConnectionViewModel, boards: BoardStore) async throws {
         try require(rigs.allSatisfy { rig in
             guard rig.connection.connectionState == .connected else { return false }
+            if bleOnly { return rig.connection.transportKind == .bluetooth }
             if case .wifi = rig.connection.transportKind { return true }
             return false
-        }, "Active group recovery must start with both actual TCP carriers ready")
+        }, "Active group recovery must start with both actual \(bleOnly ? "BLE" : "TCP") carriers ready")
         fanOut.setTarget(.group(group.id))
         defer { fanOut.setTarget(.single) }
         let initialPrimaryID = try XCTUnwrap(fanOut.primaryID)
-        let changing = try XCTUnwrap(rigs.first { $0.id == initialPrimaryID })
-        let survivor = try XCTUnwrap(rigs.first { $0 !== changing })
+        let initialPrimary = try XCTUnwrap(rigs.first { $0.id == initialPrimaryID })
+        let initialSecondary = try XCTUnwrap(rigs.first { $0 !== initialPrimary })
+        // The carrier-switch loop below ends with `survivor` promoted to
+        // primary. BLE-only skips that loop, so the roles start out swapped
+        // and the member-disconnect half still drops the current primary.
+        let changing = bleOnly ? initialSecondary : initialPrimary
+        let survivor = bleOnly ? initialPrimary : initialSecondary
         try await coordinator.play(group: group, text: "LIVE RECOVERY 370", fps: 10, loop: true)
         let epoch = coordinator.debugPlayEpoch
         let initialMeta = try await changing.connection.getScrollMeta()
         let timelineID = try XCTUnwrap(initialMeta.scrollTimelineId)
         let survivorGeneration = survivor.connection.connectionGeneration
-        for selection in [ConnectionViewModel.TransportSelection.bluetooth, .wifi] {
+        for selection in bleOnly ? [] : [ConnectionViewModel.TransportSelection.bluetooth, .wifi] {
             let before = try await survivor.connection.getPreviewSync()
             let advance = try XCTUnwrap(before.scrollAdvanceSeq)
             let oldKind = changing.connection.transportKind
@@ -806,9 +824,14 @@ final class MacFeatureHardwareTests: XCTestCase {
         }
         try require(changing.connection.connectionGeneration == changingGeneration && coordinator.isPlaying && coordinator.debugPlayEpoch == epoch,
                     "Explicit member disconnect interrupted or restarted the surviving group play")
-        await model.selectTransport(.wifi, session: survivor.session, sessions: sessions, boardStore: boards)
+        if bleOnly {
+            // Same carrier object reconnects: wait for CoreBluetooth's terminal
+            // callback first, exactly as rebootAndReconnect does.
+            try require(try await survivor.transport.disconnectAndWait(timeout: 8), "Group member BLE terminal disconnect")
+        }
+        await model.selectTransport(bleOnly ? .bluetooth : .wifi, session: survivor.session, sessions: sessions, boardStore: boards)
         try require(survivor.connection.connectionState == .connected && survivor.connection.boardIdentity == survivor.id,
-                    "Disconnected group member production TCP reconnect")
+                    "Disconnected group member production \(bleOnly ? "BLE" : "TCP") reconnect")
         try await wait("Disconnected member natural group rejoin", timeout: 20) {
             coordinator.isLiveParticipant(try XCTUnwrap(group.members.first { $0.physicalBoardID == survivor.id }))
         }
@@ -1050,7 +1073,9 @@ final class MacFeatureHardwareTests: XCTestCase {
         try require(status.wifi?.mode == original.status.wifi?.mode && status.wifi?.homeSsid == original.status.wifi?.homeSsid &&
                     status.wifi?.hotspotSsid == original.status.wifi?.hotspotSsid && status.wifi?.apSsid == original.status.wifi?.apSsid,
                     "\(rig.id): persisted Wi-Fi configuration did not survive reboot")
-        try await wait("\(rig.id) postboot station Wi-Fi readiness", timeout: 25) { (try await rig.connection.getStatus()).wifi?.staConnected == true }
+        if !bleOnly {
+            try await wait("\(rig.id) postboot station Wi-Fi readiness", timeout: 25) { (try await rig.connection.getStatus()).wifi?.staConnected == true }
+        }
         print("[MacFeatureHardwareTests] \(rig.id) rebootReconnectVerified=true beforeBootId=\(beforeBootID) afterBootId=\(afterBootID) persistedModeIntervalNameFacesWiFiVerifiedBeforeRestore=true")
     }
 
