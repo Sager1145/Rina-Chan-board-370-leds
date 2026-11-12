@@ -4,6 +4,28 @@
     "" : {
       "shouldTranslate" : false
     },
+    "板上表情" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Board Expressions"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ボードの表情"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "板上表情"
+          }
+        }
+      }
+    },
     "·" : {
       "shouldTranslate" : false
     },
