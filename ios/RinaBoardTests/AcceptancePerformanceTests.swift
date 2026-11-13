@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import SwiftUI
 import XCTest
@@ -333,6 +334,85 @@ final class AcceptancePerformanceTests: XCTestCase {
         XCTAssertNil(b.output.source, "the board outside the new scope is held by nothing")
         XCTAssertNil(rig.sessions.arbiter.activity(on: b))
         XCTAssertEqual(rig.sessions.arbiter.activities.count, 1, "the earlier activity is over")
+    }
+
+    // MARK: An audio interruption ending
+
+    private func postInterruption(_ type: AVAudioSession.InterruptionType, shouldResume: Bool = false) {
+        var info: [AnyHashable: Any] = [AVAudioSessionInterruptionTypeKey: type.rawValue]
+        if shouldResume { info[AVAudioSessionInterruptionOptionKey] = AVAudioSession.InterruptionOptions.shouldResume.rawValue }
+        NotificationCenter.default.post(name: AVAudioSession.interruptionNotification,
+                                        object: AVAudioSession.sharedInstance(), userInfo: info)
+    }
+
+    /// The performance plays on A alone; the scope then holds B too, which
+    /// shows a scroll. An interruption that ends gives the performance's
+    /// audio back and nothing else: B is asked nothing, and A keeps its lease.
+    func testAnInterruptionEndingKeepsThePerformanceOnItsOwnBoardsAndLease() async throws {
+        let context = try makeContext()
+        defer { context.cleanUp() }
+        let rig = PeerOutputRig(defaults: context.defaults)
+        for id in ["AAAA", "BBBB"] { await rig.connect(id) }
+        let a = rig.connection("AAAA"), b = rig.connection("BBBB")
+        _ = b.arbiter.request(.text, on: b, by: .user)
+        let model = try await playablePerformance(context)
+        defer { model.stop() }
+        try rig.target(["AAAA", "BBBB"], mode: .mirror)
+        await BoardOutputContext.$memberLimit.withValue(["AAAA"]) { await model.play(connection: a).value }
+        XCTAssertTrue(model.isPlaying)
+        let lease = a.output.session
+        let bLease = b.output.session
+        let sentToB = rig.transport("BBBB").receivedFrameBytes.count
+        let commandsToB = rig.transport("BBBB").receivedCmdNames
+
+        postInterruption(.began)
+        await waitUntilTrue("the interruption never paused the performance") { !model.isPlaying }
+        postInterruption(.ended, shouldResume: true)
+        await waitUntilTrue("the performance never resumed") { model.isPlaying }
+
+        XCTAssertEqual(a.output.session, lease, "the performance kept the lease it held")
+        XCTAssertEqual(b.output.session, bLease)
+        XCTAssertEqual(b.output.source, .text)
+        XCTAssertEqual(rig.transport("BBBB").receivedFrameBytes.count, sentToB)
+        XCTAssertEqual(rig.transport("BBBB").receivedCmdNames, commandsToB)
+        XCTAssertFalse(model.needsBoardResume)
+    }
+
+    /// The performance kept playing on the phone after its only board
+    /// dropped. When the interruption ends, it comes back as audio and the
+    /// boards are not taken again: the confirmed resume button stays.
+    func testAnInterruptionEndingAfterTheBoardDroppedLeavesTheResumeButtonAndTouchesNoBoard() async throws {
+        let context = try makeContext()
+        defer { context.cleanUp() }
+        let rig = PeerOutputRig(defaults: context.defaults)
+        for id in ["AAAA", "BBBB"] { await rig.connect(id) }
+        let a = rig.connection("AAAA"), b = rig.connection("BBBB")
+        _ = b.arbiter.request(.text, on: b, by: .user)
+        let model = try await playablePerformance(context)
+        defer { model.stop() }
+        try rig.target(["AAAA", "BBBB"], mode: .mirror)
+        await BoardOutputContext.$memberLimit.withValue(["AAAA"]) { await model.play(connection: a).value }
+        XCTAssertTrue(model.isPlaying)
+
+        rig.drop("AAAA")
+        await waitUntilTrue("the board output never ended with its link") { model.needsBoardResume }
+        await rig.bringBack("AAAA")
+        let bLease = b.output.session
+        let sentToB = rig.transport("BBBB").receivedFrameBytes.count
+        let commandsToB = rig.transport("BBBB").receivedCmdNames
+
+        postInterruption(.began)
+        await waitUntilTrue { !model.isPlaying }
+        postInterruption(.ended, shouldResume: true)
+        await waitUntilTrue("the performance never resumed") { model.isPlaying }
+        try? await Task.sleep(for: .milliseconds(100))
+
+        XCTAssertTrue(model.needsBoardResume, "the confirmed resume button is still there")
+        XCTAssertNil(a.output.source, "nothing took A again by itself")
+        XCTAssertEqual(b.output.session, bLease)
+        XCTAssertEqual(b.output.source, .text)
+        XCTAssertEqual(rig.transport("BBBB").receivedFrameBytes.count, sentToB)
+        XCTAssertEqual(rig.transport("BBBB").receivedCmdNames, commandsToB)
     }
 
     /// A performance plays on A. The pages move to B, which still holds a

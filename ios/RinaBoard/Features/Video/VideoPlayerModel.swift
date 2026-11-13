@@ -127,8 +127,10 @@ final class VideoPlayerModel {
             defaults.set(isMuted, forKey: Self.mutedKey)
             player?.isMuted = isMuted
             if isPlaying, !isMuted, let connection = lastConnection {
-                // Back on the boards it plays on, not on whatever the scope is now.
-                BoardOutputContext.$memberLimit.withValue(output?.playingMemberIDs ?? []) { play(connection: connection) }
+                // The audio restarts with sound. The boards it plays on keep
+                // their lease; a video with no board output stays so, for
+                // the confirmed resume button to handle.
+                play(connection: connection, keepOutput: true)
             }
         }
     }
@@ -527,7 +529,9 @@ final class VideoPlayerModel {
 
     // MARK: Transport
 
-    func play(connection: BoardConnection) {
+    /// - Parameter keepOutput: a restart of a video that is already playing
+    ///   (unmuting): the board output it holds, or lacks, is left as it is.
+    func play(connection: BoardConnection, keepOutput: Bool = false) {
         playbackStartTask?.cancel()
         // Unmuting restarts a video that is already playing, so the frame
         // loop is still ticking while the start below waits for the audio
@@ -537,12 +541,13 @@ final class VideoPlayerModel {
         player?.pause()
         deactivateSessionIfNeeded()
         playbackStartTask = Task { [weak self] in
-            await self?.startPlayback(connection: connection)
+            await self?.startPlayback(connection: connection, keepOutput: keepOutput)
         }
     }
 
     private func startPlayback(
         connection: BoardConnection,
+        keepOutput: Bool = false,
         expectedGeneration: UUID? = nil,
         expectedOutputSession: UUID? = nil,
         validateRestore: Bool = false,
@@ -575,7 +580,9 @@ final class VideoPlayerModel {
                 return
             }
         }
-        if connection.connectionState == .connected {
+        if keepOutput {
+            // The boards and the lease stay as they are.
+        } else if connection.connectionState == .connected {
             acquireOutput(connection: connection, by: validateRestore ? .automatic : .user)
         } else {
             output?.detach()

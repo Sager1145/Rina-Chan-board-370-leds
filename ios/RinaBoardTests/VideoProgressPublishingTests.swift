@@ -72,6 +72,72 @@ final class VideoProgressPublishingTests: XCTestCase {
         XCTAssertTrue((159...160).contains(image.height))
     }
 
+    // MARK: Unmuting a running video
+
+    /// The video plays on A alone; B, also in scope, shows a scroll.
+    private func videoPlayingOnAlone(_ context: VideoProgressTestContext) async throws
+        -> (rig: PeerOutputRig, model: VideoPlayerModel, a: BoardConnection, b: BoardConnection) {
+        let rig = PeerOutputRig(defaults: context.defaults)
+        for id in ["AAAA", "BBBB"] { await rig.connect(id) }
+        let a = rig.connection("AAAA"), b = rig.connection("BBBB")
+        _ = b.arbiter.request(.text, on: b, by: .user)
+        let model = context.makeModel()
+        await model.importFile(from: try await Self.makeVideo(at: context.root.appendingPathComponent("unmute.mp4")))
+        XCTAssertTrue(model.hasVideo)
+        try rig.target(["AAAA", "BBBB"], mode: .mirror)
+        BoardOutputContext.$memberLimit.withValue(["AAAA"]) { model.play(connection: a) }
+        await waitUntilTrue("the video never started") { model.isPlaying }
+        return (rig, model, a, b)
+    }
+
+    func testUnmutingAVideoKeepsItsLeaseAndAsksNothingOfTheOtherBoardsInScope() async throws {
+        let context = try Self.makeContext()
+        defer { context.cleanUp() }
+        let (rig, model, a, b) = try await videoPlayingOnAlone(context)
+        defer { model.stop(); for id in ["AAAA", "BBBB"] { rig.connection(id).disconnect() } }
+        let lease = a.output.session
+        let bLease = b.output.session
+        let sentToB = rig.transport("BBBB").receivedFrameBytes.count
+        let commandsToB = rig.transport("BBBB").receivedCmdNames
+
+        model.isMuted = false
+        try? await Task.sleep(for: .milliseconds(500))
+
+        XCTAssertTrue(model.isPlaying)
+        XCTAssertEqual(a.output.session, lease, "unmuting restarts the audio, not the board output")
+        XCTAssertEqual(b.output.session, bLease)
+        XCTAssertEqual(b.output.source, .text)
+        XCTAssertEqual(rig.transport("BBBB").receivedFrameBytes.count, sentToB)
+        XCTAssertEqual(rig.transport("BBBB").receivedCmdNames, commandsToB)
+        XCTAssertFalse(model.needsBoardResume)
+    }
+
+    /// The board dropped and came back without restoring the video, which
+    /// plays on on the phone. Unmuting must not hide the confirmed resume
+    /// button or leave the video holding an empty, finished output.
+    func testUnmutingAfterTheBoardDroppedLeavesTheResumeButtonAndTouchesNoBoard() async throws {
+        let context = try Self.makeContext()
+        defer { context.cleanUp() }
+        let (rig, model, a, b) = try await videoPlayingOnAlone(context)
+        defer { model.stop(); for id in ["AAAA", "BBBB"] { rig.connection(id).disconnect() } }
+        rig.drop("AAAA")
+        await waitUntilTrue("the board output never ended with its link") { model.needsBoardResume }
+        await rig.bringBack("AAAA")
+        let bLease = b.output.session
+        let sentToB = rig.transport("BBBB").receivedFrameBytes.count
+        let commandsToB = rig.transport("BBBB").receivedCmdNames
+
+        model.isMuted = false
+        try? await Task.sleep(for: .milliseconds(500))
+
+        XCTAssertTrue(model.isPlaying)
+        XCTAssertTrue(model.needsBoardResume, "the confirmed resume button is still there")
+        XCTAssertNil(a.output.source, "nothing took A again by itself")
+        XCTAssertEqual(b.output.session, bLease)
+        XCTAssertEqual(rig.transport("BBBB").receivedFrameBytes.count, sentToB)
+        XCTAssertEqual(rig.transport("BBBB").receivedCmdNames, commandsToB)
+    }
+
     // MARK: Coarse publishing (no player needed: `applyExactPosition` only
     // touches `precisePositionMs` / `positionMs`)
 

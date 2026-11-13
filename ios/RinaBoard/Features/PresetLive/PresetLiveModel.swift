@@ -639,14 +639,17 @@ final class PresetLiveModel {
         synchronizeFrame(atMs: currentPosition, connection: connection, force: true)
     }
 
+    /// - Parameter keepOutput: a restart of a performance that was already
+    ///   playing (an audio interruption ending): the board output it holds,
+    ///   or lacks, is left as it is.
     @discardableResult
-    func play(connection: BoardConnection) -> Task<Void, Never> {
+    func play(connection: BoardConnection, keepOutput: Bool = false) -> Task<Void, Never> {
         playbackStartTask?.cancel()
         player?.pause()
         deactivateSessionIfNeeded()
         let task = Task<Void, Never> { [weak self] in
             guard let self else { return }
-            await self.startPlayback(connection: connection)
+            await self.startPlayback(connection: connection, keepOutput: keepOutput)
         }
         playbackStartTask = task
         return task
@@ -654,6 +657,7 @@ final class PresetLiveModel {
 
     private func startPlayback(
         connection: BoardConnection,
+        keepOutput: Bool = false,
         expectedGeneration: UUID? = nil,
         expectedOutputSession: UUID? = nil,
         validateRestore: Bool = false,
@@ -682,7 +686,9 @@ final class PresetLiveModel {
                 return
             }
         }
-        if connection.connectionState == .connected {
+        if keepOutput {
+            // The boards and the lease stay as they are.
+        } else if connection.connectionState == .connected {
             isAcquiringOutput = true
             acquireOutput(connection: connection, by: validateRestore ? .automatic : .user)
             isAcquiringOutput = false
@@ -823,8 +829,10 @@ final class PresetLiveModel {
                 finishPlayback()
                 return
             }
-            // Back on the boards it plays on, not on whatever the scope is now.
-            _ = BoardOutputContext.$memberLimit.withValue(output?.playingMemberIDs ?? []) { play(connection: connection) }
+            // The audio comes back. The boards it plays on keep their lease;
+            // a performance with no board output stays so, for the confirmed
+            // resume button to handle.
+            play(connection: connection, keepOutput: true)
         @unknown default:
             break
         }
