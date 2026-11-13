@@ -517,4 +517,14 @@ final class SettingsNavigationTests: XCTestCase {
             }
         }
     }
+
+    /// S4: the reboot dialog may not say the other boards are unaffected
+    /// while the config board plays in a stitch.
+    func testTheRebootDialogKnowsAPlayingStitchMember() {
+        XCTAssertTrue(SettingsWorkspace.isPlayingStitchMember(.stitched(slot: 1, phase: .playing)))
+        XCTAssertTrue(SettingsWorkspace.isPlayingStitchMember(.stitched(slot: 0, phase: .paused)))
+        XCTAssertFalse(SettingsWorkspace.isPlayingStitchMember(.stitched(slot: 0, phase: .standby)))
+        XCTAssertFalse(SettingsWorkspace.isPlayingStitchMember(.textScroll))
+        XCTAssertFalse(SettingsWorkspace.isPlayingStitchMember(.idle))
+    }
 }

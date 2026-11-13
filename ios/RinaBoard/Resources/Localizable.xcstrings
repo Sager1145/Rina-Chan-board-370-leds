@@ -32435,6 +32435,28 @@
           }
         }
       }
+    },
+    "这块璃奈板是正在播放的拼接的一员。重启后它退出这次播放，画面会缺少这一块；拼接里的其他璃奈板继续播放。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This board is part of a stitch that is playing. After the restart it leaves the playback and the picture will miss this piece; the other boards in the stitch keep playing."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このボードは再生中の結合表示の一部です。再起動すると再生から外れ、画面はこの1枚分欠けます。結合内の他のボードは再生を続けます。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這塊璃奈板是正在播放的拼接的一員。重啟後它退出這次播放，畫面會缺少這一塊；拼接裡的其他璃奈板繼續播放。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

@@ -497,7 +497,11 @@ private struct SettingsDialogs: ViewModifier {
                 Button("重启", role: .destructive) { rebootBoard() }
                 Button("取消", role: .cancel) {}
             } message: {
-                Text("只有这块璃奈板会断开连接并重新启动，其他璃奈板不受影响。")
+                if SettingsWorkspace.isPlayingStitchMember(runtimes.runtime(on: connection).mode) {
+                    Text("这块璃奈板是正在播放的拼接的一员。重启后它退出这次播放，画面会缺少这一块；拼接里的其他璃奈板继续播放。")
+                } else {
+                    Text("只有这块璃奈板会断开连接并重新启动，其他璃奈板不受影响。")
+                }
             }
             .errorAlert($workspace.boardMaintenanceError)
             .confirmationDialog(title(NSLocalizedString("清空「%@」的用户表情？", comment: "clear user faces confirmation, board name")),

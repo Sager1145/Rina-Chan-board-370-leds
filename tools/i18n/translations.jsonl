@@ -1407,3 +1407,4 @@
 {"k": "全部同步", "en": "Match All", "hant": "全部同步", "ja": "すべて揃える"}
 {"k": "正在其他面板上播放", "en": "Playing on other boards", "hant": "正在其他面板上播放", "ja": "他のボードで再生中"}
 {"k": "正在其他面板上同步", "en": "Syncing on other boards", "hant": "正在其他面板上同步", "ja": "他のボードで同期中"}
+{"k": "这块璃奈板是正在播放的拼接的一员。重启后它退出这次播放，画面会缺少这一块；拼接里的其他璃奈板继续播放。", "en": "This board is part of a stitch that is playing. After the restart it leaves the playback and the picture will miss this piece; the other boards in the stitch keep playing.", "hant": "這塊璃奈板是正在播放的拼接的一員。重啟後它退出這次播放，畫面會缺少這一塊；拼接裡的其他璃奈板繼續播放。", "ja": "このボードは再生中の結合表示の一部です。再起動すると再生から外れ、画面はこの1枚分欠けます。結合内の他のボードは再生を続けます。"}

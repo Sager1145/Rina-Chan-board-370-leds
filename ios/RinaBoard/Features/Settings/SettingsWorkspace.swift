@@ -272,6 +272,14 @@ final class SettingsWorkspace {
         }
     }
 
+    /// The board is a member of a stitch that is playing or held paused:
+    /// restarting it takes its slot out of the picture, so the dialog may not
+    /// say the other boards are unaffected.
+    static func isPlayingStitchMember(_ mode: OutputArbitration.BoardMode) -> Bool {
+        if case .stitched(_, let phase) = mode { return phase.locksOutput }
+        return false
+    }
+
     /// Whether taking a board's output in `mode` ends something the user
     /// started there. A board showing a face, or already in the debug
     /// output, loses nothing; one whose mode is not known is not asked about.
