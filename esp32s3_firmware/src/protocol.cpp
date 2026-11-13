@@ -224,10 +224,14 @@ static bool clientActive(const ClientSlot& c) {
 // Only one client may hold an in-progress "scroll" blob upload at a time (item 10).
 static int g_activeScrollBlobSlot = -1;
 
-// Pending wifi_scan requester (item 4): only one scan can be in flight. Stays set
-// until the requester has received its EV_WIFI_SCAN (or disconnected). Delivery is
+// Pending wifi_scan requesters (item 4): only one scan can be in flight, but
+// several clients may ask for it; each is owed the result. An entry stays set
+// until that client has received its EV_WIFI_SCAN (or disconnected). Delivery is
 // tracked per client in ClientSlot::wifiScanEventPending.
-static int g_wifiScanRequesterSlot = -1;
+static bool g_wifiScanRequester[MAX_CLIENTS] = {};
+// The finished result has reached at least one client, so a requester that
+// leaves while still owed need not hand it to the others.
+static bool g_wifiScanResultDelivered = false;
 
 // EV_LOG ring (item 9): filled from any task via the serial_log sink, drained on
 // the loop task by serviceProtocolEvents().
@@ -542,15 +546,10 @@ static void handleWifiCmd(ClientSlot& c, uint8_t seq, const char* cmd, JsonDocum
         wifiManagerGetStatusJson(out.to<JsonObject>());
         sendJsonReply(c, msg::CMD, seq, out);
     } else if (strcmp(cmd, "wifi_scan") == 0) {
-        int selfSlot = static_cast<int>(&c - g_clients);
-        if (wifiManagerScanInProgress()) {
-            g_wifiScanRequesterSlot = selfSlot;
-            DynamicJsonDocument out(64);
-            out["ok"] = true;
-            out["scanning"] = true;
-            sendJsonReply(c, msg::CMD, seq, out);
-        } else if (wifiManagerStartScan()) {
-            g_wifiScanRequesterSlot = selfSlot;
+        // Joining a running scan adds this client to its requesters; it must
+        // not displace the client that started it.
+        if (wifiManagerScanInProgress() || wifiManagerStartScan()) {
+            g_wifiScanRequester[&c - g_clients] = true;
             DynamicJsonDocument out(64);
             out["ok"] = true;
             out["scanning"] = true;
@@ -1379,6 +1378,8 @@ static void handleCmd(ClientSlot& c, uint8_t seq, const uint8_t* payload, uint16
         ok = setMode(cstr(d, p, "mode", DEFAULT_MODE), true);
         if (ok)
             stopFirmwareScroll(false, false, false);
+        else
+            err = "invalid mode";
     }
     else if (strcmp(cmd, "set_auto_interval") == 0)
         setAutoInterval((uint32_t)cint(d, p, "ms", DEFAULT_AUTO_INTERVAL_MS), true);
@@ -1467,6 +1468,8 @@ static void handleCmd(ClientSlot& c, uint8_t seq, const uint8_t* payload, uint16
                         static_cast<uint16_t>(foundIndex),
                         String(cstr(d, p, "reason", "rinalink_apply_saved_face")),
                         cstr(d, p, "playback", DEFAULT_PLAYBACK));
+                    if (!ok)
+                        err = "saved face apply failed";
                 }
             }
         } else if (!ensureSavedFacesLoaded()) {
@@ -1483,6 +1486,8 @@ static void handleCmd(ClientSlot& c, uint8_t seq, const uint8_t* payload, uint16
                 static_cast<uint16_t>(index < 0 ? 0 : index),
                 String(cstr(d, p, "reason", "rinalink_apply_saved_face")),
                 cstr(d, p, "playback", DEFAULT_PLAYBACK));
+            if (!ok)
+                err = "saved face apply failed";
         }
     } else if (strcmp(cmd, "button") == 0) {
         // §1.5 / v1.2: a button ends group-timed playback, even if this
@@ -1494,6 +1499,8 @@ static void handleCmd(ClientSlot& c, uint8_t seq, const uint8_t* payload, uint16
         if (!isBrightnessButtonCode(buttonCode))
             scrollSessionExitGroupTimed();
         ok = runButtonAction(buttonCode, "rinalink");
+        if (!ok)
+            err = "button action failed";
     }
     else if (strcmp(cmd, "terminate_other_activities") == 0) {
         // setMode validates targetMode before changing anything (and stops an
@@ -2591,13 +2598,22 @@ static void serviceProtocolEvents() {
         }
     }
     if (wifiScanReady) {
-        // Sent once to the requester, or to every connected client if the
-        // requester has since disconnected (§3.5).
-        const int slot = g_wifiScanRequesterSlot;
-        if (slot >= 0 && slot < MAX_CLIENTS && clientActive(g_clients[slot])) {
-            g_clients[slot].wifiScanEventPending = true;
-        } else {
-            g_wifiScanRequesterSlot = -1;
+        // Sent once to each requester, or to every connected client if all
+        // requesters have since disconnected (§3.5). A failed scan completes
+        // here too (empty list), so requesters are always released.
+        g_wifiScanResultDelivered = false;
+        bool anyRequester = false;
+        for (uint8_t i = 0; i < MAX_CLIENTS; i++) {
+            if (!g_wifiScanRequester[i])
+                continue;
+            if (clientActive(g_clients[i])) {
+                g_clients[i].wifiScanEventPending = true;
+                anyRequester = true;
+            } else {
+                g_wifiScanRequester[i] = false;
+            }
+        }
+        if (!anyRequester) {
             for (auto& client : g_clients) {
                 if (clientActive(client))
                     client.wifiScanEventPending = true;
@@ -2648,8 +2664,8 @@ static void serviceProtocolEvents() {
                 continue;
             if (sendEvent(sc, msg::EV_WIFI_SCAN, out)) {
                 sc.wifiScanEventPending = false;
-                if (g_wifiScanRequesterSlot == static_cast<int>(i))
-                    g_wifiScanRequesterSlot = -1;
+                g_wifiScanRequester[i] = false;
+                g_wifiScanResultDelivered = true;
             }
         }
     }
@@ -2712,7 +2728,9 @@ static void serviceProtocolEvents() {
 }
 
 void protocolBegin() {
-    g_wifiScanRequesterSlot = -1;
+    for (auto& requested : g_wifiScanRequester)
+        requested = false;
+    g_wifiScanResultDelivered = false;
     for (auto& c : g_clients)
         c = ClientSlot{};
     // Item 14: pre-allocate every slot's inbound buffer eagerly here (loop task,
@@ -2766,12 +2784,15 @@ static void resetSlotSessionState(ClientSlot& c, bool clearInbound = true) {
     c.wifiEventPending = false;
     const bool wifiScanOwed = c.wifiScanEventPending;
     c.wifiScanEventPending = false;
-    int selfSlot = static_cast<int>(&c - g_clients);
-    if (g_wifiScanRequesterSlot == selfSlot) {
-        g_wifiScanRequesterSlot = -1;
-        // The requester left before its finished scan result was delivered:
-        // hand it to the clients that are still connected.
-        if (wifiScanOwed) {
+    const bool wasScanRequester = g_wifiScanRequester[&c - g_clients];
+    g_wifiScanRequester[&c - g_clients] = false;
+    if (wasScanRequester) {
+        bool otherRequester = false;
+        for (bool requested : g_wifiScanRequester)
+            otherRequester = otherRequester || requested;
+        // The last requester left before the finished scan result reached
+        // anyone: hand it to the clients that are still connected.
+        if (wifiScanOwed && !otherRequester && !g_wifiScanResultDelivered) {
             for (auto& other : g_clients) {
                 if (&other != &c && clientActive(other))
                     other.wifiScanEventPending = true;

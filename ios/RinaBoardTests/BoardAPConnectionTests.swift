@@ -490,7 +490,7 @@ final class BoardAPConnectionTests: XCTestCase {
         XCTAssertNil(sessions.active.connection.boardIdentity)
         XCTAssertEqual(boards.boards.first?.physicalBoardID, identityA)
         XCTAssertEqual(model.lastErrorMessage, message)
-        XCTAssertEqual(message, Bundle(identifier: "com.rinachan.board")?.localizedString(
+        XCTAssertEqual(message, Bundle(for: BoardConnection.self).localizedString(
             forKey: "连接地址对应另一块璃奈板，已停止连接", value: nil, table: nil))
     }
 

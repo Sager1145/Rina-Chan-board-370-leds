@@ -17,6 +17,8 @@ final class MacBoardHardwareTests: XCTestCase {
         let connection = BoardConnection()
         var savedBrightness: Int?
         var restoreBrightness = false
+        /// Set only after a real handshake; gates the disconnect proof marker.
+        var connected = false
         init(id: String) { self.id = id }
     }
 
@@ -42,7 +44,7 @@ final class MacBoardHardwareTests: XCTestCase {
                 }
                 scanner.startScan()
                 guard Date() < deadline else {
-                    throw HardwareFailure("Bluetooth did not become ready: \(scanner.lastError ?? "unknown")")
+                    throw HardwareFailure("Bluetooth was unavailable on the Mac test host (off, unsupported or not ready); no board was connected: \(scanner.lastError ?? "unknown")")
                 }
                 try await Task.sleep(for: .milliseconds(100))
             }
@@ -65,6 +67,7 @@ final class MacBoardHardwareTests: XCTestCase {
                 guard await rig.connection.connect(using: rig.transport) else {
                     throw HardwareFailure("\(rig.id) handshake failed: \(rig.connection.lastError ?? "unknown")")
                 }
+                rig.connected = true
                 guard rig.connection.boardIdentity == rig.id else {
                     throw HardwareFailure("Hardware identity mismatch for \(rig.id)")
                 }
@@ -134,7 +137,11 @@ final class MacBoardHardwareTests: XCTestCase {
                     rig.connection.disconnect(userInitiated: true)
                     let confirmed = try await rig.transport.disconnectAndWait(timeout: 8)
                     if !confirmed { failures.append("\(rig.id): terminal BLE disconnect unconfirmed") }
-                    print("[MacBoardHardwareTests] \(rig.id) terminalDisconnectConfirmed=\(confirmed)")
+                    // With no link, the wait is trivially true and proves nothing:
+                    // tools/test_mac_boards.sh must not see the marker then.
+                    if rig.connected {
+                        print("[MacBoardHardwareTests] \(rig.id) terminalDisconnectConfirmed=\(confirmed)")
+                    }
                 } catch {
                     rig.connection.disconnect(userInitiated: true)
                     failures.append("\(rig.id): disconnect wait failed: \(error)")

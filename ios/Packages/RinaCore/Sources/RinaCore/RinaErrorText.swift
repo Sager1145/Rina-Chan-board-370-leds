@@ -165,10 +165,36 @@ public enum RinaErrorText {
         return digits.isEmpty ? detail : String(digits)
     }
 
-    /// Every error text the firmware sends that a person can plausibly hit
-    /// (`esp32s3_firmware/src/protocol.cpp`, `storage.cpp`, `led_renderer.cpp`,
-    /// `transport_ble.cpp`). First match wins. To cover a new text, add a rule.
+    /// Every error text the firmware sends (`esp32s3_firmware/src/protocol.cpp`,
+    /// `storage.cpp`, `led_renderer.cpp`, `transport_ble.cpp`). First match
+    /// wins. To cover a new text, add a rule: a test reads the firmware
+    /// sources and fails for any text without one.
     static let boardRules: [BoardRule] = [
+        // Requests only a broken or outdated app can send. The person cannot
+        // fix the field that was wrong, so these share one message.
+        BoardRule(
+            .exact("empty CMD payload"),
+            // A command with no name; the text is trimmed before matching.
+            .exact("unknown command:"),
+            .exact("empty BLOB_BEGIN payload"), .exact("invalid totalBytes"),
+            .exact("scroll totalBytes/totalFrames mismatch"),
+            .exact("scroll_bitmap rows must be 18"), .exact("scroll_bitmap totalBytes mismatch"),
+            .exact("scroll_bitmap viewportX/virtualWidth must both be present"),
+            .exact("BLOB_CHUNK payload too short"),
+            .exact("scroll chunk must be a multiple of 47 bytes"),
+            .exact("invalid faces read cursor"),
+            .exact("expectedBootId and expectedGen must be supplied together"),
+            .exact("id is required"), .exact("ids array is required"), .exact("ids must be strings"),
+            .exact("face object is required"), .exact("createOnly requires a stable face id"),
+            .exact("face.expect.name is required")
+        ) { _ in
+            NSLocalizedString("App 发送的数据格式不正确，请更新 App 或重试", comment: "board error: malformed request that only an app bug can produce")
+        },
+        // The firmware checks its own pointers; nothing the app sent is wrong.
+        BoardRule(.exact("packed frame is null"), .exact("frame output buffer is null")) { _ in
+            NSLocalizedString("面板内部错误，请重启面板后重试", comment: "board error: internal null check failed")
+        },
+
         // Commands and framing
         BoardRule(.starts("unknown command: ")) { detail in
             String(format: NSLocalizedString("面板不支持指令 %@，请更新面板固件", comment: "board error: unknown command name"), detail)
@@ -209,6 +235,22 @@ public enum RinaErrorText {
         },
         BoardRule(.exact("BLE disabled in this build")) { _ in
             NSLocalizedString("这块面板的固件未启用蓝牙", comment: "board error: BLE disabled in this build")
+        },
+
+        BoardRule(.exact("button action failed")) { _ in
+            NSLocalizedString("面板无法执行这个按键操作", comment: "board error: button action failed")
+        },
+
+        // Identify, group playback. Exact, so a changed limit in the firmware
+        // text cannot leave a stale number here.
+        BoardRule(.exact("identify requires number 1..9 and ttlMs 0..30000")) { _ in
+            NSLocalizedString("识别编号必须在 1 到 9 之间，显示时长不能超过 30 秒", comment: "board error: identify number or duration out of range")
+        },
+        BoardRule(.exact("group_start requires atUs (u64), intervalMs 17..2000, startFrame 0..65535")) { _ in
+            NSLocalizedString("同步播放参数无效：帧间隔必须在 17 到 2000 毫秒之间，起始帧必须在 0 到 65535 之间", comment: "board error: group_start arguments out of range")
+        },
+        BoardRule(.exact("startFrame exceeds frameCount-1")) { _ in
+            NSLocalizedString("滚动的起始位置超出了文字长度", comment: "board error: group_start startFrame is past the last scroll frame")
         },
 
         // Device name, hint LED, colour
@@ -288,9 +330,22 @@ public enum RinaErrorText {
             NSLocalizedString("面板内存不足，无法处理表情库", comment: "board error: out of memory while handling saved faces")
         },
 
+        // Saved faces: a document the board will not store or load
+        BoardRule(
+            .exact("document.category must be unified_saved_faces"), .exact("document.faces must be an array"),
+            .exact("face id must be non-empty"), .exact("face ids must be unique"),
+            .exact("face order must be 1-based and >= 1"), .exact("default face id numbers must start at 1"),
+            .exact("invalid face identity/order")
+        ) { _ in
+            NSLocalizedString("表情库数据格式不正确，面板无法接受", comment: "board error: saved faces document failed validation")
+        },
+
         // Saved faces: one face
         BoardRule(.starts("saved face not found: ")) { detail in
             String(format: NSLocalizedString("面板上找不到表情 %@", comment: "board error: saved face not found; argument is the face id"), detail)
+        },
+        BoardRule(.exact("saved face apply failed")) { _ in
+            NSLocalizedString("面板无法显示这个表情", comment: "board error: saved face apply failed")
         },
         BoardRule(.exact("unknown face id")) { _ in
             NSLocalizedString("面板上找不到这个表情，可能已被删除", comment: "board error: unknown face id")
@@ -335,7 +390,9 @@ public enum RinaErrorText {
             .exact("face.frameHex must be 94 hex chars"), .exact("face.frameHex contains invalid hex digit"),
             .starts("face.frameBytes must "), .exact("face.frameBytes entries must be 0..255"),
             .starts("invalid face packed frame: "), .exact("packed frame has non-zero unused bits"),
-            .exact("SET_FRAME payload too short"), .exact("SET_FRAME payload truncated")
+            .exact("SET_FRAME payload too short"), .exact("SET_FRAME payload truncated"),
+            // The frame the app expects the board to still hold.
+            .starts("face.expect: ")
         ) { _ in
             NSLocalizedString("表情画面数据无效", comment: "board error: invalid face frame data")
         },
@@ -352,6 +409,15 @@ public enum RinaErrorText {
             .exact("scroll upload too large"), .exact("scroll_bitmap upload too large")
         ) { _ in
             NSLocalizedString("滚动文字过长，超出面板可接收的帧数", comment: "board error: too many scroll frames")
+        },
+        BoardRule(.exact("scroll_bitmap width out of range")) { _ in
+            NSLocalizedString("滚动文字过短或过长，面板无法接收", comment: "board error: scroll bitmap width out of range")
+        },
+        BoardRule(
+            .exact("scroll_bitmap virtualWidth out of range"), .exact("scroll_bitmap viewportX out of range"),
+            .exact("scroll_bitmap width must be >= virtualWidth")
+        ) { _ in
+            NSLocalizedString("拼接屏的宽度或这块面板在其中的位置超出面板支持的范围", comment: "board error: stitched-screen viewport out of range")
         },
         BoardRule(.exact("sourceText too large")) { _ in
             NSLocalizedString("文字内容过长，超出面板限制", comment: "board error: sourceText too large")

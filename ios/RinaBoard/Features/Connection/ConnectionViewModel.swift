@@ -268,12 +268,8 @@ public final class ConnectionViewModel {
         defer { isRenamingBoard = false }
 
         do {
+            // `command` throws on an `ok:false` reply; the catch below reports it.
             let reply = try await connection.command(.setDeviceName(name: requested))
-            guard reply.ok else {
-                lastErrorMessage = reply.error.map { RinaErrorText.boardMessage($0, code: reply.code) }
-                    ?? NSLocalizedString("重命名失败", comment: "board rename failed")
-                return
-            }
             let effective = reply.name ?? requested
             boardNameInput = effective
             boardHasCustomName = reply.customName ?? !requested.isEmpty
@@ -1060,11 +1056,25 @@ public final class ConnectionViewModel {
         let generation = connection.connectionGeneration
         let previousSSID = connection.expectedHotspotSSID ?? connection.wifi?.apSsid
         do {
-            let reply = try await connection.command(.wifiSetAp(ssid: ssid, password: password, ip: canonicalIP))
+            // Not `command(_:)`: that throws on `ok:false` and drops the reply,
+            // and a rejected `wifi_set_ap` still reports the address the board kept.
+            let reply: APSettingsReply = try await connection.requestReliableDecoding(
+                .wifiSetAp(ssid: ssid, password: password, ip: canonicalIP))
             guard connection.connectionGeneration == generation else { return false }
             guard reply.ok else {
-                lastErrorMessage = reply.error.map { RinaErrorText.boardMessage($0, code: reply.code) }
-                    ?? NSLocalizedString("热点设置未能保存", comment: "AP settings rejected")
+                let hasDetail = reply.error?.isEmpty == false || reply.code != nil
+                lastErrorMessage = hasDetail
+                    ? RinaErrorText.boardMessage(reply.error, code: reply.code)
+                    : NSLocalizedString("热点设置未能保存", comment: "AP settings rejected")
+                // Only a positively identified record: every SoftAP can share an SSID.
+                if let kept = reply.apIp.flatMap(BoardAPAddress.canonicalPrivateAddress),
+                   let identity = connection.boardIdentity,
+                   var saved = boardStore.boards.first(where: {
+                       $0.physicalBoardID?.uppercased() == identity.uppercased()
+                   }), saved.hotspotIP != kept {
+                    saved.hotspotIP = kept
+                    boardStore.upsert(saved)
+                }
                 return false
             }
             if !ssid.isEmpty, connection.transportKind == .hotspot { connection.expectedHotspotSSID = ssid }
@@ -1157,4 +1167,13 @@ public final class ConnectionViewModel {
             return first
         }
     }
+}
+
+/// `wifi_set_ap` reply. `apIp` is the board's AP address after the command,
+/// reported on a rejection too (`esp32s3_firmware/src/protocol.cpp`).
+private struct APSettingsReply: Decodable, Sendable {
+    var ok: Bool
+    var error: String?
+    var code: Int?
+    var apIp: String?
 }

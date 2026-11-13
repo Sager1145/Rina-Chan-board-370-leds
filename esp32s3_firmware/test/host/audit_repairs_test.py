@@ -51,6 +51,10 @@ with tempfile.TemporaryDirectory(prefix='rina-audit-repairs-') as directory:
     # The shared adapter now provides this weak default; this harness supplies
     # its own adapter in the same TU, so remove the default before appending it.
     platform = remove_function(platform, '__attribute__((weak)) bool isBrightnessButtonCode(')
+    # Let a case make the button action fail, as an unknown code does on the board.
+    button = 'bool runButtonAction(const String&, const String&) { return true; }'
+    assert button in platform
+    platform = platform.replace(button, 'bool g_fakeButtonHandled = true;\n' + button.replace('true', 'g_fakeButtonHandled'))
     platform += '\n' + (HERE / 'audit_fakes/platform_hooks.cpp').read_text()
     (fakes / 'fake_platform.cpp').write_text(platform)
     arduino = (fakes / 'Arduino.h').read_text()

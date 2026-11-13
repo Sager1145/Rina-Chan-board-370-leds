@@ -5,12 +5,17 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 WORK=${RINA_MAC_DERIVED_DATA:-${TMPDIR:-/tmp}/rina-mac-build}
 LOG=${RINA_MAC_STRESS_LOG:-$WORK/mac-stress.log}
 SIGN_IDENTITY=${RINA_MAC_SIGN_IDENTITY:--}
+# iCloud leaves conflict copies named "<file> 2.swift" beside the originals;
+# compiling both gives "invalid redeclaration" for every type. The inner
+# quotes keep the pattern one value (it would split on the space otherwise).
+EXCLUDE_CONFLICT_COPIES='EXCLUDED_SOURCE_FILE_NAMES="* 2.swift"'
 mkdir -p "$WORK"
 swift "$ROOT/tools/check_mac_board_pairings.swift" || exit 1
 TEST_RUNNER_RINA_MAC_HARDWARE_TESTS=1 TEST_RUNNER_RINA_MAC_STRESS_TESTS=1 xcodebuild test \
     -project "$ROOT/ios/RinaBoard.xcodeproj" -scheme RinaBoardMac \
     -destination 'platform=macOS,variant=Mac Catalyst' -derivedDataPath "$WORK" \
     CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="$SIGN_IDENTITY" DEVELOPMENT_TEAM= \
+    "$EXCLUDE_CONFLICT_COPIES" \
     -only-testing:RinaBoardTests/MacBoardStressHardwareTests/testSingleGroupAndSelectedBoardBLEStressAndRestore \
     -collect-test-diagnostics never -test-timeouts-enabled YES \
     -maximum-test-execution-time-allowance 300 >"$LOG" 2>&1

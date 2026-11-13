@@ -98,6 +98,240 @@ final class RinaErrorTextTests: XCTestCase {
         }
     }
 
+    func testNewlyCoveredFirmwareTextsHaveTheirOwnMessage() {
+        let malformed = localized("App 发送的数据格式不正确，请更新 App 或重试")
+        for text in ["empty CMD payload", "unknown command: ", "empty BLOB_BEGIN payload", "invalid totalBytes",
+                     "BLOB_CHUNK payload too short", "invalid faces read cursor", "ids must be strings",
+                     "expectedBootId and expectedGen must be supplied together"] {
+            XCTAssertEqual(RinaErrorText.boardMessage(text, code: 400), malformed, text)
+        }
+        // A named unknown command still names it.
+        XCTAssertTrue(RinaErrorText.boardMessage("unknown command: x", code: 400).contains("x"))
+
+        XCTAssertEqual(RinaErrorText.boardMessage("identify requires number 1..9 and ttlMs 0..30000", code: 400),
+                       localized("识别编号必须在 1 到 9 之间，显示时长不能超过 30 秒"))
+        XCTAssertEqual(
+            RinaErrorText.boardMessage("group_start requires atUs (u64), intervalMs 17..2000, startFrame 0..65535", code: 400),
+            localized("同步播放参数无效：帧间隔必须在 17 到 2000 毫秒之间，起始帧必须在 0 到 65535 之间"))
+        XCTAssertEqual(RinaErrorText.boardMessage("startFrame exceeds frameCount-1", code: 400),
+                       localized("滚动的起始位置超出了文字长度"))
+        XCTAssertEqual(RinaErrorText.boardMessage("scroll_bitmap width out of range", code: 400),
+                       localized("滚动文字过短或过长，面板无法接收"))
+        XCTAssertEqual(RinaErrorText.boardMessage("scroll_bitmap viewportX out of range", code: 400),
+                       localized("拼接屏的宽度或这块面板在其中的位置超出面板支持的范围"))
+        XCTAssertEqual(RinaErrorText.boardMessage("face ids must be unique", code: 400),
+                       localized("表情库数据格式不正确，面板无法接受"))
+        XCTAssertEqual(RinaErrorText.boardMessage("face.expect: face.frameHex must be 94 hex chars", code: 400),
+                       localized("表情画面数据无效"))
+        XCTAssertEqual(RinaErrorText.boardMessage("frame output buffer is null", code: 500),
+                       localized("面板内部错误，请重启面板后重试"))
+    }
+
+    // MARK: Firmware sources
+
+    /// One error text the firmware can send, as a concrete sample: variable
+    /// parts of the C++ expression are replaced by `7`.
+    private struct FirmwareErrorText {
+        let location: String
+        let sample: String
+    }
+
+    private static var firmwareSourceURL: URL {
+        URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent() // RinaErrorTextTests.swift -> RinaCoreTests/
+            .deletingLastPathComponent() // RinaCoreTests -> Tests/
+            .deletingLastPathComponent() // Tests -> RinaCore/ (package root)
+            .deletingLastPathComponent() // RinaCore -> Packages/
+            .deletingLastPathComponent() // Packages -> ios/
+            .deletingLastPathComponent() // ios -> repo root
+            .appendingPathComponent("esp32s3_firmware/src")
+    }
+
+    /// The C++ expression starting at `start`, up to the first `,` `;` or
+    /// unbalanced `)` outside string literals and parentheses.
+    private func cppExpression(in text: [Character], from start: Int) -> (expression: [Character], end: Int) {
+        var depth = 0
+        var inString = false
+        var index = start
+        while index < text.count {
+            let ch = text[index]
+            if inString {
+                if ch == "\\" { index += 1 } else if ch == "\"" { inString = false }
+            } else if ch == "\"" {
+                inString = true
+            } else if ch == "(" {
+                depth += 1
+            } else if ch == ")" {
+                if depth == 0 { break }
+                depth -= 1
+            } else if (ch == "," && depth == 0) || ch == ";" {
+                break
+            }
+            index += 1
+        }
+        return (Array(text[start..<min(index, text.count)]), index)
+    }
+
+    /// The texts a C++ string expression can evaluate to: its literals joined,
+    /// with `7` standing in for each non-literal operand. A `?:` expression
+    /// yields each literal on its own. Empty when there is no literal.
+    private func samples(ofCppExpression expression: [Character]) -> [String] {
+        var literals: [String] = []
+        var sample = ""
+        var gap = ""
+        var hasTernary = false
+        func closeGap() {
+            if gap.contains("?") { hasTernary = true }
+            let operand = gap.replacingOccurrences(of: "String(", with: "").filter { !" \t\n()+".contains($0) }
+            if !operand.isEmpty { sample += "7" }
+            gap = ""
+        }
+        var index = 0
+        while index < expression.count {
+            guard expression[index] == "\"" else {
+                gap.append(expression[index])
+                index += 1
+                continue
+            }
+            closeGap()
+            var literal = ""
+            index += 1
+            while index < expression.count, expression[index] != "\"" {
+                if expression[index] == "\\", index + 1 < expression.count { index += 1 }
+                literal.append(expression[index])
+                index += 1
+            }
+            index += 1
+            literals.append(literal)
+            sample += literal
+        }
+        closeGap()
+        guard literals.contains(where: { !$0.isEmpty }) else { return [] }
+        return hasTernary ? literals.filter { !$0.isEmpty } : [sample]
+    }
+
+    /// Every error text in the firmware sources: the message argument of each
+    /// `sendErrorReply(...)` call, and each string assigned to an error
+    /// variable (`error`, `err`, `errMsg`, `faceError`, …) or to `["error"]`,
+    /// and each `"error"` value in a hand-built JSON literal. `unscannable`
+    /// lists the `sendErrorReply` calls whose message this cannot follow.
+    private func firmwareErrorTexts() throws -> (texts: [FirmwareErrorText], unscannable: [String]) {
+        let files = try FileManager.default.contentsOfDirectory(at: Self.firmwareSourceURL, includingPropertiesForKeys: nil)
+            .filter { ["cpp", "h"].contains($0.pathExtension) }
+            // The setup web page's HTTP API: its codes go to the page's own
+            // script, never over RinaLink to the app.
+            .filter { $0.lastPathComponent != "web_setup.cpp" }
+            .sorted { $0.path < $1.path }
+        let call = "sendErrorReply("
+        let errorVariable = #"\b\w*[Ee]rr(?:or|Msg)?"#
+        // `err = …`, `err += …`, `["error"] = …` and `String err(…)`.
+        let assignment = try NSRegularExpression(
+            pattern: "(?:\(errorVariable)|\\[\"error\"\\])\\s*\\+?=(?!=)|\\bString\\s+\(errorVariable)\\s*[({]")
+        let jsonError = try NSRegularExpression(pattern: #"\\"error\\":\\"([^"\\]+)\\""#)
+        var found: [FirmwareErrorText] = []
+        var unscannable: [String] = []
+        for file in files {
+            // Blank out comment lines, keeping line numbers.
+            let source = try String(contentsOf: file, encoding: .utf8)
+                .components(separatedBy: "\n")
+                .map { $0.trimmingCharacters(in: .whitespaces).hasPrefix("//") ? "" : $0 }
+                .joined(separator: "\n")
+            let text = Array(source)
+            var starts: [Int] = []
+            func line(of offset: Int) -> Int { text[..<offset].reduce(1) { $1 == "\n" ? $0 + 1 : $0 } }
+            // Whether `offset` is code, not inside a string literal such as a
+            // log format ("... err=%s").
+            func isCode(_ offset: Int) -> Bool {
+                let lineStart = (text[..<offset].lastIndex(of: "\n") ?? -1) + 1
+                let before = String(text[lineStart..<offset])
+                    .replacingOccurrences(of: "\\\"", with: "")
+                    .replacingOccurrences(of: "'\"'", with: "")
+                return before.filter { $0 == "\"" }.count.isMultiple(of: 2)
+            }
+
+            var search = source.startIndex
+            while let range = source.range(of: call, range: search..<source.endIndex) {
+                search = range.upperBound
+                // The message is the fourth argument.
+                var index = source.distance(from: source.startIndex, to: range.upperBound)
+                var argument = 0
+                while argument < 3, index < text.count {
+                    let end = cppExpression(in: text, from: index).end
+                    guard end < text.count, text[end] == "," else { break }
+                    index = end + 1
+                    argument += 1
+                }
+                guard argument == 3, isCode(index) else { continue }
+                starts.append(index)
+                // A message with no literal of its own must be an error
+                // variable, whose assignments are scanned below; any other
+                // name or a helper call would add texts this cannot see.
+                let message = cppExpression(in: text, from: index).expression
+                let name = String(message).trimmingCharacters(in: .whitespacesAndNewlines)
+                let isDefinition = name.contains("&")
+                if samples(ofCppExpression: message).isEmpty, !isDefinition,
+                   name.range(of: "^\(errorVariable)$", options: .regularExpression) == nil {
+                    unscannable.append("\(file.lastPathComponent):\(line(of: index)): \(name)")
+                }
+            }
+            let whole = NSRange(source.startIndex..<source.endIndex, in: source)
+            for match in assignment.matches(in: source, range: whole) {
+                guard let range = Range(match.range, in: source) else { continue }
+                let start = source.distance(from: source.startIndex, to: range.upperBound)
+                if isCode(start) { starts.append(start) }
+            }
+            for match in jsonError.matches(in: source, range: whole) {
+                guard let range = Range(match.range, in: source), let value = Range(match.range(at: 1), in: source) else { continue }
+                let offset = source.distance(from: source.startIndex, to: range.lowerBound)
+                found.append(FirmwareErrorText(location: "\(file.lastPathComponent):\(line(of: offset))", sample: String(source[value])))
+            }
+
+            for start in starts.sorted() {
+                let line = line(of: start)
+                for sample in samples(ofCppExpression: cppExpression(in: text, from: start).expression) {
+                    found.append(FirmwareErrorText(location: "\(file.lastPathComponent):\(line)", sample: sample))
+                }
+            }
+        }
+        return (found, unscannable)
+    }
+
+    /// A firmware error without a rule here reaches the person as raw English
+    /// behind a generic sentence. This reads the firmware sources so that
+    /// adding one there fails until `RinaErrorText.boardRules` covers it.
+    func testEveryErrorTextInTheFirmwareSourcesHasARule() throws {
+        let (texts, unscannable) = try firmwareErrorTexts()
+        XCTAssertEqual(unscannable, [], "sendErrorReply message is neither a literal nor an error variable (name it err/…Error)")
+        let samples = Set(texts.map(\.sample))
+        // The scan itself must keep working: one text from each kind of site
+        // and each source file that reports errors.
+        for expected in [
+            "empty CMD payload",                                         // sendErrorReply literal
+            "group_start requires atUs (u64), intervalMs 17..2000, startFrame 0..65535", // wrapped call
+            "unknown command: 7",                                        // literal + variable
+            "7: saved_faces.json not found or unreadable",               // variable + literal
+            "ids must list every face exactly once (bad id: 7)",         // literal + variable + literal
+            "invalid mode",                                              // out["error"] =
+            "JSON response exceeds capacity",                            // hand-built JSON literal
+            "saved faces changed; reload before writing",                // `;` inside a literal
+            "saved_faces.json must keep at least one type:\"default\" face", // escaped quotes
+            "document.faces must be an array",                           // storage.cpp
+            "packed frame is null",                                      // led_renderer.cpp
+            "name too long (max 7 bytes)",                               // transport_ble.cpp
+        ] {
+            XCTAssertTrue(samples.contains(expected), "firmware scan no longer finds: \(expected)")
+        }
+        XCTAssertGreaterThan(samples.count, 120)
+
+        for text in texts {
+            XCTAssertTrue(RinaErrorText.isKnownBoardText(text.sample),
+                          "\(text.location): no RinaErrorText rule for firmware error \"\(text.sample)\"")
+            let message = RinaErrorText.boardMessage(text.sample, code: 400)
+            assertSpecific(message)
+            XCTAssertNotEqual(message, text.sample)
+        }
+    }
+
     // MARK: Board fallback
 
     func testUnknownTextFallsBackByCodeAndKeepsRawTextAndCode() {

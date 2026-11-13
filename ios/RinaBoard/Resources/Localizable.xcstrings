@@ -797,6 +797,28 @@
         }
       }
     },
+    "App 发送的数据格式不正确，请更新 App 或重试" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The app sent data in a format the board does not accept. Update the app or try again."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アプリが送信したデータの形式が正しくありません。アプリをアップデートするか、もう一度お試しください"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App 傳送的資料格式不正確，請更新 App 或再試一次"
+          }
+        }
+      }
+    },
     "App 实际连接方式" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -6202,6 +6224,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "同步失敗：%@"
+          }
+        }
+      }
+    },
+    "同步播放参数无效：帧间隔必须在 17 到 2000 毫秒之间，起始帧必须在 0 到 65535 之间" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Invalid synced playback settings: the frame interval must be 17 to 2000 ms and the start frame 0 to 65535"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "同期再生の設定が無効です：フレーム間隔は 17〜2000 ミリ秒、開始フレームは 0〜65535 である必要があります"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "同步播放參數無效：影格間隔必須介於 17 到 2000 毫秒之間，起始影格必須介於 0 到 65535 之間"
           }
         }
       }
@@ -17073,6 +17117,28 @@
         }
       }
     },
+    "滚动的起始位置超出了文字长度" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The scroll start position is past the end of the text"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "スクロールの開始位置がテキストの長さを超えています"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跑馬燈的起始位置超出了文字長度"
+          }
+        }
+      }
+    },
     "滚动速度" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -21397,6 +21463,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "顯示編號"
+          }
+        }
+      }
+    },
+    "识别编号必须在 1 到 9 之间，显示时长不能超过 30 秒" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The identification number must be 1 to 9, and it can be shown for at most 30 seconds"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "識別番号は 1〜9、表示時間は 30 秒以内である必要があります"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "識別編號必須介於 1 到 9 之間，顯示時間不能超過 30 秒"
           }
         }
       }
@@ -26800,6 +26888,28 @@
         }
       }
     },
+    "拼接屏的宽度或这块面板在其中的位置超出面板支持的范围" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The stitched display's width, or this board's position in it, is outside the range the board supports"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "連結ディスプレイの幅、またはその中でのこのボードの位置が、ボードの対応範囲を超えています"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拼接螢幕的寬度或這塊面板在其中的位置超出面板支援的範圍"
+          }
+        }
+      }
+    },
     "拼接屏的间隔数量不对：需要 %lld 个，实际是 %lld 个" : {
       "localizations" : {
         "en" : {
@@ -27082,6 +27192,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "連線的不是這次同步的面板"
+          }
+        }
+      }
+    },
+    "表情库数据格式不正确，面板无法接受" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The expression library data is not in a format the board accepts"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "表情ライブラリのデータ形式が正しくないため、ボードが受け付けません"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "表情庫資料格式不正確，面板無法接受"
           }
         }
       }
@@ -28032,6 +28164,28 @@
         }
       }
     },
+    "面板内部错误，请重启面板后重试" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Board internal error. Restart the board and try again."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ボードの内部エラーです。ボードを再起動してからもう一度お試しください"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "面板內部錯誤，請重新啟動面板後再試一次"
+          }
+        }
+      }
+    },
     "面板暂时无法处理请求" : {
       "localizations" : {
         "en" : {
@@ -28138,6 +28292,50 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "面板不支援此功能，請更新面板韌體"
+          }
+        }
+      }
+    },
+    "面板无法执行这个按键操作" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The board could not perform this button action"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ボードはこのボタン操作を実行できませんでした"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "面板無法執行這個按鍵操作"
+          }
+        }
+      }
+    },
+    "面板无法显示这个表情" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The board could not show this expression"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ボードはこの表情を表示できませんでした"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "面板無法顯示這個表情"
           }
         }
       }
@@ -29150,6 +29348,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "這次跑馬燈文字上傳已被新的上傳取代"
+          }
+        }
+      }
+    },
+    "滚动文字过短或过长，面板无法接收" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The scrolling text is too short or too long for the board to accept"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "スクロールテキストが短すぎるか長すぎるため、ボードが受信できません"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跑馬燈文字過短或過長，面板無法接收"
           }
         }
       }

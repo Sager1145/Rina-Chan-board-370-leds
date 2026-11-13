@@ -165,7 +165,7 @@ static void wifiScanDelivery() {
     dropSlot = -1; serviceProtocol();
     require(scanEvents(a) == 1 && scanEvents(b) == 0, "requester gets the result once it drains");
     serviceProtocol();
-    require(scanEvents(a) == 0 && scanEvents(b) == 0 && g_wifiScanRequesterSlot == -1, "result is sent once");
+    require(scanEvents(a) == 0 && scanEvents(b) == 0 && !g_wifiScanRequester[a.id.slot], "result is sent once");
 
     // Requester gone before completion: every connected client, once each, and a
     // recipient that drops the event does not make the others receive it again.
