@@ -107,14 +107,24 @@ final class SettingsBoardStore {
     }
 
     /// Writes down the board `current` falls back to, so that it stops
-    /// following the fallback rule: the first time a board is known, and
+    /// following the fallback rule: the first time a board is controlled, and
     /// after the chosen board was forgotten. Also re-keys the choice when a
     /// saved board's id changed under it (a board first saved by address
     /// takes its Bluetooth id once that is known).
+    ///
+    /// The first-run default waits until the app controls a board. Settings
+    /// can be on screen before the launch reconnect has claimed a session,
+    /// and writing the first known board down then would keep it for good
+    /// in place of the board the app goes on to control.
     func settle() {
+        if storedID == nil, controlledBoardID == nil { return }
         guard let board = current, storedID != board.id else { return }
         storedID = board.id
     }
+
+    /// The id of the board the other pages control; `nil` while the app is
+    /// still on its empty first session.
+    var controlledBoardID: String? { sessions.active.boardID }
 
     private func chosenBoard(in boards: [SettingsBoard]) -> SettingsBoard? {
         guard let storedID else { return nil }

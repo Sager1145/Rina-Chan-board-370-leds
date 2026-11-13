@@ -724,7 +724,9 @@ public final class ConnectionViewModel {
     /// visible session to a different board.
     /// - Parameter selects: Whether the board also becomes the one the other
     ///   pages control. `false` from Settings, which manages links and leaves
-    ///   the control target alone.
+    ///   the control target alone — also while the app is still on its empty
+    ///   first session, so the launch reconnect can still claim that session
+    ///   for the last-used board.
     public func connectSavedBoard(
         _ board: KnownBoard,
         sessions: BoardSessionStore,
@@ -752,7 +754,9 @@ public final class ConnectionViewModel {
         connectTransport: @escaping @MainActor (BoardSession, RinaTransport) async -> Bool
     ) async {
         guard connectingSavedBoardID == nil, !isConnectingBLE else { return }
-        let target = sessions.session(for: board.id, name: board.name)
+        let target = selects
+            ? sessions.session(for: board.id, name: board.name)
+            : sessions.backgroundSession(for: board.id, name: board.name)
         if selects { sessions.select(target) }
         lastErrorMessage = nil
         switch target.connection.connectionState {

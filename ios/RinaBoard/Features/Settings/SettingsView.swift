@@ -64,9 +64,14 @@ struct SettingsView: View {
         .onChange(of: ObjectIdentifier(settingsBoard.connection), initial: true) {
             workspace.boardChanged(to: settingsBoard.connection)
         }
-        // The first known board, and the fallback after the config board
-        // was forgotten, become the stored choice.
+        // The fallback after the config board was forgotten becomes the
+        // stored choice.
         .onChange(of: settingsBoard.boards.map(\.id), initial: true) {
+            settingsBoard.settle()
+        }
+        // The first-run default is only stored once a board is controlled,
+        // which the launch reconnect decides after this view has mounted.
+        .onChange(of: settingsBoard.controlledBoardID) {
             settingsBoard.settle()
         }
         .onChange(of: duoWorkspace || foldedDuo, initial: true) { _, isDuo in

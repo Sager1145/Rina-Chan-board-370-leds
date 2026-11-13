@@ -98,6 +98,33 @@ final class SettingsBoardStoreTests: XCTestCase {
         XCTAssertTrue(sessions.active === a.session)
     }
 
+    /// Settings never claims the app's empty first session either (owner:
+    /// Settings manages links, the Control Center decides what is
+    /// controlled), so the launch reconnect still gets its last-used board.
+    func testConnectingFromSettingsLeavesTheEmptyFirstSessionUnclaimed() async throws {
+        boards.upsert(KnownBoard(id: "a.local", name: "A", preferredTransport: "wifi", lastHost: "a.local"))
+        let saved = KnownBoard(id: "b.local", name: "B", preferredTransport: "wifi", lastHost: "b.local")
+        boards.upsert(saved)
+        let placeholder = sessions.active
+        let wire = ConfigBoardWire(host: "b.local")
+
+        await ConnectionViewModel(startBonjourBrowsing: false).connectSavedBoard(
+            saved, sessions: sessions, boardStore: boards, selects: false,
+            joinBoardHotspot: { _ in XCTFail("a Wi-Fi board joins no hotspot"); return "" },
+            connectTransport: { target, _ in await target.connection.connect(using: wire) })
+
+        let b = try XCTUnwrap(sessions.existingSession(for: "b.local"))
+        XCTAssertEqual(b.connection.connectionState, .connected)
+        XCTAssertTrue(sessions.active === placeholder)
+        XCTAssertNil(sessions.active.boardID)
+
+        let reconnect = try XCTUnwrap(sessions.sessionForAutomaticReconnect(
+            id: "a.local", name: "A", ifCurrent: placeholder, withBoardID: nil))
+        XCTAssertTrue(sessions.active === reconnect)
+        XCTAssertEqual(reconnect.boardID, "a.local")
+        XCTAssertEqual(b.connection.connectionState, .connected)
+    }
+
     // MARK: Control → Settings
 
     func testChangingTheControlledBoardLeavesTheConfigBoard() async throws {
@@ -126,6 +153,31 @@ final class SettingsBoardStoreTests: XCTestCase {
         XCTAssertEqual(defaults.string(forKey: SettingsBoardStore.defaultsKey), "b.local")
 
         sessions.select(a.session)
+        XCTAssertEqual(store.current?.id, "b.local")
+    }
+
+    /// Settings can mount before the launch reconnect claims a session.
+    func testFirstRunWaitsForTheLaunchReconnectBeforeStoringItsDefault() throws {
+        boards.upsert(KnownBoard(id: "a.local", name: "A", preferredTransport: "wifi", lastHost: "a.local"))
+        boards.upsert(KnownBoard(id: "b.local", name: "B", preferredTransport: "wifi", lastHost: "b.local"))
+        let placeholder = sessions.active
+        let store = makeStore()
+
+        store.settle()
+        XCTAssertEqual(store.current?.id, "a.local")
+        XCTAssertNil(defaults.string(forKey: SettingsBoardStore.defaultsKey))
+
+        let reconnect = try XCTUnwrap(sessions.sessionForAutomaticReconnect(
+            id: "b.local", name: "B", ifCurrent: placeholder, withBoardID: nil))
+        XCTAssertEqual(store.controlledBoardID, "b.local")
+        store.settle()
+
+        XCTAssertEqual(store.current?.id, "b.local")
+        XCTAssertEqual(defaults.string(forKey: SettingsBoardStore.defaultsKey), "b.local")
+        // Adopted once: it stops following the controlled board.
+        sessions.select(sessions.backgroundSession(for: "a.local", name: "A"))
+        XCTAssertFalse(sessions.active === reconnect)
+        store.settle()
         XCTAssertEqual(store.current?.id, "b.local")
     }
 
