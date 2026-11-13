@@ -453,6 +453,34 @@ final class PeerSettingsDispatcherTests: XCTestCase {
         XCTAssertEqual(r.settingWrites("AAAA"), ["set_brightness"], "the board is not written back")
     }
 
+    /// Row 33 with two boards: a press on B's own button changes B only. A
+    /// and B are written nothing, B keeps the board's value as its own, and
+    /// the control shows the boards now differ.
+    func testAButtonPressOnOneOfTwoBoardsChangesOnlyThatBoard() async throws {
+        let r = rig()
+        for id in ["AAAA", "BBBB"] { await r.connect(id, brightness: 30) }
+        try r.target(["AAAA", "BBBB"], mode: .mirror)
+        r.settings.set(.brightness(80))
+        await waitUntilTrue("both boards get it") { r.brightness("AAAA") == 80 && r.brightness("BBBB") == 80 }
+        try await r.report("AAAA", brightness: 80)
+        try await r.report("BBBB", brightness: 80)
+        await settle()
+        let writes = ["AAAA", "BBBB"].map(r.settingWrites)
+
+        // B4 on B.
+        try await r.report("BBBB", brightness: 55)
+        await waitUntilTrue("B's own value replaces what was asked of it") {
+            r.settings.intents["BBBB"]?.brightness == nil
+        }
+        await settle()
+
+        XCTAssertEqual(r.settings.intents["AAAA"]?.brightness, 80, "A keeps what was asked of it")
+        XCTAssertEqual(["AAAA", "BBBB"].map(r.settingWrites), writes, "nobody is written: the press is not forwarded")
+        guard case .mixed = r.settings.summary(of: .brightness) else {
+            return XCTFail("the boards differ now: \(r.settings.summary(of: .brightness))")
+        }
+    }
+
     func testValueChangedOnAStitchMemberShowsADifferenceUntilAligned() async throws {
         let r = rig()
         for id in ["AAAA", "BBBB"] { await r.connect(id, brightness: 30) }

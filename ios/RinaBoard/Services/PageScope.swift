@@ -41,6 +41,12 @@ final class PageScope {
         max(knownBoards.boards.count, sessions.sessions.count, boards.count)
     }
 
+    /// At least one board of the scope has a link: the pages' output
+    /// controls work then, not only while the board they are bound to is up.
+    var anyBoardConnected: Bool {
+        sessions.arbiter.anyConnected(around: sessions.active.connection)
+    }
+
     func relation(for page: ContentPage) -> PageRelation.Resolution {
         PageRelation.resolve(page: page, boards: boards.map { ($0.id, $0.mode) })
     }
