@@ -616,6 +616,16 @@ final class PresetLiveModel {
         return !droppedBoards.contains(connection.boardIdentity ?? connection.lastKnownBoardIdentity ?? "")
     }
 
+    /// Whether what plays is playing on the boards `connection` stands for
+    /// in the scope. A playback with no board output yet is the page's own;
+    /// one whose boards dropped belongs to those boards only.
+    func playsInScope(of connection: BoardConnection) -> Bool {
+        if let output { return output.startedInScope(of: connection) }
+        guard !droppedBoards.isEmpty else { return true }
+        let scope = Set(connection.arbiter.members(around: connection, limited: false).map(\.id))
+        return !droppedBoards.isDisjoint(with: scope)
+    }
+
     /// Starts a fresh board output on the boards in scope around
     /// `connection`.
     private func acquireOutput(connection: BoardConnection, by initiator: OutputArbitration.Initiator) {
@@ -642,6 +652,15 @@ final class PresetLiveModel {
     /// Explicitly starts a fresh board-output lease while local audio keeps
     /// running. It never treats cancellation of an old lease as permission to
     /// restore that lease.
+    #if DEBUG
+    /// Test-only: takes the boards in scope the way starting a performance
+    /// does, without audio. Compiled out of release builds.
+    func beginBoardOutputForTesting(connection: BoardConnection) {
+        lastConnection = connection
+        acquireOutput(connection: connection, by: .user)
+    }
+    #endif
+
     func resumeBoardOutput(connection: BoardConnection, by initiator: OutputArbitration.Initiator = .user) {
         guard isPlaying, connection.connectionState == .connected,
               output == nil else { return }

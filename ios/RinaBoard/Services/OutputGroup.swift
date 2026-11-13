@@ -179,6 +179,13 @@ final class OutputGroup {
     /// not: what an owner that keeps going without boards belongs to.
     var startedMemberIDs: Set<String> { Set(started.map(\.id)) }
 
+    /// The activity was started on a board that is among the boards `connection`
+    /// stands for in the scope, whether that board plays it now or not.
+    func startedInScope(of connection: BoardConnection) -> Bool {
+        let scope = Set(connection.arbiter.members(around: connection, limited: false).map(\.id))
+        return !startedMemberIDs.isDisjoint(with: scope)
+    }
+
     /// Whether `connection` is one of the boards playing the activity.
     func contains(_ connection: BoardConnection) -> Bool {
         isCurrent && channels.contains { $0.isCurrent && $0.connection === connection }

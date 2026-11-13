@@ -63,6 +63,10 @@ struct LipSyncView: View {
         }
     }
 
+    /// It runs, but on boards other than the ones this page shows: 停止同步
+    /// here would stop boards outside the scope.
+    private var playsElsewhere: Bool { model.isRunning && !model.playsInScope(of: connection) }
+
     private var canStart: Bool {
         isConnected && !model.isRunning && !model.isCalibrating && !model.isStarting && model.library != nil
             && scope?.isReading(for: .lipSync) != true
@@ -87,7 +91,11 @@ struct LipSyncView: View {
                               Double(model.volumeDb)))
                     .foregroundStyle(model.volumeDb >= model.sensitivityDb ? Color.accentColor : .secondary)
             : nil
-        if model.isRunning && isConnected {
+        if playsElsewhere {
+            BoardPreviewStatus("正在其他面板上同步", systemImage: "dot.radiowaves.left.and.right", tone: .neutral) {
+                level
+            }
+        } else if model.isRunning && isConnected {
             BoardPreviewStatus("正在输出到面板", systemImage: "dot.radiowaves.left.and.right", tone: .live) {
                 level
             }
@@ -157,7 +165,7 @@ struct LipSyncView: View {
             // owns the microphone, so greying it out while the mic is open
             // would leave the user no way to close it — the board going away
             // is a reason to stop, not a reason to be unable to.
-            .disabled(model.isRunning ? false : !canStart)
+            .disabled(model.isRunning ? playsElsewhere : !canStart)
             .pillButtonRow()
         }
 

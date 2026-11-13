@@ -30,6 +30,9 @@ struct PresetLiveView: View {
     /// stoppable, or an audio session an app dropped off Wi-Fi leaves the
     /// speaker playing with dead transport buttons.
     private var isTransportActive: Bool { model.isPlaying || model.hasPlaybackProgress }
+    /// It plays, but on boards other than the ones this page shows: its
+    /// status and transport are then not about the boards in scope.
+    private var playsElsewhere: Bool { model.isPlaying && !model.playsInScope(of: connection) }
     private var isConnected: Bool { connection.connectionState == .connected }
 
     var body: some View {
@@ -67,7 +70,11 @@ struct PresetLiveView: View {
 
     @ViewBuilder
     private var previewStatus: some View {
-        if model.isPlaying && isConnected && !model.needsBoardResume {
+        if playsElsewhere {
+            BoardPreviewStatus("正在其他面板上播放", systemImage: "dot.radiowaves.left.and.right", tone: .neutral) {
+                PresetLiveKeyframeCounterView()
+            }
+        } else if model.isPlaying && isConnected && !model.needsBoardResume {
             BoardPreviewStatus("正在输出到面板", systemImage: "dot.radiowaves.left.and.right", tone: .live) {
                 PresetLiveKeyframeCounterView()
             }
@@ -130,7 +137,8 @@ struct PresetLiveView: View {
                 // Starting needs a script and audio; connectivity never
                 // gates this. Pausing an already-running performance must
                 // always be reachable, connected or not.
-                .disabled(!model.isPlaying && (!model.canPlay || scope?.isReading(for: .performance) == true))
+                .disabled(playsElsewhere
+                          || (!model.isPlaying && (!model.canPlay || scope?.isReading(for: .performance) == true)))
 
                 Button {
                     model.stop()
@@ -143,7 +151,7 @@ struct PresetLiveView: View {
                 // that deactivates the audio session, and a dropped board
                 // connection is not a reason to strand a playing/paused
                 // performance with no way to silence it.
-                .disabled(!isTransportActive)
+                .disabled(!isTransportActive || playsElsewhere)
 
                 Toggle(isOn: Binding(
                     get: { model.loops },

@@ -316,6 +316,11 @@ final class LipSyncModel {
         }
     }
 
+    /// Lip sync is running on the boards `connection` stands for in the scope.
+    func playsInScope(of connection: BoardConnection) -> Bool {
+        isRunning && output?.startedInScope(of: connection) == true
+    }
+
     func start(connection: BoardConnection, resumingStreamID: String? = nil,
                shouldStart: @MainActor () async -> Bool = { true }) async {
         guard !isRunning, !isCalibrating, !isStarting else { return }

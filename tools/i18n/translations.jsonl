@@ -1405,3 +1405,5 @@
 {"k": "它正在滚动另一台设备发来的文字。接管后，这里的暂停、步进和速度会作用于它。", "en": "It is scrolling text sent from another device. After you take over, pause, step and speed here act on it.", "hant": "它正在捲動另一台裝置傳來的文字。接管後，這裡的暫停、步進與速度會作用於它。", "ja": "他のデバイスから送られた文字をスクロール中です。引き継ぐと、ここでの一時停止・コマ送り・速度が反映されます。"}
 {"k": "每块面板的亮度", "en": "Brightness per board", "hant": "每塊面板的亮度", "ja": "ボードごとの明るさ"}
 {"k": "全部同步", "en": "Match All", "hant": "全部同步", "ja": "すべて揃える"}
+{"k": "正在其他面板上播放", "en": "Playing on other boards", "hant": "正在其他面板上播放", "ja": "他のボードで再生中"}
+{"k": "正在其他面板上同步", "en": "Syncing on other boards", "hant": "正在其他面板上同步", "ja": "他のボードで同期中"}

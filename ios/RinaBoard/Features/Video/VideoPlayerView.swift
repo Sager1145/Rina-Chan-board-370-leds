@@ -28,6 +28,9 @@ struct VideoPlayerView: View {
     /// Stop stays reachable whenever something is playing or parked mid-way,
     /// connected or not — it is what silences the audio.
     private var isTransportActive: Bool { model.isPlaying || model.hasPlaybackProgress }
+    /// It plays, but on boards other than the ones this page shows: its
+    /// status and transport are then not about the boards in scope.
+    private var playsElsewhere: Bool { model.isPlaying && !model.playsInScope(of: connection) }
     private var isConnected: Bool { connection.connectionState == .connected }
 
     var body: some View {
@@ -116,7 +119,11 @@ struct VideoPlayerView: View {
 
     @ViewBuilder
     private var previewStatus: some View {
-        if model.isPlaying && isConnected && !model.needsBoardResume {
+        if playsElsewhere {
+            BoardPreviewStatus("正在其他面板上播放", systemImage: "dot.radiowaves.left.and.right", tone: .neutral) {
+                VideoPositionCounterView()
+            }
+        } else if model.isPlaying && isConnected && !model.needsBoardResume {
             BoardPreviewStatus("正在输出到面板", systemImage: "dot.radiowaves.left.and.right", tone: .live) {
                 VideoPositionCounterView()
             }
@@ -173,8 +180,9 @@ struct VideoPlayerView: View {
                 .accessibilityLabel(model.isPlaying
                                     ? Text("暂停")
                                     : scope?.switchTitle(for: .video).map { Text(verbatim: $0) } ?? Text("开始播放"))
-                .disabled(!model.isPlaying
-                          && (!model.hasVideo || model.isLoading || scope?.isReading(for: .video) == true))
+                .disabled(playsElsewhere
+                          || (!model.isPlaying
+                              && (!model.hasVideo || model.isLoading || scope?.isReading(for: .video) == true)))
 
                 Button {
                     model.stop()
@@ -183,7 +191,7 @@ struct VideoPlayerView: View {
                         .frame(maxWidth: .infinity)
                 }
                 .accessibilityLabel(LocalizedStringKey("停止"))
-                .disabled(!isTransportActive)
+                .disabled(!isTransportActive || playsElsewhere)
 
                 Toggle(isOn: Binding(
                     get: { model.loops },

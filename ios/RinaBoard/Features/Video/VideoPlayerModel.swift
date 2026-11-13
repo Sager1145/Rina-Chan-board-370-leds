@@ -705,6 +705,16 @@ final class VideoPlayerModel {
         return !droppedBoards.contains(connection.boardIdentity ?? connection.lastKnownBoardIdentity ?? "")
     }
 
+    /// Whether what plays is playing on the boards `connection` stands for
+    /// in the scope. A playback with no board output yet is the page's own;
+    /// one whose boards dropped belongs to those boards only.
+    func playsInScope(of connection: BoardConnection) -> Bool {
+        if let output { return output.startedInScope(of: connection) }
+        guard !droppedBoards.isEmpty else { return true }
+        let scope = Set(connection.arbiter.members(around: connection, limited: false).map(\.id))
+        return !droppedBoards.isDisjoint(with: scope)
+    }
+
     /// No board is playing the video any more. Other output took them:
     /// stop playing, like 演出 does. Their links dropped: only the board
     /// output ends, and the video goes on playing on the phone.
