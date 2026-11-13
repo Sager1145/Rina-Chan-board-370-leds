@@ -206,14 +206,21 @@ final class SettingsConnectionRowTests: XCTestCase {
         let workspace = SettingsWorkspace(initialSelection: .connection)
         let groups = BoardGroupStore(defaults: defaults)
         let width = SettingsHostWidth(SettingsLayoutPolicy.leaveSplitWidth - 300)
+        let coordinator = BoardGroupCoordinator(store: groups, sessions: sessions)
+        let selection = BoardSelectionStore(groups: groups, sessions: sessions, boards: boards,
+                                            defaults: defaults, lastBoardID: nil)
+        let runtimes = BoardRuntimeStore(sessions: sessions, groups: groups, coordinator: coordinator,
+                                         isSyncedAutoRunning: { false })
         let host = UIHostingController(rootView: SettingsLayoutHost(width: width)
+            .environment(selection)
+            .environment(runtimes)
             .environment(workspace)
             .environment(makeStore())
             .environment(sessions)
             .environment(sessions.active.connection)
             .environment(boards)
             .environment(groups)
-            .environment(BoardGroupCoordinator(store: groups, sessions: sessions)))
+            .environment(coordinator))
         let window = UIWindow(windowScene: scene)
         window.rootViewController = host
         window.isHidden = false
