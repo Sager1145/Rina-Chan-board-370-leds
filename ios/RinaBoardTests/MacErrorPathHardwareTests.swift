@@ -201,9 +201,9 @@ final class MacErrorPathHardwareTests: XCTestCase {
                                   payload: self.json(["cmd": "terminate_other_activities", "targetMode": "bogus"]),
                                   code: 400, text: "invalid targetMode")
             // setMode() returns false before any change and handleCmd sends
-            // the empty `err` string: the board gives a code and no text.
+            // err = "invalid mode" (protocol.cpp, set_mode).
             try await self.reject(rig, "set_mode invalid mode", payload: self.json(["cmd": "set_mode", "mode": "bogus"]),
-                                  code: 400, text: "")
+                                  code: 400, text: "invalid mode")
             try await self.reject(rig, "set_color invalid hex", payload: self.json(["cmd": "set_color", "hex": "not-a-colour"]),
                                   code: 400, text: "color must be #RRGGBB", prefix: true)
             try await self.reject(rig, "set_hint_led led 370", payload: self.json(["cmd": "set_hint_led", "led": 370]),

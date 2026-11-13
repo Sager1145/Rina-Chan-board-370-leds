@@ -285,11 +285,11 @@ struct DebugView: View {
         }
     }
 
+    /// The battery screen is a setting (R5): sent as a plain command, it
+    /// takes no lease and ends nothing, so it needs no confirmation.
     private func simButton(_ title: LocalizedStringKey, _ command: RinaCommand) -> some View {
         Button(title) {
-            settings.takeOutput(of: settingsBoard, runtimes: runtimes) { connection in
-                Task { await vm.runCommand(command, connection: connection) }
-            }
+            Task { await vm.runCommand(command, connection: connection) }
         }
             .buttonStyle(.pill)
             .disabled(!isConnected)

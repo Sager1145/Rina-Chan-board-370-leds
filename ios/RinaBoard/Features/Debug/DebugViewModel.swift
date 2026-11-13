@@ -458,13 +458,26 @@ final class DebugViewModel {
 
     // MARK: Command/frame wrappers (also drive the client-side counters)
 
+    private static func isSettingCommand(_ cmd: RinaCommand) -> Bool {
+        switch cmd {
+        case .batteryOverlay: return true
+        case .button(let code): return DebugCommandCatalog.settingButtons.contains(code.uppercased())
+        default: return false
+        }
+    }
+
     @discardableResult
     func runCommand(_ cmd: RinaCommand, connection: BoardConnection, note: String? = nil) async -> Bool {
         commandAttempts += 1
-        let outputSession = connection.arbiter.request(.debug, on: connection, by: .user).token
+        // The settings buttons are plain commands: no lease, nothing ended.
+        let outputSession = Self.isSettingCommand(cmd) ? nil
+            : connection.arbiter.request(.debug, on: connection, by: .user).token
         do {
-            let reply = try await connection.withOutput(outputSession) {
-                try await connection.command(cmd)
+            let reply: CommandReply
+            if let outputSession {
+                reply = try await connection.withOutput(outputSession) { try await connection.command(cmd) }
+            } else {
+                reply = try await BoardOutputContext.$session.withValue(nil) { try await connection.command(cmd) }
             }
             guard reply.ok else {
                 commandRejected += 1
@@ -628,7 +641,7 @@ final class DebugViewModel {
         do {
             let reply: RinaLinkFrame
             if request.type == .cmd,
-               request.commandName.map(DebugCommandCatalog.takesOutputOwnership(commandName:)) == true {
+               request.commandName.map({ DebugCommandCatalog.takesOutputOwnership(commandName: $0, payload: request.payload) }) == true {
                 let session = connection.arbiter.request(.debug, on: connection, by: .user).token
                 reply = try await connection.withOutput(session) {
                     try await connection.send(type: request.type, payload: request.payload)

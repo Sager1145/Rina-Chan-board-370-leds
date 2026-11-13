@@ -59,6 +59,20 @@ enum DebugCommandCatalog {
         outputNames.contains(commandName)
     }
 
+    /// The board buttons that only change a setting: brightness, auto
+    /// interval and the battery screen. They are plain commands (R5).
+    static let settingButtons: Set<String> = ["B4", "B5", "B3B1", "B3B2", "B6"]
+
+    /// `takesOutputOwnership(commandName:)` for a command as it is sent: a
+    /// `button` for one of the settings buttons holds no lease.
+    static func takesOutputOwnership(commandName: String, payload: Data) -> Bool {
+        guard takesOutputOwnership(commandName: commandName) else { return false }
+        guard commandName == "button",
+              let object = (try? JSONSerialization.jsonObject(with: payload)) as? [String: Any],
+              let code = object["button"] as? String else { return true }
+        return !settingButtons.contains(code.uppercased())
+    }
+
     static let commands: [DebugCommandTemplate] = [
         // MARK: query
         .init(name: "PING", example: "PING", group: .query, isDestructive: false),

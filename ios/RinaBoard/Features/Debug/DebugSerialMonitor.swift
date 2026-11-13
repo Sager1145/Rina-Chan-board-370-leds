@@ -67,7 +67,7 @@ struct DebugSerialMonitor: View {
     /// A command that takes the board's output, as `sendMonitorCommand` does.
     private var inputTakesOutput: Bool {
         guard let request = try? DebugMonitorRequest.parse(vm.monitorInput), request.type == .cmd else { return false }
-        return request.commandName.map(DebugCommandCatalog.takesOutputOwnership(commandName:)) == true
+        return request.commandName.map { DebugCommandCatalog.takesOutputOwnership(commandName: $0, payload: request.payload) } == true
     }
 
     var body: some View {
