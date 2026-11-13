@@ -85,30 +85,35 @@ final class WatchLinkTests: XCTestCase {
         XCTAssertEqual(h.transports["A"]!.lastCmdField("set_brightness", "raw") as? Int, 60)
     }
 
-    func testSettingsGoToTheBoardTheWatchShowsNotThePhonesSelectedGroup() async throws {
-        // The phone has a group selected, but the board on its screen (and
-        // on the watch) is not one of its members.
+    /// The phone has a group selected and its current board is not one of
+    /// its members. The group is the phone's scope, so the watch following
+    /// the phone shows it and settings go to the group's boards. A board the
+    /// watch names itself gets its own settings alone.
+    func testTheWatchFollowingThePhoneShowsItsScopeAndANamedBoardGetsItsOwnSettings() async throws {
         let h = await harness(["A", "B"], activeOutsideGroup: "X")
-        XCTAssertEqual(h.service.snapshot().targets[0].name, "X")
+        XCTAssertEqual(h.service.snapshot().targets[0].name, "测试组")
 
         await h.service.handle(.setBrightness(raw: 77))
         await h.service.handle(.setColor(hex: "#abcdef"))
         await h.service.handle(.setAutoInterval(seconds: 1.5))
-        XCTAssertEqual(h.transports["X"]!.lastCmdField("set_brightness", "raw") as? Int, 77)
-        XCTAssertEqual(h.transports["X"]!.lastCmdField("set_color", "hex") as? String, "#abcdef")
-        XCTAssertEqual(h.transports["X"]!.lastCmdField("set_auto_interval", "ms") as? Int, 1500)
+        await waitUntil {
+            ["A", "B"].allSatisfy { h.transports[$0]!.lastCmdField("set_auto_interval", "ms") as? Int == 1500 }
+        }
+        for id in ["A", "B"] {
+            XCTAssertEqual(h.transports[id]!.lastCmdField("set_brightness", "raw") as? Int, 77, id)
+            XCTAssertEqual(h.transports[id]!.lastCmdField("set_color", "hex") as? String, "#abcdef", id)
+        }
+        XCTAssertFalse(h.transports["X"]!.receivedCmdNames.contains("set_brightness"),
+                       "X is not in the phone's scope")
 
-        // The same when the watch names that board itself.
+        // The watch names that board itself: it alone is written.
         await h.service.handle(.selectTarget(id: "board:\(h.session("X").id.uuidString)"))
         await h.service.handle(.setBrightness(raw: 55))
         XCTAssertEqual(h.transports["X"]!.lastCmdField("set_brightness", "raw") as? Int, 55)
-
-        // Long enough for a write to the group to have gone out.
         try await Task.sleep(for: .milliseconds(400))
         for id in ["A", "B"] {
-            XCTAssertTrue(
-                Set(h.transports[id]!.receivedCmdNames).isDisjoint(with: ["set_brightness", "set_color", "set_auto_interval"]),
-                "\(id) is in the phone's group, which the watch is not showing")
+            XCTAssertEqual(h.transports[id]!.lastCmdField("set_brightness", "raw") as? Int, 77,
+                           "\(id) is in the phone's group, which the watch is not showing now")
         }
     }
 

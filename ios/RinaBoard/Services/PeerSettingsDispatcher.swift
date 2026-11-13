@@ -12,6 +12,14 @@ import RinaCore
 @MainActor
 final class PeerSettingsDispatcher {
     static let intentKey = "sync.intent.v1"
+    /// What was changed while a board was away and is still to be written,
+    /// per board, so a relaunch does not forget it.
+    static let pendingKey = "sync.pending.v1"
+
+    private struct StoredPending: Codable, Equatable {
+        let unitKey: String
+        let fields: [PeerSettings.Field]
+    }
 
     /// One selected board.
     struct Member: Equatable, Sendable {
@@ -62,6 +70,8 @@ final class PeerSettingsDispatcher {
     }
 
     @ObservationIgnored private var links: [String: Link] = [:]
+    /// The pending settings as the last launch left them, by `physicalBoardID`.
+    @ObservationIgnored private var storedPending: [String: StoredPending]
     /// Stands in for `links`, which views cannot observe.
     private var linkRevision = 0
 
@@ -76,6 +86,8 @@ final class PeerSettingsDispatcher {
         self.defaults = defaults
         intents = defaults.data(forKey: Self.intentKey)
             .flatMap { try? JSONDecoder().decode([String: PeerSettings.Values].self, from: $0) } ?? [:]
+        storedPending = defaults.data(forKey: Self.pendingKey)
+            .flatMap { try? JSONDecoder().decode([String: StoredPending].self, from: $0) } ?? [:]
         track()
     }
 
@@ -181,6 +193,7 @@ final class PeerSettingsDispatcher {
         }
         linkRevision += 1
         persist()
+        persistPending()
     }
 
     /// Writes again what `boardID` differs on.
@@ -199,6 +212,11 @@ final class PeerSettingsDispatcher {
     private func link(for member: Member) -> Link {
         if let link = links[member.boardID] { return link }
         let link = Link(unitKey: member.unitKey)
+        // What was left to write before the app was closed, if it was asked
+        // of the unit the board belongs to now.
+        if let stored = storedPending[member.boardID], stored.unitKey == member.unitKey {
+            link.pending = Set(stored.fields)
+        }
         links[member.boardID] = link
         return link
     }
@@ -237,6 +255,7 @@ final class PeerSettingsDispatcher {
                     link.pending.insert(field)
                     park(link)
                     linkRevision += 1
+                    persistPending()
                     return
                 }
                 if link.wanted[field] == nil {
@@ -284,6 +303,7 @@ final class PeerSettingsDispatcher {
     private func park(_ link: Link) {
         link.pending.formUnion(link.wanted.keys)
         link.wanted = [:]
+        persistPending()
     }
 
     // MARK: Following the boards
@@ -305,6 +325,7 @@ final class PeerSettingsDispatcher {
         for (boardID, link) in links where !inScope.contains(boardID) {
             link.worker?.cancel()
             links[boardID] = nil
+            storedPending[boardID] = nil
         }
         var intentsChanged = false
         var linksChanged = false
@@ -352,6 +373,24 @@ final class PeerSettingsDispatcher {
         }
         if linksChanged { linkRevision += 1 }
         if intentsChanged { persist() }
+        persistPending()
+    }
+
+    /// Keeps what each live link still has to write. A board without a link
+    /// yet keeps the record of the last launch until its link is made.
+    private func persistPending() {
+        for (boardID, link) in links {
+            storedPending[boardID] = link.pending.isEmpty ? nil
+                : StoredPending(unitKey: link.unitKey, fields: link.pending.sorted { $0.rawValue < $1.rawValue })
+        }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        let stored = storedPending.filter { $0.key != Self.unidentifiedBoardID }
+        if stored.isEmpty {
+            if defaults.data(forKey: Self.pendingKey) != nil { defaults.removeObject(forKey: Self.pendingKey) }
+        } else if let data = try? encoder.encode(stored), defaults.data(forKey: Self.pendingKey) != data {
+            defaults.set(data, forKey: Self.pendingKey)
+        }
     }
 
     private func persist() {

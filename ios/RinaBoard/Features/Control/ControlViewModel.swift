@@ -335,7 +335,7 @@ final class ControlViewModel {
     /// would start it. Over an auto cycle or any other mode it shows off,
     /// and only turning it on by hand takes the boards.
     func isLivePreviewOn(connection: BoardConnection) -> Bool {
-        guard livePreview, connection.connectionState == .connected else { return false }
+        guard livePreview, connection.arbiter.anyConnected(around: connection) else { return false }
         return liveOutput?.isCurrent == true || BoardRuntimeStore.showsPlainFaces(around: connection)
     }
 
@@ -756,11 +756,15 @@ final class ControlViewModel {
     /// the person asking for them; over anything else the frame is dropped
     /// and only the draft changes.
     private func pushLiveIfNeeded(connection: BoardConnection) {
-        guard livePreview, connection.connectionState == .connected,
+        guard livePreview, connection.arbiter.anyConnected(around: connection),
               draftBelongs(to: connection) else { return }
-        if liveOutput?.isCurrent != true {
-            guard BoardRuntimeStore.showsPlainFaces(around: connection) else { return }
+        // A member that dropped and came back is not in the stream again by
+        // itself: while some board of the scope is outside it and every
+        // connected board shows a plain face, the stream is rebuilt over them.
+        if liveOutput?.isWhole != true, BoardRuntimeStore.showsPlainFaces(around: connection) {
             beginLiveOutput(connection: connection)
+        } else if liveOutput?.isCurrent != true {
+            return
         }
         submitLive(connection: connection)
     }

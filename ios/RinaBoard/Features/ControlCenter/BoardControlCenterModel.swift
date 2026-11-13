@@ -280,6 +280,18 @@ final class BoardControlCenterModel {
         }
     }
 
+    /// The mode toggle of the pages. Turning auto off never asks: it only
+    /// ends the cycle and touches no other board (table 3.4 row 30). Turning
+    /// it on is an output action and asks about boards in another mode.
+    func requestAutoToggle(isOn: Bool, connection: BoardConnection, groupSynced: Bool, cycler: SyncedAutoCycle,
+                           confirmations: ConfirmationPresenter?) {
+        let toggle = { [self] in
+            Task { await toggleAutoMode(connection: connection, groupSynced: groupSynced, cycler: cycler) }
+            return ()
+        }
+        if isOn { toggle() } else { confirmations.perform(.auto, on: .control) { toggle() } }
+    }
+
     /// With several boards in scope the controls go through `cycler`, which
     /// shows them all the same face; one board uses its own firmware.
     /// Callers that toggle re-read the live mode here rather than passing a

@@ -440,6 +440,54 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         XCTAssertTrue(transportB.sentGroupStartAtUs.isEmpty, "no group_start reached the aborted board")
     }
 
+    /// M15: B's link dropped (it still holds its half and rejoins), then
+    /// A is taken by a face. The scroll is not over: B is not taken, so it
+    /// is not "every board taken".
+    func testTakingTheLastConnectedMemberDoesNotEndTheScrollWhileAnotherOnlyDropped() async throws {
+        let sessions = BoardSessionStore()
+        let store = BoardGroupStore(defaults: makeIsolatedDefaults())
+        let coordinator = BoardGroupCoordinator(store: store, sessions: sessions)
+        let transportA = GroupFakeTransport()
+        let transportB = GroupFakeTransport()
+        let sessionA = await connectedSession(sessions: sessions, identity: "A", transport: transportA)
+        let sessionB = await connectedSession(sessions: sessions, identity: "B", transport: transportB)
+        let group = store.create(name: "掉线后被占用")
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "A", displayName: "A"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "B", displayName: "B"))
+        try await coordinator.play(group: store.groups[0], text: "测试", fps: 10, loop: true)
+        XCTAssertTrue(coordinator.isPlaying)
+
+        sessionB.connection.disconnect()
+        await waitUntil { sessionB.connection.connectionState != .connected }
+        XCTAssertTrue(coordinator.isPlaying, "a member dropping leaves the rest playing")
+
+        // A face is sent to A, which takes A's lease.
+        sessionA.connection.arbiter.request(.manual, on: sessionA.connection, by: .user)
+        await waitUntil { sessionA.connection.output.source == .manual }
+
+        XCTAssertTrue(coordinator.isPlaying, "B only dropped: it was not taken, so the stitch is not over")
+        await coordinator.stop(group: store.groups[0])
+    }
+
+    /// With every member taken the scroll is over, as before.
+    func testTakingEveryConnectedMemberEndsTheScroll() async throws {
+        let sessions = BoardSessionStore()
+        let store = BoardGroupStore(defaults: makeIsolatedDefaults())
+        let coordinator = BoardGroupCoordinator(store: store, sessions: sessions)
+        let sessionA = await connectedSession(sessions: sessions, identity: "A", transport: GroupFakeTransport())
+        let sessionB = await connectedSession(sessions: sessions, identity: "B", transport: GroupFakeTransport())
+        let group = store.create(name: "全部被占用")
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "A", displayName: "A"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "B", displayName: "B"))
+        try await coordinator.play(group: store.groups[0], text: "测试", fps: 10, loop: true)
+
+        sessionA.connection.arbiter.request(.manual, on: sessionA.connection, by: .user)
+        sessionB.connection.arbiter.request(.manual, on: sessionB.connection, by: .user)
+        await waitUntil { !coordinator.isPlaying }
+
+        XCTAssertFalse(coordinator.isPlaying)
+    }
+
     func testStopDuringPlaySendsNoFurtherGroupStart() async throws {
         let sessions = BoardSessionStore()
         let store = BoardGroupStore(defaults: makeIsolatedDefaults())

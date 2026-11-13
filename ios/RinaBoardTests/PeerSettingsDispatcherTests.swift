@@ -229,6 +229,43 @@ final class PeerSettingsDispatcherTests: XCTestCase {
         XCTAssertEqual(r.settingWrites("AAAA").count, 2, "nothing is sent again to the board that stayed")
     }
 
+    /// M16: a setting changed while a board was away is still written to it
+    /// after the app was closed and opened again, and a returning board
+    /// whose report differs does not make the app forget it.
+    func testASettingChangedWhileABoardWasAwayIsWrittenAfterARelaunch() async throws {
+        let r = rig()
+        for id in ["AAAA", "BBBB"] { await r.connect(id, brightness: 30) }
+        try r.target(["AAAA", "BBBB"], mode: .mirror)
+        r.connection("BBBB").disconnect()
+        await waitUntilTrue("the board is away") { r.connection("BBBB").connectionState != .connected }
+        r.settings.set(.brightness(90))
+        await waitUntilTrue("the connected board gets it") { r.brightness("AAAA") == 90 }
+        XCTAssertTrue(r.settingWrites("BBBB").isEmpty)
+
+        // The app is closed and opened again; B comes back reporting 30.
+        r.relaunchSettings()
+        let replacement = await r.reconnect("BBBB")
+        await waitUntilTrue("the returning board gets what changed while it was away, after the relaunch") {
+            replacement.lastCmdField("set_brightness", "raw") as? Int == 90
+        }
+        XCTAssertEqual(r.settings.intents["BBBB"]?.brightness, 90,
+                       "the intent was not replaced by the board's old report")
+    }
+
+    func testASettingThatWasWrittenBeforeARelaunchIsNotWrittenAgain() async throws {
+        let r = rig()
+        for id in ["AAAA", "BBBB"] { await r.connect(id, brightness: 30) }
+        try r.target(["AAAA", "BBBB"], mode: .mirror)
+        r.settings.set(.brightness(90))
+        await waitUntilTrue("both get it") { ["AAAA", "BBBB"].allSatisfy { r.brightness($0) == 90 } }
+        XCTAssertNil(r.defaults.data(forKey: PeerSettingsDispatcher.pendingKey), "nothing is waiting")
+
+        r.relaunchSettings()
+        _ = await r.reconnect("BBBB")
+        await settle()
+        XCTAssertTrue(r.settingWrites("BBBB").isEmpty, "the returning board is not written again")
+    }
+
     func testWriteCutOffByADropIsSentAgainWhenTheBoardComesBack() async throws {
         let r = rig()
         for id in ["AAAA", "BBBB"] { await r.connect(id, brightness: 30) }

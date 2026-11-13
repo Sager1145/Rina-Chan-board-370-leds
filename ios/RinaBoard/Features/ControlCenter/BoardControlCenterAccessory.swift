@@ -46,7 +46,9 @@ struct BoardControlCenterAccessory: View {
     /// The accessory's own height, i.e. twice the capsule's corner radius.
     @State private var barHeight: CGFloat = 0
 
-    private var isConnected: Bool { connection.connectionState == .connected }
+    /// The mode row and prev/next go to the whole scope, so they work while
+    /// any one of its boards is connected.
+    private var isConnected: Bool { connection.arbiter.anyConnected(around: connection) }
     private var settingsAvailable: Bool { peerSettings.isAvailable }
     /// A board the synced cycle runs on reads `SyncedAutoCycle.isCycling`
     /// instead of its own firmware `renderer.mode`, which never leaves
@@ -473,9 +475,8 @@ struct BoardControlCenterAccessory: View {
     /// The mode control is an explicit output action on every page: over
     /// boards that are not showing faces it asks before switching them.
     private func toggleAutoMode() async {
-        confirmations.perform(.auto, on: .control) {
-            Task { await model.toggleAutoMode(connection: connection, groupSynced: groupControlSynced, cycler: groupAutoCycler) }
-        }
+        model.requestAutoToggle(isOn: isAuto, connection: connection, groupSynced: groupControlSynced,
+                                cycler: groupAutoCycler, confirmations: confirmations)
     }
 
     /// Routes prev/next to the group cycler's own index while a group is

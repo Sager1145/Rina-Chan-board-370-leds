@@ -269,4 +269,45 @@ final class ModeSwitchConfirmationTests: XCTestCase {
         XCTAssertNil(rig.boards.connection("BBBB").output.source.flatMap { $0 == .lipSync ? $0 : nil },
                      "the board out of scope is not touched")
     }
+
+    // MARK: Row 30: stopping never asks (M22)
+
+    /// A and B cycle together; C, in the same group, scrolls text. Stopping
+    /// the cycle touches only A and B, so it asks nothing about C. Starting
+    /// it over a board in another mode does ask.
+    func testStoppingTheSyncedAutoNeverAsksAboutABoardItDoesNotTouch() async throws {
+        let rig = try await makeRig(["AAAA", "BBBB", "CCCC"])
+        try rig.boards.target(["AAAA", "BBBB", "CCCC"], mode: .mirror)
+        func bytes(_ led: Int) -> [Int] { ledFrame(led).bytes.map(Int.init) }
+        rig.faceLibrary.faceDocument = FaceDocument(faces: [
+            SavedFace(id: "a", name: "A", type: .default, frameBytes: bytes(0), order: 1),
+            SavedFace(id: "b", name: "B", type: .custom, frameBytes: bytes(1), order: 2),
+        ])
+        rig.text.text = "Rina"
+        try await rig.scrollText(on: "CCCC")
+        rig.scope.refresh()
+        let a = rig.boards.connection("AAAA"), c = rig.boards.connection("CCCC")
+
+        // Starting asks, because C is in another mode.
+        rig.controlCenter.requestAutoToggle(isOn: false, connection: a, groupSynced: true, cycler: rig.cycle,
+                                            confirmations: rig.confirmations)
+        XCTAssertNotNil(rig.confirmations.pending, "starting over a scrolling board asks")
+        rig.confirmations.cancel()
+
+        // The person chose the boards already in face mode.
+        BoardOutputContext.$memberLimit.withValue(["AAAA", "BBBB"]) {
+            XCTAssertTrue(rig.cycle.start(by: .user, around: a))
+        }
+        XCTAssertTrue(rig.cycle.isCycling(a))
+        let scroll = c.output.session
+
+        rig.controlCenter.requestAutoToggle(isOn: true, connection: a, groupSynced: true, cycler: rig.cycle,
+                                            confirmations: rig.confirmations)
+        await rig.settle()
+
+        XCTAssertNil(rig.confirmations.pending, "stopping asks nothing")
+        XCTAssertFalse(rig.cycle.isCycling(a))
+        XCTAssertEqual(c.output.session, scroll, "C was not touched")
+        XCTAssertEqual(c.output.source, .text)
+    }
 }

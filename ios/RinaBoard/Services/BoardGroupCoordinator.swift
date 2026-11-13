@@ -1102,7 +1102,13 @@ public final class BoardGroupCoordinator {
         // nothing may re-anchor it or report it as playing.
         let boards = claimedBoardIDs.union(participants.keys)
         guard let id = connection.boardIdentity, boards.contains(id) else { return }
-        let stillHeld = boards.contains { sessions.session(matchingGroupMember: $0)?.connection.output.source == .group }
+        // A member whose link merely dropped still holds its half: it was
+        // not taken, it rejoins when it returns (R9).
+        let stillHeld = boards.contains { id in
+            let member = sessions.session(matchingGroupMember: id)?.connection
+            if member?.output.source == .group { return true }
+            return member?.connectionState != .connected && !evictedByOwnership.contains(id)
+        }
         if !stillHeld { markSupersededByControl() }
     }
 

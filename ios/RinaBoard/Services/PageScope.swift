@@ -20,9 +20,6 @@ final class PageScope {
 
     /// The boards an output started from a page goes to.
     private(set) var boards: [Board] = []
-    /// The targeted group's boards, which is where the text page plays even
-    /// when the current board is not one of them. Nil with a single board.
-    private(set) var groupBoards: [Board]?
 
     @ObservationIgnored private let selection: BoardSelectionStore
     @ObservationIgnored private let sessions: BoardSessionStore
@@ -41,15 +38,11 @@ final class PageScope {
     /// With one known board a mode switch can surprise nobody, so its
     /// labelled button is the confirmation.
     var knownBoardCount: Int {
-        max(knownBoards.boards.count, sessions.sessions.count, boards.count, groupBoards?.count ?? 0)
-    }
-
-    func boards(for page: ContentPage) -> [Board] {
-        page == .text ? groupBoards ?? boards : boards
+        max(knownBoards.boards.count, sessions.sessions.count, boards.count)
     }
 
     func relation(for page: ContentPage) -> PageRelation.Resolution {
-        PageRelation.resolve(page: page, boards: boards(for: page).map { ($0.id, $0.mode) })
+        PageRelation.resolve(page: page, boards: boards.map { ($0.id, $0.mode) })
     }
 
     /// The link board `id` of the scope is reached by now.
@@ -69,13 +62,7 @@ final class PageScope {
             let name = group?.members.first { $0.physicalBoardID == member.id }?.displayName
             return board(id: member.id, name: connection?.deviceName ?? name ?? active.name, connection: connection)
         }
-        let targeted = group?.members.map { member in
-            let connection = sessions.session(matchingGroupMember: member.physicalBoardID)?.connection
-            return board(id: member.physicalBoardID, name: connection?.deviceName ?? member.displayName,
-                         connection: connection)
-        }
         if current != boards { boards = current }
-        if targeted != groupBoards { groupBoards = targeted }
     }
 
     private static let currentBoardID = "current"

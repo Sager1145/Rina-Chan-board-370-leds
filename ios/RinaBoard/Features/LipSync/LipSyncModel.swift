@@ -328,7 +328,7 @@ final class LipSyncModel {
         // `!isRunning` guard too and install a second loop over the first —
         // two analysis loops at twice the configured rate, the first one
         // leaked because only the newest `loopTask` is ever cancelled.
-        guard connection.connectionState == .connected else { errorMessage = String(localized: "请先连接璃奈板"); return }
+        guard connection.arbiter.anyConnected(around: connection) else { errorMessage = String(localized: "请先连接璃奈板"); return }
         let attempt = UUID()
         startGeneration = attempt
         isStarting = true
@@ -336,9 +336,9 @@ final class LipSyncModel {
 
         await requestPermission()
         guard case .granted = permission, startGeneration == attempt, !Task.isCancelled,
-              connection.connectionState == .connected else { return }
+              connection.arbiter.anyConnected(around: connection) else { return }
         guard await shouldStart(), startGeneration == attempt, !Task.isCancelled,
-              connection.connectionState == .connected else { return }
+              connection.arbiter.anyConnected(around: connection) else { return }
         if resumingStreamID == nil { streamID = UUID().uuidString }
         defaults.set(streamID, forKey: Key.streamID)
         isAcquiringOutput = true

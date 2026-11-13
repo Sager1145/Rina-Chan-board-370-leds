@@ -195,6 +195,7 @@ public final class BoardSessionStore {
         self.makeConnection = makeConn
         self.scanner = scanner ?? BLETransport()
         self.active = BoardSession(makeBLETransport: make, makeConnection: makeConn)
+        arbiter.pageConnection = { [weak self] in self?.active.connection }
     }
 
     /// Finds a session by its persisted or currently connected identity, or

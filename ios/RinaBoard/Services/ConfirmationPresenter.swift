@@ -75,7 +75,7 @@ final class ConfirmationPresenter {
         }
         guard option == .onlyOtherBoards else { return asked.action() }
         // Boards that had not reported were never part of the question.
-        let unread = scope.boards(for: asked.page).filter { $0.mode == .unknown }.map(\.id)
+        let unread = scope.boards.filter { $0.mode == .unknown }.map(\.id)
         BoardOutputContext.$memberLimit.withValue(Set(plan.boards + unread)) { asked.action() }
     }
 
@@ -88,14 +88,14 @@ final class ConfirmationPresenter {
     /// The boards whose mode is known. One that has not reported yet is
     /// not asked about; it gets the output with the rest.
     private func request(_ content: OutputArbitration.Content, on page: ContentPage) -> OutputArbitration.Request {
-        .content(content, boards: scope.boards(for: page).filter { $0.mode != .unknown }.map(\.id))
+        .content(content, boards: scope.boards.filter { $0.mode != .unknown }.map(\.id))
     }
 
     /// Until stitch protection lands, a scrolling stitch is an ordinary
     /// board in the text mode: the mode switch is the one thing asked.
     private func context(for page: ContentPage) -> OutputArbitration.Context {
         var modes: [String: OutputArbitration.BoardMode] = [:]
-        for board in scope.boards(for: page) where board.mode != .unknown {
+        for board in scope.boards where board.mode != .unknown {
             switch board.mode {
             case .stitched(_, let phase): modes[board.id] = phase.locksOutput ? .syncedText : .idle
             case .observedTimeline: modes[board.id] = .syncedText
@@ -108,7 +108,7 @@ final class ConfirmationPresenter {
     private func presentation(of conflict: OutputArbitration.Conflict, request: OutputArbitration.Request,
                               page: ContentPage, canLimit: Bool,
                               action: @escaping @MainActor () -> Void) -> Pending {
-        let boards = scope.boards(for: page)
+        let boards = scope.boards
         let switching = boards.filter { conflict.switchingBoards.contains($0.id) }
         let mode = ModeSwitchText.modeName(page)
         let result = ModeSwitchText.result(page)

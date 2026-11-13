@@ -51,6 +51,9 @@ final class BoardOutputArbiter {
     /// The boards in scope right now. Set by the app; without it every
     /// output goes to the one board it was asked of.
     @ObservationIgnored var scope: (() -> [OutputGroup.Member])?
+    /// The board the pages are bound to. What a page asks of it goes to the
+    /// scope, also when it is not one of the scope's boards.
+    @ObservationIgnored var pageConnection: (() -> BoardConnection?)?
 
     /// The last content send a board refused, by board. Cleared by that
     /// board's next success.
@@ -178,8 +181,8 @@ final class BoardOutputArbiter {
     // MARK: Peer output
 
     /// The boards an output asked of `connection` goes to: every board in
-    /// scope when `connection` is one of them, and that board alone when it
-    /// is not (a board the watch picked, a board outside the selected group).
+    /// scope when `connection` is one of them or the board the pages are
+    /// bound to, and that board alone otherwise (a board the watch picked).
     /// None of them is special: each gets the output over its own link.
     ///
     /// - Parameter limited: Whether an action narrowed to some of the boards
@@ -187,11 +190,20 @@ final class BoardOutputArbiter {
     ///   show reads the whole scope.
     func members(around connection: BoardConnection, limited: Bool = true) -> [OutputGroup.Member] {
         let inScope = scope?() ?? []
-        guard inScope.contains(where: { $0.connection() === connection }) else {
+        let belongs = inScope.contains { $0.connection() === connection }
+            || (!inScope.isEmpty && pageConnection?() === connection)
+        guard belongs else {
             return [OutputGroup.Member(connection)]
         }
         guard limited, let limit = BoardOutputContext.memberLimit else { return inScope }
         return inScope.filter { limit.contains($0.id) }
+    }
+
+    /// At least one board an output asked of `connection` would go to has a
+    /// link. The output controls work while one is up, not only while the
+    /// board the pages are bound to is.
+    func anyConnected(around connection: BoardConnection) -> Bool {
+        members(around: connection, limited: false).contains { $0.connection()?.connectionState == .connected }
     }
 
     /// Whether the output asked of `connection` goes to that board and no

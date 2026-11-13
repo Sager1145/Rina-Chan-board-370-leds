@@ -38,7 +38,7 @@ struct BoardStateCard: View {
 
     var body: some View {
         if let scope {
-            let boards = scope.boards(for: page)
+            let boards = scope.boards
             let others = boards.filter { PageRelation.access(to: $0.mode, from: page).asksFirst }
             let unread = boards.filter { $0.mode == .unknown }
             if !others.isEmpty {
@@ -138,7 +138,7 @@ struct BoardPagePreview<Draft: View>: View {
     @State private var showsDraft = false
 
     var body: some View {
-        let boards = scope?.boards(for: page).filter { $0.mode != .offline } ?? []
+        let boards = scope?.boards.filter { $0.mode != .offline } ?? []
         let isOther = boards.contains { PageRelation.relation(of: $0.mode, to: page) != .own && $0.mode != .unknown }
         if isOther {
             Group {

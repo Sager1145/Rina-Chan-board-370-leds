@@ -108,7 +108,10 @@ final class MultiBoardCharacterizationTests: XCTestCase {
         XCTAssertEqual(rig.transport("AAAA").sentGroupStartAtUs.count, starts)
     }
 
-    func testShowingABoardOutsideTheGroupKeepsTheScrollAndWhatIsSentToItStaysOnIt() async throws {
+    /// The group is the scope whichever board the pages are bound to: looking
+    /// at a board outside it ends nothing, and what a page then sends goes to
+    /// the group's boards, not to the board it is bound to (M10).
+    func testShowingABoardOutsideTheGroupKeepsTheScrollAndWhatAPageSendsGoesToTheGroup() async throws {
         let rig = await rig(["AAAA", "BBBB"])
         let outsider = await rig.connect("OUTSIDER")
         let group = try rig.target(["AAAA", "BBBB"])
@@ -121,13 +124,10 @@ final class MultiBoardCharacterizationTests: XCTestCase {
         XCTAssertTrue(rig.coordinator.isPlaying)
 
         let applied = await FaceLibraryModel().apply(face(9, id: "f"), from: .local, connection: outsider.connection)
-        await settle()
+        await waitUntilTrue { rig.frames("AAAA").last == ledFrame(9).bytes && rig.frames("BBBB").last == ledFrame(9).bytes }
         XCTAssertTrue(applied)
-        XCTAssertEqual(rig.frames("OUTSIDER").last, ledFrame(9).bytes)
-        for id in ["AAAA", "BBBB"] {
-            XCTAssertTrue(rig.frames(id).isEmpty, id)
-        }
-        XCTAssertTrue(rig.coordinator.isPlaying)
+        XCTAssertTrue(rig.frames("OUTSIDER").isEmpty, "the board the page is bound to is not in the scope")
+        XCTAssertFalse(rig.coordinator.isPlaying, "every board of the scroll was taken")
     }
 
     /// Showing another board ends nothing on the board left behind.

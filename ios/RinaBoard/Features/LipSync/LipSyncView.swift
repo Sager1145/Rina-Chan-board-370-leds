@@ -18,7 +18,7 @@ struct LipSyncView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var isMouthMappingPresented = false
 
-    private var isConnected: Bool { connection.connectionState == .connected }
+    private var isConnected: Bool { connection.arbiter.anyConnected(around: connection) }
 
     var body: some View {
         @Bindable var model = model

@@ -112,6 +112,9 @@ struct BoardControlCenterView: View {
     @FocusState private var hexFieldFocused: Bool
 
     private var isConnected: Bool { connection.connectionState == .connected }
+    /// The mode row and prev/next go to the whole scope, so they work while
+    /// any one of its boards is connected.
+    private var outputControlsAvailable: Bool { connection.arbiter.anyConnected(around: connection) }
 
     /// Brightness, colour and auto interval go to every selected board, so
     /// they work while any one of them is connected.
@@ -142,9 +145,8 @@ struct BoardControlCenterView: View {
     /// The mode control is an explicit output action on every page: over
     /// boards that are not showing faces it asks before switching them.
     private func toggleAutoMode() async {
-        confirmations.perform(.auto, on: .control) {
-            Task { await model.toggleAutoMode(connection: connection, groupSynced: groupControlSynced, cycler: groupAutoCycler) }
-        }
+        model.requestAutoToggle(isOn: isAutoModeOn, connection: connection, groupSynced: groupControlSynced,
+                                cycler: groupAutoCycler, confirmations: confirmations)
     }
 
     /// Routes prev/next to the synced cycle's own index while several
@@ -859,7 +861,7 @@ struct BoardControlCenterView: View {
             .labelStyle(.titleAndIcon)
             .pillButtonRow()
             .listRowSeparator(.hidden)
-            .disabled(!isConnected)
+            .disabled(!outputControlsAvailable)
             .sensoryFeedback(.selection, trigger: controlTicks) { _, _ in hapticsEnabled }
         }
 
