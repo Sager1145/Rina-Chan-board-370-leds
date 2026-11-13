@@ -182,7 +182,7 @@ final class BoardRuntimeStoreTests: XCTestCase {
             let coordinator = BoardGroupCoordinator(store: groups, sessions: sessions)
             self.coordinator = coordinator
             runtimes = BoardRuntimeStore(sessions: sessions, groups: groups, coordinator: coordinator,
-                                         isSyncedAutoRunning: { [syncedAuto] in syncedAuto.isOn })
+                                         isInSyncedAuto: { [syncedAuto] _ in syncedAuto.isOn })
         }
 
         func connect(_ id: String, rendererMode: String = "manual") async {

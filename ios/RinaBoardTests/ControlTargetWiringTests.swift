@@ -79,7 +79,7 @@ final class ControlTargetWiringTests: XCTestCase {
             let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
             let window = UIWindow(windowScene: scene)
             window.rootViewController = UIHostingController(rootView: Color.clear.modifier(ControlTargetWiring(
-                selection: selection, sessions: sessions, groups: groups, autoConnector: connector, autoCycle: cycle,
+                selection: selection, sessions: sessions, groups: groups, autoConnector: connector,
                 editor: editor
             )))
             window.isHidden = false
@@ -144,18 +144,26 @@ final class ControlTargetWiringTests: XCTestCase {
         XCTAssertTrue(app.outsider.connection.output.isCurrent(video.token), "the board left behind keeps its output")
     }
 
-    func testLeavingAGroupStopsTheSyncedCycle() async throws {
+    /// Choosing another target shows other boards. It does not end what
+    /// the group's boards are doing: the cycle goes on and the boards keep
+    /// the lease it holds.
+    func testLeavingAGroupLeavesTheSyncedCycleRunningOnItsBoards() async throws {
         let app = try await fixture()
         try app.mount()
         app.selection.target = .group(app.group.id)
         await waitUntilTrue { app.dialed.first == "known-B" }
         XCTAssertTrue(app.cycle.start(by: .user, around: app.member.connection))
         XCTAssertEqual(app.member.connection.output.source, .automatic)
+        let lease = app.member.connection.output.session
 
         app.selection.target = .single
+        try? await Task.sleep(for: .milliseconds(200))
 
-        await waitUntilTrue("synced auto kept running") { !app.cycle.isRunning }
-        XCTAssertNil(app.member.connection.output.source)
+        XCTAssertTrue(app.cycle.isRunning, "choosing another target ended the synced cycle")
+        XCTAssertEqual(app.member.connection.output.source, .automatic)
+        XCTAssertEqual(app.member.connection.output.session, lease)
+        XCTAssertTrue(app.cycle.isCycling(app.member.connection))
+        XCTAssertFalse(app.cycle.isCycling(app.outsider.connection), "a board outside the cycle is not cycling")
     }
 
     func testAGroupTargetRestoredAtLaunchReachesTheAutoConnectorAndDoesNotMoveThePages() async throws {

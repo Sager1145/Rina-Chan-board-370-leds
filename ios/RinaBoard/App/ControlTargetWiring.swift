@@ -8,7 +8,6 @@ struct ControlTargetWiring: ViewModifier {
     let sessions: BoardSessionStore
     let groups: BoardGroupStore
     let autoConnector: GroupAutoConnector
-    let autoCycle: SyncedAutoCycle
     let editor: ControlViewModel
     /// Distinguishes the launch-time restore of `selection.target` (the
     /// `onChange(initial: true)` first call) from every later, genuine
@@ -34,16 +33,16 @@ struct ControlTargetWiring: ViewModifier {
                             isUnbound: sessions.active.boardID == nil)) { old, _ in
             if !old.isUnbound { editor.scopeChanged() }
         }
-        .onChange(of: selection.target, initial: true) { oldTarget, newTarget in
+        .onChange(of: selection.target, initial: true) { _, newTarget in
             // The very first call (`initial: true`) is a launch-time
             // restore of the persisted target, not a user choice. Every
             // later call is a real change to the stored value, i.e. an
             // explicit selection.
             let isExplicitChange = hasRestoredControlTarget
             hasRestoredControlTarget = true
-            // Choosing another target turns the synced cycle off, so the
-            // mode control never shows "manual" over boards still cycling.
-            if oldTarget != newTarget { autoCycle.stop() }
+            // Choosing another target ends nothing: the synced cycle goes on
+            // over the boards it runs on, and the mode control shows
+            // `SyncedAutoCycle.isCycling` for the board it looks at.
             if isExplicitChange { showMember(of: newTarget) }
             // Auto-connect every member of a freshly-targeted group —
             // both an explicit "控制对象" choice and this launch-time

@@ -64,6 +64,12 @@ final class SyncedAutoCycle {
         connection.arbiter.members(around: connection).count > 1
     }
 
+    /// Whether the cycle runs on `connection`: it is one of the boards the
+    /// running cycle holds, whatever the control target is now.
+    func isCycling(_ connection: BoardConnection) -> Bool {
+        isRunning && output?.contains(connection) == true
+    }
+
     // MARK: - Start / stop
 
     /// Turns the synced cycle on for the boards in scope around
@@ -73,7 +79,13 @@ final class SyncedAutoCycle {
     /// `initiator` is who asked: the user toggling auto, or the watch.
     @discardableResult
     func start(by initiator: OutputArbitration.Initiator, around connection: BoardConnection) -> Bool {
-        guard !isRunning else { return true }
+        if isRunning {
+            // Already cycling on this scope. A cycle on other boards is not
+            // what was asked for: starting here is an explicit start, which
+            // replaces it (one cycle runs at a time).
+            if output?.contains(connection) == true { return true }
+            stop()
+        }
         let faces = faceLibrary.faces(in: .board).compactMap { face in
             face.packedFrame.map { (id: face.id, frame: $0) }
         }
@@ -123,7 +135,7 @@ final class SyncedAutoCycle {
     /// library. While the cycle runs this moves its timeline; otherwise it
     /// is one face sent by hand.
     func step(direction: Int, around connection: BoardConnection) async {
-        if isRunning, let current = timeline {
+        if isCycling(connection), let current = timeline {
             timeline = current.stepped(by: direction, atUs: nowUs())
             restartLoop()
             return

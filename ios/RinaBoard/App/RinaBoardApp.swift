@@ -87,7 +87,7 @@ struct RinaBoardApp: App {
         _groupAutoCycle = State(initialValue: groupAutoCycle)
         let boardRuntimes = BoardRuntimeStore(
             sessions: sessions, groups: boardGroupStore, coordinator: coordinator,
-            isSyncedAutoRunning: { [groupAutoCycle] in groupAutoCycle.isRunning }
+            isInSyncedAuto: { [groupAutoCycle] in groupAutoCycle.isCycling($0) }
         )
         _boardRuntimes = State(initialValue: boardRuntimes)
         // Before any service acts on the target: this is where the previous
@@ -224,7 +224,7 @@ struct RinaBoardApp: App {
                 }
                 .modifier(ControlTargetWiring(
                     selection: selectionStore, sessions: sessions, groups: boardGroupStore,
-                    autoConnector: groupAutoConnector, autoCycle: groupAutoCycle, editor: editor
+                    autoConnector: groupAutoConnector, editor: editor
                 ))
                 .task {
                     // Wired once; both models are app-scoped for the app's

@@ -126,12 +126,12 @@ struct BoardControlCenterView: View {
         groupAutoCycler.isSynced(around: connection)
     }
 
-    /// The mode row's displayed auto/manual state. With several boards this
-    /// reads `SyncedAutoCycle.isRunning` instead of a board's own firmware
+    /// The mode row's displayed auto/manual state. A board the synced cycle
+    /// runs on reads `SyncedAutoCycle.isCycling` instead of its own firmware
     /// `renderer.mode` — the boards never leave `manual` while the synced
     /// cycle runs (BOARD_GROUP_SPEC.md §3 addendum).
     private var isAutoModeOn: Bool {
-        groupControlSynced ? groupAutoCycler.isRunning : model.isAutoMode(status: connection.status)
+        groupAutoCycler.isCycling(connection) || (!groupControlSynced && model.isAutoMode(status: connection.status))
     }
 
     /// Routes the mode toggle to the synced cycle while several boards are

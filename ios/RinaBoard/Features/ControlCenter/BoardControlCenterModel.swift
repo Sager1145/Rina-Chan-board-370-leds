@@ -285,8 +285,10 @@ final class BoardControlCenterModel {
     /// Callers that toggle re-read the live mode here rather than passing a
     /// mode captured before the await.
     func toggleAutoMode(connection: BoardConnection, groupSynced: Bool, cycler: SyncedAutoCycle) async {
-        if groupSynced {
-            if cycler.isRunning { cycler.stop() } else { cycler.start(by: .user, around: connection) }
+        if cycler.isCycling(connection) {
+            cycler.stop()
+        } else if groupSynced {
+            cycler.start(by: .user, around: connection)
         } else {
             await toggleAutoMode(connection: connection)
         }
@@ -300,11 +302,13 @@ final class BoardControlCenterModel {
         }
     }
 
-    /// Absolute auto on/off. Several boards start or stop the cycler; a
-    /// single board toggles only when its effective mode differs.
+    /// Absolute auto on/off. Boards the cycle runs on stop it; several boards
+    /// start it; a single board toggles only when its effective mode differs.
     func applyAutoMode(_ enabled: Bool, connection: BoardConnection, groupSynced: Bool, cycler: SyncedAutoCycle) async {
-        if groupSynced {
-            if enabled { cycler.start(by: .user, around: connection) } else { cycler.stop() }
+        if cycler.isCycling(connection) {
+            if !enabled { cycler.stop() }
+        } else if groupSynced {
+            if enabled { cycler.start(by: .user, around: connection) }
         } else if isAutoMode(status: connection.status) != enabled {
             await toggleAutoMode(connection: connection)
         }

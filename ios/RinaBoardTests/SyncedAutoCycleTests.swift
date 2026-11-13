@@ -120,6 +120,58 @@ final class SyncedAutoCycleTests: XCTestCase {
         XCTAssertFalse(h.cycle.isSynced(around: h.rig.connection("AAAA")))
     }
 
+    // MARK: - Which boards cycle
+
+    func testTheCycleKnowsWhichBoardsItRunsOnWhateverTheScopeIs() async throws {
+        let h = try await harness(["AAAA", "BBBB"])
+        let a = h.rig.connection("AAAA"), b = h.rig.connection("BBBB")
+        let outsider = await h.rig.connect("CCCC").connection
+        XCTAssertFalse(h.cycle.isCycling(a), "nothing runs yet")
+
+        XCTAssertTrue(h.cycle.start(by: .user, around: a))
+        h.rig.selection.target = .single
+
+        XCTAssertTrue(h.cycle.isRunning, "choosing another target does not end the cycle")
+        XCTAssertTrue(h.cycle.isCycling(a), "a board still in the cycle shows it, as a single board too")
+        XCTAssertTrue(h.cycle.isCycling(b))
+        XCTAssertFalse(h.cycle.isCycling(outsider))
+        h.cycle.stop()
+        XCTAssertFalse(h.cycle.isCycling(a))
+    }
+
+    /// Auto toggled over boards the cycle is not running on neither stops
+    /// nor reports the cycle on other boards: with the boards the cycle
+    /// runs on in scope the tap stops it, with others in scope it is an
+    /// explicit start for them.
+    func testTheAutoToggleActsOnTheBoardsItIsAskedAbout() async throws {
+        let h = try await harness(["AAAA", "BBBB"])
+        let a = h.rig.connection("AAAA"), b = h.rig.connection("BBBB")
+        let outsider = await h.rig.connect("CCCC").connection
+        let model = BoardControlCenterModel()
+        XCTAssertTrue(h.cycle.start(by: .user, around: a))
+
+        // One board outside the cycle: its own firmware, the cycle untouched.
+        await model.toggleAutoMode(connection: outsider, groupSynced: false, cycler: h.cycle)
+        XCTAssertTrue(h.cycle.isRunning)
+        XCTAssertTrue(h.cycle.isCycling(a))
+        XCTAssertFalse(h.cycle.isCycling(outsider))
+        XCTAssertTrue(h.rig.transport("CCCC").receivedCmdNames.contains("set_mode"))
+
+        // The scope the cycle runs on: the tap turns it off.
+        await model.toggleAutoMode(connection: b, groupSynced: true, cycler: h.cycle)
+        XCTAssertFalse(h.cycle.isRunning)
+        XCTAssertNil(a.output.source)
+
+        // Starting for a scope while the cycle runs elsewhere is an
+        // explicit start: it never reports a cycle that is not on this scope.
+        let c = h.rig.connection("CCCC")
+        XCTAssertTrue(h.cycle.start(by: .user, around: a))
+        h.rig.selection.target = .single
+        XCTAssertTrue(h.cycle.start(by: .user, around: c))
+        XCTAssertTrue(h.cycle.isCycling(c), "the cycle runs where it was asked to start")
+        h.cycle.stop()
+    }
+
     // MARK: - The clock
 
     /// The cycle reads the interval where the Control Center keeps it.

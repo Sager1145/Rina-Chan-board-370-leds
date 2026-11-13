@@ -32,14 +32,14 @@ final class BoardRuntimeStore {
     private let coordinator: BoardGroupCoordinator
     /// Whether the device-clock face cycle runs. Its boards stay in
     /// firmware manual mode, so their status cannot tell.
-    private let isSyncedAutoRunning: () -> Bool
+    private let isInSyncedAuto: (BoardConnection) -> Bool
 
     init(sessions: BoardSessionStore, groups: BoardGroupStore, coordinator: BoardGroupCoordinator,
-         isSyncedAutoRunning: @escaping () -> Bool) {
+         isInSyncedAuto: @escaping (BoardConnection) -> Bool) {
         self.sessions = sessions
         self.groups = groups
         self.coordinator = coordinator
-        self.isSyncedAutoRunning = isSyncedAutoRunning
+        self.isInSyncedAuto = isInSyncedAuto
     }
 
     func runtime(for physicalBoardID: String) -> BoardRuntime {
@@ -61,7 +61,7 @@ final class BoardRuntimeStore {
             preview: connection?.preview,
             groupPlayback: playback,
             sharesScrollTimeline: connection.map { sharesScrollTimeline($0, boardID: physicalBoardID) } ?? false,
-            syncedAutoRunning: isSyncedAutoRunning())
+            syncedAutoRunning: connection.map(isInSyncedAuto) ?? false)
         var runtime = BoardRuntime(physicalBoardID: physicalBoardID, mode: mode)
         if case .stitched = mode { runtime.stitchSize = playback?.memberCount }
         if mode == .auto, let ms = connection?.status?.renderer?.autoIntervalMs, ms > 0 {

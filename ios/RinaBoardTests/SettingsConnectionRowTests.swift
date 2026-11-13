@@ -210,7 +210,7 @@ final class SettingsConnectionRowTests: XCTestCase {
         let selection = BoardSelectionStore(groups: groups, sessions: sessions, boards: boards,
                                             defaults: defaults, lastBoardID: nil)
         let runtimes = BoardRuntimeStore(sessions: sessions, groups: groups, coordinator: coordinator,
-                                         isSyncedAutoRunning: { false })
+                                         isInSyncedAuto: { _ in false })
         let host = UIHostingController(rootView: SettingsLayoutHost(width: width)
             .environment(selection)
             .environment(runtimes)

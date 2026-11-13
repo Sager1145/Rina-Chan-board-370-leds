@@ -399,7 +399,7 @@ private extension Array {
     .environment(coordinator)
     .environment(sessions)
     .environment(BoardRuntimeStore(sessions: sessions, groups: store, coordinator: coordinator,
-                                   isSyncedAutoRunning: { false }))
+                                   isInSyncedAuto: { _ in false }))
     .environment(BoardSelectionStore(groups: store, sessions: sessions, boards: BoardStore(), lastBoardID: nil))
     .environment(AppRouter())
 }

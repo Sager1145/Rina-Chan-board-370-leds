@@ -283,8 +283,10 @@ final class WatchLinkService {
         let colorHex = usesPhoneDrafts ? model.colorHexDraft
             : (pending?.colorHex ?? renderer?.color ?? model.colorHexDraft)
         let isAuto: Bool
-        if groupSynced {
-            isAuto = deps.groupAutoCycle.isRunning
+        if let connection, deps.groupAutoCycle.isCycling(connection) {
+            isAuto = true
+        } else if groupSynced {
+            isAuto = false
         } else if usesPhoneDrafts {
             isAuto = model.isAutoMode(status: status)
         } else {

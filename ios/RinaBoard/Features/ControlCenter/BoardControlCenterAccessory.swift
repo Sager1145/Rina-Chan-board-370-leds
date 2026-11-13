@@ -48,12 +48,12 @@ struct BoardControlCenterAccessory: View {
 
     private var isConnected: Bool { connection.connectionState == .connected }
     private var settingsAvailable: Bool { peerSettings.isAvailable }
-    /// With several boards this reads `SyncedAutoCycle.isRunning` instead
-    /// of a board's own firmware `renderer.mode`, which never leaves
+    /// A board the synced cycle runs on reads `SyncedAutoCycle.isCycling`
+    /// instead of its own firmware `renderer.mode`, which never leaves
     /// `manual` while the synced cycle runs (item 3, BOARD_GROUP_SPEC.md §3
     /// addendum).
     private var isAuto: Bool {
-        groupControlSynced ? groupAutoCycler.isRunning : model.isAutoMode(status: connection.status)
+        groupAutoCycler.isCycling(connection) || (!groupControlSynced && model.isAutoMode(status: connection.status))
     }
 
     /// The targeted group, or `nil` when the control target is `.single`.
