@@ -62,6 +62,7 @@ struct RootTabView: View {
     @Environment(TextViewModel.self) private var textModel
     @Environment(LipSyncModel.self) private var lipSyncModel
     @Environment(BoardControlCenterModel.self) private var controlCenter
+    @Environment(PeerSettingsDispatcher.self) private var peerSettings
     @Environment(FaceLibraryModel.self) private var faceLibrary
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -122,6 +123,11 @@ struct RootTabView: View {
                 }
                 .onChange(of: connection.status) { _, status in
                     controlCenter.sync(from: status)
+                }
+                // The other selected boards' reports move the shared
+                // settings too, not only the current board's.
+                .onChange(of: peerSettings.sharedValues) { _, _ in
+                    controlCenter.sync(from: connection.status)
                 }
                 .task(id: BoardSynchronizationID(generation: connection.connectionGeneration,
                                                   connected: connection.connectionState == .connected,

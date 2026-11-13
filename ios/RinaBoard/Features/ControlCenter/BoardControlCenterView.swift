@@ -68,6 +68,7 @@ struct BoardControlCenterView: View {
     @Environment(BoardGroupCoordinator.self) private var groupCoordinator
     @Environment(GroupControlFanOut.self) private var fanOut
     @Environment(GroupAutoCycler.self) private var groupAutoCycler
+    @Environment(PeerSettingsDispatcher.self) private var peerSettings
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var boardSwitcher: ConnectionViewModel?
 
@@ -110,6 +111,10 @@ struct BoardControlCenterView: View {
     @FocusState private var hexFieldFocused: Bool
 
     private var isConnected: Bool { connection.connectionState == .connected }
+
+    /// Brightness, colour and auto interval go to every selected board, so
+    /// they work while any one of them is connected.
+    private var settingsAvailable: Bool { peerSettings.isAvailable }
 
     /// True only while a group is targeted AND the fan-out actually has a
     /// primary attached (`fanOut.primaryID != nil`) — H1: a group can be the
@@ -364,6 +369,9 @@ struct BoardControlCenterView: View {
                 if isEmbedded || connection.batteryReading != nil {
                     BoardBatteryRow()
                 }
+                if let boardID = peerSettings.members.first?.boardID {
+                    BoardSettingDifferences(boardID: boardID)
+                }
             }
         } header: {
             // Named only where the panel rides inside another page's list
@@ -611,8 +619,9 @@ struct BoardControlCenterView: View {
                 // mirror through — the mode row/prev/next below fell back to
                 // the ordinary single-board path; say so rather than leaving
                 // it looking like group control silently did nothing.
+                // Brightness, colour and interval still reach the group.
                 if fanOut.primaryID == nil, isConnected {
-                    Text("当前板子不在该组中，操作只作用于 \(boardName)")
+                    Text("当前板子不在该组中，切换表情只作用于 \(boardName)")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -727,13 +736,44 @@ struct BoardControlCenterView: View {
 
     // MARK: §8 Brightness
 
+    /// "多个值" in place of a value the selected boards differ on. Nothing
+    /// is written until the control is touched; then every board gets it.
+    @ViewBuilder
+    private func settingValue(_ summary: PeerSettings.Summary, shared: String) -> some View {
+        if case .mixed = summary {
+            Text("多个值")
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("controlCenter.mixedValue")
+        } else {
+            Text(shared)
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    /// Each board's own value, under a control whose boards differ.
+    @ViewBuilder
+    private func boardValues(_ summary: PeerSettings.Summary) -> some View {
+        if case .mixed(let values) = summary {
+            Text(PeerSettingText.list(values))
+                .font(.caption)
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private func isMixed(_ summary: PeerSettings.Summary) -> Bool {
+        if case .mixed = summary { return true }
+        return false
+    }
+
     private var brightnessSection: some View {
-        Section {
+        let summary = peerSettings.summary(of: .brightness)
+        let percent = "\(BoardControlCenterModel.percent(forRaw: model.draftBrightness))%"
+        return Section {
             VStack(alignment: .leading, spacing: 4) {
                 LabeledContent("亮度") {
-                    Text("\(BoardControlCenterModel.percent(forRaw: model.draftBrightness))%")
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
+                    settingValue(summary, shared: percent)
                 }
                 Slider(
                     value: Binding(
@@ -751,8 +791,16 @@ struct BoardControlCenterView: View {
                 } maximumValueLabel: {
                     Image(systemName: "sun.max")
                 }
-                .disabled(!isConnected)
-                .accessibilityValue(Text("\(BoardControlCenterModel.percent(forRaw: model.draftBrightness))%"))
+                .disabled(!settingsAvailable)
+                // The thumb is only a starting point while the boards differ.
+                .tint(isMixed(summary) ? Color.secondary : nil)
+                .accessibilityValue(isMixed(summary) ? Text("多个值") : Text(percent))
+                boardValues(summary)
+                if peerSettings.members.count > 1, !settingsAvailable {
+                    Text("所选面板均已离线")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
         }
     }
@@ -814,12 +862,11 @@ struct BoardControlCenterView: View {
 
         // Separate section: the pill row clears its cell background, so
         // sharing a section with the slider left a broken card under it.
+        let intervalSummary = peerSettings.summary(of: .autoInterval)
         Section {
             VStack(alignment: .leading, spacing: 4) {
                 LabeledContent("自动切换间隔") {
-                    Text(String(format: "%.1fs", model.autoIntervalDraft))
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
+                    settingValue(intervalSummary, shared: String(format: "%.1fs", model.autoIntervalDraft))
                 }
                 Slider(
                     value: Binding(
@@ -829,10 +876,14 @@ struct BoardControlCenterView: View {
                     in: Double(RinaLinkConstants.autoIntervalMinMs) / 1000...Double(RinaLinkConstants.autoIntervalMaxMs) / 1000,
                     step: 0.1
                 )
-                .disabled(!isConnected)
+                .disabled(!settingsAvailable)
+                .tint(isMixed(intervalSummary) ? Color.secondary : nil)
                 .accessibilityLabel("自动切换间隔")
-                .accessibilityValue(Text(String(format: NSLocalizedString("%.1f 秒", comment: "auto interval seconds"),
-                                                model.autoIntervalDraft)))
+                .accessibilityValue(isMixed(intervalSummary)
+                    ? Text("多个值")
+                    : Text(String(format: NSLocalizedString("%.1f 秒", comment: "auto interval seconds"),
+                                  model.autoIntervalDraft)))
+                boardValues(intervalSummary)
             }
         }
     }
@@ -849,7 +900,8 @@ struct BoardControlCenterView: View {
             ), supportsOpacity: false) {
                 Label("面板颜色", systemImage: "paintpalette")
             }
-            .disabled(!isConnected)
+            .disabled(!settingsAvailable)
+            mixedColors
 
             VStack(alignment: .leading, spacing: 4) {
                 LabeledContent("十六进制") {
@@ -870,7 +922,7 @@ struct BoardControlCenterView: View {
                     // A field removed while focused may never report the loss.
                     .onAppear { model.hexFieldEditingChanged(hexFieldFocused) }
                     .onDisappear { model.hexFieldEditingChanged(false) }
-                    .disabled(!isConnected)
+                    .disabled(!settingsAvailable)
                 }
                 if !model.hexFieldIsValid {
                     // Inline validation: editing stays possible and nothing is
@@ -884,6 +936,29 @@ struct BoardControlCenterView: View {
             if let presets = model.colorPresets {
                 colorPresetPicker(presets)
             }
+        }
+    }
+
+    /// One dot per board while the selected boards differ in colour.
+    @ViewBuilder
+    private var mixedColors: some View {
+        if case .mixed(let values) = peerSettings.summary(of: .color) {
+            LabeledContent {
+                HStack(spacing: 4) {
+                    ForEach(Array(values.enumerated()), id: \.offset) { _, value in
+                        Circle()
+                            .fill(Color(hex: PeerSettingText.value(value)) ?? .rinaPink)
+                            .frame(width: 14, height: 14)
+                    }
+                }
+                .accessibilityHidden(true)
+            } label: {
+                Text("多个值")
+                    .foregroundStyle(.secondary)
+            }
+            .font(.caption)
+            .accessibilityElement(children: .combine)
+            .accessibilityValue(Text(PeerSettingText.list(values)))
         }
     }
 
@@ -902,7 +977,7 @@ struct BoardControlCenterView: View {
                 Text(ColorPresets.displayName(parent.name)).tag(String(parent.id))
             }
         }
-        .disabled(!isConnected)
+        .disabled(!settingsAvailable)
 
         if let parent = presets.parents.first(where: { String($0.id) == parentId }) {
             let swatches = presets.swatches(of: parent)
@@ -925,7 +1000,7 @@ struct BoardControlCenterView: View {
                         Text(ColorPresets.displayName(swatch.name)).tag(swatch.hex)
                     }
                 }
-                .disabled(!isConnected)
+                .disabled(!settingsAvailable)
             }
         }
     }

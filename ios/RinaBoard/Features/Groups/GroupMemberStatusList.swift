@@ -5,7 +5,8 @@ import RinaCore
 /// badge on the fan-out's current control primary, connection state (with a
 /// "连接" button that kicks `GroupAutoConnector` for just that member while
 /// it's offline), battery (+ charging indicator), the board's mode badge,
-/// and that member's `GroupControlFanOut.memberErrors` entry if any (user requirements:
+/// that member's `GroupControlFanOut.memberErrors` entry if any, and where
+/// its settings differ from what was asked (user requirements:
 /// "显示所有板子的电池信息", "界面显示所有板子的信息，主控需要标出来",
 /// "需要显示多条电池信息，连接信息"). Shown at the top of the Control
 /// Center's status section in place of the single-board connection/battery
@@ -44,6 +45,7 @@ struct GroupMemberStatusList: View {
                 statusLine(status, connection: connection, member: member)
                 batteryLine(connection, member: member)
                 errorLine(error)
+                BoardSettingDifferences(boardID: member.physicalBoardID)
             }
         } else {
             VStack(alignment: .leading, spacing: 4) {
@@ -54,6 +56,7 @@ struct GroupMemberStatusList: View {
                 }
                 batteryLine(connection, member: member)
                 errorLine(error)
+                BoardSettingDifferences(boardID: member.physicalBoardID)
             }
         }
     }

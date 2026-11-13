@@ -58,18 +58,18 @@ final class GroupControlFanOutTests: XCTestCase {
 
     // MARK: 1. Unleased coalesced verbatim reaches every sink
 
-    func testBrightnessReachesEverySinkUnleased() async throws {
+    func testHintLEDReachesEverySinkUnleased() async throws {
         let h = await harness(["AAAA", "BBBB", "CCCC"])
         h.fanOut.setTarget(.group(h.group.id))
         XCTAssertEqual(h.fanOut.primaryID, "AAAA")
         let primary = session(h, "AAAA")
 
-        _ = try await primary.connection.command(.setBrightness(raw: 77))
+        _ = try await primary.connection.command(.setHintLED(led: 7))
 
-        await waitUntil { h.transports["BBBB"]?.lastCmdField("set_brightness", "raw") as? Int == 77 }
-        await waitUntil { h.transports["CCCC"]?.lastCmdField("set_brightness", "raw") as? Int == 77 }
-        XCTAssertEqual(h.transports["BBBB"]?.lastCmdField("set_brightness", "raw") as? Int, 77)
-        XCTAssertEqual(h.transports["CCCC"]?.lastCmdField("set_brightness", "raw") as? Int, 77)
+        await waitUntil { h.transports["BBBB"]?.lastCmdField("set_hint_led", "led") as? Int == 7 }
+        await waitUntil { h.transports["CCCC"]?.lastCmdField("set_hint_led", "led") as? Int == 7 }
+        XCTAssertEqual(h.transports["BBBB"]?.lastCmdField("set_hint_led", "led") as? Int, 7)
+        XCTAssertEqual(h.transports["CCCC"]?.lastCmdField("set_hint_led", "led") as? Int, 7)
         // Unleased: never claims the sink's output lease.
         XCTAssertNotEqual(session(h, "BBBB").connection.output.source, .groupControl)
         XCTAssertNotEqual(session(h, "CCCC").connection.output.source, .groupControl)
@@ -81,41 +81,41 @@ final class GroupControlFanOutTests: XCTestCase {
     func testCoalescedCommandMovesToEndPreservingOrder() async throws {
         let h = await harness(["AAAA", "BBBB"])
         // Deterministically (not via a wall-clock delay a loaded machine
-        // could blow through) blocks the sink's worker on set_color's reply
+        // could blow through) blocks the sink's worker on set_mode's reply
         // until this test explicitly releases it below, once every
         // subsequent send has already been dispatched.
-        h.transports["BBBB"]?.holdCmds = ["set_color"]
+        h.transports["BBBB"]?.holdCmds = ["set_mode"]
         h.fanOut.setTarget(.group(h.group.id))
         let primary = session(h, "AAAA")
 
         // First item: dequeued and sent immediately, blocking the sink's
         // worker on its (held) reply — everything sent while it's in
         // flight piles up in the queue behind it.
-        _ = try await primary.connection.command(.setColor(hex: "#111111"))
-        // Queued while the worker is still blocked on set_color's reply:
-        _ = try await primary.connection.command(.setBrightness(raw: 10))
-        _ = try await primary.connection.command(.setAutoInterval(ms: 500))
-        // Coalesces with the already-queued setBrightness(10) — must replace
-        // it AND move to the end, after setAutoInterval, not keep its old
+        _ = try await primary.connection.command(.setMode(mode: "manual"))
+        // Queued while the worker is still blocked on set_mode's reply:
+        _ = try await primary.connection.command(.setHintLED(led: 1))
+        _ = try await primary.connection.command(.button(button: "B3"))
+        // Coalesces with the already-queued setHintLED(1) — must replace
+        // it AND move to the end, after the button, not keep its old
         // (earlier) position.
-        _ = try await primary.connection.command(.setBrightness(raw: 20))
+        _ = try await primary.connection.command(.setHintLED(led: 2))
 
-        h.transports["BBBB"]?.releaseHeld("set_color")
-        await waitUntil(timeout: 3) { h.transports["BBBB"]?.lastCmdField("set_brightness", "raw") as? Int == 20 }
+        h.transports["BBBB"]?.releaseHeld("set_mode")
+        await waitUntil(timeout: 3) { h.transports["BBBB"]?.lastCmdField("set_hint_led", "led") as? Int == 2 }
         let names = h.transports["BBBB"]?.receivedCmdNames ?? []
-        let colorIdx = names.lastIndex(of: "set_color")
-        let intervalIdx = names.lastIndex(of: "set_auto_interval")
-        let brightnessIdx = names.lastIndex(of: "set_brightness")
-        XCTAssertNotNil(colorIdx); XCTAssertNotNil(intervalIdx); XCTAssertNotNil(brightnessIdx)
-        // set_color, then set_auto_interval, then the coalesced set_brightness
-        // last — never brightness before the auto-interval it was queued
-        // behind at enqueue time.
-        XCTAssertLessThan(colorIdx!, intervalIdx!)
-        XCTAssertLessThan(intervalIdx!, brightnessIdx!)
-        XCTAssertEqual(h.transports["BBBB"]?.lastCmdField("set_brightness", "raw") as? Int, 20)
-        // Only ever one set_brightness reached the sink — the earlier
-        // queued(10) was replaced, not sent-then-followed-by-20.
-        XCTAssertEqual(names.filter { $0 == "set_brightness" }.count, 1)
+        let modeIdx = names.lastIndex(of: "set_mode")
+        let buttonIdx = names.lastIndex(of: "button")
+        let hintIdx = names.lastIndex(of: "set_hint_led")
+        XCTAssertNotNil(modeIdx); XCTAssertNotNil(buttonIdx); XCTAssertNotNil(hintIdx)
+        // set_mode, then the button, then the coalesced set_hint_led last —
+        // never the hint LED before the button it was queued behind at
+        // enqueue time.
+        XCTAssertLessThan(modeIdx!, buttonIdx!)
+        XCTAssertLessThan(buttonIdx!, hintIdx!)
+        XCTAssertEqual(h.transports["BBBB"]?.lastCmdField("set_hint_led", "led") as? Int, 2)
+        // Only ever one set_hint_led reached the sink — the earlier
+        // queued(1) was replaced, not sent-then-followed-by-2.
+        XCTAssertEqual(names.filter { $0 == "set_hint_led" }.count, 1)
     }
 
     // MARK: 2. Deny-list commands never fan out
@@ -156,24 +156,44 @@ final class GroupControlFanOutTests: XCTestCase {
         XCTAssertEqual(h.transports["BBBB"]?.receivedFrameBytes.last, lastBytes)
     }
 
-    func testReattachedSinkReceivesTheLastMirroredFrame() async throws {
+    /// Choosing a group, or a member coming back, writes nothing to a sink:
+    /// it keeps its frame, settings and mode until the next mirrored action.
+    func testAttachedOrReattachedSinkIsSentNothingUntilTheNextMirroredAction() async throws {
         let h = await harness(["AAAA", "BBBB"])
-        h.fanOut.setTarget(.group(h.group.id))
         let primary = session(h, "AAAA")
         let sink = session(h, "BBBB")
-        sink.connection.disconnect()
-        await waitUntil { sink.connection.connectionState != .connected }
+        h.transports["AAAA"]?.rendererBrightness = 123
+        h.transports["AAAA"]?.rendererColor = "#123456"
+        _ = try await primary.connection.getStatus()
+        h.transports["BBBB"]?.rendererMode = "auto"
+        _ = try await sink.connection.getStatus()
+        let handshake = h.transports["BBBB"]?.receivedCmdNames
+
+        h.fanOut.setTarget(.group(h.group.id))
+        try? await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertEqual(h.transports["BBBB"]?.receivedCmdNames, handshake)
+        XCTAssertEqual(h.transports["BBBB"]?.receivedFrameBytes.isEmpty, true)
 
         var frame = PackedFrame()
         frame.set(17)
-        _ = try await primary.connection.sendManualFrame(frame, reason: "reattach_alignment")
+        _ = try await primary.connection.sendManualFrame(frame, reason: "before_drop")
+        await waitUntil { h.transports["BBBB"]?.receivedFrameBytes.last == frame.bytes }
 
         let replacement = GroupControlFakeTransport()
         replacement.wifiBoardId = "BBBB"
+        sink.connection.disconnect()
         _ = await sink.connection.connect(using: replacement)
+        let reconnectHandshake = replacement.receivedCmdNames
+        try? await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertTrue(replacement.receivedFrameBytes.isEmpty)
+        XCTAssertEqual(replacement.receivedCmdNames, reconnectHandshake)
+        XCTAssertNil(sink.connection.output.source)
 
-        await waitUntil { replacement.receivedFrameBytes.last == frame.bytes }
-        XCTAssertEqual(replacement.receivedFrameBytes.last, frame.bytes)
+        var next = PackedFrame()
+        next.set(18)
+        _ = try await primary.connection.sendManualFrame(next, reason: "after_return")
+        await waitUntil { replacement.receivedFrameBytes.last == next.bytes }
+        XCTAssertEqual(replacement.receivedFrameBytes.last, next.bytes)
         XCTAssertEqual(sink.connection.output.source, .groupControl)
     }
 
@@ -231,11 +251,11 @@ final class GroupControlFanOutTests: XCTestCase {
 
     func testSinkFailureRecordsMemberErrorWithoutAffectingPrimary() async throws {
         let h = await harness(["AAAA", "BBBB"])
-        h.transports["BBBB"]?.failCmds.insert("set_color")
+        h.transports["BBBB"]?.failCmds.insert("set_hint_led")
         h.fanOut.setTarget(.group(h.group.id))
         let primary = session(h, "AAAA")
 
-        let reply = try await primary.connection.command(.setColor(hex: "#112233"))
+        let reply = try await primary.connection.command(.setHintLED(led: 3))
         XCTAssertTrue(reply.ok)
 
         await waitUntil { h.fanOut.memberErrors["BBBB"] != nil }
@@ -409,13 +429,13 @@ final class GroupControlFanOutTests: XCTestCase {
         // Deliberately do NOT reclaim the primary's output first — the
         // coordinator holds every member's `output.source == .group` for the
         // whole play, and only ever calls `requestReliable`, never
-        // `command(_:)`, itself. A `set_brightness` reaching `command(_:)`
+        // `command(_:)`, itself. A `set_hint_led` reaching `command(_:)`
         // here is exactly the real scenario `command(_:)` must still mirror.
         XCTAssertEqual(primary.connection.output.source, .group)
-        _ = try await primary.connection.command(.setBrightness(raw: 88))
+        _ = try await primary.connection.command(.setHintLED(led: 8))
 
-        await waitUntil { h.transports["BBBB"]?.lastCmdField("set_brightness", "raw") as? Int == 88 }
-        XCTAssertEqual(h.transports["BBBB"]?.lastCmdField("set_brightness", "raw") as? Int, 88)
+        await waitUntil { h.transports["BBBB"]?.lastCmdField("set_hint_led", "led") as? Int == 8 }
+        XCTAssertEqual(h.transports["BBBB"]?.lastCmdField("set_hint_led", "led") as? Int, 8)
         XCTAssertTrue(h.coordinator.isPlaying)
     }
 
@@ -438,11 +458,11 @@ final class GroupControlFanOutTests: XCTestCase {
         // Same as 6b: the primary's lease is still `.group` while paused —
         // a paused group never releases its participants' output leases.
         XCTAssertEqual(primary.connection.output.source, .group)
-        // Brightness is lease-free and, like 6b during play, must NOT end a
+        // The hint LED is lease-free and, like 6b during play, must NOT end a
         // paused group (firmware B4/B5 don't exit group-timed either).
-        _ = try await primary.connection.command(.setBrightness(raw: 42))
-        await waitUntil { h.transports["BBBB"]?.lastCmdField("set_brightness", "raw") as? Int == 42 }
-        XCTAssertEqual(h.transports["BBBB"]?.lastCmdField("set_brightness", "raw") as? Int, 42)
+        _ = try await primary.connection.command(.setHintLED(led: 42))
+        await waitUntil { h.transports["BBBB"]?.lastCmdField("set_hint_led", "led") as? Int == 42 }
+        XCTAssertEqual(h.transports["BBBB"]?.lastCmdField("set_hint_led", "led") as? Int, 42)
         XCTAssertTrue(h.coordinator.isPaused, "a lease-free control keeps the group paused")
 
         // A frame (e.g. a face send) takes over output on every member, so it
@@ -507,9 +527,9 @@ final class GroupControlFanOutTests: XCTestCase {
         await waitUntil { sink.connection.connectionState == .connected }
 
         let primary = session(h, "AAAA")
-        _ = try await primary.connection.command(.setBrightness(raw: 55))
-        await waitUntil { newTransport.lastCmdField("set_brightness", "raw") as? Int == 55 }
-        XCTAssertEqual(newTransport.lastCmdField("set_brightness", "raw") as? Int, 55)
+        _ = try await primary.connection.command(.setHintLED(led: 5))
+        await waitUntil { newTransport.lastCmdField("set_hint_led", "led") as? Int == 5 }
+        XCTAssertEqual(newTransport.lastCmdField("set_hint_led", "led") as? Int, 5)
     }
 
     // MARK: 9b. Removing a sink's session from BoardSessionStore mid-group-
@@ -523,18 +543,18 @@ final class GroupControlFanOutTests: XCTestCase {
         weak let sinkConnection = session(h, "BBBB").connection
         let sinkKey = try XCTUnwrap(session(h, "BBBB").boardID)
 
-        _ = try await primary.connection.command(.setBrightness(raw: 42))
-        await waitUntil { h.transports["BBBB"]?.lastCmdField("set_brightness", "raw") as? Int == 42 }
+        _ = try await primary.connection.command(.setHintLED(led: 42))
+        await waitUntil { h.transports["BBBB"]?.lastCmdField("set_hint_led", "led") as? Int == 42 }
         h.sessions.remove(id: sinkKey)
         await waitUntilTrue("Removed sink connection is still retained") { sinkConnection == nil }
         XCTAssertNil(sinkConnection, "The lifetime case requires actual connection deallocation")
 
         // Dispatch only after ARC has released the removed connection. The
         // sink must be dropped while the surviving primary still succeeds.
-        _ = try await primary.connection.command(.setBrightness(raw: 43))
+        _ = try await primary.connection.command(.setHintLED(led: 43))
         h.fanOut.reconcile()
         XCTAssertFalse(h.sessions.sessions.contains { $0.boardID == sinkKey })
-        XCTAssertEqual(h.transports["BBBB"]?.lastCmdField("set_brightness", "raw") as? Int, 42)
+        XCTAssertEqual(h.transports["BBBB"]?.lastCmdField("set_hint_led", "led") as? Int, 42)
         XCTAssertNil(h.fanOut.memberErrors["BBBB"])
     }
 
@@ -546,10 +566,10 @@ final class GroupControlFanOutTests: XCTestCase {
         let primary = session(h, "AAAA")
         let token = primary.connection.output.claim(.debug)
         _ = try await primary.connection.withOutput(token) {
-            try await primary.connection.command(.setBrightness(raw: 99))
+            try await primary.connection.command(.setHintLED(led: 99))
         }
         try? await Task.sleep(nanoseconds: 150_000_000)
-        XCTAssertNil(h.transports["BBBB"]?.lastCmdField("set_brightness", "raw"))
+        XCTAssertNil(h.transports["BBBB"]?.lastCmdField("set_hint_led", "led"))
     }
 
     // MARK: 11. Primary disconnect promotes the next online member; draft survives
@@ -619,9 +639,9 @@ final class GroupControlFanOutTests: XCTestCase {
         await waitUntil { h.fanOut.primaryID == "AAAA" }
         XCTAssertEqual(h.fanOut.primaryID, "AAAA")
 
-        _ = try await primary.connection.command(.setBrightness(raw: 66))
-        await waitUntil { h.transports["BBBB"]?.lastCmdField("set_brightness", "raw") as? Int == 66 }
-        XCTAssertEqual(h.transports["BBBB"]?.lastCmdField("set_brightness", "raw") as? Int, 66)
+        _ = try await primary.connection.command(.setHintLED(led: 66))
+        await waitUntil { h.transports["BBBB"]?.lastCmdField("set_hint_led", "led") as? Int == 66 }
+        XCTAssertEqual(h.transports["BBBB"]?.lastCmdField("set_hint_led", "led") as? Int, 66)
     }
 
     // MARK: 12b. F6 — a launch-time restore (`isExplicit: false`) with the
@@ -667,49 +687,6 @@ final class GroupControlFanOutTests: XCTestCase {
         XCTAssertFalse(h.transports["BBBB"]?.receivedCmdNames.contains("apply_saved_face") == true)
     }
 
-    // MARK: 14. F9 — a nil primary status at attach retries alignment once a
-    // real status arrives.
-
-    func testStatusNilAtAttachAlignsOnceStatusArrives() async throws {
-        // Built without the shared `harness()` helper so the primary's
-        // transport can be made to omit `renderer` from its very first
-        // `getStatus` reply — i.e. before `connect()` ever populates
-        // `status` — which is what actually leaves `status?.renderer` nil
-        // at attach time (setting the flag only after `harness()`'s own
-        // `connect()` already ran would be too late).
-        let sessions = BoardSessionStore()
-        let store = BoardGroupStore(defaults: makeIsolatedDefaults())
-        let coordinator = BoardGroupCoordinator(store: store, sessions: sessions)
-        let fanOut = GroupControlFanOut(sessions: sessions, groups: store, coordinator: coordinator)
-
-        let primaryTransport = GroupControlFakeTransport()
-        primaryTransport.wifiBoardId = "AAAA"
-        primaryTransport.includeRenderer = false
-        let primary = sessions.session(for: "ble:\(UUID().uuidString)", name: "AAAA")
-        _ = await primary.connection.connect(using: primaryTransport)
-        XCTAssertNil(primary.connection.status?.renderer)
-
-        let sinkTransport = GroupControlFakeTransport()
-        sinkTransport.wifiBoardId = "BBBB"
-        let sink = sessions.session(for: "ble:\(UUID().uuidString)", name: "BBBB")
-        _ = await sink.connection.connect(using: sinkTransport)
-
-        let group = store.create(name: "测试组")
-        try? store.addMember(groupID: group.id, member: .init(physicalBoardID: "AAAA", displayName: "AAAA"))
-        try? store.addMember(groupID: group.id, member: .init(physicalBoardID: "BBBB", displayName: "BBBB"))
-        fanOut.setTarget(.group(group.id))
-
-        try? await Task.sleep(nanoseconds: 150_000_000)
-        XCTAssertNil(sinkTransport.lastCmdField("set_brightness", "raw"))
-
-        primaryTransport.includeRenderer = true
-        primaryTransport.rendererBrightness = 123
-        _ = try? await primary.connection.getStatus()
-
-        await waitUntil { sinkTransport.lastCmdField("set_brightness", "raw") as? Int == 123 }
-        XCTAssertEqual(sinkTransport.lastCmdField("set_brightness", "raw") as? Int, 123)
-    }
-
     // MARK: 15. M3 — member resolution prefers a CONNECTED session over a
     // stale duplicate that only matches via `lastKnownBoardIdentity`.
 
@@ -743,38 +720,6 @@ final class GroupControlFanOutTests: XCTestCase {
         XCTAssertEqual(fanOut.primaryID, "AAAA")
     }
 
-    // MARK: 16. R10 — alignment is confirmed per field and retries are bounded.
-
-    func testPartialAlignmentFailureStaysVisibleAndReconnectRealigns() async throws {
-        let h = await harness(["AAAA", "BBBB"])
-        let primary = session(h, "AAAA")
-        let sink = session(h, "BBBB")
-        h.transports["AAAA"]?.rendererBrightness = 123
-        h.transports["AAAA"]?.rendererColor = "#123456"
-        _ = try await primary.connection.getStatus()
-        h.transports["BBBB"]?.failCmds.insert("set_brightness")
-
-        h.fanOut.setTarget(.group(h.group.id))
-
-        await waitUntil { h.transports["BBBB"]?.lastCmdField("set_color", "hex") as? String == "#123456" }
-        await waitUntil { h.fanOut.memberErrors["BBBB"] != nil }
-        await waitUntil { h.transports["BBBB"]?.receivedCmdNames.filter { $0 == "set_brightness" }.count == 3 }
-        XCTAssertEqual(h.transports["BBBB"]?.receivedCmdNames.filter { $0 == "set_brightness" }.count, 3)
-        XCTAssertNotNil(h.fanOut.memberErrors["BBBB"], "a successful color ACK must not erase the brightness failure")
-        try? await Task.sleep(nanoseconds: 400_000_000)
-        XCTAssertEqual(h.transports["BBBB"]?.receivedCmdNames.filter { $0 == "set_brightness" }.count, 3)
-
-        let replacement = GroupControlFakeTransport()
-        replacement.wifiBoardId = "BBBB"
-        sink.connection.disconnect()
-        _ = await sink.connection.connect(using: replacement)
-
-        await waitUntil { replacement.lastCmdField("set_brightness", "raw") as? Int == 123 }
-        await waitUntil { replacement.lastCmdField("set_color", "hex") as? String == "#123456" }
-        await waitUntil { h.fanOut.memberErrors["BBBB"] == nil }
-        XCTAssertNil(h.fanOut.memberErrors["BBBB"])
-    }
-
     // MARK: 17. R23 — queued leased work keeps its original lease snapshot.
 
     func testQueuedOldLeaseCannotBorrowNewLeaseAfterManualTakeover() async throws {
@@ -782,9 +727,9 @@ final class GroupControlFanOutTests: XCTestCase {
         h.fanOut.setTarget(.group(h.group.id))
         let primary = session(h, "AAAA").connection
         let sink = session(h, "BBBB").connection
-        h.transports["BBBB"]?.holdCmds.insert("set_color")
+        h.transports["BBBB"]?.holdCmds.insert("set_hint_led")
 
-        _ = try await primary.command(.setColor(hex: "#111111"))
+        _ = try await primary.command(.setHintLED(led: 1))
         let primaryLease = primary.output.claim(.manual)
         _ = try await primary.withOutput(primaryLease) {
             try await primary.command(.button(button: "B3"))
@@ -794,67 +739,11 @@ final class GroupControlFanOutTests: XCTestCase {
         _ = try await primary.withOutput(primaryLease) {
             try await primary.command(.button(button: "B4"))
         }
-        h.transports["BBBB"]?.releaseHeld("set_color")
+        h.transports["BBBB"]?.releaseHeld("set_hint_led")
 
         await waitUntil { h.transports["BBBB"]?.lastCmdField("button", "button") as? String == "B4" }
         XCTAssertEqual(h.transports["BBBB"]?.receivedCmdNames.filter { $0 == "button" }.count, 1)
         XCTAssertEqual(h.transports["BBBB"]?.lastCmdField("button", "button") as? String, "B4")
-    }
-
-    func testNewSettingSupersedesPendingAlignmentRetry() async throws {
-        let h = await harness(["AAAA", "BBBB"])
-        let primary = session(h, "AAAA").connection
-        h.transports["AAAA"]?.rendererBrightness = 123
-        _ = try await primary.getStatus()
-        h.transports["BBBB"]?.failCmds.insert("set_brightness")
-        h.fanOut.setTarget(.group(h.group.id))
-        await waitUntil { h.fanOut.memberErrors["BBBB"] != nil }
-
-        h.transports["BBBB"]?.failCmds.remove("set_brightness")
-        _ = try await primary.command(.setBrightness(raw: 200))
-        await waitUntil { h.transports["BBBB"]?.lastCmdField("set_brightness", "raw") as? Int == 200 }
-        try? await Task.sleep(nanoseconds: 400_000_000)
-
-        XCTAssertEqual(h.transports["BBBB"]?.lastCmdField("set_brightness", "raw") as? Int, 200)
-        XCTAssertNil(h.fanOut.memberErrors["BBBB"])
-    }
-
-    func testQueueCapPreservesPendingAlignmentAcknowledgements() async throws {
-        let h = await harness(["AAAA", "BBBB"])
-        let primary = session(h, "AAAA").connection
-        h.transports["AAAA"]?.rendererBrightness = 123
-        h.transports["AAAA"]?.rendererColor = "#123456"
-        _ = try await primary.getStatus()
-        h.transports["BBBB"]?.holdCmds.insert("set_brightness")
-        h.fanOut.setTarget(.group(h.group.id))
-
-        await waitUntil { h.transports["BBBB"]?.heldCount("set_brightness") == 1 }
-        for _ in 0..<24 {
-            h.fanOut.dispatch(.button(button: "B3"), leased: false, from: primary)
-        }
-        h.transports["BBBB"]?.releaseHeld("set_brightness")
-
-        await waitUntil { h.transports["BBBB"]?.lastCmdField("set_color", "hex") as? String == "#123456" }
-        XCTAssertEqual(h.transports["BBBB"]?.lastCmdField("set_color", "hex") as? String, "#123456")
-        XCTAssertNil(h.fanOut.memberErrors["BBBB"])
-    }
-
-    func testOldInFlightAlignmentAckCannotConfirmNewerValue() async throws {
-        let h = await harness(["AAAA", "BBBB"])
-        let primary = session(h, "AAAA").connection
-        h.transports["AAAA"]?.rendererBrightness = 123
-        _ = try await primary.getStatus()
-        h.transports["BBBB"]?.holdCmds.insert("set_brightness")
-        h.fanOut.setTarget(.group(h.group.id))
-        await waitUntil { h.transports["BBBB"]?.heldCount("set_brightness") == 1 }
-
-        _ = try await primary.command(.setBrightness(raw: 200))
-        h.transports["BBBB"]?.holdCmds.remove("set_brightness")
-        h.transports["BBBB"]?.releaseHeld("set_brightness")
-
-        await waitUntil { h.transports["BBBB"]?.lastCmdField("set_brightness", "raw") as? Int == 200 }
-        XCTAssertEqual(h.transports["BBBB"]?.lastCmdField("set_brightness", "raw") as? Int, 200)
-        XCTAssertNil(h.fanOut.memberErrors["BBBB"])
     }
 }
 

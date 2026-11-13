@@ -2210,6 +2210,29 @@
         }
       }
     },
+    "亮度 %@ ≠ %@" : {
+      "comment" : "board differs: reported brightness, requested brightness",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brightness %1$@ ≠ %2$@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "明るさ %1$@ ≠ %2$@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "亮度 %1$@ ≠ %2$@"
+          }
+        }
+      }
+    },
     "亮度 %lld%%" : {
       "comment" : "brightness percent",
       "extractionState" : "stale",
@@ -4035,6 +4058,72 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "再試著連線一次吧。"
+          }
+        }
+      }
+    },
+    "多个值" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multiple values"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "複数の値"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "多個值"
+          }
+        }
+      }
+    },
+    "对齐" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Align"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "揃える"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "對齊"
+          }
+        }
+      }
+    },
+    "所选面板均已离线" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All selected boards are offline"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選択したボードはすべてオフラインです"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所選面板皆已離線"
           }
         }
       }
@@ -11382,24 +11471,24 @@
         }
       }
     },
-    "当前板子不在该组中，操作只作用于 %@" : {
+    "当前板子不在该组中，切换表情只作用于 %@" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The current board isn't in this group. Actions apply only to %@"
+            "value" : "The current board isn't in this group. Face switching applies only to %@"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "現在のボードはこのグループに含まれていません。操作は %@ にのみ適用されます"
+            "value" : "現在のボードはこのグループに含まれていません。表情の切り替えは %@ にのみ適用されます"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "目前板子不在此群組中，操作只會套用到 %@"
+            "value" : "目前板子不在此群組中，切換表情只會套用到 %@"
           }
         }
       }
@@ -19565,6 +19654,29 @@
         }
       }
     },
+    "自动间隔 %@ ≠ %@" : {
+      "comment" : "board differs: reported auto interval, requested auto interval",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auto interval %1$@ ≠ %2$@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自動間隔 %1$@ ≠ %2$@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自動間隔 %1$@ ≠ %2$@"
+          }
+        }
+      }
+    },
     "视频" : {
       "comment" : "output source\nvideo file row",
       "localizations" : {
@@ -26395,6 +26507,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "顏色"
+          }
+        }
+      }
+    },
+    "颜色 %@ ≠ %@" : {
+      "comment" : "board differs: reported colour, requested colour",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Color %1$@ ≠ %2$@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "カラー %1$@ ≠ %2$@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顏色 %1$@ ≠ %2$@"
           }
         }
       }

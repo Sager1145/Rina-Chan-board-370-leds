@@ -12,6 +12,7 @@ struct BoardControlCenterAccessory: View {
     @Environment(BoardGroupCoordinator.self) private var groupCoordinator
     @Environment(GroupControlFanOut.self) private var fanOut
     @Environment(GroupAutoCycler.self) private var groupAutoCycler
+    @Environment(PeerSettingsDispatcher.self) private var peerSettings
     @Environment(\.tabViewBottomAccessoryPlacement) private var placement
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -45,6 +46,7 @@ struct BoardControlCenterAccessory: View {
     @State private var barHeight: CGFloat = 0
 
     private var isConnected: Bool { connection.connectionState == .connected }
+    private var settingsAvailable: Bool { peerSettings.isAvailable }
     /// While a group is targeted this reads `GroupAutoCycler.isRunning`
     /// instead of the primary's own firmware `renderer.mode`, which never
     /// leaves `manual` while the synced cycle runs (item 3, BOARD_GROUP_SPEC
@@ -137,18 +139,24 @@ struct BoardControlCenterAccessory: View {
             // swatch is the anchor, and it is the one pinned to the bar's
             // rounded end.
             HStack(spacing: 0) {
-                stepButton(direction: -1, symbol: "chevron.left", label: "上一个表情")
-                stepButton(direction: 1, symbol: "chevron.right", label: "下一个表情")
-                modeToggle
+                Group {
+                    stepButton(direction: -1, symbol: "chevron.left", label: "上一个表情")
+                    stepButton(direction: 1, symbol: "chevron.right", label: "下一个表情")
+                    modeToggle
+                }
+                .disabled(!isConnected)
+                // The disc and the swatch are custom-tinted, so they don't
+                // pick up the system's disabled treatment on their own.
+                .grayscale(isConnected ? 0 : 1)
+                // The colour goes to every selected board, so it works while
+                // any one of them is connected.
                 colorControl
+                    .disabled(!settingsAvailable)
+                    .grayscale(settingsAvailable ? 0 : 1)
             }
             // The controls keep their intrinsic width; the summary line is what
             // truncates when the bar runs out of room.
             .layoutPriority(1)
-            .disabled(!isConnected)
-            // The disc and the swatch are custom-tinted, so they don't pick up
-            // the system's disabled treatment on their own.
-            .grayscale(isConnected ? 0 : 1)
         }
         // Mirrors the trailing inset: the summary's badge is centred in a
         // slot-sized cell of its own, so it sits on the capsule's leading curve
@@ -523,7 +531,7 @@ struct BoardControlCenterAccessory: View {
         .disabled(model.colorPresets?.parents.isEmpty != false)
         // The dot is custom-filled, so it keeps full strength when disabled;
         // the cluster's grayscale handles the hue, this handles the weight.
-        .opacity(isConnected || toolbarControl != nil ? 1 : 0.4)
+        .opacity(settingsAvailable || toolbarControl != nil ? 1 : 0.4)
         .accessibilityLabel("面板颜色")
         .accessibilityValue(Text(model.colorHexDraft))
     }

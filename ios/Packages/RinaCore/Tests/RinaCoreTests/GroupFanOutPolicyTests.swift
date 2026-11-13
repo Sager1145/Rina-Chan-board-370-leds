@@ -65,9 +65,7 @@ final class GroupFanOutPolicyTests: XCTestCase {
     /// added here — and given a real policy decision — before it compiles.
     private func expectedPolicy(for cmd: RinaCommand) -> GroupFanOutPolicy {
         switch cmd {
-        case .setColor: return .verbatim(coalesceKey: "set_color")
-        case .setBrightness: return .verbatim(coalesceKey: "set_brightness")
-        case .setAutoInterval: return .verbatim(coalesceKey: "set_auto_interval")
+        case .setColor, .setBrightness, .setAutoInterval: return .deny
         case .setHintLED: return .verbatim(coalesceKey: "set_hint_led")
         case .setMode: return .verbatim(coalesceKey: nil)
         case .pause: return .verbatim(coalesceKey: nil)

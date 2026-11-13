@@ -5,9 +5,10 @@ import RinaCore
 /// and frames to every other online member (board-group control-fan-out
 /// addendum to `BOARD_GROUP_SPEC.md`): with any board group selected as the
 /// "控制对象", stitching itself stays Text-tab-only, but everything else —
-/// faces, saved faces, prev/next, mode, brightness, colour, auto interval,
-/// buttons, lip sync/Live/video frames, pause/resume, hint LED — applies to
-/// every member. Face libraries are never synced across members; an
+/// faces, saved faces, prev/next, mode, buttons, lip sync/Live/video frames,
+/// pause/resume, hint LED — applies to every member. Brightness, colour and
+/// auto interval do not pass through here: `PeerSettingsDispatcher` gives
+/// them to each selected board directly. Face libraries are never synced across members; an
 /// `apply_saved_face`/B1/B2 is re-resolved to the primary's actual resulting
 /// frame (`faceFrameResolver`) and that bitmap is what a sink receives.
 ///
@@ -65,8 +66,7 @@ public final class GroupControlFanOut {
     /// promotion into an empty slot), when that freshly-established
     /// primary's own firmware `renderer.mode` is `"auto"` (M2). Turning a
     /// group on must not leave the primary free-running its own independent
-    /// auto timer while every other member gets forced to `manual`
-    /// (`alignSink`) — the user's auto intent is kept, just synced, by
+    /// auto timer — the user's auto intent is kept, just synced, by
     /// starting `GroupAutoCycler` instead, which installs this hook
     /// itself. Never called again for the same
     /// continuous primary (a later reconcile of the same target/primary is
@@ -76,8 +76,8 @@ public final class GroupControlFanOut {
     /// `renderer.mode` for the current primary (and, if `"auto"`, already
     /// fired `primaryWasAutoHook`) or is still waiting on the primary's
     /// first `status`. Reset to `false` only when transitioning from no
-    /// primary to establishing one, so a promoted primary (already forced to
-    /// `manual` by `alignSink` while it was a sink) is never re-checked.
+    /// primary to establishing one, so a promoted primary is never
+    /// re-checked.
     private var primaryAutoCheckDone = false
 
     private var target: ControlTarget = .single
@@ -100,7 +100,6 @@ public final class GroupControlFanOut {
     /// are sinks at the time.
     @ObservationIgnored private let mirrorActivity = UUID()
     private var channels: [String: SinkChannel] = [:]
-    private var lastDispatchedFrame: (packed: PackedFrame, playback: Playback, reason: String)?
 
     private struct LeaseSnapshot {
         let token: UUID
@@ -108,15 +107,9 @@ public final class GroupControlFanOut {
         let connectionGeneration: UUID
     }
 
-    private struct AlignmentAck: Equatable {
-        let revision: Int
-        let field: String
-        let submissionID: UUID
-    }
-
     private enum Item {
         /// `lease == nil` is an explicitly lease-free settings command.
-        case command(RinaCommand, lease: LeaseSnapshot?, connectionGeneration: UUID, alignment: AlignmentAck? = nil)
+        case command(RinaCommand, lease: LeaseSnapshot?, connectionGeneration: UUID)
         case frame(PackedFrame, Playback, reason: String, lease: LeaseSnapshot)
     }
 
@@ -141,18 +134,6 @@ public final class GroupControlFanOut {
         var items: [Item] = []
         var worker: Task<Void, Never>?
         var wake: CheckedContinuation<Void, Never>?
-        /// `true` once attach-time alignment (brightness/colour/auto interval
-        /// from the primary's `status`) has actually been sent. A sink
-        /// attached before the primary's first `status` arrives starts
-        /// `false`, and `attachPrimary` retries alignment for it on every
-        /// later reconcile until it succeeds (F9).
-        var isAligned = false
-        var desiredSettingsRevision = 0
-        var confirmedSettingsRevision = 0
-        var pendingAlignment: [String: RinaCommand] = [:]
-        var alignmentSubmissions: [String: UUID] = [:]
-        var alignmentAttempts: [String: Int] = [:]
-        var alignmentErrors: [String: String] = [:]
         var operationErrors: [String: String] = [:]
 
         init(id: String, connection: BoardConnection, connectionGeneration: UUID) {
@@ -169,7 +150,6 @@ public final class GroupControlFanOut {
         coordinator.groupScrollStartedHook = { [weak self] groupID in
             guard let self, case .group(groupID) = self.target else { return }
             self.dispatchSeq += 1
-            self.lastDispatchedFrame = nil
             for channel in self.channels.values { channel.currentLease = nil }
         }
     }
@@ -183,7 +163,6 @@ public final class GroupControlFanOut {
     ///   board being outside the restored group must leave `primaryID == nil`
     ///   instead (product rule: only explicit choices switch control).
     func setTarget(_ t: ControlTarget, isExplicit: Bool = true) {
-        if target != t { lastDispatchedFrame = nil }
         target = t
         if isExplicit { pendingExplicitTargetChange = true }
         reconcile()
@@ -321,8 +300,7 @@ public final class GroupControlFanOut {
         // cycler instead of forcing it to manual. Reading `status` here
         // (even when nil) keeps it tracked by the enclosing
         // `withObservationTracking`, so this retries on the next reconcile
-        // once a real `status` arrives, mirroring the `alignSink` F9
-        // pattern.
+        // once a real `status` arrives.
         if !primaryAutoCheckDone, let mode = primaryConnection.status?.renderer?.mode {
             primaryAutoCheckDone = true
             if mode == "auto" { primaryWasAutoHook?() }
@@ -361,92 +339,20 @@ public final class GroupControlFanOut {
             let id = entry.member.physicalBoardID
             let connection = entry.session.connection
             if let existing = channels[id], existing.connectionGeneration == connection.connectionGeneration {
-                if !existing.isAligned { alignSink(existing, primary: primaryConnection) }
                 continue
             }
             if channels[id] != nil { detachSink(id: id) }
-            attachSink(id: id, connection: connection, primary: primaryConnection)
+            attachSink(id: id, connection: connection)
         }
     }
 
-    private func attachSink(id: String, connection: BoardConnection, primary: BoardConnection) {
+    /// Opens the sink's queue and sends it nothing: a board that joins or
+    /// comes back keeps what it shows until the next mirrored action.
+    private func attachSink(id: String, connection: BoardConnection) {
         let channel = SinkChannel(id: id, connection: connection, connectionGeneration: connection.connectionGeneration)
         channels[id] = channel
         memberErrors.removeValue(forKey: id)
         startWorker(channel)
-        alignSink(channel, primary: primary)
-        alignFrame(channel)
-    }
-
-    /// Replays the last bitmap mirrored by this target so a reconnecting sink
-    /// does not wait for the next face change. A live or paused stitched
-    /// scroll owns its board leases and will align the member itself.
-    private func alignFrame(_ channel: SinkChannel) {
-        guard !groupScrollOwnsBoards,
-              let frame = lastDispatchedFrame,
-              let connection = channel.connection,
-              connection.output.source == nil || connection.output.source == .groupControl else { return }
-        let lease = LeaseSnapshot(
-            token: connection.arbiter.request(.groupControl, on: connection, by: .automatic,
-                                              continuing: true, activity: mirrorActivity).token,
-            dispatchRevision: dispatchSeq,
-            connectionGeneration: connection.connectionGeneration
-        )
-        channel.currentLease = lease
-        enqueueAndWake(.frame(frame.packed, frame.playback, reason: frame.reason, lease: lease), to: channel)
-    }
-
-    /// Alignment on attach: the same fields `BoardControlCenterModel.sync(from:)`
-    /// reads, so a newly attached sink starts matching the primary. The
-    /// primary's `status` (and so its `renderer`) can still be nil right
-    /// after `attachPrimary` first runs for a freshly connected primary —
-    /// reading it here (even when nil) keeps it tracked by the enclosing
-    /// `withObservationTracking`, so `attachPrimary` retries this on the
-    /// next reconcile once a real `status` arrives, instead of leaving the
-    /// sink silently unaligned forever (F9).
-    private func alignSink(_ channel: SinkChannel, primary: BoardConnection) {
-        guard let renderer = primary.status?.renderer else { return }
-        guard channel.pendingAlignment.isEmpty else { return }
-        channel.desiredSettingsRevision += 1
-        let revision = channel.desiredSettingsRevision
-        var settings: [(String, RinaCommand)] = []
-        if let brightness = renderer.brightness {
-            settings.append(("brightness", .setBrightness(raw: brightness)))
-        }
-        if let hex = renderer.color {
-            settings.append(("color", .setColor(hex: hex)))
-        }
-        if let ms = renderer.autoIntervalMs {
-            settings.append(("autoInterval", .setAutoInterval(ms: ms)))
-        }
-        // M2: also align firmware mode — a member still free-running its own
-        // firmware auto timer must be forced to manual, the same as every
-        // other non-Text-tab aspect of this sink, so its display can't drift
-        // out of sync with the primary while it isn't yet receiving mirrored
-        // frames.
-        if channel.connection?.status?.renderer?.mode == "auto" {
-            settings.append(("mode", .setMode(mode: "manual")))
-        }
-        channel.isAligned = settings.isEmpty
-        if settings.isEmpty {
-            channel.confirmedSettingsRevision = revision
-            return
-        }
-        channel.pendingAlignment = Dictionary(uniqueKeysWithValues: settings)
-        channel.alignmentAttempts = Dictionary(uniqueKeysWithValues: settings.map { ($0.0, 1) })
-        for (field, command) in settings {
-            let submissionID = UUID()
-            channel.alignmentSubmissions[field] = submissionID
-            enqueueAndWake(
-                .command(
-                    command,
-                    lease: nil,
-                    connectionGeneration: channel.connectionGeneration,
-                    alignment: AlignmentAck(revision: revision, field: field, submissionID: submissionID)
-                ),
-                to: channel
-            )
-        }
     }
 
     private func detachSink(id: String) {
@@ -548,37 +454,6 @@ public final class GroupControlFanOut {
         if leased { claimAllSinksAndBumpSeq() }
         for channel in channels.values {
             guard !leased || channel.currentLease != nil else { continue }
-            if !leased,
-               let field = alignmentField(for: cmd),
-               channel.pendingAlignment[field] != nil {
-                // A live user setting supersedes the attach-time value that
-                // was awaiting ACK. Make the newer command itself the ACK for
-                // this field so a delayed retry cannot restore the old value.
-                let alignment = AlignmentAck(
-                    revision: channel.desiredSettingsRevision,
-                    field: field,
-                    submissionID: UUID()
-                )
-                channel.pendingAlignment[field] = cmd
-                channel.alignmentSubmissions[field] = alignment.submissionID
-                channel.alignmentAttempts[field] = 1
-                channel.items.removeAll { item in
-                    guard case .command(_, _, _, let queuedAlignment) = item else { return false }
-                    return queuedAlignment?.revision == alignment.revision
-                        && queuedAlignment?.field == alignment.field
-                }
-                refreshMemberError(channel)
-                enqueueAndWake(
-                    .command(
-                        cmd,
-                        lease: nil,
-                        connectionGeneration: channel.connectionGeneration,
-                        alignment: alignment
-                    ),
-                    to: channel
-                )
-                continue
-            }
             enqueueAndWake(
                 .command(
                     cmd,
@@ -591,9 +466,7 @@ public final class GroupControlFanOut {
     }
 
     public func dispatchFrame(_ packed: PackedFrame, playback: Playback, reason: String, from primary: BoardConnection) {
-        guard isCurrentPrimary(primary) else { return }
-        lastDispatchedFrame = (packed, playback, reason)
-        guard !channels.isEmpty else { return }
+        guard isCurrentPrimary(primary), !channels.isEmpty else { return }
         claimAllSinksAndBumpSeq()
         for channel in channels.values {
             guard let lease = channel.currentLease else { continue }
@@ -642,7 +515,6 @@ public final class GroupControlFanOut {
     }
 
     private func mirrorResolvedFace(_ frame: PackedFrame, ticket: Int) {
-        lastDispatchedFrame = (frame, .idle, "group_control_face")
         for channel in channels.values {
             guard let lease = channel.currentLease, lease.dispatchRevision == ticket else { continue }
             enqueueAndWake(.frame(frame, .idle, reason: "group_control_face", lease: lease), to: channel)
@@ -670,16 +542,6 @@ public final class GroupControlFanOut {
         return nil
     }
 
-    private func alignmentField(for cmd: RinaCommand) -> String? {
-        switch cmd {
-        case .setBrightness: return "brightness"
-        case .setColor: return "color"
-        case .setAutoInterval: return "autoInterval"
-        case .setMode: return "mode"
-        default: return nil
-        }
-    }
-
     private func enqueueAndWake(_ item: Item, to channel: SinkChannel) {
         switch item {
         case .frame:
@@ -694,12 +556,10 @@ public final class GroupControlFanOut {
                 channel.items.removeAll { if case .frame = $0 { return true }; return false }
             }
             channel.items.append(item)
-        case .command(let cmd, _, _, let alignment):
-            if alignment == nil, let key = coalesceKey(for: cmd),
+        case .command(let cmd, _, _):
+            if let key = coalesceKey(for: cmd),
                let idx = channel.items.firstIndex(where: {
-                   if case .command(let queued, _, _, let queuedAlignment) = $0 {
-                       return queuedAlignment == nil && coalesceKey(for: queued) == key
-                   }
+                   if case .command(let queued, _, _) = $0 { return coalesceKey(for: queued) == key }
                    return false
                }) {
                 // Coalescing replaces the earlier same-key entry, but moves
@@ -723,23 +583,8 @@ public final class GroupControlFanOut {
         while channel.items.count > 16 {
             if let idx = channel.items.firstIndex(where: { if case .frame = $0 { return true }; return false }) {
                 channel.items.remove(at: idx)
-            } else if let idx = channel.items.firstIndex(where: {
-                if case .command(_, _, _, alignment: nil) = $0 { return true }
-                return false
-            }) {
-                channel.items.remove(at: idx)
             } else {
-                let dropped = channel.items.removeFirst()
-                if case .command(_, _, _, let alignment) = dropped,
-                   let alignment,
-                   isCurrent(alignment, for: channel) {
-                    channel.alignmentErrors[alignment.field] = NSLocalizedString(
-                        "同步队列已满",
-                        comment: "group control alignment queue full"
-                    )
-                    scheduleAlignmentRetry(alignment, channel: channel)
-                    refreshMemberError(channel)
-                }
+                channel.items.removeFirst()
             }
         }
     }
@@ -784,7 +629,7 @@ public final class GroupControlFanOut {
         }
         do {
             switch item {
-            case .command(let cmd, let lease, let connectionGeneration, let alignment):
+            case .command(let cmd, let lease, let connectionGeneration):
                 guard connectionGeneration == channel.connectionGeneration,
                       connection.connectionGeneration == connectionGeneration else { return }
                 if let lease {
@@ -797,7 +642,8 @@ public final class GroupControlFanOut {
                     _ = try await connection.command(cmd)
                 }
                 guard channel.channelGeneration == myGeneration else { return }
-                completeSuccess(alignment: alignment, operationKey: "command:\(cmd.name)", channel: channel)
+                channel.operationErrors.removeValue(forKey: "command:\(cmd.name)")
+                refreshMemberError(channel)
             case .frame(let packed, let playback, let reason, let lease):
                 guard isCurrent(lease, for: channel, connection: connection) else {
                     dropQueuedItems(channel, for: lease)
@@ -811,14 +657,8 @@ public final class GroupControlFanOut {
         } catch {
             guard channel.channelGeneration == myGeneration else { return }
             if error is CancellationError { return }
-            if case .command(_, _, _, let alignment) = item, let alignment {
-                guard isCurrent(alignment, for: channel) else { return }
-                channel.alignmentErrors[alignment.field] = RinaErrorText.message(for: error)
-                scheduleAlignmentRetry(alignment, channel: channel)
-            } else {
-                if case RatePumpError.dropped = error { return }
-                channel.operationErrors[operationKey(for: item)] = RinaErrorText.message(for: error)
-            }
+            if case RatePumpError.dropped = error { return }
+            channel.operationErrors[operationKey(for: item)] = RinaErrorText.message(for: error)
             refreshMemberError(channel)
         }
     }
@@ -837,61 +677,14 @@ public final class GroupControlFanOut {
             switch item {
             case .frame(_, _, _, let lease):
                 return lease.token == staleLease.token
-            case .command(_, let lease, _, _):
+            case .command(_, let lease, _):
                 return lease?.token == staleLease.token
             }
         }
     }
 
-    private func completeSuccess(alignment: AlignmentAck?, operationKey: String, channel: SinkChannel) {
-        guard let alignment else {
-            channel.operationErrors.removeValue(forKey: operationKey)
-            refreshMemberError(channel)
-            return
-        }
-        guard isCurrent(alignment, for: channel) else { return }
-        channel.pendingAlignment.removeValue(forKey: alignment.field)
-        channel.alignmentSubmissions.removeValue(forKey: alignment.field)
-        channel.alignmentAttempts.removeValue(forKey: alignment.field)
-        channel.alignmentErrors.removeValue(forKey: alignment.field)
-        if channel.pendingAlignment.isEmpty {
-            channel.confirmedSettingsRevision = alignment.revision
-            channel.isAligned = true
-        }
-        refreshMemberError(channel)
-    }
-
-    private func scheduleAlignmentRetry(_ alignment: AlignmentAck, channel: SinkChannel) {
-        guard isCurrent(alignment, for: channel),
-              channel.pendingAlignment[alignment.field] != nil else { return }
-        let attempt = channel.alignmentAttempts[alignment.field, default: 1]
-        guard attempt < 3 else { return }
-        channel.alignmentAttempts[alignment.field] = attempt + 1
-        let channelGeneration = channel.channelGeneration
-        let connectionGeneration = channel.connectionGeneration
-        let delay = UInt64(attempt) * 100_000_000
-        Task { @MainActor [weak self, weak channel] in
-            do { try await Task.sleep(nanoseconds: delay) } catch { return }
-            guard let self, let channel,
-                  channel.channelGeneration == channelGeneration,
-                  channel.connectionGeneration == connectionGeneration,
-                  self.isCurrent(alignment, for: channel),
-                  let command = channel.pendingAlignment[alignment.field] else { return }
-            self.enqueueAndWake(
-                .command(
-                    command,
-                    lease: nil,
-                    connectionGeneration: connectionGeneration,
-                    alignment: alignment
-                ),
-                to: channel
-            )
-        }
-    }
-
     private func refreshMemberError(_ channel: SinkChannel) {
-        var errors = channel.alignmentErrors.keys.sorted().compactMap { channel.alignmentErrors[$0] }
-        errors.append(contentsOf: channel.operationErrors.keys.sorted().compactMap { channel.operationErrors[$0] })
+        let errors = channel.operationErrors.keys.sorted().compactMap { channel.operationErrors[$0] }
         if errors.isEmpty {
             memberErrors.removeValue(forKey: channel.id)
         } else {
@@ -899,15 +692,10 @@ public final class GroupControlFanOut {
         }
     }
 
-    private func isCurrent(_ alignment: AlignmentAck, for channel: SinkChannel) -> Bool {
-        alignment.revision == channel.desiredSettingsRevision
-            && channel.alignmentSubmissions[alignment.field] == alignment.submissionID
-    }
-
     private func operationKey(for item: Item) -> String {
         switch item {
         case .frame: return "frame"
-        case .command(let command, _, _, _): return "command:\(command.name)"
+        case .command(let command, _, _): return "command:\(command.name)"
         }
     }
 }

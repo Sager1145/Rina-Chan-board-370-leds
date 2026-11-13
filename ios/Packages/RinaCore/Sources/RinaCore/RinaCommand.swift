@@ -237,9 +237,8 @@ public enum RinaCommand: Sendable {
     /// default.
     public var groupFanOutPolicy: GroupFanOutPolicy {
         switch self {
-        case .setColor: return .verbatim(coalesceKey: "set_color")
-        case .setBrightness: return .verbatim(coalesceKey: "set_brightness")
-        case .setAutoInterval: return .verbatim(coalesceKey: "set_auto_interval")
+        // Peer settings: the app sends these to each selected board itself.
+        case .setColor, .setBrightness, .setAutoInterval: return .deny
         case .setHintLED: return .verbatim(coalesceKey: "set_hint_led")
         case .setMode: return .verbatim(coalesceKey: nil)
         case .pause: return .verbatim(coalesceKey: nil)

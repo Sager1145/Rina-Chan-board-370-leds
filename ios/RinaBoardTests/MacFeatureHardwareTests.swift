@@ -191,7 +191,7 @@ final class MacFeatureHardwareTests: XCTestCase {
                     }
                     storeMirrorGroup(group.id, store: groupStore)
                     let currentGroup = try XCTUnwrap(groupStore.groups.first { $0.id == group.id })
-                    try await exerciseGroup(currentGroup, rigs: rigs, store: groupStore, coordinator: coordinator,
+                    try await exerciseGroup(currentGroup, rigs: rigs, sessions: sessions, store: groupStore, coordinator: coordinator,
                                             fanOut: fanOut, selection: selection, scratch: scratch, defaults: defaults,
                                             audio: media.audio,
                                             video: media.video, carrier: carrier)
@@ -598,6 +598,7 @@ final class MacFeatureHardwareTests: XCTestCase {
     }
 
     private func exerciseGroupControlsAndMedia(rigs: [Rig], primary: Rig, fanOut: GroupControlFanOut,
+                                               settings: PeerSettingsDispatcher,
                                                scratch: URL, defaults: UserDefaults, audio: URL, video: URL,
                                                carrier: String) async throws {
         let connection = primary.connection
@@ -612,6 +613,8 @@ final class MacFeatureHardwareTests: XCTestCase {
         let initialManual = editor.draftFrame
         for rig in rigs { try await wait("\(carrier) \(rig.id) group editor control handover") { try await rig.connection.getFrame() == initialManual } }
         let controls = BoardControlCenterModel()
+        // As in the app: settings go to every selected board, not through the primary.
+        controls.peerSettings = settings
         defer { controls.connectionChanged() }
         let before = try await connection.getStatus()
         controls.sync(from: before)
@@ -877,7 +880,7 @@ final class MacFeatureHardwareTests: XCTestCase {
         print("[MacFeatureHardwareTests] bothBoards activeGroupMemberDisconnectReconnectNaturalRejoinPrimaryPromotionTargetRetained=true")
     }
 
-    private func exerciseGroup(_ group: BoardGroup, rigs: [Rig], store: BoardGroupStore, coordinator: BoardGroupCoordinator,
+    private func exerciseGroup(_ group: BoardGroup, rigs: [Rig], sessions: BoardSessionStore, store: BoardGroupStore, coordinator: BoardGroupCoordinator,
                                fanOut: GroupControlFanOut, selection: BoardSelectionStore, scratch: URL,
                                defaults: UserDefaults, audio: URL, video: URL,
                                carrier: String) async throws {
@@ -892,7 +895,9 @@ final class MacFeatureHardwareTests: XCTestCase {
         let primaryRig = try XCTUnwrap(rigs.first { $0.connection === primary })
         var controlsAndMediaFailure: Error?
         do {
-            try await exerciseGroupControlsAndMedia(rigs: rigs, primary: primaryRig, fanOut: fanOut, scratch: scratch,
+            let settings = PeerSettingsDispatcher(sessions: sessions, groups: store, selection: selection, defaults: defaults)
+            try await exerciseGroupControlsAndMedia(rigs: rigs, primary: primaryRig, fanOut: fanOut, settings: settings,
+                                                    scratch: scratch,
                                                     defaults: defaults, audio: audio, video: video, carrier: carrier)
         } catch {
             controlsAndMediaFailure = error

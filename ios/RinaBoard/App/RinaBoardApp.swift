@@ -29,6 +29,7 @@ struct RinaBoardApp: App {
     /// locals below rather than via their own property-default expressions.
     @State private var groupAutoCycler: GroupAutoCycler
     @State private var boardRuntimes: BoardRuntimeStore
+    @State private var peerSettings: PeerSettingsDispatcher
     @State private var bootLoader = RinaPerf.measure("ModelInit.bootLoader") { BootLoaderModel() }
     @State private var controlCenter: BoardControlCenterModel
     @State private var settingsWorkspace = SettingsWorkspace()
@@ -99,6 +100,11 @@ struct RinaBoardApp: App {
                 .max { ($0.lastSeen ?? .distantPast) < ($1.lastSeen ?? .distantPast) }?.physicalBoardID
         )
         _selectionStore = State(initialValue: selectionStore)
+        let peerSettings = PeerSettingsDispatcher(
+            sessions: sessions, groups: boardGroupStore, selection: selectionStore
+        )
+        controlCenter.peerSettings = peerSettings
+        _peerSettings = State(initialValue: peerSettings)
         #if DEBUG
         Self.seedDemoGroupIfNeeded(store: boardGroupStore, selection: selectionStore)
         #if targetEnvironment(simulator)
@@ -163,6 +169,7 @@ struct RinaBoardApp: App {
                 .environment(groupAutoConnector)
                 .environment(groupAutoCycler)
                 .environment(boardRuntimes)
+                .environment(peerSettings)
                 .environment(bootLoader)
                 .environment(controlCenter)
                 .environment(settingsWorkspace)

@@ -1,0 +1,354 @@
+import Foundation
+import RinaCore
+
+/// Gives brightness, colour and auto interval to every selected board, each
+/// over its own link and none through another board: a board that is slow,
+/// fails or is away neither delays the others nor decides what they get.
+///
+/// It keeps what was asked of each unit (the intent, persisted) apart from
+/// what each board reports, so a control can show "多个值" and a board row
+/// can show where a board differs. Changing the selection writes nothing.
+@Observable
+@MainActor
+final class PeerSettingsDispatcher {
+    static let intentKey = "sync.intent.v1"
+
+    /// One selected board.
+    struct Member: Equatable, Sendable {
+        let boardID: String
+        /// What its intent is stored under: the board itself, or the stitch
+        /// it is part of, whose boards share one.
+        let unitKey: String
+
+        /// A board of its own takes a value changed on the board as its new
+        /// one. A stitch keeps its intent and shows the difference instead.
+        var ownsIntent: Bool { unitKey == boardID }
+    }
+
+    /// The one selected board when it has not said who it is. Its intent is
+    /// not kept across launches: there is nothing to find it by.
+    private static let unidentifiedBoardID = ""
+
+    /// What was asked, by unit key.
+    private(set) var intents: [String: PeerSettings.Values]
+    /// The last write a board refused, by `physicalBoardID`.
+    private(set) var failures: [String: [PeerSettings.Field: String]] = [:]
+    /// Called with the message of a write a board refused for good.
+    @ObservationIgnored var onFailure: ((String) -> Void)?
+
+    /// One board's link as the writes see it.
+    private final class Link {
+        /// The connection the rest of this belongs to.
+        var generation: UUID?
+        var lastReported = PeerSettings.Values()
+        /// A value the board accepted, and what its status said then. It
+        /// stands for the board's value until the status moves on, so a
+        /// board that has not reported again does not look out of step.
+        var accepted: [PeerSettings.Field: (value: PeerSettings.Value, over: PeerSettings.Value?)] = [:]
+        /// The newest value still to write, per setting.
+        var wanted: [PeerSettings.Field: PeerSettings.Value] = [:]
+        var inFlight: PeerSettings.Field?
+        /// Settings changed while the board was away.
+        var pending: Set<PeerSettings.Field> = []
+        var worker: Task<Void, Never>?
+
+        func isWriting(_ field: PeerSettings.Field) -> Bool {
+            wanted[field] != nil || inFlight == field || pending.contains(field)
+        }
+    }
+
+    @ObservationIgnored private var links: [String: Link] = [:]
+    /// Stands in for `links`, which views cannot observe.
+    private var linkRevision = 0
+
+    @ObservationIgnored private let sessions: BoardSessionStore
+    @ObservationIgnored private let groups: BoardGroupStore
+    @ObservationIgnored private let selection: BoardSelectionStore
+    @ObservationIgnored private let defaults: UserDefaults
+
+    init(sessions: BoardSessionStore, groups: BoardGroupStore, selection: BoardSelectionStore,
+         defaults: UserDefaults = .standard) {
+        self.sessions = sessions
+        self.groups = groups
+        self.selection = selection
+        self.defaults = defaults
+        intents = defaults.data(forKey: Self.intentKey)
+            .flatMap { try? JSONDecoder().decode([String: PeerSettings.Values].self, from: $0) } ?? [:]
+        track()
+    }
+
+    // MARK: Scope
+
+    /// The selected boards, in selection order.
+    var members: [Member] {
+        if selection.resolvedTarget == .single {
+            // The one board in scope is the current one, also before it has
+            // said who it is.
+            if case .board(let id)? = selection.selection.units.first {
+                return [Member(boardID: id, unitKey: id)]
+            }
+            return [Member(boardID: Self.unidentifiedBoardID, unitKey: Self.unidentifiedBoardID)]
+        }
+        return selection.selection.units.flatMap { unit -> [Member] in
+            switch unit {
+            case .board(let id):
+                return [Member(boardID: id, unitKey: id)]
+            case .stitch(let groupID):
+                let group = groups.groups.first { $0.id == groupID }
+                return group?.members.map {
+                    Member(boardID: $0.physicalBoardID, unitKey: groupID.uuidString)
+                } ?? []
+            }
+        }
+    }
+
+    private func connection(for member: Member) -> BoardConnection? {
+        if selection.resolvedTarget == .single { return sessions.active.connection }
+        return sessions.session(matchingGroupMember: member.boardID)?.connection
+    }
+
+    private func isOnline(_ member: Member) -> Bool {
+        connection(for: member)?.connectionState == .connected
+    }
+
+    /// The controls work while at least one selected board is connected.
+    var isAvailable: Bool { members.contains(where: isOnline) }
+
+    // MARK: Reading
+
+    /// What a connected board has: its report, or a value it has accepted
+    /// since.
+    private func reported(_ member: Member) -> PeerSettings.Values {
+        _ = linkRevision
+        guard let connection = connection(for: member), connection.connectionState == .connected else {
+            return PeerSettings.Values()
+        }
+        var values = PeerSettings.Values(reported: connection.status?.renderer)
+        if let link = links[member.boardID], link.generation == connection.connectionGeneration {
+            for (field, accepted) in link.accepted where values[field] == accepted.over {
+                values[field] = accepted.value
+            }
+        }
+        return values
+    }
+
+    private func effective(_ member: Member) -> PeerSettings.Values {
+        PeerSettings.effective(desired: intents[member.unitKey] ?? .init(), reported: reported(member))
+    }
+
+    func summary(of field: PeerSettings.Field) -> PeerSettings.Summary {
+        PeerSettings.summary(of: field, boards: members.map(effective))
+    }
+
+    /// The value of each setting the selected boards agree on.
+    var sharedValues: PeerSettings.Values {
+        var values = PeerSettings.Values()
+        for field in PeerSettings.Field.allCases {
+            values[field] = summary(of: field).uniformValue
+        }
+        return values
+    }
+
+    /// Where a connected board does not have what was asked of it. A
+    /// setting still being written is not a difference yet.
+    func differences(for boardID: String) -> [PeerSettings.Difference] {
+        guard let member = members.first(where: { $0.boardID == boardID }), isOnline(member) else { return [] }
+        let link = links[boardID]
+        return PeerSettings.differences(desired: intents[member.unitKey] ?? .init(), reported: reported(member))
+            .filter { link?.isWriting($0.field) != true }
+    }
+
+    // MARK: Writing
+
+    /// Makes `value` the intent of every selected unit and writes it to
+    /// each selected board: now if it is connected, when it comes back
+    /// otherwise.
+    func set(_ value: PeerSettings.Value) {
+        reconcile()
+        let members = self.members
+        guard members.contains(where: isOnline) else { return }
+        for member in members {
+            intents[member.unitKey, default: .init()][value.field] = value
+            failures[member.boardID]?[value.field] = nil
+            let link = link(for: member)
+            if isOnline(member) {
+                link.wanted[value.field] = value
+                startWorker(for: member)
+            } else {
+                link.pending.insert(value.field)
+            }
+        }
+        linkRevision += 1
+        persist()
+    }
+
+    /// Writes again what `boardID` differs on.
+    func align(boardID: String) {
+        reconcile()
+        guard let member = members.first(where: { $0.boardID == boardID }) else { return }
+        let link = link(for: member)
+        for difference in differences(for: boardID) {
+            failures[boardID]?[difference.field] = nil
+            link.wanted[difference.field] = difference.desired
+        }
+        linkRevision += 1
+        startWorker(for: member)
+    }
+
+    private func link(for member: Member) -> Link {
+        if let link = links[member.boardID] { return link }
+        let link = Link()
+        links[member.boardID] = link
+        return link
+    }
+
+    private func startWorker(for member: Member) {
+        guard let link = links[member.boardID], link.worker == nil, !link.wanted.isEmpty else { return }
+        link.worker = Task { [weak self] in
+            await self?.drain(link, boardID: member.boardID)
+            link.worker = nil
+            // Picks up what was parked if the board is already back.
+            self?.reconcile()
+        }
+    }
+
+    /// Writes one board's wanted values, newest value per setting.
+    private func drain(_ link: Link, boardID: String) async {
+        while let field = PeerSettings.Field.allCases.first(where: { link.wanted[$0] != nil }),
+              let value = link.wanted[field] {
+            guard links[boardID] === link,
+                  let member = members.first(where: { $0.boardID == boardID }),
+                  let connection = connection(for: member),
+                  connection.connectionState == .connected else {
+                park(link)
+                return
+            }
+            let generation = connection.connectionGeneration
+            link.wanted[field] = nil
+            link.inFlight = field
+            let over = PeerSettings.Values(reported: connection.status?.renderer)[field]
+            let error = await write(value, to: connection, link: link)
+            link.inFlight = nil
+            // The board left the scope meanwhile: its outcome is no one's.
+            guard links[boardID] === link else { return }
+            if let error {
+                if connection.connectionState != .connected || connection.connectionGeneration != generation {
+                    link.pending.insert(field)
+                    park(link)
+                    linkRevision += 1
+                    return
+                }
+                if link.wanted[field] == nil {
+                    let message = RinaErrorText.message(for: error)
+                    failures[boardID, default: [:]][field] = message
+                    onFailure?(message)
+                }
+            } else {
+                link.accepted[field] = (value, over)
+                failures[boardID]?[field] = nil
+            }
+            linkRevision += 1
+        }
+    }
+
+    /// One write, tried again a few times while the link stays up and no
+    /// newer value has replaced it. Returns the last error, nil on success.
+    private func write(_ value: PeerSettings.Value, to connection: BoardConnection, link: Link) async -> Error? {
+        let generation = connection.connectionGeneration
+        var lastError: Error?
+        for attempt in 1...3 {
+            if attempt > 1 {
+                try? await Task.sleep(for: .milliseconds(100 * (attempt - 1)))
+            }
+            guard lastError == nil || (link.wanted[value.field] == nil
+                && connection.connectionState == .connected && connection.connectionGeneration == generation)
+            else { break }
+            do {
+                // A setting needs no output grant, whatever task asked for it.
+                _ = try await BoardOutputContext.$session.withValue(nil) {
+                    try await connection.command(value.command)
+                }
+                return nil
+            } catch {
+                lastError = error
+            }
+        }
+        return lastError
+    }
+
+    /// The link went away under a write: what was still to write waits for
+    /// the board to come back.
+    private func park(_ link: Link) {
+        link.pending.formUnion(link.wanted.keys)
+        link.wanted = [:]
+    }
+
+    // MARK: Following the boards
+
+    /// Follows the selection and each selected board's link and report.
+    private func track() {
+        withObservationTracking {
+            reconcile()
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in self?.track() }
+        }
+    }
+
+    private func reconcile() {
+        let members = self.members
+        let inScope = Set(members.map(\.boardID))
+        // A board that left the scope is written no more, not even what was
+        // waiting for it to come back.
+        for (boardID, link) in links where !inScope.contains(boardID) {
+            link.worker?.cancel()
+            links[boardID] = nil
+        }
+        var intentsChanged = false
+        var linksChanged = false
+        for member in members {
+            guard let connection = connection(for: member) else { continue }
+            let generation = connection.connectionGeneration
+            let report = PeerSettings.Values(reported: connection.status?.renderer)
+            guard connection.connectionState == .connected else { continue }
+            let link = link(for: member)
+            if link.generation != generation {
+                link.generation = generation
+                link.lastReported = .init()
+                link.accepted = [:]
+            }
+            if !link.pending.isEmpty {
+                // It is back: write what was changed while it was away.
+                let desired = intents[member.unitKey] ?? .init()
+                for field in link.pending {
+                    link.wanted[field] = desired[field]
+                }
+                link.pending = []
+                linksChanged = true
+            }
+            for field in PeerSettings.Field.allCases where report[field] != link.lastReported[field] {
+                if member.ownsIntent, PeerSettings.reportReplacesRequest(
+                    desired: intents[member.unitKey]?[field], reported: report[field],
+                    previous: link.lastReported[field], isWriting: link.isWriting(field)
+                ) {
+                    intents[member.unitKey]?[field] = nil
+                    failures[member.boardID]?[field] = nil
+                    intentsChanged = true
+                }
+                link.lastReported[field] = report[field]
+                // The status has moved on from what the write was over.
+                if link.accepted.removeValue(forKey: field) != nil { linksChanged = true }
+            }
+            startWorker(for: member)
+        }
+        if linksChanged { linkRevision += 1 }
+        if intentsChanged { persist() }
+    }
+
+    private func persist() {
+        let kept = intents.filter { $0.key != Self.unidentifiedBoardID && !$0.value.isEmpty }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        guard let data = try? encoder.encode(kept), defaults.data(forKey: Self.intentKey) != data else { return }
+        defaults.set(data, forKey: Self.intentKey)
+    }
+}

@@ -60,7 +60,6 @@ final class OutputLeaseCallSiteTests: XCTestCase {
             ".automatic by initiator continuing",                  // synced cycle
         ],
         "Services/GroupControlFanOut.swift": [
-            ".groupControl by .automatic continuing in mirrorActivity", // replay to one sink
             ".groupControl by .automatic continuing in mirrorActivity", // mirror to all sinks
         ],
         "Services/WatchLinkService.swift": [

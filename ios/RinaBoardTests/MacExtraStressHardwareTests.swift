@@ -76,9 +76,12 @@ final class MacExtraStressHardwareTests: XCTestCase {
         let groups: BoardGroupStore
         let coordinator: BoardGroupCoordinator
         let fanOut: GroupControlFanOut
+        let defaults: UserDefaults
         var activeGroup: BoardGroup?
         init(scenario: String, scratch: URL, sessions: BoardSessionStore, scanner: BLETransport, rigs: [Rig],
-             groups: BoardGroupStore, coordinator: BoardGroupCoordinator, fanOut: GroupControlFanOut) {
+             groups: BoardGroupStore, coordinator: BoardGroupCoordinator, fanOut: GroupControlFanOut,
+             defaults: UserDefaults) {
+            self.defaults = defaults
             self.scenario = scenario
             self.scratch = scratch
             self.sessions = sessions
@@ -1209,9 +1212,10 @@ final class MacExtraStressHardwareTests: XCTestCase {
             }
             let timeline = try XCTUnwrap(coordinator.debugTimelineId)
 
-            // Settings burst on the primary while the group plays: every member
-            // gets the newest value and the playback is not superseded.
-            let controls = BoardControlCenterModel()
+            // Settings burst while the group plays: every member gets the
+            // newest value and the playback is not superseded.
+            let controls = groupControlCenterModel(
+                group: group.id, sessions: bench.sessions, groups: bench.groups, defaults: bench.defaults)
             var brightness = 0
             var color = ""
             for burst in 0..<6 {
@@ -1384,7 +1388,7 @@ final class MacExtraStressHardwareTests: XCTestCase {
         sessions.isGroupOwned = { coordinator.isGroupOwned($0) }
         let fanOut = GroupControlFanOut(sessions: sessions, groups: groups, coordinator: coordinator)
         let bench = Bench(scenario: scenario, scratch: scratch, sessions: sessions, scanner: scanner, rigs: rigs,
-                          groups: groups, coordinator: coordinator, fanOut: fanOut)
+                          groups: groups, coordinator: coordinator, fanOut: fanOut, defaults: defaults)
         let started = Date()
         var testError: Error?
         do {

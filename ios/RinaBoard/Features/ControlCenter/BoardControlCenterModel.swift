@@ -68,6 +68,15 @@ final class BoardControlCenterModel {
     var connectionGreeting: String?
     @ObservationIgnored private var connectionGreetingClearTask: Task<Void, Never>?
 
+    /// Gives brightness, colour and auto interval to every selected board.
+    /// Without one (a model built on its own for one connection) they go to
+    /// the connection each call names.
+    var peerSettings: PeerSettingsDispatcher? {
+        didSet {
+            peerSettings?.onFailure = { [weak self] in self?.errorMessage = $0 }
+        }
+    }
+
     private var didLoadDefaults = false
     private weak var activeConnection: BoardConnection?
     /// Changes whenever the active board changes, so a late completion from
@@ -84,6 +93,7 @@ final class BoardControlCenterModel {
         // box populated immediately afterwards.
         let box = WeakBox<BoardControlCenterModel>()
         brightnessSender = LatestValueSender<Int>(minInterval: 0.12) { raw in
+            if let peers = box.value?.peerSettings { return peers.set(.brightness(raw)) }
             guard let self = box.value, let connection = self.activeConnection else { return }
             let epoch = self.connectionEpoch
             await self.run(connection, expectedConnectionEpoch: epoch,
@@ -92,8 +102,9 @@ final class BoardControlCenterModel {
             }
         }
         autoIntervalSender = LatestValueSender<Double>(minInterval: 0.12) { seconds in
-            guard let self = box.value, let connection = self.activeConnection else { return }
             let ms = Int((seconds * 1000).rounded())
+            if let peers = box.value?.peerSettings { return peers.set(.autoInterval(ms: ms)) }
+            guard let self = box.value, let connection = self.activeConnection else { return }
             let epoch = self.connectionEpoch
             await self.run(connection, expectedConnectionEpoch: epoch,
                            reconcile: { $0.autoIntervalTouchUntil = .distantPast }) {
@@ -105,6 +116,7 @@ final class BoardControlCenterModel {
         // pump — starving brightness/step/mode sends and leaving the final
         // colour up to enqueue order. Coalesced like the sliders above.
         colorSender = LatestValueSender<String>(minInterval: 0.12) { hex in
+            if let peers = box.value?.peerSettings { return peers.set(.color(hex)) }
             guard let self = box.value, let connection = self.activeConnection else { return }
             let epoch = self.connectionEpoch
             await self.run(connection, expectedConnectionEpoch: epoch,
@@ -166,14 +178,23 @@ final class BoardControlCenterModel {
     /// would yank a slider back under the user's finger.
     func sync(from status: DeviceStatus?) {
         let now = Date()
+        // With peers the drafts follow what the selected boards agree on; a
+        // setting they differ on keeps its draft until it is touched.
+        if let peerSettings { syncSettings(peerSettings.sharedValues, now: now) }
         guard let renderer = status?.renderer else { return }
-        if now >= brightnessTouchUntil, let brightness = renderer.brightness {
+        if peerSettings == nil { syncSettings(PeerSettings.Values(reported: renderer), now: now) }
+        if now >= modeOverrideUntil { modeOverride = nil }
+        if now >= faceIndexOverrideUntil { faceIndexOverride = nil }
+    }
+
+    private func syncSettings(_ values: PeerSettings.Values, now: Date) {
+        if now >= brightnessTouchUntil, let brightness = values.brightness {
             brightnessDraft = Double(brightness)
         }
-        if now >= autoIntervalTouchUntil, let ms = renderer.autoIntervalMs {
+        if now >= autoIntervalTouchUntil, let ms = values.autoIntervalMs {
             autoIntervalDraft = Double(ms) / 1000
         }
-        if now >= colorTouchUntil, let hex = renderer.color {
+        if now >= colorTouchUntil, let hex = values.colorHex {
             colorHexDraft = hex
             if !hexFieldIsEditing {
                 hexFieldText = hex
@@ -181,8 +202,6 @@ final class BoardControlCenterModel {
             }
             selectedParentId = colorPresets?.parent(containing: hex).map { String($0.id) }
         }
-        if now >= modeOverrideUntil { modeOverride = nil }
-        if now >= faceIndexOverrideUntil { faceIndexOverride = nil }
     }
 
     func effectiveMode(status: DeviceStatus?) -> String {
@@ -337,7 +356,7 @@ final class BoardControlCenterModel {
         selectedParentId = colorPresets?.parent(containing: normalized).map { String($0.id) }
         colorTouchUntil = Date().addingTimeInterval(2)
         activeConnection = connection
-        guard connection.connectionState == .connected else { return }
+        guard peerSettings?.isAvailable ?? (connection.connectionState == .connected) else { return }
         colorSender.submit(normalized)
     }
 

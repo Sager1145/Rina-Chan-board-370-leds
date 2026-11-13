@@ -161,11 +161,11 @@ final class MultiBoardCharacterizationTests: XCTestCase {
         h.sessions.select(h.session("BBBB"))
         await waitUntilTrue("the viewed member becomes the primary") { h.fanOut.primaryID == "BBBB" }
         XCTAssertTrue(h.coordinator.isPlaying)
-        _ = try await h.connection("BBBB").command(.setBrightness(raw: 44))
-        await waitUntilTrue("settings mirror again") {
-            h.transports["AAAA"]!.lastCmdField("set_brightness", "raw") as? Int == 44
+        _ = try await h.connection("BBBB").command(.setHintLED(led: 4))
+        await waitUntilTrue("unleased controls mirror again") {
+            h.transports["AAAA"]!.lastCmdField("set_hint_led", "led") as? Int == 4
         }
-        XCTAssertTrue(h.coordinator.isPlaying, "a setting never ends the scroll")
+        XCTAssertTrue(h.coordinator.isPlaying, "an unleased control never ends the scroll")
     }
 
     /// The viewed board loses its output when another board is viewed,
@@ -236,12 +236,8 @@ final class MultiBoardCharacterizationTests: XCTestCase {
 
         // While it is away the rest keep working and it is not reported as failing.
         _ = try await h.connection("AAAA").sendManualFrame(frame(2), reason: "during")
-        _ = try await h.connection("AAAA").command(.setBrightness(raw: 70))
-        h.transports["AAAA"]!.rendererBrightness = 70
-        _ = try await h.connection("AAAA").getStatus()
         await waitUntilTrue("the remaining sink follows") {
             h.transports["CCCC"]!.receivedFrameBytes.last == self.frame(2).bytes
-                && h.transports["CCCC"]!.lastCmdField("set_brightness", "raw") as? Int == 70
         }
         XCTAssertEqual(h.transports["BBBB"]!.receivedFrameBytes.count, 1)
         XCTAssertNil(h.fanOut.memberErrors["BBBB"])
@@ -254,26 +250,25 @@ final class MultiBoardCharacterizationTests: XCTestCase {
         _ = await dropped.connection.connect(using: replacement)
         h.transports["BBBB"] = replacement
 
-        // It comes back to the last mirrored frame and to the brightness the
-        // primary reports (not a replay of what it missed), without anything
-        // being re-sent to the others, and stays a sink.
-        await waitUntilTrue("the returning sink gets the last mirrored frame and the primary's brightness") {
-            replacement.receivedFrameBytes.last == self.frame(2).bytes
-                && replacement.lastCmdField("set_brightness", "raw") as? Int == 70
-        }
+        // It comes back as a sink and is sent nothing: it keeps what it
+        // shows and its own settings until the next mirrored action, and
+        // nothing is re-sent to the others.
+        let handshake = replacement.receivedCmdNames
         await settle()
-        XCTAssertEqual(replacement.receivedFrameBytes.count, 1)
+        XCTAssertTrue(replacement.receivedFrameBytes.isEmpty)
+        XCTAssertEqual(replacement.receivedCmdNames, handshake)
         XCTAssertEqual(h.transports["CCCC"]!.receivedFrameBytes.count, framesC)
         XCTAssertEqual(h.transports["CCCC"]!.receivedCmdNames, commandsC)
         XCTAssertEqual(h.transports["AAAA"]!.receivedFrameBytes.count, framesA)
         XCTAssertEqual(h.fanOut.primaryID, "AAAA")
-        XCTAssertEqual(dropped.connection.output.source, .groupControl)
+        XCTAssertNil(dropped.connection.output.source)
 
         _ = try await h.connection("AAAA").sendManualFrame(frame(3), reason: "after")
         await waitUntilTrue("every sink follows again") {
             replacement.receivedFrameBytes.last == self.frame(3).bytes
                 && h.transports["CCCC"]!.receivedFrameBytes.last == self.frame(3).bytes
         }
+        XCTAssertEqual(dropped.connection.output.source, .groupControl)
     }
 
     func testPrimaryDropPromotesAMemberAndTheOldPrimaryReturnsAsASink() async throws {
@@ -300,8 +295,13 @@ final class MultiBoardCharacterizationTests: XCTestCase {
         _ = await old.connection.connect(using: replacement)
         h.transports["AAAA"] = replacement
 
-        await waitUntilTrue("the old primary returns to the new primary's frame") {
-            replacement.receivedFrameBytes.last == self.frame(2).bytes
+        // The old primary returns as a sink: it is sent nothing until the
+        // new primary's next frame.
+        await settle()
+        XCTAssertTrue(replacement.receivedFrameBytes.isEmpty)
+        _ = try await h.connection("BBBB").sendManualFrame(frame(3), reason: "after_return")
+        await waitUntilTrue("the old primary follows the new primary") {
+            replacement.receivedFrameBytes.last == self.frame(3).bytes
         }
         XCTAssertEqual(h.fanOut.primaryID, "BBBB", "the returning board does not take the primary back")
         XCTAssertTrue(h.sessions.active === h.session("BBBB"))
@@ -363,12 +363,11 @@ final class MultiBoardCharacterizationTests: XCTestCase {
             await waitUntilTrue("\(what) reaches every sink (\(mode))") { sinks.allSatisfy(reached) }
         }
 
+        // Peer settings are given to each selected board by
+        // `PeerSettingsDispatcher`; one sent to a board stays on that board.
         _ = try await primary.command(.setBrightness(raw: 77))
-        await mirrored("brightness") { $0.lastCmdField("set_brightness", "raw") as? Int == 77 }
         _ = try await primary.command(.setColor(hex: "#12ab34"))
-        await mirrored("colour") { $0.receivedCmdNames.contains("set_color") }
         _ = try await primary.command(.setAutoInterval(ms: 4000))
-        await mirrored("auto interval") { $0.receivedCmdNames.contains("set_auto_interval") }
         _ = try await primary.command(.setHintLED(led: 5))
         await mirrored("hint LED") { $0.receivedCmdNames.contains("set_hint_led") }
         _ = try await primary.command(.setMode(mode: "manual"))
@@ -410,16 +409,20 @@ final class MultiBoardCharacterizationTests: XCTestCase {
         let mirror = try await runNonTextControls(mode: .mirror)
         XCTAssertEqual(stitched, mirror)
 
-        // Settings are replayed as sent; faces arrive as bitmaps, never as
-        // the primary's face command; per-board commands are not mirrored.
+        // The hint LED and the mode are replayed as sent; brightness, colour
+        // and auto interval are not relayed through a board; faces arrive as
+        // bitmaps, never as the primary's face command; per-board commands
+        // are not mirrored.
         let sink = Trace(
-            commands: ["set_brightness", "set_color", "set_auto_interval", "set_hint_led", "set_mode"],
+            commands: ["set_hint_led", "set_mode"],
             frames: [frame(3).bytes, frame(21).bytes, frame(30).bytes],
-            brightness: 77, color: "#12ab34", autoIntervalMs: 4000, hintLED: 5, mode: "manual"
+            brightness: nil, color: nil, autoIntervalMs: nil, hintLED: 5, mode: "manual"
         )
         XCTAssertEqual(stitched["BBBB"], sink)
         XCTAssertEqual(stitched["CCCC"], sink)
-        XCTAssertEqual(stitched["AAAA"]?.commands, sink.commands + ["apply_saved_face", "button", "identify", "set_device_name"])
+        XCTAssertEqual(stitched["AAAA"]?.commands,
+                       ["set_brightness", "set_color", "set_auto_interval"] + sink.commands
+                           + ["apply_saved_face", "button", "identify", "set_device_name"])
         XCTAssertEqual(stitched["AAAA"]?.frames, [frame(3).bytes])
     }
 }

@@ -113,7 +113,8 @@ final class MacBoardStressHardwareTests: XCTestCase {
                 let primary = try XCTUnwrap(fanOut.primaryConnection)
                 let primaryRig = try XCTUnwrap(rigs.first { $0.connection === primary })
                 try await groupFrames(primaryRig, rigs: rigs, mode: mode, scratch: scratch)
-                try await groupSettings(primaryRig, rigs: rigs, mode: mode)
+                try await groupSettings(primaryRig, rigs: rigs, mode: mode, controls: groupControlCenterModel(
+                    group: group.id, sessions: sessions, groups: groups, defaults: defaults))
                 try require(fanOut.memberErrors.isEmpty, "\(mode): group sink errors \(fanOut.memberErrors)")
             }
             fanOut.setTarget(.single)
@@ -257,8 +258,9 @@ final class MacBoardStressHardwareTests: XCTestCase {
         let elapsed = Date().timeIntervalSince(phaseStart)
         print("[MacBoardStressHardwareTests] bothBoards mode=\(mode.rawValue) groupFrames=50 physicalMemberReadbacks=100 requestedFPS=10 elapsedSeconds=\(elapsed) measuredFPS=\(50 / elapsed)")
     }
-    private func groupSettings(_ primary: Rig, rigs: [Rig], mode: BoardGroup.Mode) async throws {
-        let controls = BoardControlCenterModel()
+    /// - Parameter controls: sends settings to every member of the group.
+    private func groupSettings(_ primary: Rig, rigs: [Rig], mode: BoardGroup.Mode,
+                               controls: BoardControlCenterModel) async throws {
         defer { controls.connectionChanged() }
         for index in 0..<5 {
             let brightness = RinaLinkConstants.brightnessMin + 10 + index

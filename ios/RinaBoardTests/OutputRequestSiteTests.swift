@@ -281,7 +281,7 @@ final class OutputRequestSiteTests: XCTestCase {
         assertOutputGranted(.manual, by: .user, on: primary)
     }
 
-    func testASinkThatReconnectsIsReplayedTheFaceInTheMirrorActivity() async throws {
+    func testASinkThatReconnectsJoinsTheMirrorActivityWithTheNextFrame() async throws {
         let h = try await harness(["AAAA", "BBBB", "CCCC"])
         h.fanOut.setTarget(.group(h.group.id))
         await waitUntil { h.fanOut.primaryID != nil }
@@ -301,9 +301,16 @@ final class OutputRequestSiteTests: XCTestCase {
         returned.wifiBoardId = "BBBB"
         _ = await b.connect(using: returned)
 
-        // No new face is sent: the sink gets the last one again.
-        await waitUntil { returned.receivedFrameBytes.last == frame.bytes }
-        XCTAssertEqual(returned.receivedFrameBytes.last, frame.bytes)
+        // Coming back asks for nothing: the sink holds no grant until the
+        // next mirrored frame, which it gets in the same activity.
+        try? await Task.sleep(for: .milliseconds(200))
+        XCTAssertTrue(returned.receivedFrameBytes.isEmpty)
+        XCTAssertNil(h.arbiter.activity(on: b))
+        var next = PackedFrame()
+        next.set(22)
+        _ = try await primary.sendManualFrame(next, reason: "mirrored_again")
+        await waitUntil { returned.receivedFrameBytes.last == next.bytes }
+        XCTAssertEqual(returned.receivedFrameBytes.last, next.bytes)
         assertOutputGranted(.groupControl, by: .automatic, on: b)
         XCTAssertEqual(h.arbiter.activity(on: b), mirror)
     }

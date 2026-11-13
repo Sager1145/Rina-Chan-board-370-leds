@@ -252,10 +252,11 @@ final class GroupAutoCyclerTests: XCTestCase {
     }
 
     // MARK: 9. M2 — a freshly-established primary still in firmware auto
-    // starts the cycler instead of just being forced manual; every other
-    // member in firmware auto is still forced manual.
+    // starts the cycler instead of just being forced manual. Another member
+    // in firmware auto is sent no mode command: the cycle's first frame is
+    // what takes it out of firmware auto (SET_FRAME does, on the board).
 
-    func testPrimaryInFirmwareAutoStartsCyclerAndForcesMembersManual() async throws {
+    func testPrimaryInFirmwareAutoStartsCyclerAndMembersFollowByFrame() async throws {
         let sessions = BoardSessionStore()
         let store = BoardGroupStore(defaults: makeIsolatedDefaults())
         let coordinator = BoardGroupCoordinator(store: store, sessions: sessions)
@@ -288,8 +289,10 @@ final class GroupAutoCyclerTests: XCTestCase {
         XCTAssertTrue(cycler.isRunning)
         // The app carried the board's own auto over; nobody tapped anything.
         assertOutputGranted(.automatic, by: .automatic, on: try XCTUnwrap(fanOut.primaryConnection))
-        await waitUntil { transports["BBBB"]?.receivedCmdNames.contains("set_mode") == true }
-        XCTAssertTrue(transports["BBBB"]?.receivedCmdNames.contains("set_mode") == true)
+        await waitUntil { transports["BBBB"]?.receivedFrameBytes.isEmpty == false }
+        let followed = try XCTUnwrap(transports["BBBB"]?.receivedFrameBytes.first)
+        XCTAssertTrue(transports["AAAA"]?.receivedFrameBytes.contains(followed) == true)
+        XCTAssertFalse(transports["BBBB"]?.receivedCmdNames.contains("set_mode") == true)
         XCTAssertFalse(transports["AAAA"]?.receivedCmdNames.contains("set_mode") == true)
         cycler.stop()
     }
