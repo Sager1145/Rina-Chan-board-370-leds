@@ -842,28 +842,6 @@
         }
       }
     },
-    "App 工具" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "App tools"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "App ツール"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "App 工具"
-          }
-        }
-      }
-    },
     "App 已通过网络连接璃奈板" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -883,160 +861,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "App 已透過網路連線璃奈板"
-          }
-        }
-      }
-    },
-    "B1 下一个" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "B1 Next"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "B1 次へ"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "B1 下一個"
-          }
-        }
-      }
-    },
-    "B2 上一个" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "B2 Previous"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "B2 前へ"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "B2 上一個"
-          }
-        }
-      }
-    },
-    "B3 自动/手动" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "B3 Auto/Manual"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "B3 自動／手動"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "B3 自動／手動"
-          }
-        }
-      }
-    },
-    "B3B1 间隔−" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "B3B1 Gap −"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "B3B1 間隔−"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "B3B1 間隔−"
-          }
-        }
-      }
-    },
-    "B3B2 间隔+" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "B3B2 Gap +"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "B3B2 間隔+"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "B3B2 間隔+"
-          }
-        }
-      }
-    },
-    "B4 亮度−" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "B4 Brightness −"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "B4 明るさ−"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "B4 亮度−"
-          }
-        }
-      }
-    },
-    "B5 亮度+" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "B5 Brightness +"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "B5 明るさ+"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "B5 亮度+"
           }
         }
       }
@@ -5030,28 +4854,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "單步"
-          }
-        }
-      }
-    },
-    "危险操作" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dangerous action"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "危険な操作"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "危險操作"
           }
         }
       }
@@ -14315,28 +14117,6 @@
         }
       }
     },
-    "暂停滚动" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pause scrolling"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "スクロールを一時停止"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "暫停捲動"
-          }
-        }
-      }
-    },
     "暂无" : {
       "localizations" : {
         "en" : {
@@ -16815,28 +16595,6 @@
         }
       }
     },
-    "此操作会删除所有非默认表情，且不可撤销。输入 CLEAR 确认。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "This will delete all non-default expressions and cannot be undone. Type CLEAR to confirm."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "この操作はデフォルト以外のすべての表情を削除し、取り消せません。確認のため CLEAR と入力してください。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "此操作會刪除所有非預設表情，且無法復原。請輸入 CLEAR 以確認。"
-          }
-        }
-      }
-    },
     "此操作会点亮全部 370 颗 LED，估算功耗可能超过 40 W。" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -18991,28 +18749,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "電源維護與 ADC 模擬"
-          }
-        }
-      }
-    },
-    "电源详情" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Power details"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "電源の詳細"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "電源詳細資料"
           }
         }
       }
@@ -24006,28 +23742,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "選擇圖樣…"
-          }
-        }
-      }
-    },
-    "选择图案仅更新本机预览；发送、按键模拟和维护操作会直接控制面板。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Selecting a pattern updates only the local preview. Send, button simulation, and maintenance actions control the board directly."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "パターンを選んでもローカルプレビューだけが更新されます。送信、ボタン操作のシミュレーション、メンテナンス操作はボードを直接制御します。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "選擇圖案只會更新本機預覽；傳送、按鍵模擬和維護操作會直接控制面板。"
           }
         }
       }
@@ -30442,6 +30156,205 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "請先在上方將連線方式切換至藍牙，再儲存熱點 IP；變更位址會中斷熱點連線。"
+          }
+        }
+      }
+    },
+    "显示" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Display"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "表示"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顯示"
+          }
+        }
+      }
+    },
+    "行为" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Behavior"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "動作"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "行為"
+          }
+        }
+      }
+    },
+    "开发" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Developer"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開発"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開發"
+          }
+        }
+      }
+    },
+    "在预览的 LED 点阵后面显示璃奈板的照片。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shows a photo of the Rina-chan Board behind the LED matrix in previews."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "プレビューの LED マトリクスの後ろに璃奈ちゃんボードの写真を表示します。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在預覽的 LED 點陣後方顯示璃奈板的照片。"
+          }
+        }
+      }
+    },
+    "这些选项只影响这台设备上的 App，不会发送到璃奈板。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "These options only affect the app on this device. Nothing is sent to a Rina-chan Board."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "これらのオプションはこのデバイスのアプリだけに影響し、璃奈ちゃんボードには送信されません。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這些選項只影響這部裝置上的 App，不會傳送到璃奈板。"
+          }
+        }
+      }
+    },
+    "App 界面使用的语言。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The language the app is shown in."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アプリの表示に使う言語です。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App 介面使用的語言。"
+          }
+        }
+      }
+    },
+    "选择图案只更新本机预览；发送后才会显示在璃奈板上。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choosing a pattern only updates the preview here. It appears on the Rina-chan Board once you send it."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "パターンを選んでも、このデバイスのプレビューが変わるだけです。送信すると璃奈ちゃんボードに表示されます。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選擇圖樣只會更新本機預覽；傳送後才會顯示在璃奈板上。"
+          }
+        }
+      }
+    },
+    "在璃奈板上显示电量画面，与按下 B6 相同。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shows the battery screen on the Rina-chan Board, the same as pressing B6."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "璃奈ちゃんボードにバッテリー画面を表示します。B6 を押したときと同じです。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在璃奈板上顯示電量畫面，與按下 B6 相同。"
+          }
+        }
+      }
+    },
+    "此操作会删除「%@」上所有非默认表情，且不可撤销。输入 CLEAR 确认。" : {
+      "comment" : "clear user faces confirmation, board name",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This will delete all non-default expressions on “%@” and cannot be undone. Type CLEAR to confirm."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この操作は「%@」のデフォルト以外のすべての表情を削除し、取り消せません。確認のため CLEAR と入力してください。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此操作會刪除「%@」上所有非預設表情，且無法復原。請輸入 CLEAR 以確認。"
           }
         }
       }

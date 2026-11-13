@@ -198,6 +198,8 @@ final class SettingsNavigationTests: XCTestCase {
         workspace.apIPSaveID = saveID
         workspace.bluetoothFilter = "rina"
         workspace.confirmBoardReboot = true
+        workspace.confirmBoardClearFaces = true
+        workspace.debug.clearFacesConfirmText = "CLEAR"
 
         // Re-announcing the same board (a page rebuilt by a resize) keeps all.
         workspace.boardChanged(to: boardA)
@@ -206,6 +208,7 @@ final class SettingsNavigationTests: XCTestCase {
         XCTAssertEqual(workspace.apIPStatus, "saved")
         XCTAssertEqual(workspace.apIPSaveID, saveID)
         XCTAssertTrue(workspace.confirmBoardReboot)
+        XCTAssertTrue(workspace.confirmBoardClearFaces)
 
         workspace.boardChanged(to: boardB)
         XCTAssertEqual(workspace.apSSID, "")
@@ -213,6 +216,9 @@ final class SettingsNavigationTests: XCTestCase {
         XCTAssertNil(workspace.apIPStatus)
         XCTAssertNil(workspace.apIPSaveID)
         XCTAssertFalse(workspace.confirmBoardReboot)
+        // A typed CLEAR must not carry over to another board's confirmation.
+        XCTAssertFalse(workspace.confirmBoardClearFaces)
+        XCTAssertEqual(workspace.debug.clearFacesConfirmText, "")
         // Not tied to a board.
         XCTAssertEqual(workspace.bluetoothFilter, "rina")
     }

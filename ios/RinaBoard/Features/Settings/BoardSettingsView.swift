@@ -2,8 +2,9 @@ import SwiftUI
 import RinaCore
 
 /// "璃奈板信息" category (design guide §33, §35): the config board's name, what
-/// it reports (device, firmware, protocol), and reboot. Brightness, color
-/// and interval stay in the Control Center: its drafts are not board facts.
+/// it reports (device, firmware, protocol), and its maintenance actions —
+/// the only place Settings offers them. Brightness, color and interval stay
+/// in the Control Center: its drafts are not board facts.
 struct BoardSettingsView: View {
     @Environment(SettingsBoardStore.self) private var settingsBoard
     @Environment(BoardStore.self) private var boardStore
@@ -76,8 +77,8 @@ struct BoardSettingsView: View {
                 }
 
                 Section {
-                    // The dialog is attached in `SettingsView`, above the
-                    // layout switch, so a resize cannot dismiss it.
+                    // The dialogs are attached in `SettingsView`, above the
+                    // layout switch, so a resize cannot dismiss them.
                     Button("重启此面板", systemImage: "arrow.clockwise") {
                         workspace.confirmBoardReboot = true
                     }
@@ -85,7 +86,7 @@ struct BoardSettingsView: View {
 
                     Button("清空此面板的用户表情", systemImage: "trash", role: .destructive) {
                         workspace.debug.clearFacesConfirmText = ""
-                        workspace.confirmDebugClearFaces = true
+                        workspace.confirmBoardClearFaces = true
                     }
                     .disabled(!isConnected)
                 } header: {

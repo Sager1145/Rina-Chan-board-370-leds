@@ -450,6 +450,16 @@ private struct SettingsDialogs: ViewModifier {
                 Text("只有这块面板会断开连接并重新启动，多板组里的其他面板不受影响。")
             }
             .errorAlert($workspace.boardRebootError)
+            .alert("清空用户表情", isPresented: $workspace.confirmBoardClearFaces) {
+                TextField("输入 CLEAR 以确认", text: Bindable(debug).clearFacesConfirmText)
+                Button("确认清空", role: .destructive) {
+                    guard debug.clearFacesConfirmText == "CLEAR" else { return }
+                    Task { await debug.clearUserFaces(connection: connection) }
+                }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text(clearFacesMessage)
+            }
             // Debug page.
             .confirmationDialog("发送全亮图案？", isPresented: $workspace.confirmDebugAllOn,
                                 titleVisibility: .visible) {
@@ -474,22 +484,19 @@ private struct SettingsDialogs: ViewModifier {
                 }
                 Button("取消", role: .cancel) {}
             }
-            .alert("清空用户表情", isPresented: $workspace.confirmDebugClearFaces) {
-                TextField("输入 CLEAR 以确认", text: Bindable(debug).clearFacesConfirmText)
-                Button("确认清空", role: .destructive) {
-                    guard debug.clearFacesConfirmText == "CLEAR" else { return }
-                    Task { await debug.clearUserFaces(connection: connection) }
-                }
-                Button("取消", role: .cancel) {}
-            } message: {
-                Text("此操作会删除所有非默认表情，且不可撤销。输入 CLEAR 确认。")
-            }
     }
 
     /// Names the board: reboot reaches the config board only, whatever the
     /// Control Center's target is.
     private var rebootTitle: String {
         String(format: NSLocalizedString("重启「%@」？", comment: "reboot confirmation, board name"),
+               settingsBoard.current?.name ?? String(localized: "此面板"))
+    }
+
+    /// Names the board for the same reason: only its faces are deleted.
+    private var clearFacesMessage: String {
+        String(format: NSLocalizedString("此操作会删除「%@」上所有非默认表情，且不可撤销。输入 CLEAR 确认。",
+                                         comment: "clear user faces confirmation, board name"),
                settingsBoard.current?.name ?? String(localized: "此面板"))
     }
 

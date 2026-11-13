@@ -50,8 +50,8 @@ final class RinaBoardUITests: XCTestCase {
         let destinations = [
             ("概览", "复制诊断摘要"),
             ("日志", "开始接收固件日志"),
-            ("测试", "测试图案"),
-            ("原始数据", "原始 JSON")
+            ("测试", "发送当前预览"),
+            ("原始数据", "复制脱敏快照")
         ]
         for (segment, expectedContent) in destinations {
             workspace.buttons[segment].tap()

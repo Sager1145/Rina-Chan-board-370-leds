@@ -76,11 +76,11 @@ final class SettingsWorkspace {
     var confirmDebugResetMin = false
     var confirmDebugResetMax = false
     var confirmDebugAllOn = false
-    var confirmDebugClearFaces = false
 
     // MARK: Board
 
     var confirmBoardReboot = false
+    var confirmBoardClearFaces = false
     var boardRebootError: String?
 
     /// The board a destructive confirmation was opened for. The dialogs are
@@ -214,10 +214,10 @@ final class SettingsWorkspace {
         networkForPassword = nil
         passwordInput = ""
         confirmBoardReboot = false
+        confirmBoardClearFaces = false
         confirmDebugResetMin = false
         confirmDebugResetMax = false
         confirmDebugAllOn = false
-        confirmDebugClearFaces = false
         debug.clearFacesConfirmText = ""
     }
 }

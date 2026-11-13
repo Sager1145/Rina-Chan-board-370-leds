@@ -184,24 +184,29 @@ final class SnapshotAcceptanceUITests: XCTestCase {
         XCTAssertTrue(app.tabBars.buttons["表情显示"].isSelected)
     }
 
-    func testDebugCancelDestructiveDialogAndReplayBootLocally() {
+    /// Maintenance has one home, 璃奈板信息, and acts on a connected board;
+    /// the app-only boot replay is under 通用. Neither is among the debug
+    /// tools any more (settings revamp steps 4 and 6).
+    func testMaintenanceLivesOnTheBoardPageAndBootReplayUnderGeneral() {
         launch("settings")
         let debug = app.buttons["settings.category.debug"]
         reach(debug); debug.tap()
         XCTAssertTrue(app.descendants(matching: .any)["settings.detail.debug"].waitForExistence(timeout: 5))
         app.segmentedControls["debug.workspace"].buttons["测试"].tap()
-        let danger = app.buttons["危险操作"]
-        reach(danger); danger.tap()
-        let clear = app.buttons["清空用户表情"]
-        reach(clear); clear.tap()
-        XCTAssertTrue(app.alerts["清空用户表情"].waitForExistence(timeout: 3))
-        XCTAssertTrue(app.textFields["输入 CLEAR 以确认"].exists)
-        app.alerts.buttons["取消"].tap()
-        XCTAssertTrue(app.alerts.firstMatch.waitForNonExistence(timeout: 3))
-        let appTools = app.buttons["App 工具"]
-        // The group precedes the danger group. Scroll back toward the top if necessary.
-        if appTools.exists && !appTools.isHittable { app.swipeDown() }
-        reach(appTools); appTools.tap()
+        let pattern = app.buttons["发送当前预览"]
+        reach(pattern)
+        for retired in ["危险操作", "清空用户表情", "重启此面板", "App 工具", "重新播放启动动画"] {
+            XCTAssertFalse(app.buttons[retired].exists, "\(retired) is still among the debug tools")
+        }
+
+        openCategory("board")
+        for title in ["重启此面板", "清空此面板的用户表情"] {
+            let action = app.buttons[title]
+            reach(action)
+            XCTAssertFalse(action.isEnabled, "\(title) must stay gated while offline")
+        }
+
+        openCategory("application")
         let replay = app.buttons["重新播放启动动画"]
         reach(replay); replay.tap()
         // The boot replay is not a UIKit alert — it is `BootLoaderOverlay`,
@@ -216,6 +221,19 @@ final class SnapshotAcceptanceUITests: XCTestCase {
             .firstMatch
         XCTAssertTrue(bootOverlay.waitForExistence(timeout: 3))
         XCTAssertTrue(bootOverlay.waitForNonExistence(timeout: 12))
-        XCTAssertTrue(app.descendants(matching: .any)["settings.detail.debug"].exists)
+        XCTAssertTrue(app.descendants(matching: .any)["settings.detail.application"].exists)
+    }
+
+    /// Opens another Settings page: beside the page in two columns, behind
+    /// the back button in one.
+    private func openCategory(_ rawValue: String) {
+        let row = app.buttons["settings.category.\(rawValue)"]
+        if !row.exists {
+            let duoReturn = app.buttons["settings.returnToMenu"]
+            (duoReturn.exists ? duoReturn : app.navigationBars.buttons.firstMatch).tap()
+        }
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        reach(row); row.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["settings.detail.\(rawValue)"].waitForExistence(timeout: 5))
     }
 }
