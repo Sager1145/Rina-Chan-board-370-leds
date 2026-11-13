@@ -11,6 +11,8 @@ static void require(bool condition, const char* message) {
     if (!condition) { std::cerr << "FAIL: " << message << '\n'; std::exit(1); }
 }
 
+extern bool g_fakeButtonHandled; // fake runButtonAction's result
+
 static const uint8_t kCmdReply = msg::CMD | 0x80;
 
 // A rejected command must say why: the app maps the text to a message.
@@ -22,6 +24,31 @@ static void errorText() {
     const auto doc = parse(reply.second);
     require(doc["code"] == 400 && doc["error"] == "invalid mode", "set_mode ERR carries 'invalid mode'");
     require(runtimeState().mode == before, "rejected mode changes nothing");
+
+    g_fakeButtonHandled = false;
+    const auto buttonReply = client.cmd(2, "{\"cmd\":\"button\",\"button\":\"B9\"}");
+    g_fakeButtonHandled = true;
+    require(buttonReply.first == msg::ERR, "unhandled button is rejected");
+    const auto button = parse(buttonReply.second);
+    require(button["code"] == 400 && button["error"] == "button action failed", "unhandled button says why");
+
+    // A stored face the renderer refuses: unused bits set in its last byte.
+    runtimeFsMounted() = true;
+    DynamicJsonDocument library(4096); library["category"] = "unified_saved_faces";
+    auto face = library.createNestedArray("faces").createNestedObject();
+    face["id"] = "default1"; face["type"] = "default"; face["name"] = "Face"; face["order"] = 1;
+    auto frame = face.createNestedArray("frameBytes"); for (unsigned b = 0; b < FRAME_BYTES; ++b) frame.add(0);
+    String error;
+    require(writeSavedFaces(library.as<JsonVariant>(), error) != 0 && ensureSavedFacesLoaded(), "library loaded");
+    runtimeAutoFaces()[0].frameBits[FRAME_BYTES - 1] = 0xFF;
+    uint8_t seq = 3;
+    for (const char* payload : {"{\"id\":\"default1\"}", "{\"index\":0}"}) {
+        const auto applyReply = client.cmd(seq++,
+            std::string("{\"cmd\":\"apply_saved_face\",\"payload\":") + payload + "}");
+        require(applyReply.first == msg::ERR, "unrenderable face is rejected");
+        const auto apply = parse(applyReply.second);
+        require(apply["code"] == 400 && apply["error"] == "saved face apply failed", "failed apply says why");
+    }
 }
 
 static unsigned scanEvents(TestClient& client) {

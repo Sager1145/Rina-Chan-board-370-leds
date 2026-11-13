@@ -212,8 +212,10 @@ final class RinaErrorTextTests: XCTestCase {
 
     /// Every error text in the firmware sources: the message argument of each
     /// `sendErrorReply(...)` call, and each string assigned to an error
-    /// variable (`error`, `err`, `errMsg`, `faceError`, …) or to `["error"]`.
-    private func firmwareErrorTexts() throws -> [FirmwareErrorText] {
+    /// variable (`error`, `err`, `errMsg`, `faceError`, …) or to `["error"]`,
+    /// and each `"error"` value in a hand-built JSON literal. `unscannable`
+    /// lists the `sendErrorReply` calls whose message this cannot follow.
+    private func firmwareErrorTexts() throws -> (texts: [FirmwareErrorText], unscannable: [String]) {
         let files = try FileManager.default.contentsOfDirectory(at: Self.firmwareSourceURL, includingPropertiesForKeys: nil)
             .filter { ["cpp", "h"].contains($0.pathExtension) }
             // The setup web page's HTTP API: its codes go to the page's own
@@ -221,8 +223,13 @@ final class RinaErrorTextTests: XCTestCase {
             .filter { $0.lastPathComponent != "web_setup.cpp" }
             .sorted { $0.path < $1.path }
         let call = "sendErrorReply("
-        let assignment = try NSRegularExpression(pattern: #"(?:\b\w*[Ee]rr(?:or|Msg)?|\["error"\])\s*=(?!=)"#)
+        let errorVariable = #"\b\w*[Ee]rr(?:or|Msg)?"#
+        // `err = …`, `err += …`, `["error"] = …` and `String err(…)`.
+        let assignment = try NSRegularExpression(
+            pattern: "(?:\(errorVariable)|\\[\"error\"\\])\\s*\\+?=(?!=)|\\bString\\s+\(errorVariable)\\s*[({]")
+        let jsonError = try NSRegularExpression(pattern: #"\\"error\\":\\"([^"\\]+)\\""#)
         var found: [FirmwareErrorText] = []
+        var unscannable: [String] = []
         for file in files {
             // Blank out comment lines, keeping line numbers.
             let source = try String(contentsOf: file, encoding: .utf8)
@@ -231,6 +238,7 @@ final class RinaErrorTextTests: XCTestCase {
                 .joined(separator: "\n")
             let text = Array(source)
             var starts: [Int] = []
+            func line(of offset: Int) -> Int { text[..<offset].reduce(1) { $1 == "\n" ? $0 + 1 : $0 } }
             // Whether `offset` is code, not inside a string literal such as a
             // log format ("... err=%s").
             func isCode(_ offset: Int) -> Bool {
@@ -253,7 +261,18 @@ final class RinaErrorTextTests: XCTestCase {
                     index = end + 1
                     argument += 1
                 }
-                if argument == 3, isCode(index) { starts.append(index) }
+                guard argument == 3, isCode(index) else { continue }
+                starts.append(index)
+                // A message with no literal of its own must be an error
+                // variable, whose assignments are scanned below; any other
+                // name or a helper call would add texts this cannot see.
+                let message = cppExpression(in: text, from: index).expression
+                let name = String(message).trimmingCharacters(in: .whitespacesAndNewlines)
+                let isDefinition = name.contains("&")
+                if samples(ofCppExpression: message).isEmpty, !isDefinition,
+                   name.range(of: "^\(errorVariable)$", options: .regularExpression) == nil {
+                    unscannable.append("\(file.lastPathComponent):\(line(of: index)): \(name)")
+                }
             }
             let whole = NSRange(source.startIndex..<source.endIndex, in: source)
             for match in assignment.matches(in: source, range: whole) {
@@ -261,22 +280,28 @@ final class RinaErrorTextTests: XCTestCase {
                 let start = source.distance(from: source.startIndex, to: range.upperBound)
                 if isCode(start) { starts.append(start) }
             }
+            for match in jsonError.matches(in: source, range: whole) {
+                guard let range = Range(match.range, in: source), let value = Range(match.range(at: 1), in: source) else { continue }
+                let offset = source.distance(from: source.startIndex, to: range.lowerBound)
+                found.append(FirmwareErrorText(location: "\(file.lastPathComponent):\(line(of: offset))", sample: String(source[value])))
+            }
 
             for start in starts.sorted() {
-                let line = text[..<start].reduce(1) { $1 == "\n" ? $0 + 1 : $0 }
+                let line = line(of: start)
                 for sample in samples(ofCppExpression: cppExpression(in: text, from: start).expression) {
                     found.append(FirmwareErrorText(location: "\(file.lastPathComponent):\(line)", sample: sample))
                 }
             }
         }
-        return found
+        return (found, unscannable)
     }
 
     /// A firmware error without a rule here reaches the person as raw English
     /// behind a generic sentence. This reads the firmware sources so that
     /// adding one there fails until `RinaErrorText.boardRules` covers it.
     func testEveryErrorTextInTheFirmwareSourcesHasARule() throws {
-        let texts = try firmwareErrorTexts()
+        let (texts, unscannable) = try firmwareErrorTexts()
+        XCTAssertEqual(unscannable, [], "sendErrorReply message is neither a literal nor an error variable (name it err/…Error)")
         let samples = Set(texts.map(\.sample))
         // The scan itself must keep working: one text from each kind of site
         // and each source file that reports errors.
@@ -287,6 +312,7 @@ final class RinaErrorTextTests: XCTestCase {
             "7: saved_faces.json not found or unreadable",               // variable + literal
             "ids must list every face exactly once (bad id: 7)",         // literal + variable + literal
             "invalid mode",                                              // out["error"] =
+            "JSON response exceeds capacity",                            // hand-built JSON literal
             "saved faces changed; reload before writing",                // `;` inside a literal
             "saved_faces.json must keep at least one type:\"default\" face", // escaped quotes
             "document.faces must be an array",                           // storage.cpp
