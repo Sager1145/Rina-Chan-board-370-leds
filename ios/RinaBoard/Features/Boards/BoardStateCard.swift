@@ -161,6 +161,37 @@ struct BoardPagePreview<Draft: View>: View {
     }
 }
 
+/// Asks the boards in scope what they show, read-only: nothing goes through
+/// the arbiter and nothing that changes a board is sent.
+@MainActor
+enum OnBoardFramePoll {
+    /// How often a board that animates is asked again.
+    static let interval: Duration = .milliseconds(400)
+
+    /// Reads the frame of every connected board in scope once. Returns
+    /// whether one of them is in a mode whose picture keeps changing.
+    @discardableResult
+    static func refresh(scope: PageScope) async -> Bool {
+        var animated = false
+        for board in scope.boards {
+            guard let connection = scope.connection(of: board.id), connection.connectionState == .connected else { continue }
+            _ = try? await connection.getFrame()
+            switch board.mode {
+            case .idle, .manualFace, .unknown, .offline: break
+            default: animated = true
+            }
+        }
+        return animated
+    }
+
+    /// Keeps the preview current while the view is on screen.
+    static func run(scope: PageScope) async {
+        while await refresh(scope: scope), !Task.isCancelled {
+            try? await Task.sleep(for: interval)
+        }
+    }
+}
+
 /// What each board in scope shows now, as the boards report it.
 private struct OnBoardFrames: View {
     let boards: [PageScope.Board]
@@ -169,6 +200,15 @@ private struct OnBoardFrames: View {
     @Environment(BoardControlCenterModel.self) private var controlCenter: BoardControlCenterModel?
 
     var body: some View {
+        content
+            // On appear, when a board's mode changes, and while one animates.
+            .task(id: boards.map { "\($0.id) \(String(describing: $0.mode))" }) {
+                if let scope { await OnBoardFramePoll.run(scope: scope) }
+            }
+    }
+
+    @ViewBuilder
+    private var content: some View {
         if boards.count == 1, let board = boards.first {
             BoardPreviewRow(frame: frame(of: board),
                             accessibilityDescription: String(localized: "\(board.name) 的板上画面"))
