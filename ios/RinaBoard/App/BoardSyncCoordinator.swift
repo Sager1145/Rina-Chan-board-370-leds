@@ -27,6 +27,10 @@ final class BoardSyncCoordinator {
         let connected: Bool
     }
     private var lastHandledKey: HandledKey?
+    /// Links this sync saw drop and come back, whose interrupted activity
+    /// has not been restored yet. A run may be cut short by the app being in
+    /// the background; the restore then waits for the foreground run.
+    private var reconnectedLinks: Set<ObjectIdentifier> = []
     /// True once any board has answered a control connection this app run —
     /// gates the one-time "connected" greeting vs. the "connected again"
     /// reconnect greeting (design guide secondary-copy pass, 2026-09-17).
@@ -75,6 +79,12 @@ final class BoardSyncCoordinator {
         let isGenuineReconnect = key.connected && !isResumeOnly && hasConnectedSuccessfullyThisRun
             && previousKey?.link == key.link && previousKey?.connected == false
         let isFirstConnectionThisRun = key.connected && !isResumeOnly && !hasConnectedSuccessfullyThisRun
+        // The same link on a new connection generation also counts: a quick
+        // reconnect may never be seen as disconnected between two runs.
+        if key.connected, !isResumeOnly, previousKey?.link == key.link,
+           previousKey?.connected == false || previousKey?.generation != key.generation {
+            reconnectedLinks.insert(key.link)
+        }
 
         deps.controlCenter.connectionChanged()
         // A pure resume (same generation, same link) must not
@@ -200,11 +210,15 @@ final class BoardSyncCoordinator {
             // found in a mode (after a cold start, when looked at for the
             // first time, driven by another device) is shown, never joined:
             // that takes the person's explicit start.
+            // Only a reconnect of the link this sync was following restores
+            // it. A board that came back while the pages looked elsewhere
+            // has its record consumed: looking at it later is not a reconnect.
+            let reconnected = reconnectedLinks.remove(ObjectIdentifier(connection)) != nil
             let interruption = connection.arbiter.takeInterrupted(on: connection)
-            let interrupted = interruption?.source
+            let interrupted = reconnected ? interruption?.source : nil
             // It restarts on the boards it was playing on, not on whatever
             // the scope has become while the link was down.
-            await BoardOutputContext.$memberLimit.withValue(interruption?.members) {
+            await BoardOutputContext.$memberLimit.withValue(reconnected ? interruption?.members : nil) {
                 switch mode {
                 case .control:
                     break

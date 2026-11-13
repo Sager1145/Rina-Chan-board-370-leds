@@ -230,6 +230,8 @@ final class ViewingDoesNotClaimTests: XCTestCase {
         rig.scope.refresh()
         rig.text.text = "Rina"
         try await rig.scrollText(on: "BBBB")
+        // The sync follows A, as it does while A is the board the pages show.
+        await rig.synchronize(a)
         rig.router.selectedTab = .lipSync
         // The person chose "only the boards already in this mode".
         await BoardOutputContext.$memberLimit.withValue(["AAAA"]) { await rig.lipSync.start(connection: a) }
@@ -241,6 +243,7 @@ final class ViewingDoesNotClaimTests: XCTestCase {
 
         rig.boards.drop("AAAA")
         await waitUntilTrue("lip sync never ended with its only board") { !rig.lipSync.isRunning }
+        await rig.synchronize(a)
         let wire = await rig.boards.bringBack("AAAA")
         wire.rendererFields = ["outputMode": "lipsync", "outputStreamID": streamID, "playback": "idle"]
         await rig.synchronize(a)

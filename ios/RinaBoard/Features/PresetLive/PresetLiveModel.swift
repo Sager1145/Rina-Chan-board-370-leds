@@ -592,6 +592,7 @@ final class PresetLiveModel {
     // MARK: Board output and local playback
 
     func suspendBoardOutput() {
+        droppedBoards = []
         if isPlaying, let player { positionMs = Int(player.currentTime * 1000) }
         savePlaybackPosition(force: true)
         // The boards keep the frame they show, and the lease it was sent under.
@@ -601,23 +602,35 @@ final class PresetLiveModel {
         sender?.cancel()
     }
 
+    /// The boards whose links dropped while this goes on playing on the
+    /// phone, by identity. Empty while it plays on boards or not at all.
+    private var droppedBoards: Set<String> = []
+
     /// It is playing on a board other than `connection`, so what
     /// `connection` reports must neither stop nor restore it: no board's
-    /// report decides what its peers show.
+    /// report decides what its peers show. After its boards dropped, those
+    /// are the boards it still belongs to; only their reports decide it.
     func playsElsewhere(than connection: BoardConnection) -> Bool {
-        output?.playsBeyond(connection) ?? false
+        if let output { return output.playsBeyond(connection) }
+        guard !droppedBoards.isEmpty else { return false }
+        return !droppedBoards.contains(connection.boardIdentity ?? connection.lastKnownBoardIdentity ?? "")
     }
 
     /// Starts a fresh board output on the boards in scope around
     /// `connection`.
     private func acquireOutput(connection: BoardConnection, by initiator: OutputArbitration.Initiator) {
         let previous = output
+        droppedBoards = []
         var started: OutputGroup?
         let boards = connection.arbiter.begin(.performance, by: initiator, around: connection) { [weak self] end in
             guard let self, self.output === started else { return }
             // Other output took the boards: stop playing. Links that dropped
             // only end the board output; the audio goes on.
-            if end == .taken { self.pause() } else { self.suspendBoardOutput() }
+            if end == .taken { self.pause() } else {
+                let dropped = self.output?.startedMemberIDs ?? []
+                self.suspendBoardOutput()
+                self.droppedBoards = dropped
+            }
         }
         started = boards
         output = boards

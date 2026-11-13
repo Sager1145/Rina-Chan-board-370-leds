@@ -691,11 +691,18 @@ final class VideoPlayerModel {
 
     // MARK: Board output
 
+    /// The boards whose links dropped while this goes on playing on the
+    /// phone, by identity. Empty while it plays on boards or not at all.
+    private var droppedBoards: Set<String> = []
+
     /// It is playing on a board other than `connection`, so what
     /// `connection` reports must neither stop nor restore it: no board's
-    /// report decides what its peers show.
+    /// report decides what its peers show. After its boards dropped, those
+    /// are the boards it still belongs to; only their reports decide it.
     func playsElsewhere(than connection: BoardConnection) -> Bool {
-        output?.playsBeyond(connection) ?? false
+        if let output { return output.playsBeyond(connection) }
+        guard !droppedBoards.isEmpty else { return false }
+        return !droppedBoards.contains(connection.boardIdentity ?? connection.lastKnownBoardIdentity ?? "")
     }
 
     /// No board is playing the video any more. Other output took them:
@@ -703,10 +710,15 @@ final class VideoPlayerModel {
     /// output ends, and the video goes on playing on the phone.
     private func outputEnded(_ end: OutputGroup.End) {
         guard !isAcquiringOutput else { return }
-        if end == .taken { pause() } else { suspendBoardOutput() }
+        if end == .taken { pause() } else {
+            let dropped = output?.startedMemberIDs ?? []
+            suspendBoardOutput()
+            droppedBoards = dropped
+        }
     }
 
     func suspendBoardOutput() {
+        droppedBoards = []
         // Also reached directly when the boards' links drop, bypassing
         // `pause()`, so it needs its own immediate publish for the same
         // reason.
@@ -733,6 +745,7 @@ final class VideoPlayerModel {
         isAcquiringOutput = true
         defer { isAcquiringOutput = false }
         let previous = output
+        droppedBoards = []
         var started: OutputGroup?
         let boards = connection.arbiter.begin(.video, by: initiator, around: connection) { [weak self] end in
             guard let self, self.output === started else { return }

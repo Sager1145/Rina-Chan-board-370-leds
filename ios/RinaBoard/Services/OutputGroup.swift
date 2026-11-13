@@ -25,7 +25,9 @@ final class OutputGroup {
 
         /// A board known only by the link it is on.
         @MainActor init(_ connection: BoardConnection) {
-            id = connection.boardIdentity ?? ""
+            // A link that dropped has cleared its identity; the board is
+            // still the one it last said it was.
+            id = connection.boardIdentity ?? connection.lastKnownBoardIdentity ?? ""
             self.connection = { [weak connection] in connection }
         }
     }
@@ -172,6 +174,10 @@ final class OutputGroup {
         guard !isFinished else { return nil }
         return Set(members.map(\.id))
     }
+
+    /// The boards the activity was started on, whether they play it now or
+    /// not: what an owner that keeps going without boards belongs to.
+    var startedMemberIDs: Set<String> { Set(started.map(\.id)) }
 
     /// Whether `connection` is one of the boards playing the activity.
     func contains(_ connection: BoardConnection) -> Bool {
