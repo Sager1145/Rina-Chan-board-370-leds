@@ -34,6 +34,7 @@ struct RinaBoardApp: App {
     /// `controlCenter`/`faceLibrary`, which are likewise built as `init()`
     /// locals below rather than via their own property-default expressions.
     @State private var groupAutoCycler: GroupAutoCycler
+    @State private var boardRuntimes: BoardRuntimeStore
     @State private var bootLoader = RinaPerf.measure("ModelInit.bootLoader") { BootLoaderModel() }
     @State private var controlCenter: BoardControlCenterModel
     @State private var settingsWorkspace = SettingsWorkspace()
@@ -86,10 +87,15 @@ struct RinaBoardApp: App {
         let faceLibrary = RinaPerf.measure("ModelInit.faceLibrary") { FaceLibraryModel() }
         _controlCenter = State(initialValue: controlCenter)
         _faceLibrary = State(initialValue: faceLibrary)
-        _groupAutoCycler = State(initialValue: GroupAutoCycler(
+        let groupAutoCycler = GroupAutoCycler(
             fanOut: groupControlFanOut,
             faceLibrary: faceLibrary,
             intervalProvider: { [controlCenter] in controlCenter.autoIntervalDraft }
+        )
+        _groupAutoCycler = State(initialValue: groupAutoCycler)
+        _boardRuntimes = State(initialValue: BoardRuntimeStore(
+            sessions: sessions, groups: boardGroupStore, coordinator: coordinator,
+            isSyncedAutoRunning: { [groupAutoCycler] in groupAutoCycler.isRunning }
         ))
         #if DEBUG
         Self.seedDemoGroupIfNeeded(store: boardGroupStore)
@@ -153,6 +159,7 @@ struct RinaBoardApp: App {
                 .environment(groupControlFanOut)
                 .environment(groupAutoConnector)
                 .environment(groupAutoCycler)
+                .environment(boardRuntimes)
                 .environment(bootLoader)
                 .environment(controlCenter)
                 .environment(settingsWorkspace)

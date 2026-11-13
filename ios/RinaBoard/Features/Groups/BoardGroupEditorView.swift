@@ -15,6 +15,7 @@ struct BoardGroupEditorView: View {
     @Environment(BoardGroupStore.self) private var store
     @Environment(BoardGroupCoordinator.self) private var coordinator
     @Environment(BoardSessionStore.self) private var sessions
+    @Environment(BoardRuntimeStore.self) private var runtimes
     @Environment(AppRouter.self) private var router
     @Environment(\.editMode) private var editMode
     @Environment(\.duoWorkspace) private var duoWorkspace
@@ -206,6 +207,7 @@ struct BoardGroupEditorView: View {
                                       connectionState: connection.connectionState)
                         .foregroundStyle(.secondary)
                 }
+                BoardModeBadge(runtime: runtimes.runtime(for: member.physicalBoardID))
             }
             .font(.caption)
         }
@@ -389,11 +391,15 @@ private extension Array {
 #Preview {
     let store = BoardGroupStore()
     let group = store.create(name: "客厅拼接屏")
+    let sessions = BoardSessionStore()
+    let coordinator = BoardGroupCoordinator(store: store, sessions: sessions)
     return NavigationStack {
         BoardGroupEditorView(groupID: group.id)
     }
     .environment(store)
-    .environment(BoardGroupCoordinator(store: store, sessions: BoardSessionStore()))
-    .environment(BoardSessionStore())
+    .environment(coordinator)
+    .environment(sessions)
+    .environment(BoardRuntimeStore(sessions: sessions, groups: store, coordinator: coordinator,
+                                   isSyncedAutoRunning: { false }))
     .environment(AppRouter())
 }

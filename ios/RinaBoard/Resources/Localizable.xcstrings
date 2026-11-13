@@ -6196,6 +6196,28 @@
         }
       }
     },
+    "口型" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lip Sync"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "リップシンク"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "嘴型"
+          }
+        }
+      }
+    },
     "另一块璃奈板" : {
       "comment" : "unknown board identity in hotspot mismatch message",
       "localizations" : {
@@ -16355,6 +16377,28 @@
         }
       }
     },
+    "模式：%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mode: %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "モード：%@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "模式：%@"
+          }
+        }
+      }
+    },
     "歌曲" : {
       "comment" : "song picker label",
       "localizations" : {
@@ -21038,6 +21082,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "自由運行"
+          }
+        }
+      }
+    },
+    "自动 %lld 秒" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auto %lld s"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自動 %lld 秒"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自動 %lld 秒"
           }
         }
       }
@@ -27732,6 +27798,28 @@
         }
       }
     },
+    "拼接 %lld/%lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stitch %lld/%lld"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "連結 %lld/%lld"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拼接 %lld/%lld"
+          }
+        }
+      }
+    },
     "表情同步数据无效：%@" : {
       "localizations" : {
         "en" : {
@@ -28014,6 +28102,50 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "同步工作階段已過期，請重新開始"
+          }
+        }
+      }
+    },
+    "同步文字" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Synced Text"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "同期テキスト"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "同步文字"
+          }
+        }
+      }
+    },
+    "同步滚动" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Synced Scroll"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "同期スクロール"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "同步捲動"
           }
         }
       }

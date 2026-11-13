@@ -4,8 +4,8 @@ import RinaCore
 /// One row per member of the targeted group, in slot order: name, a "主控"
 /// badge on the fan-out's current control primary, connection state (with a
 /// "连接" button that kicks `GroupAutoConnector` for just that member while
-/// it's offline), battery (+ charging indicator), and that member's
-/// `GroupControlFanOut.memberErrors` entry if any (user requirements:
+/// it's offline), battery (+ charging indicator), the board's mode badge,
+/// and that member's `GroupControlFanOut.memberErrors` entry if any (user requirements:
 /// "显示所有板子的电池信息", "界面显示所有板子的信息，主控需要标出来",
 /// "需要显示多条电池信息，连接信息"). Shown at the top of the Control
 /// Center's status section in place of the single-board connection/battery
@@ -22,6 +22,7 @@ struct GroupMemberStatusList: View {
     @Environment(BoardGroupCoordinator.self) private var coordinator
     @Environment(GroupControlFanOut.self) private var fanOut
     @Environment(GroupAutoConnector.self) private var autoConnector
+    @Environment(BoardRuntimeStore.self) private var runtimes
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
@@ -37,12 +38,13 @@ struct GroupMemberStatusList: View {
         let isPrimary = member.physicalBoardID == fanOut.primaryID
         let name = connection?.deviceName ?? member.displayName
         let error = fanOut.memberErrors[member.physicalBoardID]
+        let runtime = runtimes.runtime(for: member.physicalBoardID)
 
         if dynamicTypeSize.isAccessibilitySize {
             VStack(alignment: .leading, spacing: 6) {
                 header(index: index, name: name, isPrimary: isPrimary)
                 statusLine(status, connection: connection, member: member)
-                batteryLine(connection)
+                batteryLine(connection, runtime: runtime)
                 errorLine(error)
             }
         } else {
@@ -52,7 +54,7 @@ struct GroupMemberStatusList: View {
                     Spacer(minLength: 8)
                     statusLine(status, connection: connection, member: member)
                 }
-                batteryLine(connection)
+                batteryLine(connection, runtime: runtime)
                 errorLine(error)
             }
         }
@@ -121,13 +123,18 @@ struct GroupMemberStatusList: View {
     }
 
     @ViewBuilder
-    private func batteryLine(_ connection: BoardConnection?) -> some View {
+    private func batteryLine(_ connection: BoardConnection?, runtime: BoardRuntime) -> some View {
         if let connection {
-            BoardBatteryLabel(reading: connection.batteryReading,
-                              charging: connection.isBatteryCharging,
-                              connectionState: connection.connectionState)
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            // The mode badge sits here, not beside the name: the name row is
+            // already tight on a phone.
+            HStack(spacing: 8) {
+                BoardBatteryLabel(reading: connection.batteryReading,
+                                  charging: connection.isBatteryCharging,
+                                  connectionState: connection.connectionState)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                BoardModeBadge(runtime: runtime)
+            }
         }
     }
 

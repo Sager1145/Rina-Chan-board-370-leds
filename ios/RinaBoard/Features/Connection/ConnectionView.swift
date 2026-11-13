@@ -12,6 +12,7 @@ struct ConnectionView: View {
     @Environment(BoardStore.self) private var boardStore
     @Environment(BoardGroupStore.self) private var groupStore
     @Environment(BoardGroupCoordinator.self) private var coordinator
+    @Environment(BoardRuntimeStore.self) private var runtimes
     @Bindable private var viewModel: ConnectionViewModel
 
     @State private var pendingForget: ForgetRequest?
@@ -265,6 +266,7 @@ struct ConnectionView: View {
         let name = (isOnline ? row.session?.connection.deviceName : nil)
             ?? row.saved?.name ?? row.session?.name ?? ""
         let canDisconnect = state.map { $0 != .disconnected } ?? false
+        let runtime = (isOnline ? row.session?.connection.boardIdentity : nil).map(runtimes.runtime(for:))
 
         HStack {
             Button {
@@ -286,9 +288,12 @@ struct ConnectionView: View {
                                 .truncationMode(.middle)
                             if isActive { CurrentBoardBadge() }
                         }
-                        Text(rowSubtitle(row))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                        HStack(spacing: 6) {
+                            Text(rowSubtitle(row))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            if let runtime { BoardModeBadge(runtime: runtime) }
+                        }
                     }
                     Spacer()
                     if isConnecting {
@@ -306,7 +311,8 @@ struct ConnectionView: View {
             .disabled(row.saved != nil && (viewModel.connectingSavedBoardID != nil || viewModel.isConnectingBLE))
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(name)
-            .accessibilityValue(Text(isOnline ? "在线" : "未连接"))
+            .accessibilityValue(Text(isOnline ? "在线" : "未连接")
+                + Text(verbatim: runtime.flatMap(BoardModeBadge.text(for:)).map { "，\($0)" } ?? ""))
             // `.ignore` makes a new element, which drops the button trait.
             .accessibilityAddTraits(isActive ? [.isButton, .isSelected] : .isButton)
             .accessibilityIdentifier("connection.boardRow")

@@ -890,6 +890,7 @@ final class GroupControlFakeTransport: RinaTransport {
     var includeRenderer = true
     var rendererBrightness: Int?
     var rendererColor: String?
+    var rendererAutoIntervalMs: Int?
     /// M2: firmware `renderer.mode`, as reported by `getStatus`.
     var rendererMode = "manual"
     var clockRxUs: Int64 = 1_000
@@ -981,6 +982,7 @@ final class GroupControlFakeTransport: RinaTransport {
                 var renderer: [String: Any] = ["mode": rendererMode]
                 if let rendererBrightness { renderer["brightness"] = rendererBrightness }
                 if let rendererColor { renderer["color"] = rendererColor }
+                if let rendererAutoIntervalMs { renderer["autoIntervalMs"] = rendererAutoIntervalMs }
                 object["renderer"] = renderer
             }
             return (try? JSONSerialization.data(withJSONObject: object)) ?? Data()

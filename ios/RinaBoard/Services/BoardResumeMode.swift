@@ -84,6 +84,10 @@ enum BoardResumeMode: Equatable, Sendable {
         Snapshot(status: status, preview: preview).playback == "paused"
     }
 
+    static func isAuto(status: DeviceStatus, preview: PreviewSync?) -> Bool {
+        Snapshot(status: status, preview: preview).mode?.lowercased() == "auto"
+    }
+
     private init?(outputMode: String?) {
         switch outputMode?.lowercased() {
         case "control": self = .control
