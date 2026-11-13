@@ -87,21 +87,27 @@ struct SettingsView: View {
 
 // MARK: - Layouts
 
-/// The categories beside the selected page, as the two equal columns every
-/// other tab has (`BoardSplitPage`), on one backdrop with no navigation bars.
-/// There is no board preview here, so the left column is only the category
-/// list: a native selection list, so the arrow keys move between categories
-/// and step over the group headings.
+/// The categories beside the selected page, on one backdrop with no
+/// navigation bars. There is no board preview here, so the left column is
+/// only the category list — a narrow one (`SettingsLayoutPolicy.sidebarWidth`)
+/// except in a Duo workspace, which keeps the halves every other tab has
+/// (`BoardSplitPage`). It is a native selection list, so the arrow keys move
+/// between categories and step over the group headings.
 private struct SettingsSplitLayout: View {
     @Environment(SettingsWorkspace.self) private var workspace
     @Environment(\.duoWorkspace) private var duoWorkspace
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         let shown = workspace.selection ?? workspace.lastVisited
         NavigationStack {
             GeometryReader { proxy in
                 let activeDivision = division(in: proxy)
-                SettingsColumnPlacement(size: proxy.size, division: activeDivision) {
+                SettingsColumnPlacement(
+                    size: proxy.size, division: activeDivision,
+                    sidebarWidth: SettingsLayoutPolicy.sidebarWidth(dynamicTypeSize: dynamicTypeSize,
+                                                                    duoWorkspace: duoWorkspace)
+                ) {
                     List(selection: shownCategory) {
                         SettingsCategoryRows(presentation: .selection)
                     }
@@ -447,9 +453,14 @@ private struct BarlessTopMargin: ViewModifier {
 
 /// Every sheet and confirmation the Settings pages open, attached above the
 /// layout switch so a resize that rebuilds the page leaves them up.
+///
+/// Whatever a board cannot take back is confirmed the same way: a
+/// confirmation dialog whose title names the board it reaches.
 private struct SettingsDialogs: ViewModifier {
     @Environment(SettingsWorkspace.self) private var workspace
     @Environment(SettingsBoardStore.self) private var settingsBoard
+    @Environment(BoardStore.self) private var boardStore
+    @Environment(BoardGroupStore.self) private var groupStore
 
     /// Every dialog here acts on the config board, whatever the other pages
     /// control.
@@ -467,24 +478,37 @@ private struct SettingsDialogs: ViewModifier {
                 ConnectionPasswordSheet(network: network, workspace: workspace, connection: connection)
             }
             // Board page.
-            .confirmationDialog(rebootTitle, isPresented: $workspace.confirmBoardReboot,
-                                titleVisibility: .visible) {
+            .confirmationDialog(title(NSLocalizedString("重启「%@」？", comment: "reboot confirmation, board name")),
+                                isPresented: $workspace.confirmBoardReboot, titleVisibility: .visible) {
                 Button("重启", role: .destructive) { rebootBoard() }
                 Button("取消", role: .cancel) {}
             } message: {
-                Text("只有这块面板会断开连接并重新启动，多板组里的其他面板不受影响。")
+                Text("只有这块璃奈板会断开连接并重新启动，其他璃奈板不受影响。")
             }
             .errorAlert($workspace.boardMaintenanceError)
-            .alert("清空用户表情", isPresented: $workspace.confirmBoardClearFaces) {
-                TextField("输入 CLEAR 以确认", text: $workspace.clearFacesConfirmText)
-                Button("确认清空", role: .destructive) { clearBoardFaces() }
+            .confirmationDialog(title(NSLocalizedString("清空「%@」的用户表情？", comment: "clear user faces confirmation, board name")),
+                                isPresented: $workspace.confirmBoardClearFaces, titleVisibility: .visible) {
+                Button("清空用户表情", role: .destructive) { clearBoardFaces() }
                 Button("取消", role: .cancel) {}
             } message: {
-                Text(clearFacesMessage)
+                Text("这块璃奈板上所有非默认表情都会被删除，且不可撤销。")
+            }
+            .confirmationDialog(title(NSLocalizedString("恢复「%@」的默认名称？", comment: "restore default name confirmation, board name")),
+                                isPresented: $workspace.confirmBoardRestoreName, titleVisibility: .visible) {
+                Button("恢复默认名称", role: .destructive) { restoreBoardName() }
+                Button("取消", role: .cancel) {}
+            }
+            // Network page.
+            .confirmationDialog(title(NSLocalizedString("让「%@」忘记家庭 Wi-Fi？", comment: "forget home Wi-Fi confirmation, board name")),
+                                isPresented: $workspace.confirmForgetNetwork, titleVisibility: .visible) {
+                Button("忘记网络", role: .destructive) { forgetNetwork() }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("这块璃奈板会删除已保存的家庭 Wi-Fi 名称和密码。")
             }
             // Debug page.
-            .confirmationDialog("发送全亮图案？", isPresented: $workspace.confirmDebugAllOn,
-                                titleVisibility: .visible) {
+            .confirmationDialog(title(NSLocalizedString("向「%@」发送全亮图案？", comment: "all-on test pattern confirmation, board name")),
+                                isPresented: $workspace.confirmDebugAllOn, titleVisibility: .visible) {
                 Button("发送全亮", role: .destructive) {
                     Task { await debug.sendPattern(.allOn, connection: connection) }
                 }
@@ -492,37 +516,41 @@ private struct SettingsDialogs: ViewModifier {
             } message: {
                 Text("全亮会点亮全部 370 颗 LED，估算功耗可能超过 40 W。")
             }
-            .confirmationDialog("重置最低电压？", isPresented: $workspace.confirmDebugResetMin,
-                                titleVisibility: .visible) {
+            .confirmationDialog(title(NSLocalizedString("重置「%@」的最低电压？", comment: "reset minimum battery voltage confirmation, board name")),
+                                isPresented: $workspace.confirmDebugResetMin, titleVisibility: .visible) {
                 Button("重置", role: .destructive) {
                     Task { await debug.runCommand(.resetBatteryMin, connection: connection) }
                 }
                 Button("取消", role: .cancel) {}
             }
-            .confirmationDialog("重置最高电压？", isPresented: $workspace.confirmDebugResetMax,
-                                titleVisibility: .visible) {
+            .confirmationDialog(title(NSLocalizedString("重置「%@」的最高电压？", comment: "reset maximum battery voltage confirmation, board name")),
+                                isPresented: $workspace.confirmDebugResetMax, titleVisibility: .visible) {
                 Button("重置", role: .destructive) {
                     Task { await debug.runCommand(.resetBatteryMax, connection: connection) }
                 }
                 Button("取消", role: .cancel) {}
             }
+            .confirmationDialog(title(NSLocalizedString("向「%@」发送此指令？", comment: "destructive terminal command confirmation, board name")),
+                                isPresented: $workspace.confirmDebugMonitorSend, titleVisibility: .visible) {
+                Button("发送指令", role: .destructive) {
+                    // The confirmation covers the text on screen: the model
+                    // drops it as soon as the input changes.
+                    debug.monitorDestructiveConfirmed = true
+                    Task { await debug.sendMonitorCommand(connection: connection) }
+                }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text(verbatim: debug.monitorInput.trimmingCharacters(in: .whitespacesAndNewlines))
+            }
     }
 
-    /// Names the board: reboot reaches the config board only, whatever the
-    /// Control Center's target is.
-    private var rebootTitle: String {
-        String(format: NSLocalizedString("重启「%@」？", comment: "reboot confirmation, board name"),
-               boardName)
+    /// A dialog title with the config board's name in it: each of these
+    /// reaches that board only, whatever the Control Center's target is.
+    private func title(_ format: String) -> String {
+        String(format: format, boardName)
     }
 
-    /// Names the board for the same reason: only its faces are deleted.
-    private var clearFacesMessage: String {
-        String(format: NSLocalizedString("此操作会删除「%@」上所有非默认表情，且不可撤销。输入 CLEAR 确认。",
-                                         comment: "clear user faces confirmation, board name"),
-               boardName)
-    }
-
-    private var boardName: String { settingsBoard.current?.name ?? String(localized: "此面板") }
+    private var boardName: String { settingsBoard.current?.name ?? String(localized: "此璃奈板") }
 
     private func clearBoardFaces() {
         // Captured now: the config board can change while the command is out.
@@ -537,6 +565,20 @@ private struct SettingsDialogs: ViewModifier {
                     try await connection.facesClearUser()
                 }
             }
+        }
+    }
+
+    private func restoreBoardName() {
+        guard let session = settingsBoard.current?.session else { return }
+        workspace.connection.boardNameInput = ""
+        workspace.renameBoard(session, boardStore: boardStore, groupStore: groupStore)
+    }
+
+    private func forgetNetwork() {
+        // Captured now: the config board can change while the command is out.
+        let connection = connection
+        workspace.run(from: .network) { [viewModel = workspace.connection] in
+            await viewModel.forgetNetwork(connection: connection)
         }
     }
 

@@ -409,16 +409,20 @@ final class DualBoardStressUITests: XCTestCase {
         return online
     }
 
-    /// 连接 → each board row's "更多操作" menu → 忘记, until no row is left.
+    /// 连接 → each board row's "更多操作" menu → 忘记此璃奈板… → 忘记, until no
+    /// row is left.
     private func forgetAllSavedBoards() {
         XCTAssertTrue(openConnectionScreen(), "Could not reach the connection screen")
         for _ in 0..<10 {
             let more = app.buttons["更多操作"].firstMatch
             guard more.waitForExistence(timeout: 2) else { return }
             more.tap()
-            let forget = app.buttons["忘记"].firstMatch
+            let forget = app.buttons["忘记此璃奈板…"].firstMatch
             guard forget.waitForExistence(timeout: 3) else { return }
             forget.tap()
+            let confirm = app.buttons["忘记"].firstMatch
+            guard confirm.waitForExistence(timeout: 3) else { return }
+            confirm.tap()
             Thread.sleep(forTimeInterval: 1)
         }
     }

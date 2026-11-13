@@ -48,6 +48,7 @@ struct DebugSerialMonitor: View {
     @Bindable var vm: DebugViewModel
     /// The board the terminal talks to: the Settings config board.
     let connection: BoardConnection
+    @Environment(SettingsWorkspace.self) private var workspace
     @State private var showCommands = false
     @State private var commandSearch = ""
 
@@ -71,19 +72,20 @@ struct DebugSerialMonitor: View {
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .accessibilityIdentifier("debug.monitor.input")
-            if inputIsDestructive {
-                Toggle("我已检查内容，确认发送此指令", isOn: $vm.monitorDestructiveConfirmed)
-                    .accessibilityIdentifier("debug.monitor.confirm")
-            }
             Button {
-                Task { await vm.sendMonitorCommand(connection: connection) }
+                // A command that restarts or erases is confirmed first, in
+                // the dialog `SettingsView` attaches with the others.
+                if inputIsDestructive {
+                    workspace.confirmDebugMonitorSend = true
+                } else {
+                    Task { await vm.sendMonitorCommand(connection: connection) }
+                }
             } label: {
                 SwapLabel(vm.isMonitorSending ? "正在发送…" : "发送指令", systemImage: "paperplane")
             }
             .buttonStyle(.pill)
             .disabled(connection.connectionState != .connected || vm.isMonitorSending
-                      || vm.monitorInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                      || (inputIsDestructive && !vm.monitorDestructiveConfirmed))
+                      || vm.monitorInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             .accessibilityIdentifier("debug.monitor.send")
             Toggle("显示全部可用指令", isOn: $showCommands)
                 .accessibilityIdentifier("debug.monitor.commands")

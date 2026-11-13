@@ -37,44 +37,30 @@ struct BoardSettingsView: View {
                 SettingsBoardHeaderSection(page: .board)
 
                 BoardNameSection(viewModel: viewModel, isConnected: isConnected) {
-                    // Captured now: the config board can change before the
-                    // rename runs, and the name belongs to this one.
                     guard let session = settingsBoard.current?.session else { return }
-                    workspace.run(from: .board) {
-                        await viewModel.renameBoard(connection: session.connection, boardStore: boardStore,
-                                                    groupStore: groupStore, ble: session.bleTransport)
-                    }
+                    workspace.renameBoard(session, boardStore: boardStore, groupStore: groupStore)
+                } restoreDefault: {
+                    workspace.confirmBoardRestoreName = true
                 }
 
                 Section {
-                    LabeledContent("设备") {
-                        Text(connection.status?.device ?? "—").foregroundStyle(.secondary)
-                    }
-                    LabeledContent("固件版本") {
-                        Text(viewModel.boardFirmware ?? "—").foregroundStyle(.secondary)
-                    }
+                    LabeledContent("设备", value: connection.status?.device ?? "—")
+                    LabeledContent("固件版本", value: viewModel.boardFirmware ?? "—")
                     if let build = viewModel.boardBuild {
                         LabeledContent("固件构建") {
                             Text(build).font(.callout.monospaced()).foregroundStyle(.secondary)
                         }
                     }
-                    LabeledContent("协议版本") {
-                        Text(connection.protocolVersion.map(String.init) ?? "—")
-                            .monospacedDigit()
-                            .foregroundStyle(.secondary)
-                    }
+                    LabeledContent("协议版本", value: connection.protocolVersion.map(String.init) ?? "—")
                     if case .bluetooth = connection.transportKind,
                        let rssi = settingsBoard.current?.session?.bleTransport.connectedRSSI {
-                        LabeledContent("蓝牙信号强度") {
-                            Text("\(rssi) dBm").monospacedDigit().foregroundStyle(.secondary)
-                        }
+                        LabeledContent("蓝牙信号强度", value: "\(rssi) dBm")
                     }
                     if let refresh = connection.status?.renderer?.ledRefreshUs {
-                        LabeledContent("刷新耗时") {
-                            Text("\(refresh) µs").monospacedDigit().foregroundStyle(.secondary)
-                        }
+                        LabeledContent("刷新耗时", value: "\(refresh) µs")
                     }
                 }
+                .monospacedDigit()
 
                 Section {
                     // The dialogs are attached in `SettingsView`, above the
@@ -85,7 +71,6 @@ struct BoardSettingsView: View {
                     .disabled(!isConnected)
 
                     Button("清空此面板的用户表情", systemImage: "trash", role: .destructive) {
-                        workspace.clearFacesConfirmText = ""
                         workspace.confirmBoardClearFaces = true
                     }
                     .disabled(!isConnected || workspace.isClearingBoardFaces)
@@ -120,6 +105,8 @@ private struct BoardNameSection: View {
     @Bindable var viewModel: ConnectionViewModel
     let isConnected: Bool
     let save: () -> Void
+    /// Asks first: the custom name is gone once the board takes the default.
+    let restoreDefault: () -> Void
 
     var body: some View {
         Section {
@@ -140,10 +127,7 @@ private struct BoardNameSection: View {
             .disabled(!isConnected || viewModel.isRenamingBoard)
 
             if viewModel.boardHasCustomName {
-                Button("恢复默认名称", role: .destructive) {
-                    viewModel.boardNameInput = ""
-                    save()
-                }
+                Button("恢复默认名称", role: .destructive, action: restoreDefault)
                 .disabled(!isConnected || viewModel.isRenamingBoard)
             }
 

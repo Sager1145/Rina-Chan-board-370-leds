@@ -95,7 +95,7 @@ struct BoardNetworkSettingsView: View {
             }
 
             if let wifi = connection.wifi {
-                LabeledContent("已连接网络", value: (wifi.staConnected == true ? wifi.ssid : nil) ?? String(localized: "无"))
+                LabeledContent("已连接网络", value: (wifi.staConnected == true ? wifi.ssid : nil) ?? "—")
                 LabeledContent("家庭 Wi-Fi IP", value: wifi.ip ?? "—")
                 LabeledContent("信号", value: wifi.rssi.map { "\($0) dBm" } ?? "—")
                 LabeledContent("热点状态", value: wifi.apActive == true ? String(localized: "开启") : String(localized: "关闭"))
@@ -118,7 +118,7 @@ struct BoardNetworkSettingsView: View {
     }
 
     private var boardName: String {
-        settingsBoard.current?.name ?? String(localized: "此面板")
+        settingsBoard.current?.name ?? String(localized: "此璃奈板")
     }
 
     private func requestModeChange(_ mode: String) {
@@ -153,7 +153,7 @@ struct BoardNetworkSettingsView: View {
     private var joinNetworkSection: some View {
         Section {
             if let wifi = connection.wifi {
-                LabeledContent("家庭网络", value: wifi.homeSsid ?? String(localized: "无"))
+                LabeledContent("家庭网络", value: wifi.homeSsid ?? "—")
             }
 
             Button {
@@ -196,10 +196,8 @@ struct BoardNetworkSettingsView: View {
             }
             .disabled(!isConnected)
 
-            Button("忘记网络", role: .destructive) {
-                let connection = connection
-                workspace.run(from: .network) { await viewModel.forgetNetwork(connection: connection) }
-            }
+            // Confirmed in `SettingsView`, with the other dialogs.
+            Button("忘记网络", role: .destructive) { workspace.confirmForgetNetwork = true }
             .disabled(!isConnected)
         } header: {
             Text("家庭 Wi-Fi").smallSectionHeading()

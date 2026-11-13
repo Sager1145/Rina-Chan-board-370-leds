@@ -5497,28 +5497,6 @@
         }
       }
     },
-    "发送全亮图案？" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Send all-on pattern?"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "全点灯パターンを送信しますか？"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "傳送全亮圖樣？"
-          }
-        }
-      }
-    },
     "发送全部点亮的图案？" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -6175,28 +6153,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "只顯示透過 RinaLink Bonjour 服務廣播，且可從 iPhone 網路連線的璃奈板。"
-          }
-        }
-      }
-    },
-    "只有这块面板会断开连接并重新启动，多板组里的其他面板不受影响。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Only this board disconnects and restarts. Other boards in the group are not affected."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "このボードだけが切断されて再起動します。グループ内のほかのボードには影響しません。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "只有這塊面板會中斷連線並重新啟動，多板群組裡的其他面板不受影響。"
           }
         }
       }
@@ -11713,28 +11669,6 @@
         }
       }
     },
-    "我已检查内容，确认发送此指令" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "I’ve reviewed this command and want to send it"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "内容を確認し、このコマンドを送信します"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "我已檢查內容，確認傳送此指令"
-          }
-        }
-      }
-    },
     "我的表情" : {
       "localizations" : {
         "en" : {
@@ -16646,28 +16580,6 @@
         }
       }
     },
-    "此面板" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "This Board"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "このボード"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "此面板"
-          }
-        }
-      }
-    },
     "每个元音对应一个嘴巴部件；眼睛和脸颊在同步期间保持不变。" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -19099,28 +19011,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "確定要重新啟動裝置嗎？"
-          }
-        }
-      }
-    },
-    "确认清空" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Confirm clear"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "消去を確認"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "確認清空"
           }
         }
       }
@@ -22584,28 +22474,6 @@
         }
       }
     },
-    "输入 CLEAR 以确认" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Type CLEAR to confirm"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "確認のため CLEAR と入力"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "輸入 CLEAR 以確認"
-          }
-        }
-      }
-    },
     "输入不足" : {
       "localizations" : {
         "en" : {
@@ -24475,28 +24343,6 @@
         }
       }
     },
-    "重置最低电压？" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Reset minimum voltage?"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "最低電圧をリセットしますか？"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "要重置最低電壓嗎？"
-          }
-        }
-      }
-    },
     "重置最高电压" : {
       "localizations" : {
         "en" : {
@@ -24515,28 +24361,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "重置最高電壓"
-          }
-        }
-      }
-    },
-    "重置最高电压？" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Reset maximum voltage?"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "最高電圧をリセットしますか？"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "要重置最高電壓嗎？"
           }
         }
       }
@@ -27111,28 +26935,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "尚未輸入畫面資料"
-          }
-        }
-      }
-    },
-    "没有输入 CLEAR，未清空任何表情。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "CLEAR was not entered. No expressions were cleared."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "CLEAR が入力されなかったため、表情は消去されませんでした。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "沒有輸入 CLEAR，未清除任何表情。"
           }
         }
       }
@@ -30381,25 +30183,273 @@
         }
       }
     },
-    "此操作会删除「%@」上所有非默认表情，且不可撤销。输入 CLEAR 确认。" : {
-      "comment" : "clear user faces confirmation, board name",
+    "设置…" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This will delete all non-default expressions on “%@” and cannot be undone. Type CLEAR to confirm."
+            "value" : "Settings…"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "この操作は「%@」のデフォルト以外のすべての表情を削除し、取り消せません。確認のため CLEAR と入力してください。"
+            "value" : "設定…"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此操作會刪除「%@」上所有非預設表情，且無法復原。請輸入 CLEAR 以確認。"
+            "value" : "設定…"
+          }
+        }
+      }
+    },
+    "忘记此璃奈板…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Forget This Board…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この璃奈ボードを削除…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "忘記此璃奈板…"
+          }
+        }
+      }
+    },
+    "只有这块璃奈板会断开连接并重新启动，其他璃奈板不受影响。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only this board disconnects and restarts. Other boards are not affected."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この璃奈ボードだけが切断されて再起動します。ほかの璃奈ボードには影響しません。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只有這塊璃奈板會中斷連線並重新啟動，其他璃奈板不受影響。"
+          }
+        }
+      }
+    },
+    "清空「%@」的用户表情？" : {
+      "comment" : "clear user faces confirmation, board name",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete all user expressions on “%@”?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%@」のユーザー表情をすべて削除しますか？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清空「%@」的使用者表情？"
+          }
+        }
+      }
+    },
+    "这块璃奈板上所有非默认表情都会被删除，且不可撤销。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All non-default expressions on this board will be deleted. This cannot be undone."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この璃奈ボードのデフォルト以外の表情がすべて削除されます。この操作は取り消せません。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這塊璃奈板上所有非預設表情都會被刪除，且無法復原。"
+          }
+        }
+      }
+    },
+    "恢复「%@」的默认名称？" : {
+      "comment" : "restore default name confirmation, board name",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restore the default name of “%@”?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%@」をデフォルト名に戻しますか？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "恢復「%@」的預設名稱？"
+          }
+        }
+      }
+    },
+    "让「%@」忘记家庭 Wi-Fi？" : {
+      "comment" : "forget home Wi-Fi confirmation, board name",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Make “%@” forget its home Wi-Fi?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%@」の自宅の Wi-Fi 設定を削除しますか？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "讓「%@」忘記家用 Wi-Fi？"
+          }
+        }
+      }
+    },
+    "这块璃奈板会删除已保存的家庭 Wi-Fi 名称和密码。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This board will delete its saved home Wi-Fi name and password."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この璃奈ボードに保存されている自宅の Wi-Fi の名前とパスワードが削除されます。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這塊璃奈板會刪除已儲存的家用 Wi-Fi 名稱和密碼。"
+          }
+        }
+      }
+    },
+    "向「%@」发送全亮图案？" : {
+      "comment" : "all-on test pattern confirmation, board name",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Send all-on pattern to “%@”?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%@」に全点灯パターンを送信しますか？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "向「%@」傳送全亮圖樣？"
+          }
+        }
+      }
+    },
+    "重置「%@」的最低电压？" : {
+      "comment" : "reset minimum battery voltage confirmation, board name",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reset the minimum voltage of “%@”?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%@」の最低電圧をリセットしますか？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要重置「%@」的最低電壓嗎？"
+          }
+        }
+      }
+    },
+    "重置「%@」的最高电压？" : {
+      "comment" : "reset maximum battery voltage confirmation, board name",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reset the maximum voltage of “%@”?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%@」の最高電圧をリセットしますか？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要重置「%@」的最高電壓嗎？"
+          }
+        }
+      }
+    },
+    "向「%@」发送此指令？" : {
+      "comment" : "destructive terminal command confirmation, board name",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Send this command to “%@”?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%@」にこのコマンドを送信しますか？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "向「%@」傳送此指令？"
           }
         }
       }

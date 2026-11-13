@@ -213,7 +213,6 @@
 {"hant": "相位鎖定", "ja": "位相ロック", "k": "相位锁定"}
 {"hant": "確定", "ja": "OK", "k": "确定"}
 {"hant": "確定要重新啟動裝置嗎？", "ja": "デバイスを再起動しますか？", "k": "确定要重启设备吗？"}
-{"hant": "確認清空", "ja": "消去を確認", "k": "确认清空"}
 {"hant": "離線", "ja": "オフライン", "k": "离线"}
 {"hant": "閒置", "ja": "待機中", "k": "空闲"}
 {"hant": "管理表情", "ja": "表情を管理", "k": "管理表情"}
@@ -246,7 +245,6 @@
 {"hant": "除錯工具", "ja": "デバッグツール", "k": "调试工具"}
 {"hant": "超出韌體 %lld 位元組上限，傳送前請縮短文字；不會自動截斷。", "ja": "ファームウェアの上限 %lld バイトを超えています。送信前にテキストを短くしてください。自動では切り詰められません。", "k": "超出固件 %lld 字节上限，发送前请缩短文字；不会自动截断。"}
 {"hant": "點一下即可套用到面板。", "ja": "タップするとボードに適用されます。", "k": "轻点以应用到面板。"}
-{"hant": "輸入 CLEAR 以確認", "ja": "確認のため CLEAR と入力", "k": "输入 CLEAR 以确认"}
 {"hant": "輸入要跑馬燈顯示的文字…", "ja": "スクロールさせるテキストを入力…", "k": "输入要滚动的文字…"}
 {"en": "Connect", "hant": "連線", "ja": "接続", "k": "连接"}
 {"hant": "連線中", "ja": "接続中", "k": "连接中"}
@@ -269,9 +267,7 @@
 {"hant": "重新播放啟動動畫", "ja": "起動アニメーションを再生", "k": "重新播放启动动画"}
 {"hant": "重置", "ja": "リセット", "k": "重置"}
 {"hant": "重置最低電壓", "ja": "最低電圧をリセット", "k": "重置最低电压"}
-{"hant": "要重置最低電壓嗎？", "ja": "最低電圧をリセットしますか？", "k": "重置最低电压？"}
 {"hant": "重置最高電壓", "ja": "最高電圧をリセット", "k": "重置最高电压"}
-{"hant": "要重置最高電壓嗎？", "ja": "最高電圧をリセットしますか？", "k": "重置最高电压？"}
 {"hant": "重新連線中", "ja": "再接続中", "k": "重连中"}
 {"hant": "重新連線中（第 %lld 次）", "ja": "再接続中（%lld 回目）", "k": "重连中（第 %lld 次）"}
 {"hant": "鎖定", "ja": "ロック", "k": "锁定"}
@@ -578,7 +574,6 @@
 {"k":"原始数据","en":"Raw data","hant":"原始資料","ja":"生データ"}
 {"k":"双眼同步","en":"Sync both eyes","hant":"雙眼同步","ja":"両目を同期"}
 {"k":"发送中","en":"Sending","hant":"傳送中","ja":"送信中"}
-{"k": "发送全亮图案？", "en": "Send all-on pattern?", "hant": "傳送全亮圖樣？", "ja": "全点灯パターンを送信しますか？"}
 {"k":"发送原始指令","en":"Send raw command","hant":"傳送原始指令","ja":"raw コマンドを送信"}
 {"k":"发送当前预览","en":"Send current preview","hant":"傳送目前預覽","ja":"現在のプレビューを送信"}
 {"k":"发送表情","en":"Send face","hant":"傳送表情","ja":"表情を送信"}
@@ -876,7 +871,6 @@
 {"en": "Send the all-on pattern?", "hant": "傳送全部點亮的圖樣？", "ja": "全点灯パターンを送信しますか？", "k": "发送全部点亮的图案？"}
 {"en": "Send all-on pattern", "hant": "傳送全亮圖樣", "ja": "全点灯パターンを送信", "k": "发送全亮图案"}
 {"en": "This debug session", "hant": "本次除錯工作階段", "ja": "今回のデバッグセッション", "k": "本次调试会话"}
-{"en": "I’ve reviewed this command and want to send it", "hant": "我已檢查內容，確認傳送此指令", "ja": "内容を確認し、このコマンドを送信します", "k": "我已检查内容，确认发送此指令"}
 {"en": "Frame data test", "hant": "影格資料測試", "ja": "フレームデータのテスト", "k": "帧数据测试"}
 {"en": "94 hex characters / 47-integer JSON array / Base64", "hant": "94 個十六進位字元 / 47 項整數 JSON 陣列 / Base64", "ja": "94 桁の16進数 / 47 要素の整数 JSON 配列 / Base64", "k": "94 个十六进制字符 / 47 项整数 JSON 数组 / Base64"}
 {"en": "Could not parse: expected 94 hex characters, a 47-integer JSON array, or Base64", "hant": "無法解析：需要 94 個十六進位字元 / 47 項整數 JSON 陣列 / Base64", "ja": "解析できません：94 桁の16進数 / 47 要素の整数 JSON 配列 / Base64 のいずれかが必要です", "k": "无法解析：需要 94 个十六进制字符 / 47 项整数 JSON 数组 / Base64"}
@@ -1030,14 +1024,12 @@
 {"k": "%lld. %@", "nt": true}
 {"en": "Love Live! names, characters and music belong to their respective rights holders and are not covered by the open-source licenses above. This is a fan project with no official affiliation.", "hant": "《LoveLive!》相關名稱、角色與音樂歸各自權利人所有，不屬於上述開源授權的範圍。本專案是愛好者作品，與官方無關。", "ja": "「ラブライブ！」に関する名称・キャラクター・楽曲は各権利者に帰属し、上記のオープンソースライセンスの対象外です。本プロジェクトはファンによる作品で、公式とは関係ありません。", "k": "《LoveLive!》相关名称、角色与音乐归各自权利人所有，不属于上述开源许可的范围。本项目是爱好者作品，与官方无关。"}
 {"en": "Lip sync and the preset Lives follow the implementations by 738NGX and flyAkari, rewritten in Swift.", "hant": "嘴型同步與預設 Live 分別參照 738NGX 與 flyAkari 的實作，以 Swift 重新撰寫。", "ja": "リップシンクとプリセット Live は、それぞれ 738NGX と flyAkari の実装を参考に Swift で書き直したものです。", "k": "口型同步与预设 Live 分别参照 738NGX 与 flyAkari 的实现，用 Swift 重新编写。"}
-{"en": "Only this board disconnects and restarts. Other boards in the group are not affected.", "hant": "只有這塊面板會中斷連線並重新啟動，多板群組裡的其他面板不受影響。", "ja": "このボードだけが切断されて再起動します。グループ内のほかのボードには影響しません。", "k": "只有这块面板会断开连接并重新启动，多板组里的其他面板不受影响。"}
 {"en": "Command Terminal", "hant": "指令終端機", "ja": "コマンドターミナル", "k": "命令终端"}
 {"en": "Firmware Build", "hant": "韌體建置", "ja": "ファームウェアビルド", "k": "固件构建"}
 {"en": "Play This Group in the Text Tab", "hant": "在文字頁播放此群組", "ja": "テキストタブでこのグループを再生", "k": "在文字页播放此组"}
 {"en": "Fonts", "hant": "字型", "ja": "フォント", "k": "字体"}
 {"en": "Fields come straight from the firmware reply, including keys this app does not model yet. Use Terminal to send commands.", "hant": "欄位直接來自韌體回覆，包含目前 App 尚未建模的未知鍵。傳送指令請使用「終端機」。", "ja": "フィールドはファームウェアの応答そのままで、このアプリがまだ扱っていないキーも含みます。コマンドの送信は「ターミナル」を使ってください。", "k": "字段直接来自固件回复，包含当前 App 尚未建模的未知键。发送指令请使用「终端」。"}
 {"en": "Build Tools", "hant": "建置工具", "ja": "ビルドツール", "k": "构建工具"}
-{"en": "This Board", "hant": "此面板", "ja": "このボード", "k": "此面板"}
 {"en": "Clear User Expressions on This Board", "hant": "清除此面板的使用者表情", "ja": "このボードのユーザー表情を消去", "k": "清空此面板的用户表情"}
 {"en": "Maintenance", "hant": "維護", "ja": "メンテナンス", "k": "维护"}
 {"en": "Restart This Board", "hant": "重新啟動此面板", "ja": "このボードを再起動", "k": "重启此面板"}
@@ -1336,4 +1328,15 @@
 {"en": "The language the app is shown in.", "hant": "App 介面使用的語言。", "ja": "アプリの表示に使う言語です。", "k": "App 界面使用的语言。"}
 {"en": "Choosing a pattern only updates the preview here. It appears on the Rina-chan Board once you send it.", "hant": "選擇圖樣只會更新本機預覽；傳送後才會顯示在璃奈板上。", "ja": "パターンを選んでも、このデバイスのプレビューが変わるだけです。送信すると璃奈ちゃんボードに表示されます。", "k": "选择图案只更新本机预览；发送后才会显示在璃奈板上。"}
 {"en": "Shows the battery screen on the Rina-chan Board, the same as pressing B6.", "hant": "在璃奈板上顯示電量畫面，與按下 B6 相同。", "ja": "璃奈ちゃんボードにバッテリー画面を表示します。B6 を押したときと同じです。", "k": "在璃奈板上显示电量画面，与按下 B6 相同。"}
-{"en": "This will delete all non-default expressions on “%@” and cannot be undone. Type CLEAR to confirm.", "hant": "此操作會刪除「%@」上所有非預設表情，且無法復原。請輸入 CLEAR 以確認。", "ja": "この操作は「%@」のデフォルト以外のすべての表情を削除し、取り消せません。確認のため CLEAR と入力してください。", "k": "此操作会删除「%@」上所有非默认表情，且不可撤销。输入 CLEAR 确认。"}
+{"k": "设置…", "en": "Settings…", "hant": "設定…", "ja": "設定…"}
+{"k": "忘记此璃奈板…", "en": "Forget This Board…", "hant": "忘記此璃奈板…", "ja": "この璃奈ボードを削除…"}
+{"k": "只有这块璃奈板会断开连接并重新启动，其他璃奈板不受影响。", "en": "Only this board disconnects and restarts. Other boards are not affected.", "hant": "只有這塊璃奈板會中斷連線並重新啟動，其他璃奈板不受影響。", "ja": "この璃奈ボードだけが切断されて再起動します。ほかの璃奈ボードには影響しません。"}
+{"k": "清空「%@」的用户表情？", "en": "Delete all user expressions on “%@”?", "hant": "清空「%@」的使用者表情？", "ja": "「%@」のユーザー表情をすべて削除しますか？"}
+{"k": "这块璃奈板上所有非默认表情都会被删除，且不可撤销。", "en": "All non-default expressions on this board will be deleted. This cannot be undone.", "hant": "這塊璃奈板上所有非預設表情都會被刪除，且無法復原。", "ja": "この璃奈ボードのデフォルト以外の表情がすべて削除されます。この操作は取り消せません。"}
+{"k": "恢复「%@」的默认名称？", "en": "Restore the default name of “%@”?", "hant": "恢復「%@」的預設名稱？", "ja": "「%@」をデフォルト名に戻しますか？"}
+{"k": "让「%@」忘记家庭 Wi-Fi？", "en": "Make “%@” forget its home Wi-Fi?", "hant": "讓「%@」忘記家用 Wi-Fi？", "ja": "「%@」の自宅の Wi-Fi 設定を削除しますか？"}
+{"k": "这块璃奈板会删除已保存的家庭 Wi-Fi 名称和密码。", "en": "This board will delete its saved home Wi-Fi name and password.", "hant": "這塊璃奈板會刪除已儲存的家用 Wi-Fi 名稱和密碼。", "ja": "この璃奈ボードに保存されている自宅の Wi-Fi の名前とパスワードが削除されます。"}
+{"k": "向「%@」发送全亮图案？", "en": "Send all-on pattern to “%@”?", "hant": "向「%@」傳送全亮圖樣？", "ja": "「%@」に全点灯パターンを送信しますか？"}
+{"k": "重置「%@」的最低电压？", "en": "Reset the minimum voltage of “%@”?", "hant": "要重置「%@」的最低電壓嗎？", "ja": "「%@」の最低電圧をリセットしますか？"}
+{"k": "重置「%@」的最高电压？", "en": "Reset the maximum voltage of “%@”?", "hant": "要重置「%@」的最高電壓嗎？", "ja": "「%@」の最高電圧をリセットしますか？"}
+{"k": "向「%@」发送此指令？", "en": "Send this command to “%@”?", "hant": "向「%@」傳送此指令？", "ja": "「%@」にこのコマンドを送信しますか？"}

@@ -114,11 +114,11 @@ private struct SettingsBoardPickerList: View {
     }
 }
 
-/// A row of a list that picks one of several boards: a title, a line about
-/// it, an optional read-only note, and the checkmark on the chosen one.
+/// A row of a list that picks one of several boards: a title, an optional
+/// line about it and read-only note, and the checkmark on the chosen one.
 struct TargetRow: View {
     let title: String
-    let subtitle: String
+    var subtitle: String?
     let isSelected: Bool
     var note: LocalizedStringKey?
     let action: () -> Void
@@ -131,9 +131,11 @@ struct TargetRow: View {
                         .foregroundStyle(.primary)
                         .lineLimit(1)
                         .truncationMode(.middle)
-                    Text(subtitle)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    if let subtitle {
+                        Text(subtitle)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
                 Spacer()
                 if let note {

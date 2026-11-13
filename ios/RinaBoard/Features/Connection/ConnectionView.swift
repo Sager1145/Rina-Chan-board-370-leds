@@ -188,6 +188,7 @@ struct ConnectionView: View {
                 EmptyView()
             }
 
+            // Actions only, and what takes the board away last, set apart.
             Menu {
                 if link.canConnect, let saved = row.saved {
                     Button("连接", systemImage: "link") { connect(saved) }
@@ -198,22 +199,24 @@ struct ConnectionView: View {
                         .disabled(viewModel.isSwitchingTransport)
                         .accessibilityIdentifier("connection.boardRetryNow.\(row.id)")
 
+                    // Not destructive: "立即重试" takes it back.
                     if link.canStopAutomaticRetry {
-                        Button("停止自动重试", systemImage: "stop.circle", role: .destructive) {
+                        Button("停止自动重试", systemImage: "stop.circle") {
                             session.connection.stopAutomaticReconnect()
                         }
                         .accessibilityIdentifier("connection.boardStopAutomaticRetry.\(row.id)")
                     }
                 }
+                if link.canConnect || link.canRetry { Divider() }
                 if link.canDisconnect, let session = row.session {
                     Button("断开", systemImage: "xmark.circle", role: .destructive) {
                         session.connection.disconnect(userInitiated: true)
                     }
                 }
-                if link.canConnect || link.canRetry || link.canDisconnect { Divider() }
-                Button("忘记", systemImage: "trash", role: .destructive) {
+                Button("忘记此璃奈板…", systemImage: "trash", role: .destructive) {
                     requestForget(row, name: name)
                 }
+                .accessibilityIdentifier("connection.boardForget.\(row.id)")
             } label: {
                 Image(systemName: "ellipsis.circle")
                     .font(.title3)

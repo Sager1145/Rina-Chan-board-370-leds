@@ -72,12 +72,16 @@ final class SettingsWorkspace {
     var confirmDebugResetMin = false
     var confirmDebugResetMax = false
     var confirmDebugAllOn = false
+    /// The terminal holds a command that restarts or erases; sending it is
+    /// confirmed like every other such action.
+    var confirmDebugMonitorSend = false
+    var confirmForgetNetwork = false
 
     // MARK: Board
 
     var confirmBoardReboot = false
     var confirmBoardClearFaces = false
-    var clearFacesConfirmText = ""
+    var confirmBoardRestoreName = false
     /// A maintenance action that failed. The page has no log, so every
     /// failure is an alert.
     var boardMaintenanceError: String?
@@ -221,10 +225,25 @@ final class SettingsWorkspace {
         passwordInput = ""
         confirmBoardReboot = false
         confirmBoardClearFaces = false
+        confirmBoardRestoreName = false
+        confirmForgetNetwork = false
         confirmDebugResetMin = false
         confirmDebugResetMax = false
         confirmDebugAllOn = false
-        clearFacesConfirmText = ""
+        confirmDebugMonitorSend = false
+    }
+
+    // MARK: Board name
+
+    /// Sends the name in the field to `session`'s board; an empty field
+    /// restores the default. The session is the caller's capture: the config
+    /// board can change before the rename runs, and the name belongs to the
+    /// board it was typed for.
+    func renameBoard(_ session: BoardSession, boardStore: BoardStore, groupStore: BoardGroupStore) {
+        run(from: .board) { [connection] in
+            await connection.renameBoard(connection: session.connection, boardStore: boardStore,
+                                         groupStore: groupStore, ble: session.bleTransport)
+        }
     }
 
     // MARK: Board maintenance
@@ -234,11 +253,6 @@ final class SettingsWorkspace {
     /// change while the command is out, and the outcome names the board it
     /// was sent to.
     func clearBoardUserFaces(boardName: String, send: @MainActor () async throws -> FaceOpReply) async {
-        defer { clearFacesConfirmText = "" }
-        guard clearFacesConfirmText == "CLEAR" else {
-            boardMaintenanceError = String(localized: "没有输入 CLEAR，未清空任何表情。")
-            return
-        }
         guard !isClearingBoardFaces else { return }
         isClearingBoardFaces = true
         boardMaintenanceStatus = String(localized: "正在清空用户表情…")

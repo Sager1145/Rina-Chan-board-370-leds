@@ -190,6 +190,50 @@ final class SettingsNavigationTests: XCTestCase {
         XCTAssertNil(workspace.editingGroupID)
     }
 
+    // Beside the page the category list is a narrow column, never half the
+    // window; a Duo workspace keeps the halves its fold decides.
+    func testSplitLayoutGivesTheCategoryListANarrowColumn() throws {
+        let width = try XCTUnwrap(SettingsLayoutPolicy.sidebarWidth(dynamicTypeSize: .large, duoWorkspace: false))
+        XCTAssertTrue((260...300).contains(width))
+        let large = try XCTUnwrap(SettingsLayoutPolicy.sidebarWidth(dynamicTypeSize: .accessibility3,
+                                                                    duoWorkspace: false))
+        XCTAssertGreaterThan(large, width)
+        XCTAssertNil(SettingsLayoutPolicy.sidebarWidth(dynamicTypeSize: .large, duoWorkspace: true))
+
+        let size = CGSize(width: 1200, height: 800)
+        let narrow = SettingsColumnPlacement(size: size, division: nil, sidebarWidth: width).panes
+        XCTAssertEqual(narrow, [CGRect(x: 0, y: 0, width: width, height: 800),
+                                CGRect(x: width, y: 0, width: 1200 - width, height: 800)])
+        // Too little room: the list takes at most half.
+        let tight = SettingsColumnPlacement(size: CGSize(width: 400, height: 800), division: nil,
+                                            sidebarWidth: width).panes
+        XCTAssertEqual(tight.map(\.width), [200, 200])
+        // No fixed width is the equal halves of the other tabs.
+        XCTAssertEqual(SettingsColumnPlacement(size: size, division: nil).panes.map(\.width), [600, 600])
+        // An active fold places the columns, whatever width was asked for.
+        let fold = CGRect(x: 590, y: 0, width: 20, height: 800)
+        XCTAssertEqual(SettingsColumnPlacement(size: size, division: fold, sidebarWidth: width).panes,
+                       SettingsColumnPlacement(size: size, division: fold).panes)
+    }
+
+    // Each confirmation says which board it reaches; a missing translation
+    // would show the Simplified Chinese title.
+    func testConfirmationTitlesNameTheBoardInEveryLanguage() throws {
+        let keys = [
+            "重启「%@」？", "清空「%@」的用户表情？", "恢复「%@」的默认名称？", "让「%@」忘记家庭 Wi-Fi？",
+            "向「%@」发送全亮图案？", "重置「%@」的最低电压？", "重置「%@」的最高电压？", "向「%@」发送此指令？",
+        ]
+        for language in ["en", "ja", "zh-Hant"] {
+            let path = try XCTUnwrap(Bundle.main.path(forResource: language, ofType: "lproj"), language)
+            let bundle = try XCTUnwrap(Bundle(path: path))
+            for key in keys {
+                let value = bundle.localizedString(forKey: key, value: nil, table: nil)
+                XCTAssertNotEqual(value, key, "\(key) \(language)")
+                XCTAssertTrue(value.contains("%@"), "\(key) \(language)")
+            }
+        }
+    }
+
     func testSwitchingBoardDropsItsDraftsAndConfirmations() {
         let workspace = SettingsWorkspace(initialSelection: .board)
         let boardA = BoardConnection()
@@ -203,7 +247,10 @@ final class SettingsNavigationTests: XCTestCase {
         workspace.bluetoothFilter = "rina"
         workspace.confirmBoardReboot = true
         workspace.confirmBoardClearFaces = true
-        workspace.clearFacesConfirmText = "CLEAR"
+        workspace.confirmBoardRestoreName = true
+        workspace.confirmForgetNetwork = true
+        workspace.confirmDebugAllOn = true
+        workspace.confirmDebugMonitorSend = true
         workspace.boardMaintenanceStatus = "cleared A"
         workspace.boardMaintenanceError = "A failed"
 
@@ -222,9 +269,13 @@ final class SettingsNavigationTests: XCTestCase {
         XCTAssertNil(workspace.apIPStatus)
         XCTAssertNil(workspace.apIPSaveID)
         XCTAssertFalse(workspace.confirmBoardReboot)
-        // A typed CLEAR must not carry over to another board's confirmation.
+        // A dialog names the board it was opened for: none may stay up to
+        // be confirmed against another.
         XCTAssertFalse(workspace.confirmBoardClearFaces)
-        XCTAssertEqual(workspace.clearFacesConfirmText, "")
+        XCTAssertFalse(workspace.confirmBoardRestoreName)
+        XCTAssertFalse(workspace.confirmForgetNetwork)
+        XCTAssertFalse(workspace.confirmDebugAllOn)
+        XCTAssertFalse(workspace.confirmDebugMonitorSend)
         XCTAssertNil(workspace.boardMaintenanceStatus)
         XCTAssertNil(workspace.boardMaintenanceError)
         // Not tied to a board.
@@ -236,16 +287,6 @@ final class SettingsNavigationTests: XCTestCase {
         let workspace = SettingsWorkspace(initialSelection: .board)
         var sent = 0
 
-        // Anything but CLEAR sends nothing and says so.
-        workspace.clearFacesConfirmText = "clear"
-        await workspace.clearBoardUserFaces(boardName: "A") { sent += 1; return FaceOpReply(ok: true) }
-        XCTAssertEqual(sent, 0)
-        XCTAssertNotNil(workspace.boardMaintenanceError)
-        XCTAssertNil(workspace.boardMaintenanceStatus)
-        XCTAssertEqual(workspace.clearFacesConfirmText, "")
-
-        workspace.boardMaintenanceError = nil
-        workspace.clearFacesConfirmText = "CLEAR"
         await workspace.clearBoardUserFaces(boardName: "A") {
             XCTAssertTrue(workspace.isClearingBoardFaces)
             XCTAssertNotNil(workspace.boardMaintenanceStatus)
@@ -267,7 +308,6 @@ final class SettingsNavigationTests: XCTestCase {
         ]
         for send in failures {
             workspace.boardMaintenanceError = nil
-            workspace.clearFacesConfirmText = "CLEAR"
             await workspace.clearBoardUserFaces(boardName: "A", send: send)
             XCTAssertEqual(workspace.boardMaintenanceError?.contains("A"), true)
             // A stale "cleared" or "clearing" must not sit beside the failure.
@@ -279,7 +319,6 @@ final class SettingsNavigationTests: XCTestCase {
     // The counters on 调试工具 say they only count what that page started.
     func testClearingUserFacesIsNotCountedAsADebugCommand() async {
         let workspace = SettingsWorkspace(initialSelection: .board)
-        workspace.clearFacesConfirmText = "CLEAR"
         struct Timeout: Error {}
         await workspace.clearBoardUserFaces(boardName: "A") { throw Timeout() }
         XCTAssertEqual(workspace.debug.commandAttempts, 0)

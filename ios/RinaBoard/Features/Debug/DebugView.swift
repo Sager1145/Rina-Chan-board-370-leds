@@ -112,12 +112,12 @@ struct DebugView: View {
                 }
             }
 
-            LabeledContent("设备", value: vm.deviceInfo?.device ?? vm.statusSnapshot?.device ?? String(localized: "未知"))
+            LabeledContent("设备", value: vm.deviceInfo?.device ?? vm.statusSnapshot?.device ?? "—")
             // Brightness is a Control Center value and is not repeated here.
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 125), alignment: .leading)], alignment: .leading, spacing: 16) {
-                metric("播放", value: vm.statusSnapshot?.renderer?.playback ?? String(localized: "未知"), symbol: "play.circle")
-                metric("点亮 LED", value: vm.statusSnapshot?.renderer?.lit.map(String.init) ?? String(localized: "未知"), symbol: "lightbulb")
-                metric("电池", value: vm.powerSnapshot?.batteryPercent.map { "\($0)%" } ?? String(localized: "未知"), symbol: "battery.100percent")
+                metric("播放", value: vm.statusSnapshot?.renderer?.playback ?? "—", symbol: "play.circle")
+                metric("点亮 LED", value: vm.statusSnapshot?.renderer?.lit.map(String.init) ?? "—", symbol: "lightbulb")
+                metric("电池", value: vm.powerSnapshot?.batteryPercent.map { "\($0)%" } ?? "—", symbol: "battery.100percent")
             }
             .padding(.vertical, 6)
 
@@ -152,14 +152,14 @@ struct DebugView: View {
         }
 
         Section {
-            LabeledContent("固件", value: vm.deviceInfo?.fw ?? String(localized: "未知"))
-            LabeledContent("LED 后端", value: vm.deviceInfo?.ledBackend ?? vm.statusSnapshot?.renderer?.ledBackend ?? String(localized: "未知"))
-            LabeledContent("构建", value: vm.deviceInfo?.build ?? String(localized: "未知"))
-            LabeledContent("空闲堆内存", value: vm.deviceInfo?.heapFree.map { "\($0) B" } ?? String(localized: "未知"))
-            LabeledContent("空闲 PSRAM", value: vm.deviceInfo?.psramFree.map { "\($0) B" } ?? String(localized: "未知"))
-            LabeledContent("网络模式", value: vm.statusSnapshot?.wifi?.mode ?? String(localized: "未知"))
-            LabeledContent("SSID", value: vm.statusSnapshot?.wifi?.ssid ?? String(localized: "未知"))
-            LabeledContent("IP", value: vm.statusSnapshot?.wifi?.ip ?? String(localized: "未知"))
+            LabeledContent("固件", value: vm.deviceInfo?.fw ?? "—")
+            LabeledContent("LED 后端", value: vm.deviceInfo?.ledBackend ?? vm.statusSnapshot?.renderer?.ledBackend ?? "—")
+            LabeledContent("构建", value: vm.deviceInfo?.build ?? "—")
+            LabeledContent("空闲堆内存", value: vm.deviceInfo?.heapFree.map { "\($0) B" } ?? "—")
+            LabeledContent("空闲 PSRAM", value: vm.deviceInfo?.psramFree.map { "\($0) B" } ?? "—")
+            LabeledContent("网络模式", value: vm.statusSnapshot?.wifi?.mode ?? "—")
+            LabeledContent("SSID", value: vm.statusSnapshot?.wifi?.ssid ?? "—")
+            LabeledContent("IP", value: vm.statusSnapshot?.wifi?.ip ?? "—")
             LabeledContent("热点已开启", value: DebugViewModel.triState(vm.statusSnapshot?.wifi?.apActive))
         } header: {
             Text("硬件与网络详情").smallSectionHeading()
@@ -167,10 +167,10 @@ struct DebugView: View {
 
         Section {
             if let power = vm.powerSnapshot {
-                LabeledContent("电池电压", value: power.vbat.map { String(format: "%.2f V", $0) } ?? String(localized: "未知"))
+                LabeledContent("电池电压", value: power.vbat.map { String(format: "%.2f V", $0) } ?? "—")
                 LabeledContent("正在充电", value: DebugViewModel.triState(power.charging))
                 LabeledContent("读数正常", value: DebugViewModel.triState(power.ok))
-                LabeledContent("充电电压", value: power.vcharge.map { String(format: "%.2f V", $0) } ?? String(localized: "未知"))
+                LabeledContent("充电电压", value: power.vcharge.map { String(format: "%.2f V", $0) } ?? "—")
                 LabeledContent("充电电压有效", value: DebugViewModel.triState(power.chargeValid))
                 LabeledContent("电池读数有效", value: DebugViewModel.triState(power.batteryValid))
                 LabeledContent("电池供电", value: DebugViewModel.triState(power.batteryPowered))

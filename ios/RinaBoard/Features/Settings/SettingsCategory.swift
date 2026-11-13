@@ -133,7 +133,7 @@ enum SettingsCategorySection: CaseIterable, Hashable {
 enum SettingsLayoutMode: Equatable {
     /// One column: the category list, pushing each page on a stack.
     case compact
-    /// Two equal columns: the category list beside the selected page.
+    /// Two columns: the category list beside the selected page.
     case split
 }
 
@@ -156,6 +156,15 @@ enum SettingsLayoutPolicy {
     /// detail enough room to read.
     static let accessibilityEnterSplitWidth: CGFloat = 1024
     static let accessibilityLeaveSplitWidth: CGFloat = 960
+
+    /// How wide the category column is beside the page, or `nil` for the
+    /// equal columns of the other tabs. A list of short names does not need
+    /// half a window; a Duo workspace keeps its halves, because there the
+    /// fold decides where the columns meet.
+    static func sidebarWidth(dynamicTypeSize: DynamicTypeSize, duoWorkspace: Bool) -> CGFloat? {
+        guard !duoWorkspace else { return nil }
+        return dynamicTypeSize.isAccessibilitySize ? 360 : 280
+    }
 
     static func resolve(width: CGFloat,
                         horizontalSizeClass: UserInterfaceSizeClass?,

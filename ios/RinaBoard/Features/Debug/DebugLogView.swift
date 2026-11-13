@@ -134,6 +134,7 @@ private struct DebugLogRow: View {
 /// Search, the filters and the log's actions, fixed above the lines.
 private struct DebugLogControls: View {
     @Bindable var store: DebugLogStore
+    @State private var isPickingBoard = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -158,7 +159,7 @@ private struct DebugLogControls: View {
                         .accessibilityIdentifier("debugLog.level.\(level.letter)")
                 }
                 filterMenu
-                if store.boards.count > 1 { boardMenu }
+                if store.boards.count > 1 { boardFilter }
                 Toggle("固件日志", systemImage: "dot.radiowaves.left.and.right", isOn: firmwareLog)
                     .accessibilityIdentifier("debugLog.firmware")
             }
@@ -209,17 +210,11 @@ private struct DebugLogControls: View {
     /// Source and tag. The tags are the ones the buffered lines carry.
     private var filterMenu: some View {
         Menu {
-            Section("来源") {
-                Picker("来源", selection: $store.filter.source) {
-                    Text("全部").tag(nil as DebugLogSource?)
-                    ForEach(DebugLogSource.allCases) { source in
-                        Text(source.label).tag(source as DebugLogSource?)
-                    }
-                }
-                .pickerStyle(.inline)
-                .labelsHidden()
-            }
-            if !store.tags.isEmpty {
+            // Headings only while there are two groups to tell apart.
+            if store.tags.isEmpty {
+                sourcePicker
+            } else {
+                Section("来源") { sourcePicker }
                 Section("标签") {
                     Picker("标签", selection: $store.filter.tag) {
                         Text("全部").tag(nil as String?)
@@ -240,19 +235,22 @@ private struct DebugLogControls: View {
         .accessibilityIdentifier("debugLog.filter")
     }
 
-    /// The log's own choice of board: it changes neither the board the other
-    /// pages control nor the one Settings is configuring.
-    private var boardMenu: some View {
-        Menu {
-            Picker("璃奈板", selection: $store.filter.boardID) {
-                Text("全部璃奈板").tag(nil as UUID?)
-                ForEach(store.boards) { board in
-                    Text(verbatim: board.name).tag(board.id as UUID?)
-                }
+    private var sourcePicker: some View {
+        Picker("来源", selection: $store.filter.source) {
+            Text("全部").tag(nil as DebugLogSource?)
+            ForEach(DebugLogSource.allCases) { source in
+                Text(source.label).tag(source as DebugLogSource?)
             }
-            .pickerStyle(.inline)
-            .labelsHidden()
-        } label: {
+        }
+        .pickerStyle(.inline)
+        .labelsHidden()
+    }
+
+    /// The log's own choice of board: it changes neither the board the other
+    /// pages control nor the one Settings is configuring. Boards come and go,
+    /// so they are picked from a list like the config board, not a menu.
+    private var boardFilter: some View {
+        Button { isPickingBoard = true } label: {
             if let board = store.boards.first(where: { $0.id == store.filter.boardID }) {
                 Text(verbatim: board.name)
             } else {
@@ -261,6 +259,26 @@ private struct DebugLogControls: View {
         }
         .buttonStyle(.bordered)
         .accessibilityIdentifier("debugLog.board")
+        .popover(isPresented: $isPickingBoard) {
+            List {
+                TargetRow(title: String(localized: "全部璃奈板"), isSelected: store.filter.boardID == nil) {
+                    store.filter.boardID = nil
+                    isPickingBoard = false
+                }
+                .accessibilityIdentifier("debugLog.board.all")
+                ForEach(store.boards) { board in
+                    TargetRow(title: board.name, isSelected: store.filter.boardID == board.id) {
+                        store.filter.boardID = board.id
+                        isPickingBoard = false
+                    }
+                    .accessibilityIdentifier("debugLog.board.\(board.id)")
+                }
+            }
+            // The filter row's small controls are not the list's size.
+            .controlSize(.regular)
+            .frame(minWidth: 260, minHeight: 240)
+            .presentationCompactAdaptation(.popover)
+        }
     }
 
     /// What the page is doing that its lines do not show.

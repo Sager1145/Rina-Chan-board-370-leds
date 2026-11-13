@@ -257,6 +257,14 @@ struct RinaBoardApp: App {
                     #endif
                 }
         }
+        .commands {
+            // ⌘, is where a Mac app keeps its settings; here they are a tab.
+            // It answers a hardware keyboard on iPad too.
+            CommandGroup(replacing: .appSettings) {
+                Button("设置…") { router.selectedTab = .settings }
+                    .keyboardShortcut(",", modifiers: .command)
+            }
+        }
     }
 }
 

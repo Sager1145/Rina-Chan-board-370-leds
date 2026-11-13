@@ -66,8 +66,9 @@ struct BoardLinkSection: View {
                     .disabled(viewModel.isSwitchingTransport)
                     .accessibilityIdentifier("connection.retryNow")
 
+                    // Not destructive: "立即重试" takes it back.
                     if connection.isAutomaticReconnectEnabled {
-                        Button("停止自动重试", role: .destructive) {
+                        Button("停止自动重试") {
                             connection.stopAutomaticReconnect()
                         }
                         .accessibilityIdentifier("connection.stopAutomaticRetry")
