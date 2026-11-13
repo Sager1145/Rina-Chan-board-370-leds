@@ -66,6 +66,11 @@ final class GroupAutoCycler {
         self.faceLibrary = faceLibrary
         self.intervalProvider = intervalProvider
         self.sleeper = sleeper
+        // M2: a freshly-established group primary that's still in firmware
+        // auto keeps the user's auto intent alive via the synced cycle
+        // instead of just being forced manual. The app does this by itself,
+        // so it is not recorded as a user request.
+        fanOut.primaryWasAutoHook = { [weak self] in self?.start(by: .automatic) }
         observePrimary()
         observeInterval()
     }
@@ -78,9 +83,12 @@ final class GroupAutoCycler {
     /// transient message) rather than assume this silently queues itself to
     /// start once a primary later appears (H2) — the caller should fall back
     /// to ordinary single-board auto in that case.
+    ///
+    /// `initiator` is who asked: the user toggling auto, or the app itself
+    /// carrying a board's firmware auto over into the synced cycle.
     @discardableResult
-    func start() -> Bool {
-        let began = beginIfPossible(by: .user)
+    func start(by initiator: OutputArbitration.Initiator) -> Bool {
+        let began = beginIfPossible(by: initiator)
         if began { wantsRunning = true }
         return began
     }

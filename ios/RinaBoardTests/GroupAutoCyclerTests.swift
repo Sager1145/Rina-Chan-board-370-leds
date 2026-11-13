@@ -85,7 +85,7 @@ final class GroupAutoCyclerTests: XCTestCase {
 
     func testCyclesInLibraryOrderAtInterval() async throws {
         let (h, cycler) = await harness(["AAAA"])
-        XCTAssertTrue(cycler.start())
+        XCTAssertTrue(cycler.start(by: .user))
 
         await waitUntil { h.transports["AAAA"]?.receivedFrameBytes.count ?? 0 >= 3 }
         let bytes = h.transports["AAAA"]!.receivedFrameBytes
@@ -101,7 +101,7 @@ final class GroupAutoCyclerTests: XCTestCase {
 
     func testAllMembersReceiveIdenticalFrames() async throws {
         let (h, cycler) = await harness(["AAAA", "BBBB", "CCCC"])
-        XCTAssertTrue(cycler.start())
+        XCTAssertTrue(cycler.start(by: .user))
 
         await waitUntil { (h.transports["BBBB"]?.receivedFrameBytes.count ?? 0) >= 2
             && (h.transports["CCCC"]?.receivedFrameBytes.count ?? 0) >= 2 }
@@ -119,7 +119,7 @@ final class GroupAutoCyclerTests: XCTestCase {
 
     func testStopsOnTargetToSingle() async throws {
         let (h, cycler) = await harness(["AAAA", "BBBB"])
-        XCTAssertTrue(cycler.start())
+        XCTAssertTrue(cycler.start(by: .user))
         await waitUntil { h.transports["BBBB"]?.receivedFrameBytes.isEmpty == false }
 
         h.fanOut.setTarget(.single)
@@ -136,7 +136,7 @@ final class GroupAutoCyclerTests: XCTestCase {
 
     func testStopsOnManualSetFrameFromAnotherSource() async throws {
         let (h, cycler) = await harness(["AAAA"])
-        XCTAssertTrue(cycler.start())
+        XCTAssertTrue(cycler.start(by: .user))
         await waitUntil { h.transports["AAAA"]?.receivedFrameBytes.isEmpty == false }
         XCTAssertTrue(cycler.isRunning)
 
@@ -157,7 +157,7 @@ final class GroupAutoCyclerTests: XCTestCase {
 
     func testGroupModeAutoNeverSendsFirmwareSetModeAuto() async throws {
         let (h, cycler) = await harness(["AAAA", "BBBB"])
-        XCTAssertTrue(cycler.start())
+        XCTAssertTrue(cycler.start(by: .user))
         await waitUntil { (h.transports["BBBB"]?.receivedFrameBytes.count ?? 0) >= 2 }
 
         XCTAssertFalse(h.transports["AAAA"]?.receivedCmdNames.contains("set_mode") == true)
@@ -172,7 +172,7 @@ final class GroupAutoCyclerTests: XCTestCase {
         let (h, cycler) = await harness([])
         XCTAssertNil(h.fanOut.primaryConnection)
 
-        XCTAssertFalse(cycler.start())
+        XCTAssertFalse(cycler.start(by: .user))
         XCTAssertFalse(cycler.wantsRunning)
         XCTAssertFalse(cycler.isRunning)
 
@@ -184,7 +184,7 @@ final class GroupAutoCyclerTests: XCTestCase {
 
     func testCyclerKeepsRunningAcrossPrimaryPromotion() async throws {
         let (h, cycler) = await harness(["AAAA", "BBBB"], interval: 0.05)
-        XCTAssertTrue(cycler.start())
+        XCTAssertTrue(cycler.start(by: .user))
         await waitUntil { h.transports["BBBB"]?.receivedFrameBytes.isEmpty == false }
 
         let primary = session(h, "AAAA")
@@ -202,7 +202,7 @@ final class GroupAutoCyclerTests: XCTestCase {
 
     func testDifferentGroupTargetStopsButSameGroupTargetDoesNot() async throws {
         let (h, cycler) = await harness(["AAAA"], interval: 10)
-        XCTAssertTrue(cycler.start())
+        XCTAssertTrue(cycler.start(by: .user))
         await waitUntil { h.transports["AAAA"]?.receivedFrameBytes.isEmpty == false }
 
         cycler.controlTargetDidChange(from: .group(h.group.id), to: .group(h.group.id))
@@ -222,7 +222,7 @@ final class GroupAutoCyclerTests: XCTestCase {
             intervalProvider: { interval.seconds },
             sleeper: { seconds in await recorder.sleep(seconds) }
         )
-        XCTAssertTrue(cycler.start())
+        XCTAssertTrue(cycler.start(by: .user))
         await waitUntil { recorder.intervals.count == 1 }
         XCTAssertEqual(recorder.intervals, [10])
 
@@ -239,7 +239,7 @@ final class GroupAutoCyclerTests: XCTestCase {
     func testStaleSendCompletingAfterStopDoesNotSkipAFace() async throws {
         let (h, cycler) = await harness(["AAAA"], interval: 0.05)
         h.transports["AAAA"]?.frameReplyDelay = 0.3
-        XCTAssertTrue(cycler.start())
+        XCTAssertTrue(cycler.start(by: .user))
 
         // Let the loop start its first (now slow-replying) send.
         try? await Task.sleep(nanoseconds: 50_000_000)
@@ -281,12 +281,13 @@ final class GroupAutoCyclerTests: XCTestCase {
             fanOut: fanOut, faceLibrary: faceLibrary, intervalProvider: { 0.05 },
             sleeper: { seconds in try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000)) }
         )
-        fanOut.primaryWasAutoHook = { [cycler] in cycler.start() }
 
         fanOut.setTarget(.group(group.id))
 
         await waitUntil { cycler.isRunning }
         XCTAssertTrue(cycler.isRunning)
+        // The app carried the board's own auto over; nobody tapped anything.
+        assertOutputGranted(.automatic, by: .automatic, on: try XCTUnwrap(fanOut.primaryConnection))
         await waitUntil { transports["BBBB"]?.receivedCmdNames.contains("set_mode") == true }
         XCTAssertTrue(transports["BBBB"]?.receivedCmdNames.contains("set_mode") == true)
         XCTAssertFalse(transports["AAAA"]?.receivedCmdNames.contains("set_mode") == true)
@@ -298,7 +299,7 @@ final class GroupAutoCyclerTests: XCTestCase {
     func testManualStepIsRelativeToDisplayedFaceAndAutoContinuesAfterIt() async throws {
         let (h, cycler) = await harness(["AAAA"], interval: 0.15)
         let faces = h.faceLibrary.faces(in: .board)
-        XCTAssertTrue(cycler.start())
+        XCTAssertTrue(cycler.start(by: .user))
         await waitUntil { self.session(h, "AAAA").connection.currentFrame.bytes == faces[0].packedFrame?.bytes }
         XCTAssertEqual(h.transports["AAAA"]?.receivedFrameBytes.last, faces[0].packedFrame?.bytes)
 
@@ -313,7 +314,7 @@ final class GroupAutoCyclerTests: XCTestCase {
     func testPreviousFromFirstDisplayedFaceWrapsToLast() async throws {
         let (h, cycler) = await harness(["AAAA"], interval: 10)
         let faces = h.faceLibrary.faces(in: .board)
-        XCTAssertTrue(cycler.start())
+        XCTAssertTrue(cycler.start(by: .user))
         await waitUntil { self.session(h, "AAAA").connection.currentFrame.bytes == faces[0].packedFrame?.bytes }
 
         await cycler.step(direction: -1)
@@ -325,7 +326,7 @@ final class GroupAutoCyclerTests: XCTestCase {
 
     func testStepRelocatesDisplayedFaceByStableIDAfterLibraryReorder() async throws {
         let (h, cycler) = await harness(["AAAA"], interval: 10)
-        XCTAssertTrue(cycler.start())
+        XCTAssertTrue(cycler.start(by: .user))
         await waitUntil { self.session(h, "AAAA").connection.currentFrame.bytes == h.faceLibrary.faces(in: .board)[0].packedFrame?.bytes }
 
         let original = makeFaces()
@@ -342,7 +343,7 @@ final class GroupAutoCyclerTests: XCTestCase {
 
     func testDeletedDisplayedFaceFallsBackWithoutCrashingAndEmptyLibraryDoesNothing() async throws {
         let (h, cycler) = await harness(["AAAA"], interval: 10)
-        XCTAssertTrue(cycler.start())
+        XCTAssertTrue(cycler.start(by: .user))
         await waitUntil { self.session(h, "AAAA").connection.currentFrame.bytes == h.faceLibrary.faces(in: .board)[0].packedFrame?.bytes }
 
         var remaining = makeFaces()
@@ -362,7 +363,7 @@ final class GroupAutoCyclerTests: XCTestCase {
         let (h, cycler) = await harness(["AAAA"], interval: 10)
         let only = makeFaces()[1]
         h.faceLibrary.faceDocument = FaceDocument(faces: [only])
-        XCTAssertTrue(cycler.start())
+        XCTAssertTrue(cycler.start(by: .user))
         await waitUntil { self.session(h, "AAAA").connection.currentFrame.bytes == only.packedFrame?.bytes }
 
         await cycler.step(direction: 1)
@@ -376,7 +377,7 @@ final class GroupAutoCyclerTests: XCTestCase {
 
     func testStaleStepCompletionAfterManualTakeoverDoesNotRestartAuto() async throws {
         let (h, cycler) = await harness(["AAAA"], interval: 10)
-        XCTAssertTrue(cycler.start())
+        XCTAssertTrue(cycler.start(by: .user))
         await waitUntil { self.session(h, "AAAA").connection.currentFrame.bytes == h.faceLibrary.faces(in: .board)[0].packedFrame?.bytes }
 
         h.transports["AAAA"]?.frameReplyDelay = 0.3
@@ -399,7 +400,7 @@ final class GroupAutoCyclerTests: XCTestCase {
 
     func testManualTakeoverStillStopsCycleAfterStepResetsTimer() async throws {
         let (h, cycler) = await harness(["AAAA"], interval: 10)
-        XCTAssertTrue(cycler.start())
+        XCTAssertTrue(cycler.start(by: .user))
         await waitUntil { self.session(h, "AAAA").connection.currentFrame.bytes == h.faceLibrary.faces(in: .board)[0].packedFrame?.bytes }
         await cycler.step(direction: 1)
         XCTAssertTrue(cycler.isRunning)
@@ -412,7 +413,7 @@ final class GroupAutoCyclerTests: XCTestCase {
 
     func testStepCancelsSleepingTimerBeforeAwaitingItsSend() async throws {
         let (h, cycler) = await harness(["AAAA"], interval: 0.05)
-        XCTAssertTrue(cycler.start())
+        XCTAssertTrue(cycler.start(by: .user))
         await waitUntil { self.session(h, "AAAA").connection.currentFrame.bytes == h.faceLibrary.faces(in: .board)[0].packedFrame?.bytes }
 
         h.transports["AAAA"]?.frameReplyDelay = 0.3
@@ -428,7 +429,7 @@ final class GroupAutoCyclerTests: XCTestCase {
             SavedFace(id: "invalid", name: "Invalid", type: .custom, frameBytes: [], order: 1)
         ])
 
-        XCTAssertTrue(cycler.start())
+        XCTAssertTrue(cycler.start(by: .user))
         await waitUntil { !cycler.isRunning }
 
         XCTAssertFalse(cycler.isRunning)

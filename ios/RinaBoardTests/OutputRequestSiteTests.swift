@@ -27,7 +27,8 @@ final class OutputRequestSiteTests: XCTestCase {
     }
 
     /// Wired the way `RinaBoardApp` wires the same four objects.
-    private func harness(_ memberIDs: [String] = ["AAAA"], mode: BoardGroup.Mode = .stitched) async throws -> Harness {
+    private func harness(_ memberIDs: [String] = ["AAAA"], mode: BoardGroup.Mode = .stitched,
+                         configure: (GroupControlFakeTransport) -> Void = { _ in }) async throws -> Harness {
         let sessions = BoardSessionStore()
         let store = BoardGroupStore(defaults: makeIsolatedDefaults())
         let coordinator = BoardGroupCoordinator(store: store, sessions: sessions)
@@ -37,6 +38,7 @@ final class OutputRequestSiteTests: XCTestCase {
         for id in memberIDs {
             let transport = GroupControlFakeTransport()
             transport.wifiBoardId = id
+            configure(transport)
             let session = sessions.session(for: "ble:\(UUID().uuidString)", name: id)
             _ = await session.connection.connect(using: transport)
             transports[id] = transport
@@ -68,21 +70,49 @@ final class OutputRequestSiteTests: XCTestCase {
 
     // MARK: - Faces
 
-    func testEditorSendAndLivePreview() async throws {
+    func testEditorSend() async throws {
         let h = try await harness()
         let board = h.connection("AAAA")
         let editor = ControlViewModel()
+        editor.livePreview = false
 
         editor.toggle(led: 3, connection: board)
+        XCTAssertNil(board.arbiter.activity(on: board), "with live preview off an edit sends nothing")
         await editor.send(connection: board)
-        assertOutputGranted(.manual, by: .user, on: board)
-        let sent = try XCTUnwrap(board.arbiter.activity(on: board))
 
-        // Live preview keeps streaming under the lease the board holds.
-        editor.livePreview = true
-        editor.toggle(led: 4, connection: board)
         assertOutputGranted(.manual, by: .user, on: board)
-        XCTAssertEqual(board.arbiter.activity(on: board), sent)
+        XCTAssertEqual(h.transports["AAAA"]!.receivedFrameBytes.last, editor.draftFrame.bytes)
+    }
+
+    func testEditorLivePreview() async throws {
+        let h = try await harness()
+        let board = h.connection("AAAA")
+        let wire = h.transports["AAAA"]!
+        let editor = ControlViewModel()
+        XCTAssertTrue(editor.livePreview)
+        XCTAssertNil(board.output.source)
+
+        // The first live edit takes a board nothing holds.
+        editor.toggle(led: 3, connection: board)
+        assertOutputGranted(.manual, by: .user, on: board)
+        let preview = try XCTUnwrap(board.arbiter.activity(on: board))
+        await waitUntil { wire.receivedFrameBytes.last == editor.draftFrame.bytes }
+        XCTAssertEqual(wire.receivedFrameBytes.last, editor.draftFrame.bytes)
+
+        // The next edit streams under the same lease.
+        editor.toggle(led: 4, connection: board)
+        XCTAssertEqual(board.arbiter.activity(on: board), preview)
+        await waitUntil { wire.receivedFrameBytes.last == editor.draftFrame.bytes }
+        XCTAssertEqual(wire.receivedFrameBytes.last, editor.draftFrame.bytes)
+
+        // An edit made while another feature holds the board takes it back.
+        await DebugViewModel().sendPattern(.checker, connection: board)
+        XCTAssertEqual(board.output.source, .debug)
+        editor.toggle(led: 5, connection: board)
+        assertOutputGranted(.manual, by: .user, on: board)
+        XCTAssertNotEqual(board.arbiter.activity(on: board), preview)
+        await waitUntil { wire.receivedFrameBytes.last == editor.draftFrame.bytes }
+        XCTAssertEqual(wire.receivedFrameBytes.last, editor.draftFrame.bytes)
     }
 
     func testApplyingASavedFace() async throws {
@@ -153,6 +183,37 @@ final class OutputRequestSiteTests: XCTestCase {
         XCTAssertNotEqual(board.arbiter.activity(on: board), pattern, "each debug action is its own activity")
     }
 
+    /// Each remaining debug sender, on a board another feature holds: it
+    /// must take the board as a new debug activity of the user's.
+    func testDebugPackedLabMonitorAndClearFaces() async throws {
+        let h = try await harness()
+        let board = h.connection("AAAA")
+        let wire = h.transports["AAAA"]!
+        let debug = DebugViewModel()
+        var last: OutputActivity?
+        func takesTheBoard(_ name: String, _ action: () async -> Void) async throws {
+            _ = try await board.sendManualFrame(PackedFrame(), reason: "before_\(name)")
+            await action()
+            assertOutputGranted(.debug, by: .user, on: board)
+            let activity = board.arbiter.activity(on: board)
+            XCTAssertNotEqual(activity, last, name)
+            last = activity
+        }
+
+        var frame = PackedFrame()
+        frame.set(9)
+        debug.packedLabText = frame.bytes.map { String(format: "%02x", $0) }.joined()
+        debug.parsePackedLab()
+        try await takesTheBoard("packed_lab") { await debug.sendPackedLab(connection: board) }
+        XCTAssertEqual(wire.receivedFrameBytes.last, frame.bytes)
+
+        debug.monitorInput = #"{"cmd":"start_scroll","intervalMs":100}"#
+        try await takesTheBoard("monitor") { await debug.sendMonitorCommand(connection: board) }
+        XCTAssertEqual(wire.receivedCmdNames.last, "start_scroll")
+
+        try await takesTheBoard("clear_faces") { await debug.clearUserFaces(connection: board) }
+    }
+
     // MARK: - Watch
 
     func testWatchCommandsOnABoardTheWatchPicked() async throws {
@@ -209,7 +270,7 @@ final class OutputRequestSiteTests: XCTestCase {
         await waitUntil { h.fanOut.primaryID != nil }
         let primary = try XCTUnwrap(h.fanOut.primaryConnection)
 
-        XCTAssertTrue(cycler.start())
+        XCTAssertTrue(cycler.start(by: .user))
         assertOutputGranted(.automatic, by: .user, on: primary)
 
         cycler.stop()
@@ -218,6 +279,33 @@ final class OutputRequestSiteTests: XCTestCase {
         // Stepping with the cycle off is a face sent by hand.
         await cycler.step(direction: 1)
         assertOutputGranted(.manual, by: .user, on: primary)
+    }
+
+    func testASinkThatReconnectsIsReplayedTheFaceInTheMirrorActivity() async throws {
+        let h = try await harness(["AAAA", "BBBB", "CCCC"])
+        h.fanOut.setTarget(.group(h.group.id))
+        await waitUntil { h.fanOut.primaryID != nil }
+        let primary = try XCTUnwrap(h.fanOut.primaryConnection)
+        XCTAssertTrue(primary === h.connection("AAAA"))
+        let b = h.connection("BBBB"), c = h.connection("CCCC")
+        var frame = PackedFrame()
+        frame.set(21)
+        _ = try await primary.sendManualFrame(frame, reason: "mirrored")
+        await waitUntil { h.transports["BBBB"]!.receivedFrameBytes.last == frame.bytes }
+        let mirror = try XCTUnwrap(h.arbiter.activity(on: c))
+
+        h.transports["BBBB"]!.disconnect()
+        await waitUntil { b.connectionState != .connected }
+        XCTAssertNil(h.arbiter.activity(on: b))
+        let returned = GroupControlFakeTransport()
+        returned.wifiBoardId = "BBBB"
+        _ = await b.connect(using: returned)
+
+        // No new face is sent: the sink gets the last one again.
+        await waitUntil { returned.receivedFrameBytes.last == frame.bytes }
+        XCTAssertEqual(returned.receivedFrameBytes.last, frame.bytes)
+        assertOutputGranted(.groupControl, by: .automatic, on: b)
+        XCTAssertEqual(h.arbiter.activity(on: b), mirror)
     }
 
     // MARK: - Group scroll
@@ -281,6 +369,109 @@ final class OutputRequestSiteTests: XCTestCase {
         XCTAssertEqual(b.output.source, .group)
         XCTAssertEqual(h.arbiter.activity(on: b), scroll, "the member came back to the playback it left")
         XCTAssertEqual(h.arbiter.activity(on: b)?.initiator, .user)
+    }
+
+    func testTheFirstMemberBackAfterAllDroppedRejoinsTheUsersPlayback() async throws {
+        let h = try await harness(["AAAA", "BBBB"])
+        let a = h.connection("AAAA"), b = h.connection("BBBB")
+        try await h.coordinator.play(group: h.group, text: "AB", fps: 10, loop: true)
+        let scroll = try XCTUnwrap(h.arbiter.activity(on: a))
+
+        h.transports["AAAA"]!.disconnect()
+        h.transports["BBBB"]!.disconnect()
+        await waitUntil { a.connectionState != .connected && b.connectionState != .connected }
+        XCTAssertTrue(h.arbiter.activities.isEmpty, "no board holds the playback while every link is down")
+
+        let returned = GroupControlFakeTransport()
+        returned.wifiBoardId = "BBBB"
+        _ = await b.connect(using: returned)
+        await h.coordinator.debugReanchorNow()
+        await waitUntil { b.output.source == .group }
+
+        assertOutputGranted(.group, by: .user, on: b)
+        XCTAssertEqual(h.arbiter.activity(on: b), scroll, "it is still the playback the user started")
+    }
+
+    // MARK: - Group scroll: stopping boards
+
+    /// The three stops send `stop_scroll` under a `.group` lease. A board
+    /// that already holds one must keep it until the reply: restarting it
+    /// would cancel the stop in flight and count as a takeover. Each test
+    /// holds the reply and looks at the board in between.
+
+    func testStoppingTheActiveGroupKeepsEachMembersLeaseUntilItsStopReplies() async throws {
+        let h = try await harness(["AAAA", "BBBB"])
+        let a = h.connection("AAAA"), b = h.connection("BBBB")
+        try await h.coordinator.play(group: h.group, text: "AB", fps: 10, loop: true)
+        let scroll = try XCTUnwrap(h.arbiter.activity(on: a))
+        let tokens = [a.output.session, b.output.session]
+        for wire in h.transports.values { wire.holdCmds = ["stop_scroll"] }
+
+        let stopping = Task { await h.coordinator.stop(group: h.group) }
+        for (index, id) in ["AAAA", "BBBB"].enumerated() {
+            let board = h.connection(id)
+            await waitUntil { h.transports[id]!.heldCount("stop_scroll") == 1 }
+            XCTAssertEqual(h.transports[id]!.heldCount("stop_scroll"), 1)
+            XCTAssertEqual(board.output.session, tokens[index], "\(id) was given a new lease to be stopped")
+            XCTAssertEqual(h.arbiter.activity(on: board), scroll)
+            h.transports[id]!.releaseHeld("stop_scroll")
+        }
+        await stopping.value
+
+        XCTAssertNil(a.output.source)
+        XCTAssertNil(b.output.source)
+        XCTAssertTrue(h.arbiter.activities.isEmpty)
+    }
+
+    func testPlayingAnotherGroupStopsTheBoardItLeftOutUnderTheLeaseItHeld() async throws {
+        let h = try await harness(["AAAA", "BBBB", "CCCC"])
+        let a = h.connection("AAAA")
+        let second = h.store.create(name: "第二组")
+        h.store.setMode(id: second.id, mode: .stitched)
+        h.store.removeMember(groupID: h.group.id, physicalBoardID: "CCCC")
+        for id in ["BBBB", "CCCC"] {
+            try h.store.addMember(groupID: second.id, member: .init(physicalBoardID: id, displayName: id))
+        }
+        let first = try XCTUnwrap(h.store.groups.first { $0.id == h.group.id })
+        XCTAssertEqual(first.members.map(\.physicalBoardID), ["AAAA", "BBBB"])
+        try await h.coordinator.play(group: first, text: "AB", fps: 10, loop: true)
+        let scroll = try XCTUnwrap(h.arbiter.activity(on: a))
+        let token = a.output.session
+        h.transports["AAAA"]!.holdCmds = ["stop_scroll"]
+
+        try await h.coordinator.play(group: try XCTUnwrap(h.store.groups.first { $0.id == second.id }),
+                                     text: "CD", fps: 10, loop: true)
+        await waitUntil { h.transports["AAAA"]!.heldCount("stop_scroll") == 1 }
+
+        XCTAssertEqual(h.transports["AAAA"]!.heldCount("stop_scroll"), 1)
+        XCTAssertEqual(a.output.session, token, "the board left out was given a new lease to be stopped")
+        XCTAssertEqual(h.arbiter.activity(on: a), scroll)
+        XCTAssertNotEqual(h.arbiter.activity(on: h.connection("BBBB")), scroll)
+
+        h.transports["AAAA"]!.releaseHeld("stop_scroll")
+        await waitUntil { a.output.source == nil }
+        XCTAssertNil(h.arbiter.activity(on: a))
+    }
+
+    /// A board found scrolling with no lease (the app relaunched, or its
+    /// link came back) is taken as the user's group output to be stopped.
+    func testStoppingAGroupTheAppIsNotDrivingTakesItsScrollingBoardsForTheUser() async throws {
+        let h = try await harness(["AAAA", "BBBB"]) { $0.rendererFields = ["scrollFrameCount": 10] }
+        let a = h.connection("AAAA")
+        XCTAssertNil(a.output.source)
+        XCTAssertTrue(h.arbiter.activities.isEmpty)
+        h.transports["AAAA"]!.holdCmds = ["stop_scroll"]
+
+        let stopping = Task { await h.coordinator.stop(group: h.group) }
+        await waitUntil { h.transports["AAAA"]!.heldCount("stop_scroll") == 1 }
+
+        XCTAssertEqual(h.transports["AAAA"]!.heldCount("stop_scroll"), 1)
+        assertOutputGranted(.group, by: .user, on: a)
+
+        h.transports["AAAA"]!.releaseHeld("stop_scroll")
+        await stopping.value
+        XCTAssertEqual(h.transports["BBBB"]!.receivedCmdNames.last, "stop_scroll")
+        XCTAssertTrue(h.arbiter.activities.isEmpty)
     }
 
     // MARK: - Giving a board up

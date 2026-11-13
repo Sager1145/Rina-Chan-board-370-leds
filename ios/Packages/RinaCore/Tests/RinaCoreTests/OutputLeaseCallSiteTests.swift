@@ -8,22 +8,65 @@ import XCTest
 /// app's own tests run in the simulator. `OutputRequestSiteTests` in the app
 /// drives the listed places and checks what each one is granted.
 final class OutputLeaseCallSiteTests: XCTestCase {
-    /// Files of `ios/RinaBoard` that ask the arbiter for a board, and how
-    /// many times. A new request site belongs in this list and in
+    /// Every place in `ios/RinaBoard` that asks the arbiter for a board, in
+    /// file order, as "kind by initiator", then "continuing" if it keeps the
+    /// lease the board holds, then "in activity" if it names the activity to
+    /// join. A new request site belongs in this list and in
     /// `OutputRequestSiteTests`.
     private let requestSites = [
-        "Features/Control/ControlViewModel.swift": 2,              // send, live preview
-        "Features/ControlCenter/BoardControlCenterModel.swift": 2, // auto on/off, previous/next face
-        "Features/Debug/DebugViewModel.swift": 5,                  // command, pattern, packed lab, monitor, clear faces
-        "Features/Faces/FaceLibraryModel.swift": 2,                // apply a local face, apply a board face
-        "Features/LipSync/LipSyncModel.swift": 1,                  // start, also the resume after a reconnect
-        "Features/PresetLive/PresetLiveModel.swift": 2,            // play or restore, resume board output
-        "Features/Text/TextViewModel.swift": 3,                    // send, adopt a running scroll, transport buttons
-        "Features/Video/VideoPlayerModel.swift": 1,                // play, restore, resume board output
-        "Services/BoardGroupCoordinator.swift": 5,                 // play, rejoin, three stops of leftover boards
-        "Services/GroupAutoCycler.swift": 2,                       // synced cycle, step while it is off
-        "Services/GroupControlFanOut.swift": 2,                    // mirror to all sinks, replay to one sink
-        "Services/WatchLinkService.swift": 2,                      // auto on/off, previous/next face
+        "Features/Control/ControlViewModel.swift": [
+            ".manual by .user",                                    // send
+            ".manual by .user continuing",                         // live preview
+        ],
+        "Features/ControlCenter/BoardControlCenterModel.swift": [
+            #"modeOverride == "auto" ? .automatic : .manual by .user"#, // auto on/off
+            ".manual by .user",                                    // previous/next face
+        ],
+        "Features/Debug/DebugViewModel.swift": [
+            ".debug by .user",                                     // command
+            ".debug by .user",                                     // pattern
+            ".debug by .user",                                     // packed lab
+            ".debug by .user",                                     // monitor
+            ".debug by .user",                                     // clear faces
+        ],
+        "Features/Faces/FaceLibraryModel.swift": [
+            ".manual by .user",                                    // apply a local face
+            ".manual by .user",                                    // apply a board face
+        ],
+        "Features/LipSync/LipSyncModel.swift": [
+            ".lipSync by resumingStreamID == nil ? .user : .automatic", // start, or resume after a reconnect
+        ],
+        "Features/PresetLive/PresetLiveModel.swift": [
+            ".performance by initiator",                           // play or restore
+            ".performance by validateRestore ? .automatic : .user", // resume board output
+        ],
+        "Features/Text/TextViewModel.swift": [
+            ".text by .user",                                      // send
+            ".text by .automatic continuing",                      // adopt a running scroll
+            ".text by .user continuing",                           // transport buttons
+        ],
+        "Features/Video/VideoPlayerModel.swift": [
+            ".video by initiator",                                 // play, restore, resume board output
+        ],
+        "Services/BoardGroupCoordinator.swift": [
+            ".group by playbackInitiator continuing in playbackActivity", // play
+            ".group by .user continuing",                          // stop boards the new play left out
+            ".group by playbackInitiator continuing in playbackActivity", // rejoin
+            ".group by .user continuing",                          // stop a group that is not the active one
+            ".group by .user continuing",                          // stop the active group
+        ],
+        "Services/GroupAutoCycler.swift": [
+            ".manual by .user continuing",                         // step while the cycle is off
+            ".automatic by initiator continuing",                  // synced cycle
+        ],
+        "Services/GroupControlFanOut.swift": [
+            ".groupControl by .automatic continuing in mirrorActivity", // replay to one sink
+            ".groupControl by .automatic continuing in mirrorActivity", // mirror to all sinks
+        ],
+        "Services/WatchLinkService.swift": [
+            "enabled ? .automatic : .manual by .watch",            // auto on/off
+            ".manual by .watch",                                   // previous/next face
+        ],
     ]
 
     private static let arbiterFile = "Services/BoardOutputArbiter.swift"
@@ -66,13 +109,50 @@ final class OutputLeaseCallSiteTests: XCTestCase {
         }
     }
 
-    func testEveryRequestSiteIsListed() throws {
-        var found: [String: Int] = [:]
-        for (path, text) in try appCode() where path != Self.arbiterFile {
-            let requests = try count(#"\barbiter\s*\.\s*request\s*\("#, in: text)
-            if requests > 0 { found[path] = requests }
+    /// The arguments of each `arbiter.request(` call in `text`, written the
+    /// way `requestSites` lists them.
+    private func requests(in text: String) throws -> [String] {
+        let calls = try NSRegularExpression(pattern: #"\barbiter\s*\.\s*request\s*\("#)
+            .matches(in: text, range: NSRange(text.startIndex..., in: text))
+        return try calls.map { call in
+            var depth = 1
+            var arguments = [""]
+            var index = try XCTUnwrap(Range(call.range, in: text)).upperBound
+            while depth > 0 {
+                let character = text[index]
+                index = text.index(after: index)
+                if character == "(" { depth += 1 }
+                if character == ")" { depth -= 1 }
+                if depth == 0 { break }
+                if character == ",", depth == 1 { arguments.append("") } else { arguments[arguments.count - 1].append(character) }
+            }
+            var kind = "", initiator = "", continuing = false, activity: String?
+            for argument in arguments {
+                let words = argument.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+                if words.hasPrefix("by: ") {
+                    initiator = String(words.dropFirst(4))
+                } else if words.hasPrefix("continuing: ") {
+                    continuing = words == "continuing: true"
+                } else if words.hasPrefix("activity: ") {
+                    activity = String(words.dropFirst(10))
+                } else if !words.hasPrefix("on: ") {
+                    kind = words
+                }
+            }
+            return "\(kind) by \(initiator)" + (continuing ? " continuing" : "") + (activity.map { " in \($0)" } ?? "")
         }
-        XCTAssertEqual(found, requestSites)
+    }
+
+    func testEveryRequestSiteIsListed() throws {
+        var found: [String: [String]] = [:]
+        for (path, text) in try appCode() where path != Self.arbiterFile {
+            let requests = try requests(in: text)
+            if !requests.isEmpty { found[path] = requests }
+        }
+        XCTAssertEqual(found.keys.sorted(), requestSites.keys.sorted())
+        for (path, expected) in requestSites {
+            XCTAssertEqual(found[path], expected, path)
+        }
     }
 
     /// Sending a frame used to take a manual lease when the caller had none.

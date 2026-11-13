@@ -187,6 +187,10 @@ public final class BoardGroupCoordinator {
     /// The output activity of the current `play()`: every member's lease,
     /// and a member rejoining later, is granted as part of it.
     @ObservationIgnored private var playbackActivity = UUID()
+    /// Who started the current `play()`. A rejoin asks in this name: the
+    /// arbiter forgets an activity once every member's link is down, and the
+    /// first board back must not turn the user's playback into the app's own.
+    @ObservationIgnored private var playbackInitiator = OutputArbitration.Initiator.user
     /// Bumped synchronously (before any await) by `pause()`, `resume()`,
     /// `step()`, and `stop()` — separate from `playEpoch` (which changes
     /// only on `play()`/`stop()`/`markSupersededByControl()`, and which
@@ -741,10 +745,11 @@ public final class BoardGroupCoordinator {
         // the takeover.
         var tokens: [String: UUID] = [:]
         playbackActivity = UUID()
+        playbackInitiator = .user
         for captured in online {
             let connection = captured.session.connection
             tokens[captured.member.physicalBoardID] = connection.arbiter.request(
-                .group, on: connection, by: .user, continuing: true, activity: playbackActivity).token
+                .group, on: connection, by: playbackInitiator, continuing: true, activity: playbackActivity).token
         }
         claimedBoardIDs = Set(tokens.keys)
 
@@ -1311,7 +1316,7 @@ public final class BoardGroupCoordinator {
         // `.group` above, so this can never steal a board another feature
         // owns.
         let token = session.connection.arbiter.request(
-            .group, on: session.connection, by: .automatic, continuing: true, activity: playbackActivity).token
+            .group, on: session.connection, by: playbackInitiator, continuing: true, activity: playbackActivity).token
 
         // R6b: a board that still holds this exact group content (same
         // bootId/timeline/viewport, confirmed live via `GET_SCROLL_META`)

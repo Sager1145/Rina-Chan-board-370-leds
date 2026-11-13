@@ -244,12 +244,6 @@ struct RinaBoardApp: App {
                     groupControlFanOut.draftPromotionHook = { [editor] boardID in
                         editor.retagDraftForGroupPromotion(to: boardID)
                     }
-                    // M2: a freshly-established group primary that's still in
-                    // firmware auto keeps the user's auto intent alive via
-                    // the synced cycler instead of just forcing it manual.
-                    groupControlFanOut.primaryWasAutoHook = { [groupAutoCycler] in
-                        groupAutoCycler.start()
-                    }
                     #if DEBUG && targetEnvironment(simulator)
                     await SimulatorBoardGroupFixtures.prepare(store: boardGroupStore, sessions: sessions,
                         coordinator: boardGroupCoordinator, textModel: textModel)

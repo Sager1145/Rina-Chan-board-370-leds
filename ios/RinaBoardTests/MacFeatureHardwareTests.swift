@@ -899,7 +899,7 @@ final class MacFeatureHardwareTests: XCTestCase {
         await cycler.step(direction: 1)
         let expected = try XCTUnwrap(library.faces(in: .board)[cycler.currentIndex].packedFrame)
         for rig in rigs { try await wait("\(rig.id) group manual fanout") { try await rig.connection.getFrame() == expected } }
-        try require(cycler.start(), "Group automatic cycle admission")
+        try require(cycler.start(by: .user), "Group automatic cycle admission")
         let previousIndex = cycler.currentIndex
         try await wait("Group automatic cycle advancement", timeout: 4) { cycler.currentIndex != previousIndex }
         cycler.stop()

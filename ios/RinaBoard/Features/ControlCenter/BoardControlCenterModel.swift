@@ -266,7 +266,7 @@ final class BoardControlCenterModel {
     /// passing a mode captured before the await.
     func toggleAutoMode(connection: BoardConnection, groupSynced: Bool, cycler: GroupAutoCycler) async {
         if groupSynced {
-            if cycler.isRunning { cycler.stop() } else { _ = cycler.start() }
+            if cycler.isRunning { cycler.stop() } else { _ = cycler.start(by: .user) }
         } else {
             await toggleAutoMode(connection: connection)
         }
@@ -284,7 +284,7 @@ final class BoardControlCenterModel {
     /// single board toggles only when its effective mode differs.
     func applyAutoMode(_ enabled: Bool, connection: BoardConnection, groupSynced: Bool, cycler: GroupAutoCycler) async {
         if groupSynced {
-            if enabled { _ = cycler.start() } else { cycler.stop() }
+            if enabled { _ = cycler.start(by: .user) } else { cycler.stop() }
         } else if isAutoMode(status: connection.status) != enabled {
             await toggleAutoMode(connection: connection)
         }

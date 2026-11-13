@@ -67,8 +67,8 @@ public final class GroupControlFanOut {
     /// group on must not leave the primary free-running its own independent
     /// auto timer while every other member gets forced to `manual`
     /// (`alignSink`) — the user's auto intent is kept, just synced, by
-    /// starting `GroupAutoCycler` instead. Wired in `RinaBoardApp` to
-    /// `GroupAutoCycler.start()`. Never called again for the same
+    /// starting `GroupAutoCycler` instead, which installs this hook
+    /// itself. Never called again for the same
     /// continuous primary (a later reconcile of the same target/primary is
     /// not "the group was chosen" again) — see `primaryAutoCheckDone`.
     public var primaryWasAutoHook: (() -> Void)?
