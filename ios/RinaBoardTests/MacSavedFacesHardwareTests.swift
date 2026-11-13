@@ -45,9 +45,11 @@ final class MacSavedFacesHardwareTests: XCTestCase {
         }
     }
 
-    /// Observes actual wire traffic and forwards every reply byte unchanged.
-    /// The sole fault is a real CoreBluetooth disconnect at the readback
-    /// boundary, after the board has acknowledged its committed upsert.
+    /// Observes actual wire traffic and forwards reply bytes unchanged. The
+    /// sole fault is a real CoreBluetooth disconnect at the moment the board's
+    /// ACK of its committed upsert arrives: that ACK is withheld, as if lost
+    /// with the link. The app applies the ACK's stored record in place and
+    /// sends no readback, so the ACK is the only boundary left to cut at.
     @MainActor
     private final class SaveProbeTransport: @MainActor RinaTransport {
         let base: BLETransport
@@ -55,7 +57,7 @@ final class MacSavedFacesHardwareTests: XCTestCase {
         var preferredChunkBytes: Int { base.preferredChunkBytes }
         var requests: [RinaLinkFrame] = []
         var upsertACKs: [UInt8] = []
-        var disconnectNextReadback = false
+        var disconnectAtNextUpsertACK = false
         var injectedDisconnectConfirmed = false
         private var injectedDisconnectTask: Task<Bool, Error>?
         private var upsertSequences = Set<UInt8>()
@@ -67,6 +69,8 @@ final class MacSavedFacesHardwareTests: XCTestCase {
             let pair = AsyncStream.makeStream(of: Data.self)
             let task = Task { @MainActor [weak self] in
                 let decoder = RinaLinkDecoder()
+                // Streams are per connect attempt, so a severed one stays dead.
+                var severed = false
                 for await bytes in source {
                     guard !Task.isCancelled else { break }
                     for frame in decoder.feed(bytes) where frame.type == RinaLinkMessageType.cmd.replyType {
@@ -74,9 +78,19 @@ final class MacSavedFacesHardwareTests: XCTestCase {
                            let reply = try? JSONSerialization.jsonObject(with: frame.payload) as? [String: Any],
                            reply["ok"] as? Bool == true, reply["gen"] as? NSNumber != nil {
                             self.upsertACKs.append(frame.seq)
+                            if self.disconnectAtNextUpsertACK {
+                                self.disconnectAtNextUpsertACK = false
+                                severed = true
+                                // The .disconnected state fails the app's pending
+                                // upsert. Detached, so the terminal callback
+                                // evidence survives this stream's cancellation.
+                                self.injectedDisconnectTask = Task.detached { @MainActor [base = self.base] in
+                                    try await base.disconnectAndWait(timeout: 8)
+                                }
+                            }
                         }
                     }
-                    pair.continuation.yield(bytes)
+                    if !severed { pair.continuation.yield(bytes) }
                 }
                 pair.continuation.finish()
             }
@@ -104,18 +118,6 @@ final class MacSavedFacesHardwareTests: XCTestCase {
                 if command == "face_upsert" { upsertSequences.insert(frame.seq) }
             }
             requests.append(frame)
-            if frame.type == RinaLinkMessageType.getFaces.rawValue, disconnectNextReadback, !upsertACKs.isEmpty {
-                disconnectNextReadback = false
-                // Emitting .disconnected makes BoardConnection fail the pending
-                // read and cancel this broker send task. Terminal callback
-                // evidence must survive that expected cancellation.
-                let terminal = Task.detached { @MainActor [base] in
-                    try await base.disconnectAndWait(timeout: 8)
-                }
-                injectedDisconnectTask = terminal
-                _ = try await terminal.value
-                throw RinaTransportError.notConnected
-            }
             try await base.send(data)
         }
         func waitForInjectedDisconnect() async throws -> Bool {
@@ -172,7 +174,7 @@ final class MacSavedFacesHardwareTests: XCTestCase {
         let cleanup = Task.detached { @MainActor in
             var failures: [String] = []
             for rig in rigs {
-                rig.observedTransport?.disconnectNextReadback = false
+                rig.observedTransport?.disconnectAtNextUpsertACK = false
                 do {
                     if rig.mayHaveWritten {
                         let originalRaw = try XCTUnwrap(rig.originalRaw)
@@ -274,7 +276,7 @@ final class MacSavedFacesHardwareTests: XCTestCase {
         }
         try durableWrite(JSONEncoder().encode(initial), to: directory.appendingPathComponent("prepared-operation.json"))
         for rig in rigs { try rig.record("coordinatorPrepared", ["stableIDs": stableIDs]); rig.mayHaveWritten = true }
-        probeB.disconnectNextReadback = true
+        probeB.disconnectAtNextUpsertACK = true
         let aWrites = probeA.upsertCount, bWrites = probeB.upsertCount
         await coordinator.savePrepared()
         let partial = try XCTUnwrap(coordinator.operation)
