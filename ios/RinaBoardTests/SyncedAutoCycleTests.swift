@@ -345,4 +345,92 @@ final class SyncedAutoCycleTests: XCTestCase {
         a.arbiter.request(.video, on: a, by: .user)
         XCTAssertFalse(h.cycle.isRunning)
     }
+
+    // MARK: A board that came back shows something else (M20)
+
+    /// Another client started a scroll on B while its link was down. B is
+    /// not put back into the cycle, and the scroll is not overwritten.
+    func testABoardThatReturnsInTextModeIsNotGivenTheCycleBack() async throws {
+        let h = try await harness(["AAAA", "BBBB"])
+        let a = h.rig.connection("AAAA")
+        XCTAssertTrue(h.cycle.start(by: .user, around: a))
+        await waitUntilTrue { self.shown(h, "BBBB") == [0] }
+
+        h.rig.drop("BBBB")
+        let wire = await h.rig.bringBack("BBBB") { $0.rendererFields = ["firmwareScrollActive": true] }
+        await settle()
+        await h.cycle.step(direction: 1, around: a)
+        await waitUntilTrue { self.shown(h, "AAAA") == [0, 1] }
+        await settle()
+
+        XCTAssertTrue(wire.receivedFrameBytes.isEmpty, "the other device's scroll is not overwritten")
+        XCTAssertNil(h.rig.connection("BBBB").output.source)
+        XCTAssertTrue(h.cycle.isRunning)
+        h.cycle.stop()
+    }
+
+    /// A returning board whose status could not be read is not guessed at.
+    func testABoardThatReturnsWithoutAStatusIsNotGivenTheCycleBack() async throws {
+        let h = try await harness(["AAAA", "BBBB"])
+        let a = h.rig.connection("AAAA")
+        XCTAssertTrue(h.cycle.start(by: .user, around: a))
+        await waitUntilTrue { self.shown(h, "BBBB") == [0] }
+
+        h.rig.drop("BBBB")
+        let wire = await h.rig.bringBack("BBBB") { $0.failsStatusRead = true }
+        await settle()
+
+        XCTAssertTrue(wire.receivedFrameBytes.isEmpty)
+        XCTAssertNil(h.rig.connection("BBBB").output.source)
+        h.cycle.stop()
+    }
+
+    // MARK: A press on the board's own buttons (M19, R8)
+
+    /// B1 on B changes what B shows. Only B leaves the cycle: it is not given
+    /// the next frame, and A goes on.
+    func testAPressOnABoardsPictureButtonTakesOnlyThatBoardOutOfTheCycle() async throws {
+        let h = try await harness(["AAAA", "BBBB"], interval: { 0.05 })
+        let a = h.rig.connection("AAAA"), b = h.rig.connection("BBBB")
+        XCTAssertTrue(h.cycle.start(by: .user, around: a))
+        await waitUntilTrue { self.shown(h, "BBBB").count >= 2 && self.shown(h, "AAAA").count >= 2 }
+        _ = try await b.getStatus()   // the report the press is compared with
+
+        h.rig.transport("BBBB").rendererFields = ["lastReason": "gpio_B1_next_saved_face", "autoFaceIndex": 5]
+        _ = try await b.getStatus()
+
+        XCTAssertNil(b.output.source, "B's lease is given up")
+        XCTAssertTrue(h.cycle.isCycling(a))
+        XCTAssertFalse(h.cycle.isCycling(b))
+        let heldB = h.rig.frames("BBBB").count
+        let heldA = h.rig.frames("AAAA").count
+        await waitUntilTrue { h.rig.frames("AAAA").count >= heldA + 2 }
+        XCTAssertEqual(h.rig.frames("BBBB").count, heldB, "the next tick skips B")
+
+        // B coming back from a drop is not pulled back into the cycle either.
+        h.rig.drop("BBBB")
+        let wire = await h.rig.bringBack("BBBB")
+        await settle()
+        XCTAssertTrue(wire.receivedFrameBytes.isEmpty)
+        h.cycle.stop()
+    }
+
+    /// Reports that are not a press on a picture button leave the lease alone:
+    /// this app's own frames, and a brightness button.
+    func testOtherReportsLeaveTheBoardInTheCycle() async throws {
+        let h = try await harness(["AAAA", "BBBB"])
+        let a = h.rig.connection("AAAA"), b = h.rig.connection("BBBB")
+        XCTAssertTrue(h.cycle.start(by: .user, around: a))
+        await waitUntilTrue { self.shown(h, "BBBB") == [0] }
+        _ = try await b.getStatus()
+
+        h.rig.transport("BBBB").rendererFields = ["lastReason": "gpio_B5_brightness_up"]
+        _ = try await b.getStatus()
+        h.rig.transport("BBBB").rendererFields = ["lastReason": "automatic", "autoFaceIndex": 2]
+        _ = try await b.getStatus()
+
+        XCTAssertEqual(b.output.source, .automatic)
+        XCTAssertTrue(h.cycle.isCycling(b))
+        h.cycle.stop()
+    }
 }

@@ -319,6 +319,8 @@ final class OutputGroup {
             // Read for the observation even when nothing is done with them.
             let connected = connection?.connectionState == .connected
             _ = connection?.connectionGeneration
+            _ = connection?.status
+            _ = connection?.preview
             guard let connection, connected,
                   !channels.contains(where: { $0.isOpen && $0.memberID == member.id }) else { continue }
             // A board that came back into other output stays there.
@@ -326,12 +328,43 @@ final class OutputGroup {
                 taken.append(member.id)
                 continue
             }
+            // What it shows now decides: another device may have started a
+            // scroll or a stream on it while its link was down.
+            switch returnedBoardState(connection) {
+            case .waiting: continue
+            case .elsewhere:
+                taken.append(member.id)
+                continue
+            case .free: break
+            }
             open(member, on: connection, by: .automatic, continuing: false)
             if let lastFrame, let channel = channels.last {
                 enqueue(Item(payload: lastFrame, delivery: Delivery(members: 1, continuation: nil)), to: channel)
             }
         }
         members.removeAll { taken.contains($0.id) }
+    }
+
+    private enum ReturnedBoard {
+        /// It has not said what it is doing yet.
+        case waiting
+        /// It shows something this activity did not put there.
+        case elsewhere
+        /// It is idle, or still in this activity's own stream.
+        case free
+    }
+
+    private func returnedBoardState(_ connection: BoardConnection) -> ReturnedBoard {
+        guard let status = connection.status,
+              let mode = BoardResumeMode.resolve(status: status, preview: connection.preview) else { return .waiting }
+        if mode == .control { return .free }
+        let own: BoardResumeMode? = switch source {
+        case .lipSync: .lipSync
+        case .performance: .performance
+        case .video: .video
+        default: nil
+        }
+        return mode == own ? .free : .elsewhere
     }
 
     // MARK: Per-member queue

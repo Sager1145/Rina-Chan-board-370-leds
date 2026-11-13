@@ -151,6 +151,35 @@ final class BoardOutputArbiter {
     /// their own, whatever page is showing and whatever is in scope.
     func boardReported(_ connection: BoardConnection) {
         onBoardReported?(connection)
+        releaseIfPressedOnTheBoard(connection)
+    }
+
+    /// What a board last said about its picture, to tell a new report from
+    /// the one before it.
+    private struct PictureReport: Equatable {
+        let generation: UUID
+        let reason: String?
+        let mode: String?
+        let faceIndex: Int?
+    }
+
+    @ObservationIgnored private var lastPictureReports: [ObjectIdentifier: PictureReport] = [:]
+
+    /// A press on the board's own picture buttons (B1, B2, B3) changes what
+    /// that board shows and nothing else (R8, table 3.4 row 33): it leaves
+    /// the synced activity it was in, the others go on. The board is not
+    /// given the next frame, and a returning board is not pulled back.
+    private func releaseIfPressedOnTheBoard(_ connection: BoardConnection) {
+        guard let renderer = connection.status?.renderer else { return }
+        let key = ObjectIdentifier(connection)
+        let now = PictureReport(generation: connection.connectionGeneration, reason: renderer.lastReason,
+                                mode: renderer.mode, faceIndex: renderer.autoFaceIndex)
+        let before = lastPictureReports.updateValue(now, forKey: key)
+        guard let before, before.generation == now.generation, before != now,
+              let reason = renderer.lastReason,
+              ["gpio_B1_", "gpio_B2_", "gpio_B3_"].contains(where: reason.hasPrefix),
+              let held = grant(on: connection), running[held.activityID]?.source != .group else { return }
+        release(on: connection)
     }
 
     /// The board's lease `token` is over. Tells the requests that sent under
