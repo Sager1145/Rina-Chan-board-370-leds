@@ -594,6 +594,9 @@ final class GroupControlFakeTransport: RinaTransport {
     private(set) var receivedFrameBytes: [[UInt8]] = []
     /// How many uploads (a scroll bitmap, a face document) were started.
     private(set) var blobBeginCount = 0
+    /// How many uploads were finished and how many were given up.
+    private(set) var blobEndCount = 0
+    private(set) var blobAbortCount = 0
     private var lastCmdPayloads: [String: [String: Any]] = [:]
 
     private let decoder = RinaLinkDecoder()
@@ -611,6 +614,8 @@ final class GroupControlFakeTransport: RinaTransport {
 
     func send(_ data: Data) async throws {
         for request in decoder.feed(data) {
+            if request.type == RinaLinkMessageType.blobEnd.rawValue { blobEndCount += 1 }
+            if request.type == RinaLinkMessageType.blobAbort.rawValue { blobAbortCount += 1 }
             if holdsBlobBegin, request.type == RinaLinkMessageType.blobBegin.rawValue {
                 heldBlobBegins.append(request)
                 continue

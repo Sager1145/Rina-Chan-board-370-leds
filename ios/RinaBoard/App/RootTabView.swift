@@ -105,19 +105,7 @@ struct RootTabView: View {
                 .modifier(ControlCenterPresenter(isPresented: $showControlCenter,
                                                  namespace: controlCenterNamespace))
                 .tint(Color("AccentColor"))
-                .onChange(of: selectedTab) { previous, tab in
-                    // Leaving 口型 releases the microphone. Beyond not leaving
-                    // a recording indicator lit on a tab the user walked away
-                    // from, this is what keeps the two live features from
-                    // fighting over the audio session: 演出 sets the category
-                    // to `.playback`, which would reconfigure the engine out
-                    // from under a live input tap.
-                    if previous == .lipSync, tab != .lipSync {
-                        lipSyncModel.stop()
-                    }
-                    guard restoreLastTab else { return }
-                    UserDefaults.standard.set(tab.rawValue, forKey: AppSettingsKey.lastSelectedTab)
-                }
+                .modifier(TabSwitchWiring(tab: selectedTab, restoreLastTab: restoreLastTab))
                 .onChange(of: keepScreenAwake, initial: true) { _, enabled in
                     UIApplication.shared.isIdleTimerDisabled = enabled
                 }

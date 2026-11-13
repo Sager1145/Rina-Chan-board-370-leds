@@ -37,7 +37,7 @@ final class PageRig {
         cycle = SyncedAutoCycle(faceLibrary: faceLibrary, intervalProvider: { 60 })
         runtimes = BoardRuntimeStore(
             sessions: boards.sessions, groups: boards.groups, coordinator: boards.coordinator,
-            isSyncedAutoRunning: { [cycle] in cycle.isRunning }
+            isInSyncedAuto: { [cycle] in cycle.isCycling($0) }
         )
         scope = PageScope(selection: boards.selection, sessions: boards.sessions,
                           runtimes: runtimes, knownBoards: knownBoards)
@@ -115,9 +115,8 @@ final class PageRig {
         let root = view
             .modifier(ControlTargetWiring(selection: boards.selection, sessions: boards.sessions,
                                           groups: boards.groups, autoConnector: connector,
-                                          autoCycle: cycle, editor: editor))
+                                          editor: editor))
             .environment(boards.sessions)
-            .environment(current)
             .environment(router)
             .environment(knownBoards)
             .environment(boards.groups)
@@ -138,7 +137,7 @@ final class PageRig {
             .environment(lipSync)
             .environment(performance)
             .environment(video)
-        window.rootViewController = UIHostingController(rootView: root)
+        window.rootViewController = UIHostingController(rootView: ActiveBoardEnvironment(sessions: boards.sessions, content: root))
         window.isHidden = false
         window.rootViewController?.view.layoutIfNeeded()
         self.window = window
@@ -158,6 +157,18 @@ final class PageRig {
     /// a wait on a condition.
     func settle() async {
         try? await Task.sleep(for: .milliseconds(300))
+    }
+}
+
+/// Hands the pages the board the pages look at now, as `RinaBoardApp` does:
+/// the environment follows `sessions.active` instead of freezing the board
+/// that was current when the view was mounted.
+private struct ActiveBoardEnvironment<Content: View>: View {
+    let sessions: BoardSessionStore
+    let content: Content
+
+    var body: some View {
+        content.environment(sessions.active.connection)
     }
 }
 

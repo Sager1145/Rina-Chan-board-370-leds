@@ -59,6 +59,8 @@ final class ViewingDoesNotClaimTests: XCTestCase {
                 LipSyncView().tag(AppTab.lipSync)
                 PerformanceTabView().tag(AppTab.presetLive)
             }
+            // What the app does on a tab switch, not a copy of it.
+            .modifier(TabSwitchWiring(tab: router.selectedTab, restoreLastTab: false))
         }
     }
 
@@ -323,6 +325,87 @@ final class ViewingDoesNotClaimTests: XCTestCase {
         XCTAssertEqual(b.output.source, .text)
     }
 
+    // MARK: Things running while the pages look elsewhere
+
+    /// The synced cycle runs on A and B. Looking at other boards, choosing
+    /// another target and switching tabs end nothing: the cycle goes on and
+    /// both boards keep their lease.
+    func testASyncedCycleRunsOnThroughEveryScopeAndTabChange() async throws {
+        let rig = try await makeRig()
+        let a = rig.boards.connection("AAAA"), b = rig.boards.connection("BBBB")
+        rig.faceLibrary.faceDocument = FaceDocument(faces: [
+            SavedFace(id: "x", name: "X", type: .custom, frameBytes: ledFrame(1).bytes.map(Int.init), order: 1),
+        ])
+        try rig.boards.target(["AAAA", "BBBB"], mode: .mirror)
+        rig.scope.refresh()
+        try rig.mount(Pages())
+        await rig.settle()
+        XCTAssertTrue(rig.cycle.start(by: .user, around: a))
+        await waitUntilTrue("the cycle never reached both boards") {
+            rig.boards.frames("AAAA").count >= 2 && rig.boards.frames("BBBB").count >= 1
+        }
+        let before = snapshot(rig)
+        XCTAssertEqual(a.output.source, .automatic)
+        XCTAssertEqual(b.output.source, .automatic)
+
+        for tab in [AppTab.text, .lipSync, .presetLive, .control] {
+            rig.router.selectedTab = tab
+            await rig.lookAndSync(at: "BBBB")
+            rig.boards.selection.target = .single
+            await rig.lookAndSync(at: "AAAA")
+            rig.look(at: "BBBB")
+            await rig.settle()
+            XCTAssertEqual(snapshot(rig), before, "\(tab): the cycle's boards were touched")
+            XCTAssertTrue(rig.cycle.isRunning, "\(tab): the cycle ended")
+            XCTAssertEqual(a.output.source, .automatic, "\(tab)")
+            XCTAssertEqual(b.output.source, .automatic, "\(tab)")
+            try rig.boards.target(["AAAA", "BBBB"], mode: .mirror)
+            await rig.settle()
+            XCTAssertTrue(rig.cycle.isRunning, "\(tab): targeting the group again ended the cycle")
+        }
+        rig.cycle.stop()
+    }
+
+    /// Lip sync runs on A. Switching tabs, looking at B and choosing other
+    /// targets end nothing: the microphone and A's lease stay.
+    func testLipSyncKeepsRunningAcrossTabSwitchesAndScopeChanges() async throws {
+        let rig = try await makeRig()
+        let a = rig.boards.connection("AAAA")
+        try rig.mount(Pages())
+        rig.router.selectedTab = .lipSync
+        await rig.settle()
+        await rig.lipSync.start(connection: a)
+        XCTAssertTrue(rig.lipSync.isRunning)
+        await rig.settle()
+        // Lip sync streams frames to A itself; what must not change is the
+        // lease, every command A is sent, and anything B is sent at all.
+        func state() -> (leases: [UUID?], aCommands: [String], b: [String], activities: Set<UUID>) {
+            (rig.leases(["AAAA", "BBBB"]), rig.writes("AAAA").filter { $0 != "SET_FRAME" }, rig.writes("BBBB"),
+             Set(rig.boards.sessions.arbiter.activities.map(\.id)))
+        }
+        let before = state()
+
+        func assertUnchanged(_ message: String) {
+            let now = state()
+            XCTAssertEqual(now.leases, before.leases, message)
+            XCTAssertEqual(now.aCommands, before.aCommands, message)
+            XCTAssertEqual(now.b, before.b, message)
+            XCTAssertEqual(now.activities, before.activities, message)
+            XCTAssertTrue(rig.lipSync.isRunning, "\(message): lip sync stopped")
+        }
+        for tab in [AppTab.control, .text, .presetLive, .lipSync, .control] {
+            rig.router.selectedTab = tab
+            await rig.settle()
+            assertUnchanged("switched to \(tab)")
+        }
+        await rig.lookAndSync(at: "BBBB")
+        rig.router.selectedTab = .text
+        await rig.settle()
+        assertUnchanged("looked at B")
+        XCTAssertEqual(a.output.source, .lipSync)
+        rig.lipSync.stop()
+    }
+
     // MARK: Looking at another board while an upload runs
 
     func testLookingAtAnotherBoardKeepsAnUploadToThisOneGoing() async throws {
@@ -344,6 +427,41 @@ final class ViewingDoesNotClaimTests: XCTestCase {
         await upload.value
         rig.text.suspendPreviewLoop()
         XCTAssertNotNil(rig.text.boundTimelineId, "the upload to A finished and is bound")
+        XCTAssertEqual(a.output.source, .text)
+    }
+
+    /// Coming back to the text page while the pages look at a board that
+    /// has said nothing yet is not a reason to give up the upload to the
+    /// board that was left: its link is intact and it gets its end marker,
+    /// not an abort.
+    func testTheTextPageAppearingOverABoardWithNoStatusKeepsTheUploadToTheBoardLeft() async throws {
+        let rig = try await makeRig()
+        let a = rig.boards.connection("AAAA")
+        let silent = rig.boards.sessions.session(for: "ble:\(UUID().uuidString)", name: "CCCC")
+        XCTAssertNil(silent.connection.status)
+        try rig.mount(Pages())
+        rig.router.selectedTab = .text
+        await rig.settle()
+        let wire = rig.boards.transport("AAAA")
+        wire.holdsBlobBegin = true
+        rig.text.text = "Rina"
+        let upload = Task { await rig.text.send(connection: a) }
+        await waitUntilTrue("the upload never reached A") { wire.blobBeginHeldCount == 1 }
+
+        rig.boards.sessions.select(silent)
+        rig.scope.refresh()
+        rig.router.selectedTab = .control
+        await rig.settle()
+        rig.router.selectedTab = .text
+        await rig.settle()
+        XCTAssertTrue(rig.text.isUploading, "the page appearing over C cancelled the upload to A")
+
+        wire.releaseBlobBegin()
+        await upload.value
+        rig.text.suspendPreviewLoop()
+        XCTAssertEqual(wire.blobAbortCount, 0)
+        XCTAssertGreaterThan(wire.blobEndCount, 0)
+        XCTAssertEqual(wire.blobEndCount, wire.blobBeginCount, "every upload that began was finished")
         XCTAssertEqual(a.output.source, .text)
     }
 

@@ -113,7 +113,7 @@ struct ScrollTextView: View {
             // Read only: the page appearing takes nothing over. A scroll the
             // board runs is bound by the connection sync and the status
             // reports `RootTabView` follows, whatever page is showing.
-            model.observe(status: connection.status)
+            model.observe(status: connection.status, connection: connection)
         }
         .task { await model.refreshPreview(connection: connection) }
         .onDisappear {
