@@ -15,23 +15,10 @@ struct SettingsBoardPickerRow: View {
 
     var body: some View {
         Button { isPicking = true } label: {
-            HStack {
-                if inCategoryList {
-                    Label("正在设置", systemImage: "rectangle.badge.checkmark")
-                } else {
-                    Text("正在设置")
-                }
-                Spacer()
-                Text(settingsBoard.current?.name ?? String(localized: "还没有璃奈板"))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                Image(systemName: "chevron.up.chevron.down")
-                    .font(.footnote)
-                    .foregroundStyle(.tertiary)
-                    .accessibilityHidden(true)
-            }
-            .contentShape(Rectangle())
+            SettingsBoardPickerLabel(title: String(localized: "正在设置"),
+                                     boardName: settingsBoard.current?.name ?? String(localized: "还没有璃奈板"),
+                                     systemImage: inCategoryList ? "rectangle.badge.checkmark" : nil)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("settings.configBoardPicker")
@@ -42,6 +29,55 @@ struct SettingsBoardPickerRow: View {
                 // than that needs the height of a sheet to scroll in.
                 .presentationCompactAdaptation(settingsBoard.boards.count > 5 ? .sheet : .popover)
                 .presentationDetents([.medium, .large])
+        }
+    }
+}
+
+/// What the picker row shows: "正在设置  ‹板名› ▾" on one line where both fit,
+/// else the name on a line of its own under the caption. The category column
+/// is narrow and this row is the only thing in it that says which board
+/// Settings is about, so the name must not be squeezed to a few letters by a
+/// long caption (Japanese) or a long board name.
+struct SettingsBoardPickerLabel: View {
+    let title: String
+    let boardName: String
+    /// The icon the row carries in the category list, like the rows around it.
+    var systemImage: String?
+
+    var body: some View {
+        HStack {
+            if let systemImage {
+                Label { texts } icon: { Image(systemName: systemImage) }
+            } else {
+                texts
+            }
+            Image(systemName: "chevron.up.chevron.down")
+                .font(.footnote)
+                .foregroundStyle(.tertiary)
+                .accessibilityHidden(true)
+        }
+    }
+
+    private var texts: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack {
+                Text(title)
+                Spacer(minLength: 12)
+                Text(boardName).foregroundStyle(.secondary)
+            }
+            .lineLimit(1)
+            // Chosen whenever the line above is too long, so a name wider
+            // than the row wraps here rather than losing its middle.
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                Text(boardName)
+                    .lineLimit(2)
+                    .truncationMode(.middle)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }

@@ -216,6 +216,28 @@ final class SettingsNavigationTests: XCTestCase {
                        SettingsColumnPlacement(size: size, division: fold).panes)
     }
 
+    // The narrow column leaves the picker row about 224 pt. A caption and a
+    // board name that do not fit side by side stack, so the name keeps the
+    // row's width instead of being cut to a few letters; a pair that fits
+    // stays on one line.
+    @MainActor
+    func testConfigBoardPickerRowStacksWhenTheNameWouldBeSqueezed() {
+        func height(_ title: String, _ name: String, width: CGFloat) -> CGFloat {
+            let label = SettingsBoardPickerLabel(title: title, boardName: name,
+                                                 systemImage: "rectangle.badge.checkmark")
+                .dynamicTypeSize(.large)
+            return UIHostingController(rootView: label)
+                .sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude)).height
+        }
+        let oneLine = height("設定するボード", "RinaChanBoard-A1B2", width: 600)
+        XCTAssertGreaterThan(height("設定するボード", "RinaChanBoard-A1B2", width: 224), oneLine)
+        XCTAssertGreaterThan(height("正在设置", "RinaChanBoard-A1B2", width: 224), oneLine)
+        XCTAssertEqual(height("正在设置", "面板 D", width: 224), oneLine, accuracy: 0.5)
+        // A name wider than the row wraps rather than losing its middle.
+        XCTAssertGreaterThan(height("正在设置", "RinaChanBoard-A1B2-Stage-Left-Spare", width: 224),
+                             height("設定するボード", "RinaChanBoard-A1B2", width: 224))
+    }
+
     // Each confirmation says which board it reaches; a missing translation
     // would show the Simplified Chinese title.
     func testConfirmationTitlesNameTheBoardInEveryLanguage() throws {
