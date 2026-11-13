@@ -13,6 +13,8 @@ struct DebugLogView: View {
     /// Whether the newest line is on screen. New lines only pull the page
     /// down while it is: a reader who scrolled up is left where they are.
     @State private var isAtNewest = true
+    /// A page that is not on screen has no reader to hold the lines for.
+    @State private var isOnScreen = false
 
     private static let newestID = "debugLog.newest"
 
@@ -70,6 +72,13 @@ struct DebugLogView: View {
         .rinaScrollBackground()
         .navigationTitle(SettingsCategory.log.title)
         .navigationBarTitleDisplayMode(.inline)
+        .onAppear { isOnScreen = true }
+        .onDisappear { isOnScreen = false }
+        // The page has no scroll anchoring of its own: rows removed above a
+        // reader who scrolled up would move what they are reading.
+        .onChange(of: isOnScreen && !isAtNewest, initial: true) { _, holds in
+            store.isHoldingPosition = holds
+        }
         // Rows that left the buffer are not kept open by id.
         .onChange(of: store.visible.first?.id) { _, oldest in
             guard let oldest else { return expanded.removeAll() }
@@ -140,21 +149,23 @@ private struct DebugLogControls: View {
             }
             .labelStyle(.iconOnly)
 
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(DebugLogLevel.allCases.reversed()) { level in
-                        Toggle(level.label, isOn: shows(level))
-                            .accessibilityIdentifier("debugLog.level.\(level.letter)")
-                    }
-                    filterMenu
-                    if store.boards.count > 1 { boardMenu }
-                    Toggle("固件日志", systemImage: "dot.radiowaves.left.and.right", isOn: firmwareLog)
-                        .accessibilityIdentifier("debugLog.firmware")
+            // Wraps instead of scrolling sideways: on a phone, or in a
+            // narrow column, the last controls would sit off-screen with
+            // nothing to show for it, and the firmware log is one of them.
+            WrappingRow(spacing: 8) {
+                ForEach(DebugLogLevel.allCases.reversed()) { level in
+                    Toggle(level.label, isOn: shows(level))
+                        .accessibilityIdentifier("debugLog.level.\(level.letter)")
                 }
-                .toggleStyle(.button)
-                .buttonBorderShape(.capsule)
-                .controlSize(.small)
+                filterMenu
+                if store.boards.count > 1 { boardMenu }
+                Toggle("固件日志", systemImage: "dot.radiowaves.left.and.right", isOn: firmwareLog)
+                    .accessibilityIdentifier("debugLog.firmware")
             }
+            .toggleStyle(.button)
+            .buttonBorderShape(.capsule)
+            .controlSize(.small)
+            .lineLimit(1)
 
             if let status {
                 Text(status)
@@ -269,6 +280,57 @@ private struct DebugLogControls: View {
         }
         return String(format: NSLocalizedString("正在接收 %lld 块璃奈板的固件日志", comment: "boards streaming firmware logs"),
                       Int64(count))
+    }
+}
+
+/// Lays its views out left to right and starts a new row when the next one
+/// does not fit.
+private struct WrappingRow: Layout {
+    var spacing: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let rows = rows(of: subviews, width: proposal.width ?? .infinity)
+        return CGSize(width: rows.map(\.width).max() ?? 0,
+                      height: rows.map(\.height).reduce(0, +) + spacing * CGFloat(max(rows.count - 1, 0)))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for row in rows(of: subviews, width: bounds.width) {
+            var x = bounds.minX
+            for index in row.indices {
+                // No wider than the row: a long board name is cut short, not
+                // pushed past the edge.
+                let size = subviews[index].sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
+                subviews[index].place(at: CGPoint(x: x, y: y + (row.height - size.height) / 2),
+                                      proposal: ProposedViewSize(size))
+                x += size.width + spacing
+            }
+            y += row.height + spacing
+        }
+    }
+
+    private struct Row {
+        var indices: [Int] = []
+        var width: CGFloat = 0
+        var height: CGFloat = 0
+    }
+
+    private func rows(of subviews: Subviews, width: CGFloat) -> [Row] {
+        var rows = [Row()]
+        for index in subviews.indices {
+            let size = subviews[index].sizeThatFits(ProposedViewSize(width: width, height: nil))
+            var row = rows[rows.count - 1]
+            if !row.indices.isEmpty, row.width + spacing + size.width > width {
+                rows.append(Row())
+                row = Row()
+            }
+            row.width += (row.indices.isEmpty ? 0 : spacing) + size.width
+            row.height = max(row.height, size.height)
+            row.indices.append(index)
+            rows[rows.count - 1] = row
+        }
+        return rows
     }
 }
 

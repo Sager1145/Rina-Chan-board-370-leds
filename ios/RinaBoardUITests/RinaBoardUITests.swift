@@ -79,7 +79,8 @@ final class RinaBoardUITests: XCTestCase {
         // Fixed above the lines, so reachable without scrolling.
         XCTAssertTrue(app.textFields["debugLog.search"].waitForExistence(timeout: 2))
         for identifier in ["debugLog.pause", "debugLog.clear", "debugLog.share",
-                           "debugLog.level.E", "debugLog.level.W", "debugLog.level.I", "debugLog.level.D"] {
+                           "debugLog.level.E", "debugLog.level.W", "debugLog.level.I", "debugLog.level.D",
+                           "debugLog.filter", "debugLog.firmware"] {
             XCTAssertTrue(app.descendants(matching: .any)[identifier].firstMatch.isHittable, identifier)
         }
         let pause = app.buttons["debugLog.pause"]

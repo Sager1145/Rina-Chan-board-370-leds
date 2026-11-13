@@ -181,6 +181,60 @@ final class DebugLogStoreTests: XCTestCase {
         XCTAssertEqual(store.visible.map(\.message), ["boom 1", "boom 2"])
     }
 
+    func testAFilterChangeKeepsTheLinesLoggedSinceTheLastFlush() {
+        let store = makeStore()
+        store.log(.info, "published")
+        store.flush()
+        // Logged, not yet flushed: in the buffer but on no published list.
+        store.log(.error, "arrived just before the tap")
+
+        store.filter.levels = [.error]
+        XCTAssertEqual(store.visible.map(\.message), ["arrived just before the tap"])
+        store.flush()
+        XCTAssertEqual(store.visible.map(\.message), ["arrived just before the tap"], "and it is not added twice")
+
+        store.log(.error, "typed over")
+        store.filter.search = "typed"
+        XCTAssertEqual(store.visible.map(\.message), ["typed over"])
+        XCTAssertEqual(store.entries.count, 3)
+    }
+
+    // MARK: Reader who scrolled up
+
+    func testAFullBufferRemovesNoRowsAboveAReaderWhoScrolledUp() {
+        let store = makeStore()
+        for i in 0..<DebugLogStore.capacity { store.log(.info, "line \(i)") }
+        store.flush()
+
+        store.isHoldingPosition = true
+        for i in 0..<10 { store.log(.info, "later \(i)") }
+        store.flush()
+        XCTAssertEqual(store.visible.first?.id, 0, "the rows above the reader stay")
+        XCTAssertEqual(store.visible.count, DebugLogStore.capacity + 10, "new lines are still added below")
+        XCTAssertEqual(store.entries.count, DebugLogStore.capacity, "the buffer itself is not enlarged")
+
+        // Back at the newest line the page is the buffer again.
+        store.isHoldingPosition = false
+        XCTAssertEqual(store.visible, store.entries)
+        XCTAssertEqual(store.visible.first?.id, 10)
+    }
+
+    func testLinesHeldForAReaderAreBounded() {
+        let store = makeStore()
+        for i in 0..<DebugLogStore.capacity { store.log(.info, "line \(i)") }
+        store.flush()
+        store.isHoldingPosition = true
+        let limit = DebugLogStore.capacity + DebugLogStore.heldLineLimit
+        for i in 0..<(DebugLogStore.heldLineLimit + 50) {
+            store.log(.info, "later \(i)")
+            if i % 100 == 0 { store.flush() }
+        }
+        store.flush()
+        XCTAssertEqual(store.visible.count, limit)
+        XCTAssertEqual(store.visible.last?.id, limit + 49)
+        XCTAssertEqual(store.visible.map(\.id), Array(50..<(limit + 50)), "in order, with no gap")
+    }
+
     func testIncrementalFlushesMatchAFullFilterWhileTheBufferTurnsOver() {
         // A flush only filters the lines added since the last one and drops
         // the ones that left the buffer; the result must be what filtering
@@ -415,6 +469,41 @@ final class DebugLogStoreTests: XCTestCase {
         await waitUntilTrue("the reconnected board never subscribed") { self.subscriptions(wire) == [true] }
         await waitUntilTrue("the reconnected board never streamed") { store.firmwareStates[self.boardA.id] == .on }
         XCTAssertEqual(subscriptions(wire), [true], "an unsubscribe after the new subscribe would switch it off")
+
+        a.link.connection.disconnect()
+    }
+
+    func testARenamedBoardIsCalledByItsNewNameWithoutSubscribingAgain() async {
+        let store = makeStore()
+        let a = await connectedLink(boardA)
+        store.updateLinks([a.link])
+        store.setFirmwareLogEnabled(true)
+        await waitUntilTrue("the board never subscribed") { store.firmwareStates[self.boardA.id] == .on }
+
+        // Same link, new name: what a rename in 璃奈板信息 does.
+        let renamed = DebugLogBoard(id: boardA.id, name: "舞台左")
+        store.updateLinks([DebugLogLink(board: renamed, connection: a.link.connection)])
+        a.wire.emitEvent(type: .evLog, json: ["level": "I", "tag": "wifi", "msg": "after rename"])
+        await waitUntilTrue("the firmware line never arrived") { store.flush(); return store.entries.count == 1 }
+
+        XCTAssertEqual(store.entries.first?.boardName, "舞台左")
+        XCTAssertEqual(store.boards, [renamed], "the board filter keeps the new name")
+        XCTAssertEqual(subscriptions(a.wire), [true], "a rename is not a new link")
+
+        a.link.connection.disconnect()
+    }
+
+    func testALineAboutAConnectedBoardUsesTheNameOfItsLink() async {
+        let store = makeStore()
+        let a = await connectedLink(boardA)
+        store.updateLinks([a.link])
+
+        // A writer holding another name for the same board, as the debug
+        // tools do when the board reports none.
+        store.log(.info, "sent", board: DebugLogBoard(id: boardA.id, name: "已保存的名字"))
+        store.flush()
+        XCTAssertEqual(store.entries.first?.boardName, "面板 A")
+        XCTAssertEqual(store.boards, [boardA])
 
         a.link.connection.disconnect()
     }

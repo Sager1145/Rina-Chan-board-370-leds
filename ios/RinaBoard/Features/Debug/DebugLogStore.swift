@@ -70,11 +70,27 @@ final class DebugLogStore {
     /// What the page was showing from when it was paused.
     @ObservationIgnored private var frozen: [DebugLogEntry]?
 
+    /// How many lines that left the buffer the page keeps for a reader who
+    /// has scrolled up.
+    static let heldLineLimit = capacity
+    /// Set by the page while its reader has scrolled up from the newest line.
+    /// Lines are then only added below: taking away the rows that left the
+    /// buffer would slide the text out from under the reader. They go once
+    /// the reader is back at the newest line, or past `heldLineLimit`.
+    @ObservationIgnored var isHoldingPosition = false {
+        didSet { if oldValue, !isHoldingPosition { flush() } }
+    }
+
     // MARK: Writing
 
     func log(_ level: DebugLogLevel, _ message: String, source: DebugLogSource = .app,
              board: DebugLogBoard? = nil, tag: String? = nil) {
         let tag = tag.flatMap { $0.isEmpty ? nil : $0 }
+        // A connected board goes by the name its link has now. The writer's
+        // copy can be older (a firmware stream outlives a rename) or come
+        // from another source, and would put two names for one board in the
+        // lines and flip the board filter between them.
+        let board = board.map { board in links.first { $0.board.id == board.id }?.board ?? board }
         let entry = DebugLogEntry(id: nextID, source: source, level: level, board: board, tag: tag, message: message)
         nextID += 1
         ring.append(entry)
@@ -117,7 +133,9 @@ final class DebugLogStore {
         let oldest = entries.first?.id ?? nextID
         let added = pending.filter { $0.id >= oldest && filter.matches($0) }
         pending.removeAll(keepingCapacity: true)
-        let dropped = visible.prefix { $0.id < oldest }.count
+        let dropped = isHoldingPosition
+            ? max(0, visible.count + added.count - Self.capacity - Self.heldLineLimit)
+            : visible.prefix { $0.id < oldest }.count
         guard dropped > 0 || !added.isEmpty else { return }
         visible.removeFirst(dropped)
         visible.append(contentsOf: added)
@@ -125,6 +143,9 @@ final class DebugLogStore {
 
     private func recomputeVisible() {
         pending.removeAll(keepingCapacity: true)
+        // Not `entries`: it is as old as the last flush, and the lines logged
+        // since are no longer pending, so nothing else would bring them in.
+        if frozen == nil { entries = ring.elements }
         visible = (frozen ?? entries).filter(filter.matches)
     }
 
