@@ -772,6 +772,40 @@ struct BoardControlCenterView: View {
         return false
     }
 
+    /// With several units: one slider each, and 全部同步, the explicit way
+    /// to make them equal (design 3.6, F1).
+    @ViewBuilder
+    private var unitBrightnessRows: some View {
+        let units = peerSettings.brightnessUnits
+        if units.count > 1 {
+            DisclosureGroup("每块面板的亮度") {
+                ForEach(units, id: \.key) { unit in
+                    VStack(alignment: .leading, spacing: 2) {
+                        LabeledContent(unit.name) {
+                            Text(verbatim: unit.value.map { "\(BoardControlCenterModel.percent(forRaw: $0))%" } ?? "—")
+                                .monospacedDigit()
+                        }
+                        Slider(
+                            value: Binding(
+                                get: { Double(unit.value ?? model.draftBrightness) },
+                                set: { peerSettings.setBrightness(Int($0), forUnit: unit.key) }
+                            ),
+                            in: Double(unit.range.lowerBound)...Double(unit.range.upperBound)
+                        ) {
+                            Text(verbatim: unit.name)
+                        }
+                        .disabled(!settingsAvailable)
+                    }
+                }
+                Button("全部同步") {
+                    peerSettings.syncAllBrightness(to: model.draftBrightness)
+                }
+                .disabled(!settingsAvailable)
+            }
+            .font(.subheadline)
+        }
+    }
+
     private var brightnessSection: some View {
         let summary = peerSettings.summary(of: .brightness)
         let percent = "\(BoardControlCenterModel.percent(forRaw: model.draftBrightness))%"
@@ -795,12 +829,15 @@ struct BoardControlCenterView: View {
                     Image(systemName: "sun.min")
                 } maximumValueLabel: {
                     Image(systemName: "sun.max")
+                } onEditingChanged: { editing in
+                    model.brightnessGesture(editing: editing)
                 }
                 .disabled(!settingsAvailable)
                 // The thumb is only a starting point while the boards differ.
                 .tint(isMixed(summary) ? Color.secondary : nil)
                 .accessibilityValue(isMixed(summary) ? Text("多个值") : Text(percent))
                 boardValues(summary)
+                unitBrightnessRows
                 if peerSettings.members.count > 1, !settingsAvailable {
                     Text("所选面板均已离线")
                         .font(.caption)

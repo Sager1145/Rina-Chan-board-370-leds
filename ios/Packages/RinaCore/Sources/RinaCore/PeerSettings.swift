@@ -160,3 +160,34 @@ public enum PeerSettings {
         return reported != desired && reported != previous
     }
 }
+
+/// The master brightness of several units (design 3.6, F1): one slider whose
+/// position is their mean and whose movement is added to every unit, so the
+/// differences between boards placed in different spots are kept. A unit at
+/// its limit stops and the others go on. Nothing here sets a unit to
+/// another unit's value.
+public enum RelativeBrightness {
+    /// A unit as a drag began: its value then, and what its board accepts.
+    public struct Start: Equatable, Sendable {
+        public let value: Int
+        public let range: ClosedRange<Int>
+
+        public init(value: Int, range: ClosedRange<Int>) {
+            self.value = value
+            self.range = range
+        }
+    }
+
+    /// The master's position: the mean of the units' values, rounded.
+    public static func mean(_ values: [Int]) -> Int? {
+        guard !values.isEmpty else { return nil }
+        return Int((Double(values.reduce(0, +)) / Double(values.count)).rounded())
+    }
+
+    /// The units' new values after the master moved by `delta` since the drag
+    /// began. Always computed from the values at the start of the drag, so
+    /// dragging back restores what a limit had flattened.
+    public static func moved(_ starts: [Start], by delta: Int) -> [Int] {
+        starts.map { min($0.range.upperBound, max($0.range.lowerBound, $0.value + delta)) }
+    }
+}

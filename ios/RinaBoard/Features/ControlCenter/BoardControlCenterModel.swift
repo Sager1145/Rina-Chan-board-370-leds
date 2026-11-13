@@ -93,7 +93,7 @@ final class BoardControlCenterModel {
         // box populated immediately afterwards.
         let box = WeakBox<BoardControlCenterModel>()
         brightnessSender = LatestValueSender<Int>(minInterval: 0.12) { raw in
-            if let peers = box.value?.peerSettings { return peers.set(.brightness(raw)) }
+            if let peers = box.value?.peerSettings { return peers.setBrightness(masterValue: raw) }
             guard let self = box.value, let connection = self.activeConnection else { return }
             let epoch = self.connectionEpoch
             await self.run(connection, expectedConnectionEpoch: epoch,
@@ -188,7 +188,9 @@ final class BoardControlCenterModel {
     }
 
     private func syncSettings(_ values: PeerSettings.Values, now: Date) {
-        if now >= brightnessTouchUntil, let brightness = values.brightness {
+        // The master slider stands at the mean of the units' values, also
+        // while they differ.
+        if now >= brightnessTouchUntil, let brightness = peerSettings?.brightnessMean ?? values.brightness {
             brightnessDraft = Double(brightness)
         }
         if now >= autoIntervalTouchUntil, let ms = values.autoIntervalMs {
@@ -231,6 +233,12 @@ final class BoardControlCenterModel {
     /// Raw brightness pinned to the firmware's accepted range.
     private static func clampedRaw(_ raw: Int) -> Int {
         min(RinaLinkConstants.brightnessMax, max(RinaLinkConstants.brightnessMin, raw))
+    }
+
+    /// A drag of the brightness slider begins or ends. With several units
+    /// the drag moves each of them from where it began.
+    func brightnessGesture(editing: Bool) {
+        if editing { peerSettings?.beginBrightnessGesture() } else { peerSettings?.endBrightnessGesture() }
     }
 
     func setBrightness(_ raw: Int, connection: BoardConnection) {

@@ -176,11 +176,11 @@ final class PeerSettingsDispatcher {
     /// Makes `value` the intent of every selected unit and writes it to
     /// each selected board: now if it is connected, when it comes back
     /// otherwise.
-    func set(_ value: PeerSettings.Value) {
+    func set(_ value: PeerSettings.Value, onlyUnit unitKey: String? = nil) {
         reconcile()
         let members = self.members
         guard members.contains(where: isOnline) else { return }
-        for member in members {
+        for member in members where unitKey == nil || member.unitKey == unitKey {
             intents[member.unitKey, default: .init()][value.field] = value
             failures[member.boardID]?[value.field] = nil
             let link = link(for: member)
@@ -194,6 +194,96 @@ final class PeerSettingsDispatcher {
         linkRevision += 1
         persist()
         persistPending()
+    }
+
+    // MARK: Brightness of several units (F1)
+
+    /// One unit of the scope as the brightness control sees it: a board of
+    /// its own, or a stitch, whose boards share one value.
+    struct BrightnessUnit: Equatable {
+        let key: String
+        let name: String
+        /// What the unit has or was asked to have; nil when nothing is known.
+        let value: Int?
+        /// What its board accepts.
+        let range: ClosedRange<Int>
+    }
+
+    /// The units of the scope, in selection order.
+    var brightnessUnits: [BrightnessUnit] {
+        var keys: [String] = []
+        for member in members where !keys.contains(member.unitKey) { keys.append(member.unitKey) }
+        return keys.map { key in
+            let unit = members.filter { $0.unitKey == key }
+            let value = unit.compactMap { effective($0).brightness }.first
+            let renderer = unit.compactMap { connection(for: $0)?.status?.renderer }.first
+            let low = renderer?.brightnessMin ?? RinaLinkConstants.brightnessMin
+            let high = renderer?.brightnessMax ?? RinaLinkConstants.brightnessMax
+            let name = groups.groups.first { $0.id.uuidString == key }?.name
+                ?? unit.first.flatMap { connection(for: $0)?.deviceName } ?? key
+            return BrightnessUnit(key: key, name: name, value: value, range: low...max(low, high))
+        }
+    }
+
+    /// Where the master slider stands: the mean of the units' values.
+    var brightnessMean: Int? {
+        RelativeBrightness.mean(brightnessUnits.compactMap(\.value))
+    }
+
+    /// The units as a drag of the master slider began, and where it began.
+    private struct BrightnessGesture {
+        let masterStart: Int
+        let starts: [(key: String, start: RelativeBrightness.Start)]
+        var usedAt: Date
+    }
+
+    @ObservationIgnored private var brightnessGesture: BrightnessGesture?
+
+    private func snapshotBrightness() -> BrightnessGesture? {
+        let units = brightnessUnits
+        guard let mean = RelativeBrightness.mean(units.compactMap(\.value)) else { return nil }
+        // A unit with no known value starts where the master does.
+        return BrightnessGesture(
+            masterStart: mean,
+            starts: units.map { ($0.key, RelativeBrightness.Start(value: $0.value ?? mean, range: $0.range)) },
+            usedAt: Date())
+    }
+
+    /// A drag of the master slider begins: the values to move from are fixed
+    /// until it ends, so dragging back restores the differences.
+    func beginBrightnessGesture() { brightnessGesture = snapshotBrightness() }
+
+    func endBrightnessGesture() { brightnessGesture = nil }
+
+    /// The master slider is at `masterValue`. With several units every one
+    /// moves by the same step from where it was when the drag began; with
+    /// one it takes the value. A change that arrives with no drag (the
+    /// watch's crown) starts one, which lapses a moment after the last.
+    func setBrightness(masterValue: Int) {
+        guard brightnessUnits.count > 1 else { return set(.brightness(masterValue)) }
+        if let gesture = brightnessGesture, Date().timeIntervalSince(gesture.usedAt) > 1.5 {
+            brightnessGesture = nil
+        }
+        if brightnessGesture == nil { brightnessGesture = snapshotBrightness() }
+        guard var gesture = brightnessGesture else { return }
+        gesture.usedAt = Date()
+        brightnessGesture = gesture
+        let delta = masterValue - gesture.masterStart
+        for (key, start) in gesture.starts {
+            let value = RelativeBrightness.moved([start], by: delta)[0]
+            set(.brightness(value), onlyUnit: key)
+        }
+    }
+
+    /// One unit's own slider: only that unit changes.
+    func setBrightness(_ value: Int, forUnit key: String) {
+        set(.brightness(value), onlyUnit: key)
+    }
+
+    /// 全部同步: every unit takes `value`, the one explicit way to make
+    /// them equal.
+    func syncAllBrightness(to value: Int) {
+        set(.brightness(value))
     }
 
     /// Writes again what `boardID` differs on.

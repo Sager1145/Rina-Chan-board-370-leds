@@ -503,6 +503,70 @@ final class PeerSettingsDispatcherTests: XCTestCase {
         XCTAssertTrue(r.settings.differences(for: "AAAA").isEmpty)
     }
 
+    // MARK: - Brightness of several units moves together and keeps its differences (F1, M18)
+
+    func testTheMasterBrightnessMovesEveryBoardByTheSameStepAndKeepsTheirDifferences() async throws {
+        let r = rig()
+        await r.connect("AAAA", brightness: 40)
+        await r.connect("BBBB", brightness: 160)
+        try r.target(["AAAA", "BBBB"], mode: .mirror)
+        XCTAssertEqual(r.settings.brightnessUnits.map(\.value), [40, 160])
+        XCTAssertEqual(r.settings.brightnessMean, 100)
+
+        r.settings.beginBrightnessGesture()
+        r.settings.setBrightness(masterValue: 120)
+        await waitUntilTrue("both boards moved by 20") { r.brightness("AAAA") == 60 && r.brightness("BBBB") == 180 }
+        XCTAssertNotEqual(r.brightness("AAAA"), 120, "no board is set to the master's value")
+        XCTAssertNotEqual(r.brightness("BBBB"), 120)
+
+        // Back within the same gesture: the differences are as they were.
+        r.settings.setBrightness(masterValue: 100)
+        await waitUntilTrue("both boards back") { r.brightness("AAAA") == 40 && r.brightness("BBBB") == 160 }
+
+        // The board at the limit stops while the other goes on.
+        r.settings.setBrightness(masterValue: 190)
+        await waitUntilTrue("B at its limit, A still moving") { r.brightness("AAAA") == 130 && r.brightness("BBBB") == 200 }
+        r.settings.endBrightnessGesture()
+    }
+
+    func testAStitchIsOneUnitOfTheMasterBrightness() async throws {
+        let r = rig()
+        await r.connect("AAAA", brightness: 50)
+        await r.connect("BBBB", brightness: 50)
+        try r.target(["AAAA", "BBBB"], mode: .stitched)
+
+        XCTAssertEqual(r.settings.brightnessUnits.count, 1, "a stitched group has one value")
+        r.settings.beginBrightnessGesture()
+        r.settings.setBrightness(masterValue: 90)
+        await waitUntilTrue("both members get the group's one value") {
+            r.brightness("AAAA") == 90 && r.brightness("BBBB") == 90
+        }
+    }
+
+    func testSyncAllMakesTheBoardsEqualAndAUnitSliderTouchesOnlyThatUnit() async throws {
+        let r = rig()
+        await r.connect("AAAA", brightness: 40)
+        await r.connect("BBBB", brightness: 160)
+        try r.target(["AAAA", "BBBB"], mode: .mirror)
+
+        r.settings.setBrightness(70, forUnit: "BBBB")
+        await waitUntilTrue("B alone moved") { r.brightness("BBBB") == 70 }
+        XCTAssertNil(r.brightness("AAAA"), "A was not written")
+
+        r.settings.syncAllBrightness(to: 100)
+        await waitUntilTrue("both equal") { r.brightness("AAAA") == 100 && r.brightness("BBBB") == 100 }
+    }
+
+    func testASingleBoardFollowsTheSliderExactly() async throws {
+        let r = rig()
+        let session = await r.connect("AAAA", brightness: 40)
+        r.sessions.select(session)
+        await settle()   // the selection learns who the board is
+        r.settings.beginBrightnessGesture()
+        r.settings.setBrightness(masterValue: 133)
+        await waitUntilTrue("A got the slider's value") { r.brightness("AAAA") == 133 }
+    }
+
     // MARK: - One board, and the Control Center model
 
     func testBoardThatHasNotSaidWhoItIsStillGetsItsSettings() async throws {
@@ -561,6 +625,28 @@ final class PeerSettingsDispatcherTests: XCTestCase {
         controls.setBrightness(61, connection: r.connection("AAAA"))
 
         await waitUntilTrue("both members get it") { r.brightness("AAAA") == 61 && r.brightness("BBBB") == 61 }
+    }
+
+    /// The Control Center's slider (and so the watch's crown, which goes
+    /// through the same model) moves two boards relatively.
+    func testTheControlCenterSliderMovesDifferentBoardsRelatively() async throws {
+        let r = rig()
+        await r.connect("AAAA", brightness: 40)
+        await r.connect("BBBB", brightness: 160)
+        let group = r.groups.create(name: "硬件组")
+        r.groups.setMode(id: group.id, mode: .mirror)
+        for id in ["AAAA", "BBBB"] {
+            try r.groups.addMember(groupID: group.id, member: .init(physicalBoardID: id, displayName: id))
+        }
+        let controls = groupControlCenterModel(
+            group: group.id, sessions: r.sessions, groups: r.groups, defaults: makeIsolatedDefaults())
+        controls.sync(from: r.connection("AAAA").status)
+        XCTAssertEqual(controls.draftBrightness, 100, "the slider stands at the mean while the boards differ")
+
+        controls.brightnessGesture(editing: true)
+        controls.setBrightness(130, connection: r.connection("AAAA"))
+        await waitUntilTrue("both moved by 30") { r.brightness("AAAA") == 70 && r.brightness("BBBB") == 190 }
+        controls.brightnessGesture(editing: false)
     }
 
     func testRefusedWriteReachesTheControlCenterAsAnError() async throws {
