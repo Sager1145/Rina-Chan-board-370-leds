@@ -322,9 +322,6 @@ final class DebugViewModel {
         monitorRing.removeAll()
     }
 
-    // C12 danger zone
-    var clearFacesConfirmText = ""
-
     /// Filters + sorts (newest first, capped to 120) on `logs`/`pausedLogs`.
     /// A `@Observable`-tracked stored property, eagerly recomputed by
     /// `recomputeVisibleLogs()` whenever an input actually changes (see the
@@ -976,30 +973,6 @@ final class DebugViewModel {
         } catch {
             if Self.isDeviceRejection(error) { commandRejected += 1 } else { commandFailures += 1 }
             appendMonitor(.error, "RX ← \(RinaErrorText.message(for: error))")
-        }
-    }
-
-    // MARK: C12 danger zone
-
-    func clearUserFaces(connection: BoardConnection) async {
-        commandAttempts += 1
-        let outputSession = connection.output.begin(.debug)
-        do {
-            let reply = try await connection.withOutput(outputSession) {
-                try await connection.facesClearUser()
-            }
-            if reply.ok == false {
-                commandRejected += 1
-                log(.warn, NSLocalizedString("清空用户表情被设备拒绝", comment: "debug clear faces rejected"))
-                return
-            }
-            log(.info, String(format: NSLocalizedString("已清空用户表情，保留 %lld 个默认表情 (gen=%lld)", comment: "debug clear faces succeeded"),
-                              Int64(reply.count ?? 0), Int64(reply.gen ?? -1)))
-        } catch is CancellationError {
-            log(.debug, NSLocalizedString("清空用户表情已被新的输出操作替代", comment: "debug clear faces superseded"))
-        } catch {
-            commandFailures += 1
-            log(.error, String(format: NSLocalizedString("清空用户表情失败：%@", comment: "debug clear faces failed"), RinaErrorText.message(for: error)))
         }
     }
 

@@ -193,11 +193,21 @@ final class SnapshotAcceptanceUITests: XCTestCase {
         reach(debug); debug.tap()
         XCTAssertTrue(app.descendants(matching: .any)["settings.detail.debug"].waitForExistence(timeout: 5))
         app.segmentedControls["debug.workspace"].buttons["测试"].tap()
-        let pattern = app.buttons["发送当前预览"]
-        reach(pattern)
-        for retired in ["危险操作", "清空用户表情", "重启此面板", "App 工具", "重新播放启动动画"] {
-            XCTAssertFalse(app.buttons[retired].exists, "\(retired) is still among the debug tools")
+        let retired = ["危险操作", "清空用户表情", "重启此面板", "App 工具", "重新播放启动动画"]
+        let assertRetired = { [app] (place: String) in
+            for title in retired {
+                XCTAssertFalse(app.descendants(matching: .any)[title].exists,
+                               "\(title) is still among the debug tools (\(place))")
+            }
         }
+        reach(app.buttons["发送当前预览"])
+        assertRetired("first section")
+        // The list is lazy: rows below the fold are not in the tree, and the
+        // retired groups used to close the page. Its last row is the footer
+        // of the last section.
+        reach(app.staticTexts["ADC 模拟只在本机计算，不读取或修改面板。"])
+        app.swipeUp()
+        assertRetired("end of the page")
 
         openCategory("board")
         for title in ["重启此面板", "清空此面板的用户表情"] {

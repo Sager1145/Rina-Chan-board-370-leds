@@ -81,7 +81,13 @@ final class SettingsWorkspace {
 
     var confirmBoardReboot = false
     var confirmBoardClearFaces = false
-    var boardRebootError: String?
+    var clearFacesConfirmText = ""
+    /// A maintenance action that failed. The page has no log, so every
+    /// failure is an alert.
+    var boardMaintenanceError: String?
+    /// How the last clear ended, or that one is running; shown under 维护.
+    var boardMaintenanceStatus: String?
+    private(set) var isClearingBoardFaces = false
 
     /// The board a destructive confirmation was opened for. The dialogs are
     /// dropped when the config board changes — see `boardChanged(to:)` —
@@ -205,7 +211,8 @@ final class SettingsWorkspace {
         defer { boardKey = key }
         guard let boardKey, boardKey != key else { return }
         self.connection.wifiNetworks = []
-        boardRebootError = nil
+        boardMaintenanceError = nil
+        boardMaintenanceStatus = nil
         apSSID = ""
         apPassword = ""
         apIP = ""
@@ -218,6 +225,50 @@ final class SettingsWorkspace {
         confirmDebugResetMin = false
         confirmDebugResetMax = false
         confirmDebugAllOn = false
-        debug.clearFacesConfirmText = ""
+        clearFacesConfirmText = ""
+    }
+
+    // MARK: Board maintenance
+
+    /// Runs the confirmed clear and reports how it ended. `boardName` and
+    /// `send` are captured when the user confirms: the config board can
+    /// change while the command is out, and the outcome names the board it
+    /// was sent to.
+    func clearBoardUserFaces(boardName: String, send: @MainActor () async throws -> FaceOpReply) async {
+        defer { clearFacesConfirmText = "" }
+        guard clearFacesConfirmText == "CLEAR" else {
+            boardMaintenanceError = String(localized: "没有输入 CLEAR，未清空任何表情。")
+            return
+        }
+        guard !isClearingBoardFaces else { return }
+        isClearingBoardFaces = true
+        boardMaintenanceStatus = String(localized: "正在清空用户表情…")
+        defer { isClearingBoardFaces = false }
+        do {
+            let reply = try await send()
+            guard reply.ok != false else {
+                clearFailed(String(format: NSLocalizedString("「%@」拒绝了清空用户表情。",
+                                                             comment: "clear user faces rejected, board name"),
+                                   boardName))
+                return
+            }
+            boardMaintenanceStatus = String(
+                format: NSLocalizedString("已清空「%@」的用户表情，保留 %lld 个默认表情。",
+                                          comment: "clear user faces succeeded: board name, default faces kept"),
+                boardName, Int64(reply.count ?? 0))
+        } catch is CancellationError {
+            clearFailed(String(format: NSLocalizedString("「%@」的清空被新的输出操作打断，用户表情可能尚未清空。",
+                                                         comment: "clear user faces superseded, board name"),
+                               boardName))
+        } catch {
+            clearFailed(String(format: NSLocalizedString("「%@」清空用户表情失败：%@",
+                                                         comment: "clear user faces failed: board name, reason"),
+                               boardName, RinaErrorText.message(for: error)))
+        }
+    }
+
+    private func clearFailed(_ message: String) {
+        boardMaintenanceStatus = nil
+        boardMaintenanceError = message
     }
 }

@@ -1,5 +1,6 @@
 import XCTest
 import SwiftUI
+import RinaCore
 @testable import RinaBoard
 
 /// The Settings layout rule and the route that must survive it.
@@ -199,7 +200,9 @@ final class SettingsNavigationTests: XCTestCase {
         workspace.bluetoothFilter = "rina"
         workspace.confirmBoardReboot = true
         workspace.confirmBoardClearFaces = true
-        workspace.debug.clearFacesConfirmText = "CLEAR"
+        workspace.clearFacesConfirmText = "CLEAR"
+        workspace.boardMaintenanceStatus = "cleared A"
+        workspace.boardMaintenanceError = "A failed"
 
         // Re-announcing the same board (a page rebuilt by a resize) keeps all.
         workspace.boardChanged(to: boardA)
@@ -218,9 +221,66 @@ final class SettingsNavigationTests: XCTestCase {
         XCTAssertFalse(workspace.confirmBoardReboot)
         // A typed CLEAR must not carry over to another board's confirmation.
         XCTAssertFalse(workspace.confirmBoardClearFaces)
-        XCTAssertEqual(workspace.debug.clearFacesConfirmText, "")
+        XCTAssertEqual(workspace.clearFacesConfirmText, "")
+        XCTAssertNil(workspace.boardMaintenanceStatus)
+        XCTAssertNil(workspace.boardMaintenanceError)
         // Not tied to a board.
         XCTAssertEqual(workspace.bluetoothFilter, "rina")
+    }
+
+    // 璃奈板信息 has no log, so each way a clear can end must reach the page.
+    func testClearingUserFacesAlwaysReportsHowItEnded() async {
+        let workspace = SettingsWorkspace(initialSelection: .board)
+        var sent = 0
+
+        // Anything but CLEAR sends nothing and says so.
+        workspace.clearFacesConfirmText = "clear"
+        await workspace.clearBoardUserFaces(boardName: "A") { sent += 1; return FaceOpReply(ok: true) }
+        XCTAssertEqual(sent, 0)
+        XCTAssertNotNil(workspace.boardMaintenanceError)
+        XCTAssertNil(workspace.boardMaintenanceStatus)
+        XCTAssertEqual(workspace.clearFacesConfirmText, "")
+
+        workspace.boardMaintenanceError = nil
+        workspace.clearFacesConfirmText = "CLEAR"
+        await workspace.clearBoardUserFaces(boardName: "A") {
+            XCTAssertTrue(workspace.isClearingBoardFaces)
+            XCTAssertNotNil(workspace.boardMaintenanceStatus)
+            sent += 1
+            return FaceOpReply(ok: true, gen: 7, count: 12)
+        }
+        XCTAssertEqual(sent, 1)
+        XCTAssertFalse(workspace.isClearingBoardFaces)
+        XCTAssertNil(workspace.boardMaintenanceError)
+        let status = workspace.boardMaintenanceStatus
+        XCTAssertEqual(status?.contains("A"), true)
+        XCTAssertEqual(status?.contains("12"), true)
+
+        struct Timeout: Error {}
+        let failures: [@MainActor () async throws -> FaceOpReply] = [
+            { FaceOpReply(ok: false) },
+            { throw Timeout() },
+            { throw CancellationError() },
+        ]
+        for send in failures {
+            workspace.boardMaintenanceError = nil
+            workspace.clearFacesConfirmText = "CLEAR"
+            await workspace.clearBoardUserFaces(boardName: "A", send: send)
+            XCTAssertEqual(workspace.boardMaintenanceError?.contains("A"), true)
+            // A stale "cleared" or "clearing" must not sit beside the failure.
+            XCTAssertNil(workspace.boardMaintenanceStatus)
+            XCTAssertFalse(workspace.isClearingBoardFaces)
+        }
+    }
+
+    // The counters on 调试工具 say they only count what that page started.
+    func testClearingUserFacesIsNotCountedAsADebugCommand() async {
+        let workspace = SettingsWorkspace(initialSelection: .board)
+        workspace.clearFacesConfirmText = "CLEAR"
+        struct Timeout: Error {}
+        await workspace.clearBoardUserFaces(boardName: "A") { throw Timeout() }
+        XCTAssertEqual(workspace.debug.commandAttempts, 0)
+        XCTAssertEqual(workspace.debug.commandFailures, 0)
     }
 
     func testConnectionErrorAlertsOnlyOnThePageThatActed() {

@@ -449,13 +449,10 @@ private struct SettingsDialogs: ViewModifier {
             } message: {
                 Text("只有这块面板会断开连接并重新启动，多板组里的其他面板不受影响。")
             }
-            .errorAlert($workspace.boardRebootError)
+            .errorAlert($workspace.boardMaintenanceError)
             .alert("清空用户表情", isPresented: $workspace.confirmBoardClearFaces) {
-                TextField("输入 CLEAR 以确认", text: Bindable(debug).clearFacesConfirmText)
-                Button("确认清空", role: .destructive) {
-                    guard debug.clearFacesConfirmText == "CLEAR" else { return }
-                    Task { await debug.clearUserFaces(connection: connection) }
-                }
+                TextField("输入 CLEAR 以确认", text: $workspace.clearFacesConfirmText)
+                Button("确认清空", role: .destructive) { clearBoardFaces() }
                 Button("取消", role: .cancel) {}
             } message: {
                 Text(clearFacesMessage)
@@ -490,14 +487,32 @@ private struct SettingsDialogs: ViewModifier {
     /// Control Center's target is.
     private var rebootTitle: String {
         String(format: NSLocalizedString("重启「%@」？", comment: "reboot confirmation, board name"),
-               settingsBoard.current?.name ?? String(localized: "此面板"))
+               boardName)
     }
 
     /// Names the board for the same reason: only its faces are deleted.
     private var clearFacesMessage: String {
         String(format: NSLocalizedString("此操作会删除「%@」上所有非默认表情，且不可撤销。输入 CLEAR 确认。",
                                          comment: "clear user faces confirmation, board name"),
-               settingsBoard.current?.name ?? String(localized: "此面板"))
+               boardName)
+    }
+
+    private var boardName: String { settingsBoard.current?.name ?? String(localized: "此面板") }
+
+    private func clearBoardFaces() {
+        // Captured now: the config board can change while the command is out.
+        let connection = connection
+        let boardName = boardName
+        Task {
+            await workspace.clearBoardUserFaces(boardName: boardName) {
+                // Deleting faces changes what the board shows, so it takes
+                // the output the way the face library's own edits do.
+                let session = connection.output.begin(.manual)
+                return try await connection.withOutput(session) {
+                    try await connection.facesClearUser()
+                }
+            }
+        }
     }
 
     private func rebootBoard() {
@@ -510,7 +525,7 @@ private struct SettingsDialogs: ViewModifier {
                 // The firmware acknowledges `reboot` and only reboots
                 // 200 ms later, so a failure here means the command
                 // never arrived rather than "it rebooted, link gone".
-                workspace.boardRebootError = String(
+                workspace.boardMaintenanceError = String(
                     format: NSLocalizedString("重启命令未送达：%@",
                                               comment: "reboot command failed to reach the board"),
                     RinaErrorText.message(for: error)

@@ -4,6 +4,75 @@
     "" : {
       "shouldTranslate" : false
     },
+    "「%@」拒绝了清空用户表情。" : {
+      "comment" : "clear user faces rejected, board name",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” rejected clearing user expressions."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%@」がユーザー表情の消去を拒否しました。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%@」拒絕清除使用者表情。"
+          }
+        }
+      }
+    },
+    "「%@」清空用户表情失败：%@" : {
+      "comment" : "clear user faces failed: board name, reason",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t clear user expressions on “%1$@”: %2$@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%1$@」のユーザー表情を消去できませんでした：%2$@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%1$@」清除使用者表情失敗：%2$@"
+          }
+        }
+      }
+    },
+    "「%@」的清空被新的输出操作打断，用户表情可能尚未清空。" : {
+      "comment" : "clear user faces superseded, board name",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clearing “%@” was interrupted by a new output action. Its user expressions may not have been cleared."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%@」の消去は新しい出力操作によって中断されました。ユーザー表情が消去されていない可能性があります。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%@」的清除被新的輸出操作打斷，使用者表情可能尚未清除。"
+          }
+        }
+      }
+    },
     "板上表情" : {
       "localizations" : {
         "en" : {
@@ -10122,29 +10191,6 @@
         }
       }
     },
-    "已清空用户表情，保留 %lld 个默认表情 (gen=%lld)" : {
-      "comment" : "debug clear faces succeeded",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cleared user expressions; kept %lld default expressions (gen=%lld)"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ユーザー表情を消去し、%lld 個のデフォルト表情を保持しました（gen=%lld）"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已清除使用者表情，保留 %lld 個預設表情 (gen=%lld)"
-          }
-        }
-      }
-    },
     "已生效，但未能写入板子存储（重启后会丢失）" : {
       "comment" : "board rename not persisted",
       "localizations" : {
@@ -17198,75 +17244,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "清空使用者表情"
-          }
-        }
-      }
-    },
-    "清空用户表情失败：%@" : {
-      "comment" : "debug clear faces failed",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Failed to clear user expressions: %@"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ユーザー表情を消去できませんでした：%@"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "清除使用者表情失敗：%@"
-          }
-        }
-      }
-    },
-    "清空用户表情已被新的输出操作替代" : {
-      "comment" : "debug clear faces superseded",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Clearing user expressions was replaced by a newer output operation"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ユーザー表情の消去は新しい出力操作に置き換えられました"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "清除使用者表情已被新的輸出操作取代"
-          }
-        }
-      }
-    },
-    "清空用户表情被设备拒绝" : {
-      "comment" : "debug clear faces rejected",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The device rejected clearing user expressions"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "デバイスがユーザー表情の消去を拒否しました"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "裝置拒絕清除使用者表情"
           }
         }
       }
@@ -26718,6 +26695,29 @@
         }
       }
     },
+    "已清空「%@」的用户表情，保留 %lld 个默认表情。" : {
+      "comment" : "clear user faces succeeded: board name, default faces kept",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cleared user expressions on “%1$@”. %2$lld default expressions kept."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%1$@」のユーザー表情を消去しました。デフォルト表情 %2$lld 個は保持されます。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已清除「%1$@」的使用者表情，保留 %2$lld 個預設表情。"
+          }
+        }
+      }
+    },
     "热点连接已断开，请重新连接" : {
       "localizations" : {
         "en" : {
@@ -27110,6 +27110,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "尚未輸入畫面資料"
+          }
+        }
+      }
+    },
+    "没有输入 CLEAR，未清空任何表情。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CLEAR was not entered. No expressions were cleared."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CLEAR が入力されなかったため、表情は消去されませんでした。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒有輸入 CLEAR，未清除任何表情。"
           }
         }
       }
@@ -29956,6 +29978,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在設定"
+          }
+        }
+      }
+    },
+    "正在清空用户表情…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clearing user expressions…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ユーザー表情を消去中…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在清除使用者表情…"
           }
         }
       }

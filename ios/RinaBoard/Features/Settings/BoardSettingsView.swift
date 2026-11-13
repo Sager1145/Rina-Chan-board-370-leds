@@ -85,12 +85,17 @@ struct BoardSettingsView: View {
                     .disabled(!isConnected)
 
                     Button("清空此面板的用户表情", systemImage: "trash", role: .destructive) {
-                        workspace.debug.clearFacesConfirmText = ""
+                        workspace.clearFacesConfirmText = ""
                         workspace.confirmBoardClearFaces = true
                     }
-                    .disabled(!isConnected)
+                    .disabled(!isConnected || workspace.isClearingBoardFaces)
                 } header: {
                     Text("维护").smallSectionHeading()
+                } footer: {
+                    // This page has no log: the clear reports here.
+                    if let status = workspace.boardMaintenanceStatus {
+                        Text(status).accessibilityIdentifier("settings.board.maintenanceStatus")
+                    }
                 }
             }
             .rinaTranslucentRows()
