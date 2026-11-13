@@ -9,8 +9,8 @@ struct RinaBoardApp: App {
     /// selection `Settings`/`BoardControlCenterView`/etc. read, watched here
     /// so `groupControlFanOut` can track it without those views needing a
     /// hard dependency on this type.
-    @AppStorage(ControlTargetKey.groupID) private var controlTargetGroupIDStorage = ""
-    /// Distinguishes the launch-time restore of `controlTargetGroupIDStorage`
+    @State private var selectionStore: BoardSelectionStore
+    /// Distinguishes the launch-time restore of `selectionStore.target`
     /// (its `onChange(initial: true)` first call) from every later, genuine
     /// change — see that `onChange` handler and `GroupControlFanOut.setTarget`.
     @State private var hasRestoredControlTarget = false
@@ -97,14 +97,22 @@ struct RinaBoardApp: App {
             sessions: sessions, groups: boardGroupStore, coordinator: coordinator,
             isSyncedAutoRunning: { [groupAutoCycler] in groupAutoCycler.isRunning }
         ))
+        // Before any service acts on the target: this is where the previous
+        // version's target is read once and carried over.
+        let selectionStore = BoardSelectionStore(
+            groups: boardGroupStore, sessions: sessions,
+            lastBoardID: boardStore.boards
+                .max { ($0.lastSeen ?? .distantPast) < ($1.lastSeen ?? .distantPast) }?.physicalBoardID
+        )
+        _selectionStore = State(initialValue: selectionStore)
         #if DEBUG
-        Self.seedDemoGroupIfNeeded(store: boardGroupStore)
+        Self.seedDemoGroupIfNeeded(store: boardGroupStore, selection: selectionStore)
         #if targetEnvironment(simulator)
         if SimulatorBoardGroupFixtures.requested {
             SimulatorBoardGroupFixtures.seed(in: boardGroupStore)
             let name = SimulatorBoardGroupFixtures.argument("testGroupName") ?? "Test · 3 boards"
             if let group = boardGroupStore.groups.first(where: { $0.name == name }) {
-                UserDefaults.standard.set(group.id.uuidString, forKey: ControlTargetKey.groupID)
+                selectionStore.target = .group(group.id)
             }
         }
         #endif
@@ -117,11 +125,11 @@ struct RinaBoardApp: App {
     /// and points the "控制对象" menu at it, so a fresh simulator can be
     /// screenshotted in multi-board mode without pairing real hardware.
     /// Compiled out of Release.
-    private static func seedDemoGroupIfNeeded(store: BoardGroupStore) {
+    private static func seedDemoGroupIfNeeded(store: BoardGroupStore, selection: BoardSelectionStore) {
         guard UserDefaults.standard.string(forKey: "seedDemoGroup") == "YES" else { return }
         let name = "演示组"
         if let existing = store.groups.first(where: { $0.name == name }) {
-            UserDefaults.standard.set(existing.id.uuidString, forKey: ControlTargetKey.groupID)
+            selection.target = .group(existing.id)
             return
         }
         let group = store.create(name: name)
@@ -139,7 +147,7 @@ struct RinaBoardApp: App {
         store.setMode(id: group.id, mode: .stitched)
         try? store.setGap(groupID: group.id, afterSlot: 0, columns: 2)
         try? store.setGap(groupID: group.id, afterSlot: 1, columns: 2)
-        UserDefaults.standard.set(group.id.uuidString, forKey: ControlTargetKey.groupID)
+        selection.target = .group(group.id)
     }
     #endif
 
@@ -156,6 +164,7 @@ struct RinaBoardApp: App {
                 .environment(boardStore)
                 .environment(boardGroupStore)
                 .environment(boardGroupCoordinator)
+                .environment(selectionStore)
                 .environment(groupControlFanOut)
                 .environment(groupAutoConnector)
                 .environment(groupAutoCycler)
@@ -189,22 +198,18 @@ struct RinaBoardApp: App {
                         // needs a fresh attempt now that the app is back.
                         // Not explicit: a foreground must not clear a
                         // member's user-disconnect block or retry cap.
-                        groupAutoConnector.setTarget(
-                            ControlTarget(storedGroupIDString: controlTargetGroupIDStorage), isExplicit: false
-                        )
+                        groupAutoConnector.setTarget(selectionStore.target, isExplicit: false)
                     } else if newPhase == .background {
                         groupAutoCycler.suspendForBackground()
                     }
                 }
-                .onChange(of: controlTargetGroupIDStorage, initial: true) { previousStored, stored in
+                .onChange(of: selectionStore.target, initial: true) { oldTarget, newTarget in
                     // The very first call (`initial: true`) is a launch-time
                     // restore of the persisted target, not a user choice —
                     // `isExplicit: false` so it never force-selects a primary
                     // the user didn't pick (F6: only explicit choices switch
                     // control). Every later call is a real change to the
                     // stored value, i.e. an explicit selection.
-                    let oldTarget = ControlTarget(storedGroupIDString: previousStored)
-                    let newTarget = ControlTarget(storedGroupIDString: stored)
                     let isExplicitChange = hasRestoredControlTarget
                     groupAutoCycler.controlTargetDidChange(from: oldTarget, to: newTarget)
                     groupControlFanOut.setTarget(newTarget, isExplicit: isExplicitChange)
@@ -230,7 +235,8 @@ struct RinaBoardApp: App {
                         let service = WatchLinkService(deps: .init(
                             sessions: sessions, controlCenter: controlCenter, lipSync: lipSyncModel,
                             text: textModel, groupStore: boardGroupStore, fanOut: groupControlFanOut,
-                            groupAutoCycler: groupAutoCycler, groupCoordinator: boardGroupCoordinator
+                            groupAutoCycler: groupAutoCycler, groupCoordinator: boardGroupCoordinator,
+                            controlTarget: { [selectionStore] in selectionStore.resolvedTarget }
                         ))
                         service.activate()
                         watchLink = service

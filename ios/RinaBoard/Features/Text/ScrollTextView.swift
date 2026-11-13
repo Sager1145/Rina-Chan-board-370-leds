@@ -47,11 +47,11 @@ struct ScrollTextView: View {
     @ScaledMetric(relativeTo: .body) private var editorFontSize: CGFloat = 16
     private static let editorMinHeight: CGFloat = 132
 
-    /// Mirrors the Control Center's "控制对象" choice (BOARD_GROUP_SPEC.md
-    /// §3): empty string = `.single`. When a group is targeted, transport,
-    /// speed and the sync diagnostics act on / report the whole group; the
-    /// preview stays single-board.
-    @AppStorage(ControlTargetKey.groupID) private var controlTargetGroupIDStorage = ""
+    /// Holds the Control Center's "控制对象" choice (BOARD_GROUP_SPEC.md
+    /// §3). When a group is targeted, transport, speed and the sync
+    /// diagnostics act on / report the whole group; the preview stays
+    /// single-board.
+    @Environment(BoardSelectionStore.self) private var selectionStore
 
     /// Debounces rapid speed-slider drags (250 ms trailing) while a group is
     /// targeted, so `BoardGroupCoordinator.updatePlayback` isn't called on
@@ -77,7 +77,7 @@ struct ScrollTextView: View {
     private var isConnected: Bool { connection.connectionState == .connected }
 
     private var targetedGroup: BoardGroup? {
-        guard case .group(let id) = ControlTarget.resolved(storedGroupIDString: controlTargetGroupIDStorage, in: groupStore)
+        guard case .group(let id) = selectionStore.resolvedTarget
         else { return nil }
         return groupStore.groups.first { $0.id == id }
     }
@@ -129,7 +129,7 @@ struct ScrollTextView: View {
         .onChange(of: groupStore.groups) { _, _ in
             // A group deleted out from under the current target must not
             // keep this tab pointed at a dead id (BOARD_GROUP_SPEC.md §3).
-            ControlTarget.validate(&controlTargetGroupIDStorage, in: groupStore)
+            selectionStore.validate()
         }
     }
 

@@ -133,7 +133,7 @@ final class Fix44WatchTests: XCTestCase {
         let service = WatchLinkService(deps: .init(
             sessions: sessions, controlCenter: controlCenter, lipSync: lipSync, text: TextViewModel(),
             groupStore: store, fanOut: fanOut, groupAutoCycler: cycler, groupCoordinator: coordinator,
-            controlTargetStorage: { "" }
+            controlTarget: { .single }
         ))
         return Harness(controlCenter: controlCenter, lipSync: lipSync, service: service,
                        a: a, b: b, wireA: wireA, wireB: wireB)

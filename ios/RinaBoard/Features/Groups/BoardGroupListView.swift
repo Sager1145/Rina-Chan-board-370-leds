@@ -37,7 +37,7 @@ struct BoardGroupListView: View {
     /// The 控制对象 menu's choice (BOARD_GROUP_SPEC.md §3): deleting the
     /// targeted group must reset this to `.single` rather than leave it
     /// pointed at a dead id.
-    @AppStorage(ControlTargetKey.groupID) private var controlTargetGroupIDStorage = ""
+    @Environment(BoardSelectionStore.self) private var selectionStore
 
     var body: some View {
         List {
@@ -170,8 +170,8 @@ struct BoardGroupListView: View {
                 Task { await coordinator.stop(group: group) }
             }
             store.remove(id: id)
-            if ControlTarget(storedGroupIDString: controlTargetGroupIDStorage) == .group(id) {
-                controlTargetGroupIDStorage = ""
+            if selectionStore.target == .group(id) {
+                selectionStore.target = .single
             }
         }
     }
@@ -195,10 +195,13 @@ private struct GroupEditorNavigation: ViewModifier {
 }
 
 #Preview {
-    NavigationStack {
+    let store = BoardGroupStore()
+    let sessions = BoardSessionStore()
+    return NavigationStack {
         BoardGroupListView()
     }
-    .environment(BoardGroupStore())
-    .environment(BoardGroupCoordinator(store: BoardGroupStore(), sessions: BoardSessionStore()))
+    .environment(store)
+    .environment(BoardGroupCoordinator(store: store, sessions: sessions))
+    .environment(BoardSelectionStore(groups: store, sessions: sessions, lastBoardID: nil))
     .environment(AppRouter())
 }

@@ -36,10 +36,9 @@ final class WatchLinkService {
         /// Retunes a live group-timed scroll; the phone's Text tab never
         /// touches the primary's own scroll timing while a group plays.
         let groupCoordinator: BoardGroupCoordinator
-        /// The phone's persisted "控制对象" (`ControlTargetKey.groupID`).
-        var controlTargetStorage: () -> String = {
-            UserDefaults.standard.string(forKey: ControlTargetKey.groupID) ?? ""
-        }
+        /// The phone's "控制对象", with a deleted group read as `.single`
+        /// (`BoardSelectionStore.resolvedTarget`).
+        let controlTarget: () -> ControlTarget
     }
 
     private let deps: Dependencies
@@ -124,9 +123,7 @@ final class WatchLinkService {
         case direct([BoardConnection], group: BoardGroup?)
     }
 
-    private var phoneControlTarget: ControlTarget {
-        ControlTarget.resolved(storedGroupIDString: deps.controlTargetStorage(), in: deps.groupStore)
-    }
+    private var phoneControlTarget: ControlTarget { deps.controlTarget() }
 
     /// The phone's Control Center routes prev/next/auto through the group
     /// cycler only while a group is targeted *and* the fan-out has a primary.

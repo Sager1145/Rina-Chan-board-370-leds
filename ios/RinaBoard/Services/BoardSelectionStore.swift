@@ -1,0 +1,147 @@
+import Foundation
+import RinaCore
+
+/// Persists the scope: the boards the board-wide controls act on. Until the
+/// board bar replaces the "控制对象" menu the scope has one of two shapes, the
+/// current board or one saved group, and `target` is that shape.
+@Observable
+@MainActor
+final class BoardSelectionStore {
+    static let selectionKey = "boardSelection.v1"
+    /// The previous version's key. It is still written, so that version
+    /// lands on a sensible target after a downgrade.
+    static let legacyTargetKey = "controlTarget.groupID"
+
+    /// The chosen target as stored: a group that was deleted since still
+    /// reads as `.group` here until `validate()` runs.
+    var target: ControlTarget {
+        didSet { if target != oldValue { refresh(targetChanged: true) } }
+    }
+    /// `target` as units, the form that is persisted.
+    private(set) var selection: BoardSelection
+
+    @ObservationIgnored private let groups: BoardGroupStore
+    @ObservationIgnored private let sessions: BoardSessionStore
+    @ObservationIgnored private let defaults: UserDefaults
+
+    /// - Parameter lastBoardID: the `physicalBoardID` of the board the
+    ///   previous version would reconnect to, for the first launch after an
+    ///   update.
+    init(groups: BoardGroupStore, sessions: BoardSessionStore, defaults: UserDefaults = .standard,
+         lastBoardID: String?) {
+        self.groups = groups
+        self.sessions = sessions
+        self.defaults = defaults
+        let legacy = defaults.string(forKey: Self.legacyTargetKey) ?? ""
+        let stored = defaults.data(forKey: Self.selectionKey)
+            .flatMap { try? JSONDecoder().decode(BoardSelection.self, from: $0) }
+        // An old key that no longer matches what this version wrote beside
+        // the selection means the previous version ran since and changed
+        // the target, so its choice is the newer one.
+        let restored: BoardSelection
+        if let stored, SelectionMigration.legacyTarget(for: stored) == legacy {
+            restored = stored
+        } else {
+            restored = SelectionMigration.migrate(
+                legacyTarget: legacy,
+                groups: groups.groups.map {
+                    .init(id: $0.id, isStitched: $0.mode == .stitched, memberIDs: $0.members.map(\.physicalBoardID))
+                },
+                lastBoardID: lastBoardID
+            ).selection
+        }
+        selection = restored
+        target = Self.target(for: restored, groups: groups.groups)
+        persist()
+        track()
+    }
+
+    /// `target`, with a group that no longer exists read as `.single`.
+    var resolvedTarget: ControlTarget {
+        guard case .group(let id) = target, groups.groups.contains(where: { $0.id == id }) else { return .single }
+        return target
+    }
+
+    /// Resets a target whose group was deleted. Changes observed state, so
+    /// it must not be called from a view's `body`.
+    func validate() {
+        target = resolvedTarget
+    }
+
+    /// The units that stand for `target`. A group that can play as a stitch
+    /// is one unit, any other group is its boards, and a single board is the
+    /// active one. `previous` is returned for a single board whose identity
+    /// is not known yet.
+    static func selection(
+        for target: ControlTarget, groups: [BoardGroup], activeBoardID: String?, previous: BoardSelection
+    ) -> BoardSelection {
+        if case .group(let id) = target, let group = groups.first(where: { $0.id == id }) {
+            let members = group.members.map(\.physicalBoardID)
+            if group.mode == .stitched, members.count >= EngagedStitch.minMembers {
+                return BoardSelection(units: [.stitch(id)], stitches: [EngagedStitch(id: id, memberIDs: members)])
+            }
+            return BoardSelection(units: members.map(SelectionUnit.board), stitches: [])
+        }
+        if let activeBoardID {
+            return BoardSelection(units: [.board(activeBoardID)], stitches: [])
+        }
+        return previous
+    }
+
+    /// The target a stored selection stands for: one stitch is that group,
+    /// several boards are the mirror group with exactly those members, and
+    /// anything else is a single board.
+    static func target(for selection: BoardSelection, groups: [BoardGroup]) -> ControlTarget {
+        if selection.units.count == 1, case .stitch(let id) = selection.units[0] {
+            return groups.contains { $0.id == id } ? .group(id) : .single
+        }
+        guard selection.units.count >= 2 else { return .single }
+        let match = groups.first { group in
+            group.mode == .mirror && group.members.map { SelectionUnit.board($0.physicalBoardID) } == selection.units
+        }
+        return match.map { .group($0.id) } ?? .single
+    }
+
+    /// Follows group edits and the active board, which change the units of
+    /// an unchanged target.
+    private func track() {
+        withObservationTracking {
+            refresh(targetChanged: false)
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in self?.track() }
+        }
+    }
+
+    private func refresh(targetChanged: Bool) {
+        let active = sessions.active.connection
+        // A board that has not answered yet has no identity: the board
+        // recorded before stands in for it, unless that record belongs to
+        // the target just left.
+        let keptBoard: BoardSelection
+        if !targetChanged, selection.units.count == 1, case .board = selection.units[0] {
+            keptBoard = selection
+        } else {
+            keptBoard = .empty
+        }
+        let derived = Self.selection(
+            for: target, groups: groups.groups,
+            activeBoardID: active.boardIdentity ?? active.lastKnownBoardIdentity, previous: keptBoard
+        )
+        guard derived != selection else { return }
+        selection = derived
+        persist()
+    }
+
+    private func persist() {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        guard let data = try? encoder.encode(selection) else { return }
+        if defaults.data(forKey: Self.selectionKey) != data {
+            defaults.set(data, forKey: Self.selectionKey)
+        }
+        let legacy = SelectionMigration.legacyTarget(for: selection)
+        if defaults.string(forKey: Self.legacyTargetKey) ?? "" != legacy {
+            defaults.set(legacy, forKey: Self.legacyTargetKey)
+        }
+    }
+}

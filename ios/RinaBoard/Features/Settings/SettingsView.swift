@@ -197,10 +197,10 @@ private struct SettingsCategoryRows: View {
     @Environment(BoardGroupStore.self) private var groupStore
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
-    /// Mirrors the Control Center's "控制对象" choice (BOARD_GROUP_SPEC.md
+    /// Holds the Control Center's "控制对象" choice (BOARD_GROUP_SPEC.md
     /// §3), so the row that pushes it can show which one is active — on
     /// iOS 17–25 there is no tab-bar accessory to show it instead.
-    @AppStorage(ControlTargetKey.groupID) private var controlTargetGroupIDStorage = ""
+    @Environment(BoardSelectionStore.self) private var selectionStore
 
     private var controlCenterInSettings: Bool {
         ControlCenterPlacement.resolve(
@@ -276,7 +276,7 @@ private struct SettingsCategoryRows: View {
     /// this row's secondary value since iOS 17–25 has no tab-bar accessory to
     /// show it instead (BOARD_GROUP_SPEC.md §3).
     private var controlTargetSummary: String {
-        switch ControlTarget.resolved(storedGroupIDString: controlTargetGroupIDStorage, in: groupStore) {
+        switch selectionStore.resolvedTarget {
         case .single:
             return String(format: NSLocalizedString("单板 · %@", comment: "single-board control target summary"), connection.deviceName ?? String(localized: "未连接"))
         case .group(let id):

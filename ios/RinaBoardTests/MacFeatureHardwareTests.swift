@@ -96,6 +96,7 @@ final class MacFeatureHardwareTests: XCTestCase {
         let coordinator = BoardGroupCoordinator(store: groupStore, sessions: sessions)
         sessions.isGroupOwned = { coordinator.isGroupOwned($0) }
         let fanOut = GroupControlFanOut(sessions: sessions, groups: groupStore, coordinator: coordinator)
+        let selection = BoardSelectionStore(groups: groupStore, sessions: sessions, defaults: defaults, lastBoardID: nil)
         let transportModel = ConnectionViewModel(startBonjourBrowsing: false)
         let transportBoards = BoardStore(defaults: defaults)
         var activeGroup: BoardGroup?
@@ -188,25 +189,27 @@ final class MacFeatureHardwareTests: XCTestCase {
                     storeMirrorGroup(group.id, store: groupStore)
                     let currentGroup = try XCTUnwrap(groupStore.groups.first { $0.id == group.id })
                     try await exerciseGroup(currentGroup, rigs: rigs, store: groupStore, coordinator: coordinator,
-                                            fanOut: fanOut, scratch: scratch, defaults: defaults, audio: media.audio,
+                                            fanOut: fanOut, selection: selection, scratch: scratch, defaults: defaults,
+                                            audio: media.audio,
                                             video: media.video, carrier: carrier)
                 } catch {
                     featureFailures.append("group \(carrier): \(error.localizedDescription)")
                     if let currentGroup = groupStore.groups.first(where: { $0.id == group.id }) {
                         await coordinator.stop(group: currentGroup)
                     }
-                    fanOut.setTarget(.single)
+                    setTarget(.single, selection: selection, fanOut: fanOut)
                 }
             }
             do {
                 storeMirrorGroup(group.id, store: groupStore)
                 let currentGroup = try XCTUnwrap(groupStore.groups.first { $0.id == group.id })
                 try await exerciseActiveGroupRecovery(currentGroup, rigs: rigs, coordinator: coordinator, fanOut: fanOut,
+                                                      selection: selection,
                                                       sessions: sessions, model: transportModel, boards: transportBoards)
             } catch {
                 featureFailures.append("active group carrier/member recovery: \(error.localizedDescription)")
                 if let currentGroup = groupStore.groups.first(where: { $0.id == group.id }) { await coordinator.stop(group: currentGroup) }
-                fanOut.setTarget(.single)
+                setTarget(.single, selection: selection, fanOut: fanOut)
             }
             // Exercise the public transport selector in the reverse direction
             // before any restoration, retaining the original BLE carriers.
@@ -222,7 +225,7 @@ final class MacFeatureHardwareTests: XCTestCase {
         // detached task cannot inherit a failed/cancelled test's cancellation.
         let groupForCleanup = activeGroup
         let cleanup = Task.detached { @MainActor in
-            fanOut.setTarget(.single)
+            setTarget(.single, selection: selection, fanOut: fanOut)
             if let groupForCleanup {
                 let current = groupStore.groups.first { $0.id == groupForCleanup.id } ?? groupForCleanup
                 await coordinator.stop(group: current)
@@ -754,7 +757,8 @@ final class MacFeatureHardwareTests: XCTestCase {
     }
 
     private func exerciseActiveGroupRecovery(_ group: BoardGroup, rigs: [Rig], coordinator: BoardGroupCoordinator,
-                                             fanOut: GroupControlFanOut, sessions: BoardSessionStore,
+                                             fanOut: GroupControlFanOut, selection: BoardSelectionStore,
+                                             sessions: BoardSessionStore,
                                              model: ConnectionViewModel, boards: BoardStore) async throws {
         try require(rigs.allSatisfy { rig in
             guard rig.connection.connectionState == .connected else { return false }
@@ -762,8 +766,8 @@ final class MacFeatureHardwareTests: XCTestCase {
             if case .wifi = rig.connection.transportKind { return true }
             return false
         }, "Active group recovery must start with both actual \(bleOnly ? "BLE" : "TCP") carriers ready")
-        fanOut.setTarget(.group(group.id))
-        defer { fanOut.setTarget(.single) }
+        setTarget(.group(group.id), selection: selection, fanOut: fanOut)
+        defer { setTarget(.single, selection: selection, fanOut: fanOut) }
         let initialPrimaryID = try XCTUnwrap(fanOut.primaryID)
         let initialPrimary = try XCTUnwrap(rigs.first { $0.id == initialPrimaryID })
         let initialSecondary = try XCTUnwrap(rigs.first { $0 !== initialPrimary })
@@ -871,15 +875,16 @@ final class MacFeatureHardwareTests: XCTestCase {
     }
 
     private func exerciseGroup(_ group: BoardGroup, rigs: [Rig], store: BoardGroupStore, coordinator: BoardGroupCoordinator,
-                               fanOut: GroupControlFanOut, scratch: URL, defaults: UserDefaults, audio: URL, video: URL,
+                               fanOut: GroupControlFanOut, selection: BoardSelectionStore, scratch: URL,
+                               defaults: UserDefaults, audio: URL, video: URL,
                                carrier: String) async throws {
         let bleCount = rigs.filter { $0.connection.transportKind == .bluetooth }.count
         let tcpCount = rigs.filter { if case .wifi = $0.connection.transportKind { return true }; return false }.count
         let expectedBLE = carrier == "bothBLE" ? 2 : (carrier == "mixedBLEAndTCP" ? 1 : 0)
         try require(bleCount == expectedBLE && tcpCount == 2 - expectedBLE && rigs.allSatisfy { $0.connection.connectionState == .connected },
                     "\(carrier): both physical boards must be ready on the specified real carriers")
-        fanOut.setTarget(.group(group.id))
-        defer { fanOut.setTarget(.single) }
+        setTarget(.group(group.id), selection: selection, fanOut: fanOut)
+        defer { setTarget(.single, selection: selection, fanOut: fanOut) }
         let primary = try XCTUnwrap(fanOut.primaryConnection)
         let primaryRig = try XCTUnwrap(rigs.first { $0.connection === primary })
         var controlsAndMediaFailure: Error?
@@ -1123,5 +1128,13 @@ final class MacFeatureHardwareTests: XCTestCase {
         try require(writer.status == .completed, "Real video fixture export: \(writer.error?.localizedDescription ?? "failed")")
         return (video, audio)
     }
+}
+
+/// A target change as the app makes it: the selection store records it and
+/// the fan-out follows.
+@MainActor
+private func setTarget(_ target: ControlTarget, selection: BoardSelectionStore, fanOut: GroupControlFanOut) {
+    selection.target = target
+    fanOut.setTarget(selection.target)
 }
 #endif

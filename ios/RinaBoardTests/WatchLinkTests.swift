@@ -297,7 +297,7 @@ final class WatchLinkTests: XCTestCase {
         let service = WatchLinkService(deps: .init(
             sessions: sessions, controlCenter: controlCenter, lipSync: lipSync, text: text,
             groupStore: store, fanOut: fanOut, groupAutoCycler: cycler, groupCoordinator: coordinator,
-            controlTargetStorage: { phoneTargetsGroup ? group.id.uuidString : "" }
+            controlTarget: { phoneTargetsGroup ? .group(group.id) : .single }
         ))
         return Harness(sessions: sessions, controlCenter: controlCenter, lipSync: lipSync, service: service,
                        cycler: cycler, coordinator: coordinator, text: text,

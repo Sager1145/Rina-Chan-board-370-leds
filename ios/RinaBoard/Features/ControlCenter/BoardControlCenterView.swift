@@ -72,8 +72,8 @@ struct BoardControlCenterView: View {
     @State private var boardSwitcher: ConnectionViewModel?
 
     /// Which board(s) the sections below act on (BOARD_GROUP_SPEC.md §3's
-    /// "控制对象" menu). Empty string = `.single`.
-    @AppStorage(ControlTargetKey.groupID) private var controlTargetGroupIDStorage = ""
+    /// "控制对象" menu).
+    @Environment(BoardSelectionStore.self) private var selectionStore
     @State private var isPresentingGroupManage = false
     /// The group id captured when "新建多板组…" created it, so the sheet's
     /// content doesn't depend on the still-current control target and a
@@ -192,7 +192,7 @@ struct BoardControlCenterView: View {
                 // Item 7: a group deleted out from under the current target
                 // must not keep this menu (and the Text tab) pointed at a
                 // dead id.
-                ControlTarget.validate(&controlTargetGroupIDStorage, in: groupStore)
+                selectionStore.validate()
             }
             .sheet(isPresented: $isPresentingGroupManage) {
                 NavigationStack { BoardGroupListView(onPlayed: closeForPlayback).sheetDoneButton() }
@@ -216,8 +216,8 @@ struct BoardControlCenterView: View {
         guard let group = groupStore.groups.first(where: { $0.id == id }) else { return }
         guard group.members.isEmpty, group.name == Self.defaultNewGroupName else { return }
         groupStore.remove(id: id)
-        if ControlTarget(storedGroupIDString: controlTargetGroupIDStorage) == .group(id) {
-            controlTargetGroupIDStorage = ""
+        if selectionStore.target == .group(id) {
+            selectionStore.target = .single
         }
     }
 
@@ -244,11 +244,9 @@ struct BoardControlCenterView: View {
         }
     }
 
-    /// The current control target, validated against `groupStore` (a stale
-    /// stored group id reads back as `.single`).
-    private var controlTarget: ControlTarget {
-        ControlTarget.resolved(storedGroupIDString: controlTargetGroupIDStorage, in: groupStore)
-    }
+    /// The current control target; a group deleted since reads back as
+    /// `.single`.
+    private var controlTarget: ControlTarget { selectionStore.resolvedTarget }
 
     private var targetedGroup: BoardGroup? {
         guard case .group(let id) = controlTarget else { return nil }
@@ -446,12 +444,12 @@ struct BoardControlCenterView: View {
         switch newValue {
         case .board(let id):
             guard let board = boardStore.boards.first(where: { $0.id == id }) else { return }
-            controlTargetGroupIDStorage = ControlTarget.single.storedGroupIDString
+            selectionStore.target = .single
             switchBoard(to: board)
         case .currentSingle:
-            controlTargetGroupIDStorage = ControlTarget.single.storedGroupIDString
+            selectionStore.target = .single
         case .group(let id):
-            controlTargetGroupIDStorage = ControlTarget.group(id).storedGroupIDString
+            selectionStore.target = .group(id)
         }
     }
 
@@ -644,7 +642,7 @@ struct BoardControlCenterView: View {
                 }
 
                 Button(role: .destructive) {
-                    controlTargetGroupIDStorage = ControlTarget.single.storedGroupIDString
+                    selectionStore.target = .single
                 } label: {
                     Label("切回单板", systemImage: "rectangle")
                 }

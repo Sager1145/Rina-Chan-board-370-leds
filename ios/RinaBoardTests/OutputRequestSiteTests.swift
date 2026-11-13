@@ -226,7 +226,7 @@ final class OutputRequestSiteTests: XCTestCase {
             lipSync: LipSyncModel(defaults: makeIsolatedDefaults(), capture: SiteTestCapture(),
                                   permissionRequest: { .granted }),
             text: TextViewModel(), groupStore: h.store, fanOut: h.fanOut, groupAutoCycler: cycler,
-            groupCoordinator: h.coordinator, controlTargetStorage: { "" }
+            groupCoordinator: h.coordinator, controlTarget: { .single }
         ))
         let b = h.session("BBBB")
         await service.handle(.selectTarget(id: "board:\(b.id.uuidString)"))

@@ -83,6 +83,8 @@ final class TextPreviewInvalidationTests: XCTestCase {
                 .environment(model)
                 .environment(groupStore)
                 .environment(groupCoordinator)
+                .environment(BoardSelectionStore(groups: groupStore, sessions: sessions,
+                                                 defaults: makeIsolatedDefaults(), lastBoardID: nil))
                 .environment(sessions)
                 .environment(AppRouter())
                 .environment(BoardStore(defaults: makeIsolatedDefaults()))

@@ -21,7 +21,7 @@ final class WatchPresetLocalizationTests: XCTestCase {
             sessions: sessions, controlCenter: controlCenter,
             lipSync: LipSyncModel(defaults: defaults), text: TextViewModel(),
             groupStore: store, fanOut: fanOut, groupAutoCycler: cycler,
-            groupCoordinator: coordinator, controlTargetStorage: { "" }
+            groupCoordinator: coordinator, controlTarget: { .single }
         ))
 
         let swatch = try XCTUnwrap(service.snapshot().controls.presets.first)

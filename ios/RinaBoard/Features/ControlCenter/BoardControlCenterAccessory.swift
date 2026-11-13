@@ -16,9 +16,9 @@ struct BoardControlCenterAccessory: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// Mirrors the Control Center's own "控制对象" choice
-    /// (BOARD_GROUP_SPEC.md §3): empty string = `.single`.
-    @AppStorage(ControlTargetKey.groupID) private var controlTargetGroupIDStorage = ""
+    /// Holds the Control Center's own "控制对象" choice
+    /// (BOARD_GROUP_SPEC.md §3).
+    @Environment(BoardSelectionStore.self) private var selectionStore
 
     @AppStorage(AppSettingsKey.hapticsEnabled) private var hapticsEnabled = true
 
@@ -55,7 +55,7 @@ struct BoardControlCenterAccessory: View {
 
     /// The targeted group, or `nil` when the control target is `.single`.
     private var targetedGroup: BoardGroup? {
-        guard case .group(let id) = ControlTarget.resolved(storedGroupIDString: controlTargetGroupIDStorage, in: groupStore)
+        guard case .group(let id) = selectionStore.resolvedTarget
         else { return nil }
         return groupStore.groups.first { $0.id == id }
     }

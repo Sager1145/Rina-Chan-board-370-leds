@@ -20,7 +20,7 @@ struct BoardGroupEditorView: View {
     @Environment(\.duoWorkspace) private var duoWorkspace
     @Environment(\.foldedDuo) private var foldedDuo
     @Environment(\.dismiss) private var dismiss
-    @AppStorage(ControlTargetKey.groupID) private var controlTargetGroupIDStorage = ""
+    @Environment(BoardSelectionStore.self) private var selectionStore
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     @State private var nameDraft = ""
@@ -163,7 +163,7 @@ struct BoardGroupEditorView: View {
                 // Playback lives on the Text tab, which already drives the
                 // targeted group; this only points it at this group.
                 Button {
-                    controlTargetGroupIDStorage = ControlTarget.group(group.id).storedGroupIDString
+                    selectionStore.target = .group(group.id)
                     router.selectedTab = .text
                     onPlayed?()
                 } label: {
@@ -400,5 +400,6 @@ private extension Array {
     .environment(sessions)
     .environment(BoardRuntimeStore(sessions: sessions, groups: store, coordinator: coordinator,
                                    isSyncedAutoRunning: { false }))
+    .environment(BoardSelectionStore(groups: store, sessions: sessions, lastBoardID: nil))
     .environment(AppRouter())
 }

@@ -68,6 +68,7 @@ final class MacScrollStressHardwareTests: XCTestCase {
         let coordinator = BoardGroupCoordinator(store: store, sessions: sessions)
         sessions.isGroupOwned = { coordinator.isGroupOwned($0) }
         let fanOut = GroupControlFanOut(sessions: sessions, groups: store, coordinator: coordinator)
+        let selection = BoardSelectionStore(groups: store, sessions: sessions, defaults: defaults, lastBoardID: nil)
         var testError: Error?
         var activeGroup: BoardGroup?
         do {
@@ -101,12 +102,12 @@ final class MacScrollStressHardwareTests: XCTestCase {
                 if mode == .stitched { try store.setGap(groupID: created.id, afterSlot: 0, columns: 2) }
                 let group = try XCTUnwrap(store.groups.first { $0.id == created.id })
                 activeGroup = group
-                fanOut.setTarget(.group(group.id))
+                setTarget(.group(group.id), selection: selection, fanOut: fanOut)
                 try await groupFrameBursts(rigs, fanOut: fanOut, mode: mode, scratch: scratch)
                 try await groupScroll(group, rigs: rigs, coordinator: coordinator)
                 await coordinator.stop(group: group)
                 activeGroup = nil
-                fanOut.setTarget(.single)
+                setTarget(.single, selection: selection, fanOut: fanOut)
             }
             try await storedDataUnchanged(rigs)
             try require(rigs.allSatisfy { $0.sentFrames >= 200 }, "Every board must receive at least 200 acknowledged frame submissions")
@@ -118,7 +119,7 @@ final class MacScrollStressHardwareTests: XCTestCase {
         let groupToStop = activeGroup
         let cleanup = Task.detached { @MainActor in
             if let groupToStop { await coordinator.stop(group: groupToStop) }
-            fanOut.setTarget(.single)
+            setTarget(.single, selection: selection, fanOut: fanOut)
             scanner.stopScan()
             var failures: [String] = []
             for rig in rigs {
@@ -528,5 +529,13 @@ final class MacScrollStressHardwareTests: XCTestCase {
         try await storedDataUnchanged([rig])
         print("[MacScrollStressHardwareTests] board=\(rig.id) cleanupRebootVerified=true testRAMTimelineCleared=true")
     }
+}
+
+/// A target change as the app makes it: the selection store records it and
+/// the fan-out follows.
+@MainActor
+private func setTarget(_ target: ControlTarget, selection: BoardSelectionStore, fanOut: GroupControlFanOut) {
+    selection.target = target
+    fanOut.setTarget(selection.target)
 }
 #endif
