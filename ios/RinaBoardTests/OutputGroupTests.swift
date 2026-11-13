@@ -512,6 +512,9 @@ final class GroupControlFakeTransport: RinaTransport {
     /// against several other sends is exactly the kind of flake a shared-Mac
     /// load skews).
     var holdCmds: Set<String> = []
+    /// Commands this board's firmware predates: answered with the ERR frame
+    /// real firmware sends for a command it does not know.
+    var unknownCmds: Set<String> = []
     private var heldRequests: [String: [RinaLinkFrame]] = [:]
     private(set) var sentGroupStartAtUs: [Int64] = []
     private(set) var receivedCmdNames: [String] = []
@@ -575,8 +578,10 @@ final class GroupControlFakeTransport: RinaTransport {
     }
 
     private func emitReply(_ request: RinaLinkFrame, payload: Data) {
+        let isUnknown = cmdName(of: request).map(unknownCmds.contains) ?? false
         incomingContinuation?.yield(try! RinaLinkEncoder.encode(
-            RinaLinkFrame(type: request.type | 0x80, seq: request.seq, flags: 0, payload: payload)
+            RinaLinkFrame(type: isUnknown ? RinaLinkMessageType.error.rawValue : request.type | 0x80,
+                          seq: request.seq, flags: 0, payload: payload)
         ))
     }
 
@@ -616,6 +621,9 @@ final class GroupControlFakeTransport: RinaTransport {
             }
             receivedCmdNames.append(cmd)
             lastCmdPayloads[cmd] = object
+            if unknownCmds.contains(cmd) {
+                return Data(#"{"ok":false,"error":"unknown command: \#(cmd)","code":400}"#.utf8)
+            }
             if failCmds.contains(cmd) {
                 return (try? JSONSerialization.data(withJSONObject: ["ok": false, "error": "denied"])) ?? Data()
             }

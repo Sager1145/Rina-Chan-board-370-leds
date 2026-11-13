@@ -166,6 +166,11 @@ final class OutputGroup {
         isCurrent && channels.contains { $0.isCurrent && $0.connection === connection }
     }
 
+    /// Whether a board other than `connection` is playing the activity.
+    func playsBeyond(_ connection: BoardConnection) -> Bool {
+        isCurrent && channels.contains { $0.isCurrent && $0.connection !== connection }
+    }
+
     // MARK: Sending
 
     /// Shows `frame` on every member. Returns once one member has it; throws

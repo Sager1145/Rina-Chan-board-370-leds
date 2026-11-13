@@ -169,6 +169,34 @@ final class ControlPencilHoverTests: XCTestCase {
         connection.disconnect()
     }
 
+    /// Three boards in scope, the one the pages show too old for the hint:
+    /// it is asked once and no more, while the other two go on being given
+    /// every hover. No board's firmware decides a setting for its peers.
+    func testABoardWithoutHintLEDDoesNotKeepTheHintFromItsPeers() async throws {
+        let rig = PeerOutputRig(defaults: makeIsolatedDefaults())
+        for id in ["AAAA", "BBBB", "CCCC"] { await rig.connect(id) }
+        try rig.target(["AAAA", "BBBB", "CCCC"], mode: .mirror)
+        rig.transport("AAAA").unknownCmds = ["set_hint_led"]
+        let model = ControlViewModel()
+        model.livePreview = true
+        func asked(_ id: String) -> Int { rig.transport(id).receivedCmdNames.filter { $0 == "set_hint_led" }.count }
+        func shown(_ id: String) -> Int? { rig.transport(id).lastCmdField("set_hint_led", "led") as? Int }
+
+        model.pencilHover(led: 1, connection: rig.connection("AAAA"))
+        await waitFor("every board is asked the first time") {
+            asked("AAAA") == 1 && shown("BBBB") == 1 && shown("CCCC") == 1
+        }
+        // Let the refusal come back before the pencil moves on.
+        try? await Task.sleep(for: .milliseconds(100))
+
+        model.pencilHover(led: 2, connection: rig.connection("AAAA"))
+        await waitFor("the peers still follow the pencil") { shown("BBBB") == 2 && shown("CCCC") == 2 }
+        model.pencilHover(led: nil, connection: rig.connection("AAAA"))
+        await waitFor("and lose the hint when it leaves") { shown("BBBB") == -1 && shown("CCCC") == -1 }
+        XCTAssertEqual(asked("AAAA"), 1, "a board that does not know the hint is not asked again")
+        XCTAssertNil(model.errorMessage)
+    }
+
     /// A send that fails for any reason other than "unknown command" leaves
     /// the board's state unknown: leaving must send the clear anyway rather
     /// than assume nothing is lit. (A failed transport write is not this case —

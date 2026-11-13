@@ -307,6 +307,36 @@ final class OutputRequestSiteTests: XCTestCase {
         XCTAssertEqual(h.arbiter.members(of: stream.id).count, 3)
     }
 
+    /// A video started again after the scope shrank moves to the new scope:
+    /// the board it left is given up, and is not handed the video again when
+    /// its link comes back.
+    func testAVideoStartedAgainOnASmallerScopeGivesUpTheBoardItLeft() async throws {
+        let h = try await harness(["AAAA", "BBBB"])
+        h.selection.target = .group(h.group.id)
+        let a = h.connection("AAAA"), b = h.connection("BBBB")
+        let video = VideoPlayerModel()
+        video.beginBoardOutputForTesting(connection: a)
+        assertOutputGranted(.video, by: .user, on: b)
+
+        h.selection.target = .single
+        h.sessions.select(h.session("AAAA"))
+        video.beginBoardOutputForTesting(connection: a)
+
+        assertOutputGranted(.video, by: .user, on: a)
+        XCTAssertNil(b.output.source, "the board outside the new scope is held by nothing")
+        XCTAssertNil(h.arbiter.activity(on: b))
+        XCTAssertEqual(h.arbiter.activities.count, 1, "the earlier activity is over")
+
+        h.transports["BBBB"]!.disconnect()
+        await waitUntil { b.connectionState != .connected }
+        let returned = GroupControlFakeTransport()
+        returned.wifiBoardId = "BBBB"
+        _ = await b.connect(using: returned)
+        try? await Task.sleep(for: .milliseconds(100))
+        XCTAssertNil(b.output.source, "an output that moved away does not come back by itself")
+        XCTAssertTrue(returned.receivedFrameBytes.isEmpty)
+    }
+
     // MARK: - Group scroll
 
     func testGroupScrollMembersShareOneActivityUntilItStops() async throws {

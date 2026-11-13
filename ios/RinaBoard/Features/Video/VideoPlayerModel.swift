@@ -681,10 +681,11 @@ final class VideoPlayerModel {
 
     // MARK: Board output
 
-    /// It is playing on boards that do not include `connection`, so what
-    /// that board reports says nothing about this playback.
-    func playsWithout(_ connection: BoardConnection) -> Bool {
-        output.map { $0.isCurrent && !$0.contains(connection) } ?? false
+    /// It is playing on a board other than `connection`, so what
+    /// `connection` reports must neither stop nor restore it: no board's
+    /// report decides what its peers show.
+    func playsElsewhere(than connection: BoardConnection) -> Bool {
+        output?.playsBeyond(connection) ?? false
     }
 
     /// No board is playing the video any more. Other output took them:
@@ -721,6 +722,7 @@ final class VideoPlayerModel {
     private func acquireOutput(connection: BoardConnection, by initiator: OutputArbitration.Initiator) {
         isAcquiringOutput = true
         defer { isAcquiringOutput = false }
+        let previous = output
         var started: OutputGroup?
         let boards = connection.arbiter.begin(.video, by: initiator, around: connection) { [weak self] end in
             guard let self, self.output === started else { return }
@@ -728,6 +730,9 @@ final class VideoPlayerModel {
         }
         started = boards
         output = boards
+        // The video moved: boards it was on that are not in scope now are
+        // given up, not left held by an output nothing can stop.
+        previous?.end()
         lastSubmitted = nil
         lastSubmittedPositionMs = nil
     }

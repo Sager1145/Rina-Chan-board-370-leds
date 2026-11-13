@@ -601,15 +601,17 @@ final class PresetLiveModel {
         sender?.cancel()
     }
 
-    /// It is playing on boards that do not include `connection`, so what
-    /// that board reports says nothing about this playback.
-    func playsWithout(_ connection: BoardConnection) -> Bool {
-        output.map { $0.isCurrent && !$0.contains(connection) } ?? false
+    /// It is playing on a board other than `connection`, so what
+    /// `connection` reports must neither stop nor restore it: no board's
+    /// report decides what its peers show.
+    func playsElsewhere(than connection: BoardConnection) -> Bool {
+        output?.playsBeyond(connection) ?? false
     }
 
     /// Starts a fresh board output on the boards in scope around
     /// `connection`.
     private func acquireOutput(connection: BoardConnection, by initiator: OutputArbitration.Initiator) {
+        let previous = output
         var started: OutputGroup?
         let boards = connection.arbiter.begin(.performance, by: initiator, around: connection) { [weak self] end in
             guard let self, self.output === started else { return }
@@ -619,6 +621,9 @@ final class PresetLiveModel {
         }
         started = boards
         output = boards
+        // The performance moved: boards it was on that are not in scope now
+        // are given up, not left held by an output nothing can stop.
+        previous?.end()
     }
 
     /// Explicitly starts a fresh board-output lease while local audio keeps

@@ -120,22 +120,15 @@ final class ControlViewModel {
     @ObservationIgnored private var liveSender: LatestValueSender<LiveFrameSubmission>?
     /// The boards 即时预览 is sending to.
     @ObservationIgnored private var liveOutput: OutputGroup?
-    /// Mirrors the Apple Pencil hover to the board, newest LED only: a pencil
-    /// sweeping the board crosses LEDs far faster than commands round-trip.
-    @ObservationIgnored private var hintSender: LatestValueSender<HintSubmission>?
     /// The LED the pencil hovers over in the editor, whether or not the board
     /// is shown it — kept so a change in 即时预览, in who owns the board's
     /// output, or in which board is active can re-decide without waiting for
     /// the pencil to move.
     @ObservationIgnored private var hoveredLED: Int?
-    /// What the board holding the hint was last asked to show, and which
-    /// board and link that is. `boardHintUncertain` is set when a send failed
-    /// without the board saying no: it may or may not have taken it, so the
-    /// next change must be sent even if it looks like a repeat.
-    @ObservationIgnored private var boardHintLED: HintTarget?
-    @ObservationIgnored private weak var boardHintConnection: BoardConnection?
-    @ObservationIgnored private var boardHintGeneration: UUID?
-    @ObservationIgnored private var boardHintUncertain = false
+    /// The hover as each board in scope is shown it. A hint is a setting:
+    /// every board has its own record and its own sender, so a board that is
+    /// slow, away or too old for it decides nothing for the others.
+    @ObservationIgnored private var boardHints: [ObjectIdentifier: BoardHint] = [:]
     /// Links whose firmware predates `set_hint_led`: stop asking them.
     @ObservationIgnored private var hintUnsupportedGenerations: Set<UUID> = []
 
@@ -144,6 +137,26 @@ final class ControlViewModel {
     private struct HintTarget: Equatable, Sendable {
         let led: Int
         let mirror: Int?
+    }
+
+    /// What one board was last asked to show, and on which link.
+    @MainActor private final class BoardHint {
+        weak var connection: BoardConnection?
+        let generation: UUID
+        var shown: HintTarget?
+        /// A send failed without the board saying no: it may or may not have
+        /// taken it, so the next change must be sent even if it looks like a
+        /// repeat.
+        var uncertain = false
+        /// Newest LED only: a pencil sweeping the board crosses LEDs far
+        /// faster than commands round-trip.
+        let sender: LatestValueSender<HintSubmission>
+
+        init(connection: BoardConnection, sender: LatestValueSender<HintSubmission>) {
+            self.connection = connection
+            generation = connection.connectionGeneration
+            self.sender = sender
+        }
     }
 
     private struct HintSubmission: Sendable {
@@ -448,9 +461,6 @@ final class ControlViewModel {
         lastSentFrame = draftFrame
         liveSender = LatestValueSender(minInterval: 0) { [weak self] submission in
             await self?.sendLive(submission)
-        }
-        hintSender = LatestValueSender(minInterval: 0) { [weak self] submission in
-            await self?.sendHint(submission)
         }
     }
 
@@ -776,24 +786,6 @@ final class ControlViewModel {
     /// output owner or the active board changes, so a pencil held still never
     /// leaves a stale hint behind.
     func syncBoardHint(connection: BoardConnection) {
-        let generation = connection.connectionGeneration
-        // The hint lives on another board (or an earlier link to this one):
-        // put that one out explicitly — the coalescing sender below serves the
-        // current board only, and could drop a clear queued behind it.
-        if boardHintConnection !== connection || boardHintGeneration != generation {
-            if let previous = boardHintConnection, let previousGeneration = boardHintGeneration,
-               boardHintLED != nil || boardHintUncertain,
-               previous.connectionState == .connected, previous.connectionGeneration == previousGeneration,
-               !hintUnsupportedGenerations.contains(previousGeneration) {
-                Task { _ = try? await previous.command(.setHintLED(led: nil)) }
-            }
-            boardHintConnection = connection
-            boardHintGeneration = generation
-            // A new link starts clear: the board drops a hint with its client.
-            boardHintLED = nil
-            boardHintUncertain = false
-        }
-
         var target = hoveredLED.map { HintTarget(led: $0, mirror: pencilHoverMirror(of: $0)) }
         if target != nil, !(livePreview
                             && connection.connectionState == .connected
@@ -803,12 +795,35 @@ final class ControlViewModel {
                             && (connection.output.source ?? .manual) == .manual) {
             target = nil
         }
-        guard !hintUnsupportedGenerations.contains(generation),
-              connection.connectionState == .connected,
-              target != boardHintLED || boardHintUncertain else { return }
-        boardHintLED = target
-        boardHintUncertain = false
-        hintSender?.submit(HintSubmission(target: target, generation: generation, connection: connection))
+        let boards = ([connection] + connection.arbiter.peers(of: connection))
+            .filter { $0.connectionState == .connected }
+
+        // A board the hint is on that left the scope: put it out explicitly,
+        // since nothing sends to it any more. A board on a new link starts
+        // clear: the board drops a hint with its client.
+        for (key, hint) in boardHints where !boards.contains(where: {
+            ObjectIdentifier($0) == key && $0.connectionGeneration == hint.generation
+        }) {
+            hint.sender.cancel()
+            boardHints[key] = nil
+            if let previous = hint.connection, hint.shown != nil || hint.uncertain,
+               previous.connectionState == .connected, previous.connectionGeneration == hint.generation,
+               !hintUnsupportedGenerations.contains(hint.generation) {
+                Task { _ = try? await previous.command(.setHintLED(led: nil)) }
+            }
+        }
+
+        for board in boards where !hintUnsupportedGenerations.contains(board.connectionGeneration) {
+            let key = ObjectIdentifier(board)
+            let hint = boardHints[key] ?? BoardHint(
+                connection: board,
+                sender: LatestValueSender(minInterval: 0) { [weak self] in await self?.sendHint($0) })
+            boardHints[key] = hint
+            guard target != hint.shown || hint.uncertain else { continue }
+            hint.shown = target
+            hint.uncertain = false
+            hint.sender.submit(HintSubmission(target: target, generation: hint.generation, connection: board))
+        }
     }
 
     private func sendHint(_ s: HintSubmission) async {
@@ -816,23 +831,20 @@ final class ControlViewModel {
         guard connection.connectionState == .connected,
               connection.connectionGeneration == s.generation,
               !hintUnsupportedGenerations.contains(s.generation) else { return }
-        let hint = RinaCommand.setHintLED(led: s.target?.led, mirror: s.target?.mirror)
-        // A hint is a setting: every other board in scope is given it over
-        // its own link, and none of them waits for another.
-        for peer in connection.arbiter.peers(of: connection) {
-            Task { _ = try? await peer.command(hint) }
+        let record = { [weak self] in
+            self?.boardHints[ObjectIdentifier(connection)].flatMap { $0.generation == s.generation ? $0 : nil }
         }
         do {
-            _ = try await connection.command(hint)
+            _ = try await connection.command(.setHintLED(led: s.target?.led, mirror: s.target?.mirror))
         } catch let error as RinaLinkError where error.code == 400 && error.error.hasPrefix("unknown command") {
             // Firmware without the hint LED: it lit nothing, and the hover is
             // a courtesy never worth an alert. Stop asking this link.
             hintUnsupportedGenerations.insert(s.generation)
-            if boardHintGeneration == s.generation { boardHintLED = nil }
+            record()?.shown = nil
         } catch {
             // Timed out or lost on the way: the board may or may not show it.
             // Leave the record alone and make the next change go out anyway.
-            if boardHintGeneration == s.generation { boardHintUncertain = true }
+            record()?.uncertain = true
         }
     }
 

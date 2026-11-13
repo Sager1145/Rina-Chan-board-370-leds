@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import XCTest
 @testable import RinaBoard
 
@@ -285,6 +286,113 @@ final class AcceptancePerformanceTests: XCTestCase {
         XCTAssertFalse(model.needsBoardResume)
         // Picking the performance up again after a reconnect is not a user action.
         assertOutputGranted(.performance, by: .automatic, on: connection)
+    }
+
+    // MARK: Peer boards (global multi-board step 5)
+
+    /// A performance with its script and audio imported, ready to play.
+    private func playablePerformance(_ context: PerformanceTestContext) async throws -> PresetLiveModel {
+        let model = context.makeModel()
+        await model.importScript(from: try context.writeImport(named: "peers.rinalive", data: validScriptData))
+        await model.importCustomAudio(from: try context.writeImport(
+            named: "peers.wav", data: syntheticWAV(sampleCount: 80_000)))
+        return model
+    }
+
+    private func syncDependencies(
+        _ rig: PeerOutputRig, performance: PresetLiveModel
+    ) -> BoardSyncCoordinator.Dependencies {
+        BoardSyncCoordinator.Dependencies(
+            sessions: rig.sessions, router: AppRouter(), boardStore: BoardStore(defaults: rig.defaults),
+            editor: ControlViewModel(), textModel: TextViewModel(), lipSyncModel: LipSyncModel(),
+            controlCenter: BoardControlCenterModel(), faceLibrary: FaceLibraryModel(),
+            performance: performance, video: VideoPlayerModel(), scenePhase: { .active })
+    }
+
+    /// Played again after the scope shrank (as an audio interruption ending
+    /// does), the performance moves to the new scope and gives up the board
+    /// it left.
+    func testPerformancePlayedAgainOnASmallerScopeGivesUpTheBoardItLeft() async throws {
+        let context = try makeContext()
+        defer { context.cleanUp() }
+        let rig = PeerOutputRig(defaults: context.defaults)
+        for id in ["AAAA", "BBBB"] { await rig.connect(id) }
+        try rig.target(["AAAA", "BBBB"], mode: .mirror)
+        let a = rig.connection("AAAA"), b = rig.connection("BBBB")
+        let model = try await playablePerformance(context)
+        defer { model.stop() }
+        await model.play(connection: a).value
+        assertOutputGranted(.performance, by: .user, on: b)
+
+        rig.selection.target = .single
+        rig.sessions.select(rig.session("AAAA"))
+        await model.play(connection: a).value
+
+        XCTAssertTrue(model.isPlaying)
+        assertOutputGranted(.performance, by: .user, on: a)
+        XCTAssertNil(b.output.source, "the board outside the new scope is held by nothing")
+        XCTAssertNil(rig.sessions.arbiter.activity(on: b))
+        XCTAssertEqual(rig.sessions.arbiter.activities.count, 1, "the earlier activity is over")
+    }
+
+    /// A performance plays on A. The pages move to B, which still holds a
+    /// frame of another performance: that is B's own past and neither pauses
+    /// the one on A nor raises an error about it.
+    func testShowingABoardLeftInAnotherPerformanceDoesNotPauseTheOnePlaying() async throws {
+        let context = try makeContext()
+        defer { context.cleanUp() }
+        let tabMode = UserDefaults.standard.string(forKey: PerformanceTabMode.storageKey)
+        defer { UserDefaults.standard.set(tabMode, forKey: PerformanceTabMode.storageKey) }
+        let rig = PeerOutputRig(defaults: context.defaults)
+        for id in ["AAAA", "BBBB"] { await rig.connect(id) }
+        let a = rig.connection("AAAA"), b = rig.connection("BBBB")
+        rig.sessions.select(rig.session("AAAA"))
+        let model = try await playablePerformance(context)
+        defer { model.stop() }
+        await model.play(connection: a).value
+        XCTAssertTrue(model.isPlaying)
+        let lease = a.output.session
+        rig.transport("BBBB").rendererFields = [
+            "playback": "idle", "lastReason": "live_preset:\(UUID().uuidString):100",
+        ]
+
+        rig.sessions.select(rig.session("BBBB"))
+        let deps = syncDependencies(rig, performance: model)
+        await BoardSyncCoordinator().synchronize(connection: b, deps: deps, draftsRestored: true,
+                                                 showControlCenter: .constant(false))
+
+        XCTAssertEqual(deps.router.selectedTab, .presetLive, "the pages do follow what B shows")
+        XCTAssertTrue(model.isPlaying)
+        XCTAssertNil(model.errorMessage)
+        XCTAssertEqual(a.output.session, lease)
+        XCTAssertNil(b.output.source, "the board now shown was sent nothing")
+    }
+
+    /// A performance plays on A and B. A status of A that says something
+    /// else (read before A was given the stream again after a reconnect)
+    /// must not stop what B is playing.
+    func testAMembersOwnStatusDoesNotPauseThePerformanceOnItsPeers() async throws {
+        let context = try makeContext()
+        defer { context.cleanUp() }
+        let rig = PeerOutputRig(defaults: context.defaults)
+        for id in ["AAAA", "BBBB"] { await rig.connect(id) }
+        try rig.target(["AAAA", "BBBB"], mode: .mirror)
+        let a = rig.connection("AAAA"), b = rig.connection("BBBB")
+        rig.sessions.select(rig.session("AAAA"))
+        let model = try await playablePerformance(context)
+        defer { model.stop() }
+        await model.play(connection: a).value
+        let leases = [a.output.session, b.output.session]
+
+        // A's status still says a plain face.
+        let deps = syncDependencies(rig, performance: model)
+        await BoardSyncCoordinator().synchronize(connection: a, deps: deps, draftsRestored: true,
+                                                 showControlCenter: .constant(false))
+
+        XCTAssertTrue(model.isPlaying)
+        XCTAssertFalse(model.needsBoardResume)
+        XCTAssertEqual([a.output.session, b.output.session], leases)
+        assertOutputGranted(.performance, by: .user, on: b)
     }
 
     func testBoardRestoreAbortsWhenTakeoverCheckChangesDuringRestore() async throws {

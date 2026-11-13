@@ -257,7 +257,7 @@ final class BoardSyncCoordinatorTests: XCTestCase {
         XCTAssertTrue(lipSync.isRunning)
         XCTAssertEqual(sessionA.connection.output.source, .lipSync)
         XCTAssertEqual(sessionA.connection.output.session, lipSyncLease)
-        XCTAssertTrue(deps.video.playsWithout(sessionB.connection))
+        XCTAssertTrue(deps.video.playsElsewhere(than: sessionB.connection))
         XCTAssertEqual(sessionC.connection.output.session, videoLease)
         XCTAssertNil(sessionB.connection.output.source, "the board now shown was sent nothing")
         lipSync.stop()
