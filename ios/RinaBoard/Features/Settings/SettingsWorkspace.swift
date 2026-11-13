@@ -80,7 +80,7 @@ final class SettingsWorkspace {
     var boardRebootError: String?
 
     /// The board a destructive confirmation was opened for. The dialogs are
-    /// dropped when the controlled board changes — see `boardChanged(to:)` —
+    /// dropped when the config board changes — see `boardChanged(to:)` —
     /// so confirming can never act on a board the user did not choose.
     @ObservationIgnored private var boardKey: ObjectIdentifier?
     @ObservationIgnored private var connectionPageVisits = 0
@@ -133,6 +133,16 @@ final class SettingsWorkspace {
         Task { await action() }
     }
 
+    /// Dials a saved board from a Settings page. Settings manages links: the
+    /// board connects on its own session and the board the other pages
+    /// control stays where it is.
+    func connect(_ board: KnownBoard, from page: SettingsCategory,
+                 sessions: BoardSessionStore, boardStore: BoardStore) {
+        run(from: page) { [connection] in
+            await connection.connectSavedBoard(board, sessions: sessions, boardStore: boardStore, selects: false)
+        }
+    }
+
     func connectionError(for page: SettingsCategory) -> Binding<String?> {
         Binding(
             get: { [self] in
@@ -144,10 +154,10 @@ final class SettingsWorkspace {
 
     // MARK: Board changes
 
-    /// Drops what belonged to the previously controlled board: its Wi-Fi
+    /// Drops what belonged to the board Settings was configuring: its Wi-Fi
     /// scan, the hotspot fields typed for it and every destructive
     /// confirmation opened against it. Layout changes never come through
-    /// here; only the active connection object changing does.
+    /// here; only the config board's connection object changing does.
     func boardChanged(to connection: BoardConnection) {
         let key = ObjectIdentifier(connection)
         defer { boardKey = key }

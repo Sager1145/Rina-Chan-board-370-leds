@@ -541,9 +541,14 @@ public final class ConnectionViewModel {
         }
     }
 
+    /// - Parameter isShown: Whether `session` is still the board the caller
+    ///   is showing, so a failure is reported only while it is. Defaults to
+    ///   the controlled board; Settings passes its own config board.
     public func selectTransport(_ selection: TransportSelection, session: BoardSession? = nil, sessions: BoardSessionStore,
-                                boardStore: BoardStore) async {
+                                boardStore: BoardStore,
+                                isShown: (@MainActor (BoardSession) -> Bool)? = nil) async {
         await selectTransport(selection, session: session, sessions: sessions, boardStore: boardStore,
+                              isShown: isShown,
                               connectTransport: { session, transport, expectedIdentity in
             await session.connection.connect(using: transport, expectedBoardIdentity: expectedIdentity)
         })
@@ -554,11 +559,13 @@ public final class ConnectionViewModel {
         session: BoardSession? = nil,
         sessions: BoardSessionStore,
         boardStore: BoardStore,
+        isShown: (@MainActor (BoardSession) -> Bool)? = nil,
         joinBoardHotspot: @escaping @MainActor (String) async throws -> String = { try await HotspotJoiner.join(ssid: $0) },
         connectTransport: @escaping @MainActor (BoardSession, any RinaTransport, String?) async -> Bool
     ) async {
         guard !isSwitchingTransport else { return }
         let target = session ?? sessions.active
+        let isShown = isShown ?? { [sessions] in sessions.active === $0 }
         guard sessions.sessions.contains(where: { $0 === target }) else { return }
         guard let fallbackID = target.boardID else { return }
         if target.connection.connectionState == .connected, selectedTransport(for: target) == selection { return }
@@ -612,7 +619,7 @@ public final class ConnectionViewModel {
                 joinedAPHost = apHost
                 transport = HotspotJoiner.makeTransport(host: apHost)
             } catch {
-                if sessions.active === target { lastErrorMessage = RinaErrorText.message(for: error) }
+                if isShown(target) { lastErrorMessage = RinaErrorText.message(for: error) }
                 return
             }
         }
@@ -627,7 +634,7 @@ public final class ConnectionViewModel {
             connected = await connectTransport(target, transport, expectedIdentity)
         }
         guard connected, target.connection.connectionState == .connected else {
-            if sessions.active === target { lastErrorMessage = target.connection.lastError }
+            if isShown(target) { lastErrorMessage = target.connection.lastError }
             return
         }
         // The user's selection can change while this board connects. Keep its
@@ -713,15 +720,19 @@ public final class ConnectionViewModel {
         lastErrorMessage = nil
     }
 
-    /// Both saved-board surfaces select the board's own session before dialing.
-    /// Never retarget the currently visible session to a different board.
+    /// Dials the board on its own session, never retargeting the currently
+    /// visible session to a different board.
+    /// - Parameter selects: Whether the board also becomes the one the other
+    ///   pages control. `false` from Settings, which manages links and leaves
+    ///   the control target alone.
     public func connectSavedBoard(
         _ board: KnownBoard,
         sessions: BoardSessionStore,
-        boardStore: BoardStore
+        boardStore: BoardStore,
+        selects: Bool = true
     ) async {
         await connectSavedBoard(
-            board, sessions: sessions, boardStore: boardStore,
+            board, sessions: sessions, boardStore: boardStore, selects: selects,
             joinBoardHotspot: { ssid in try await HotspotJoiner.join(ssid: ssid) },
             connectTransport: { session, transport in
                 await session.connection.connect(using: transport,
@@ -736,12 +747,13 @@ public final class ConnectionViewModel {
         _ board: KnownBoard,
         sessions: BoardSessionStore,
         boardStore: BoardStore,
+        selects: Bool = true,
         joinBoardHotspot: @escaping @MainActor (String?) async throws -> String,
         connectTransport: @escaping @MainActor (BoardSession, RinaTransport) async -> Bool
     ) async {
         guard connectingSavedBoardID == nil, !isConnectingBLE else { return }
         let target = sessions.session(for: board.id, name: board.name)
-        sessions.select(target)
+        if selects { sessions.select(target) }
         lastErrorMessage = nil
         switch target.connection.connectionState {
         case .connected:

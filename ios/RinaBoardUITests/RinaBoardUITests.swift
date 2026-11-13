@@ -55,7 +55,12 @@ final class RinaBoardUITests: XCTestCase {
         ]
         for (segment, expectedContent) in destinations {
             workspace.buttons[segment].tap()
-            XCTAssertTrue(app.buttons[expectedContent].waitForExistence(timeout: 2),
+            // The page opens on the row naming the board it is about, which
+            // can leave a workspace's last control below the fold, where the
+            // lazy list has not built it yet.
+            let content = app.buttons[expectedContent]
+            if !content.waitForExistence(timeout: 2) { app.swipeUp() }
+            XCTAssertTrue(content.waitForExistence(timeout: 2),
                           "Debug workspace \(segment) did not reveal its content")
         }
     }

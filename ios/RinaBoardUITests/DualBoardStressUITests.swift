@@ -415,22 +415,37 @@ final class DualBoardStressUITests: XCTestCase {
         XCTAssertTrue(openConnectionScreen())
         let online = onlineBoards()
         if let active = activeBoard(), online.contains(active) { return }
-        if let row = sessionRows().first(where: { parseSessionRow($0).online }) {
-            row.tap()
+        if let target = online.first {
+            try switchControl(to: target)
             return
         }
         Thread.sleep(forTimeInterval: 10)
         _ = try connectAllDiscovered(step: step)
     }
 
-    /// E1: taps the "控制对象" row matching `identifier`.
+    /// E1: makes `identifier` the controlled board, after checking Settings
+    /// lists it.
     private func selectSessionRow(identifier: String) throws {
         XCTAssertTrue(openConnectionScreen())
-        guard let row = sessionRows().first(where: { parseSessionRow($0).identifier == identifier }) else {
+        guard sessionRows().contains(where: { parseSessionRow($0).identifier == identifier }) else {
             XCTFail("Session row for \(identifier) not found")
             return
         }
-        row.tap()
+        try switchControl(to: identifier)
+    }
+
+    /// Picks `identifier` in the Control Center's "控制对象" menu. Tapping a
+    /// row of Settings' board list no longer does this: it only chooses the
+    /// board Settings configures.
+    private func switchControl(to identifier: String) throws {
+        try openControlCenter()
+        let menu = controlCenterBoardMenu()
+        XCTAssertTrue(menu.waitForExistence(timeout: 5), "控制对象 menu not found in Control Center")
+        menu.tap()
+        let item = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", identifier)).firstMatch
+        XCTAssertTrue(item.waitForExistence(timeout: 5), "\(identifier) not offered in the 控制对象 menu")
+        item.tap()
+        closeControlCenterIfPresented()
     }
 
     // MARK: - Routing actions (non-flash)
@@ -501,8 +516,9 @@ final class DualBoardStressUITests: XCTestCase {
     }
 
     /// Board rows in `ConnectionView.boardsSection`: one per board, labelled
-    /// with the board's name, valued "在线"/"未连接", and carrying the
-    /// selected trait on the board the app is controlling.
+    /// with the board's name and valued "在线"/"未连接", plus "控制中" on the
+    /// board the app is controlling. The selected trait marks the board
+    /// Settings configures, which is a separate choice.
     private func sessionRows() -> [XCUIElement] {
         // Any type: the row is one combined element, which XCUI may not
         // report as a Button.
@@ -520,7 +536,7 @@ final class DualBoardStressUITests: XCTestCase {
     }
 
     private func activeBoard() -> String? {
-        for row in sessionRows() where row.isSelected {
+        for row in sessionRows() where (row.value as? String ?? "").contains("控制中") {
             let parsed = parseSessionRow(row)
             if parsed.online { return parsed.identifier }
         }

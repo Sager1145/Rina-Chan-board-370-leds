@@ -21,7 +21,7 @@ import RinaCore
 /// duplicated (§33).
 struct SettingsView: View {
     @Environment(SettingsWorkspace.self) private var workspace
-    @Environment(BoardConnection.self) private var connection
+    @Environment(SettingsBoardStore.self) private var settingsBoard
     @Environment(BoardGroupStore.self) private var groupStore
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -61,8 +61,13 @@ struct SettingsView: View {
                 if workspace.layoutMode != mode { workspace.layoutMode = mode }
             }
         }
-        .onChange(of: ObjectIdentifier(connection), initial: true) {
-            workspace.boardChanged(to: connection)
+        .onChange(of: ObjectIdentifier(settingsBoard.connection), initial: true) {
+            workspace.boardChanged(to: settingsBoard.connection)
+        }
+        // The first known board, and the fallback after the config board
+        // was forgotten, become the stored choice.
+        .onChange(of: settingsBoard.boards.map(\.id), initial: true) {
+            settingsBoard.settle()
         }
         .onChange(of: duoWorkspace || foldedDuo, initial: true) { _, isDuo in
             if isDuo { workspace.usesDuoMenuRouting = true }
@@ -206,6 +211,8 @@ private struct SettingsCategoryRows: View {
     let presentation: Presentation
 
     @Environment(SettingsWorkspace.self) private var workspace
+    @Environment(SettingsBoardStore.self) private var settingsBoard
+    /// The controlled board, for the Control Center row's summary only.
     @Environment(BoardConnection.self) private var connection
     @Environment(BoardGroupStore.self) private var groupStore
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -231,7 +238,13 @@ private struct SettingsCategoryRows: View {
                     // a heading must not be able to pick up a row's ground.
                     // Selectable rows keep the list's own, which is what
                     // shows the selection.
-                    ForEach(rows) { row($0) }.rinaTranslucentRows(!isSelectionList)
+                    Group {
+                        // A row of its own, not the heading: it opens the
+                        // list of boards these pages can be about.
+                        if section == .thisBoard { SettingsBoardPickerRow(inCategoryList: true) }
+                        ForEach(rows) { row($0) }
+                    }
+                    .rinaTranslucentRows(!isSelectionList)
                 } header: {
                     if let title = section.title { Text(title).smallSectionHeading() }
                 }
@@ -290,11 +303,12 @@ private struct SettingsCategoryRows: View {
         }
     }
 
-    /// The selected board's name while it is online, so the list itself says
-    /// which board the "此璃奈板" pages act on; otherwise the link state.
-    private var connectionSummary: String {
-        if connection.connectionState == .connected, let name = connection.deviceName { return name }
-        return stateText
+    /// How many boards are online. The page lists every board, so its row
+    /// does not name one: the "正在设置" row says which board is configured.
+    private var connectionSummary: String? {
+        guard !settingsBoard.boards.isEmpty else { return nil }
+        return String(format: NSLocalizedString("%lld 块在线", comment: "number of connected boards"),
+                      Int64(settingsBoard.connected.count))
     }
 
     /// "单板 · <board>" / "多板组 · <name>" — the current 控制对象, shown as
@@ -307,16 +321,6 @@ private struct SettingsCategoryRows: View {
         case .group(let id):
             let name = groupStore.groups.first { $0.id == id }?.name ?? String(localized: "多板组")
             return String(format: NSLocalizedString("多板组 · %@", comment: "board-group control target summary"), name)
-        }
-    }
-
-    private var stateText: String {
-        switch connection.connectionState {
-        case .connected: return NSLocalizedString("已连接", comment: "connection state connected")
-        case .connecting: return NSLocalizedString("连接中", comment: "connection state connecting")
-        case .reconnecting: return NSLocalizedString("重连中", comment: "connection state reconnecting")
-        case .disconnected: return NSLocalizedString("未连接", comment: "connection state disconnected")
-        case .failed: return NSLocalizedString("连接失败", comment: "connection state failed")
         }
     }
 }
@@ -416,7 +420,11 @@ private struct BarlessTopMargin: ViewModifier {
 /// layout switch so a resize that rebuilds the page leaves them up.
 private struct SettingsDialogs: ViewModifier {
     @Environment(SettingsWorkspace.self) private var workspace
-    @Environment(BoardConnection.self) private var connection
+    @Environment(SettingsBoardStore.self) private var settingsBoard
+
+    /// Every dialog here acts on the config board, whatever the other pages
+    /// control.
+    private var connection: BoardConnection { settingsBoard.connection }
 
     func body(content: Content) -> some View {
         @Bindable var workspace = workspace
@@ -470,14 +478,16 @@ private struct SettingsDialogs: ViewModifier {
             }
     }
 
-    /// Names the board: reboot reaches the active session only, whatever the
+    /// Names the board: reboot reaches the config board only, whatever the
     /// Control Center's target is.
     private var rebootTitle: String {
         String(format: NSLocalizedString("重启「%@」？", comment: "reboot confirmation, board name"),
-               connection.deviceName ?? String(localized: "此面板"))
+               settingsBoard.current?.name ?? String(localized: "此面板"))
     }
 
     private func rebootBoard() {
+        // Captured now: the config board can change while the command is out.
+        let connection = connection
         Task {
             do {
                 _ = try await connection.command(.reboot)

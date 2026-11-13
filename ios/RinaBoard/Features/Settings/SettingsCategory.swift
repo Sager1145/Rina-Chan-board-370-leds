@@ -70,8 +70,8 @@ enum SettingsCategory: String, CaseIterable, Codable, Hashable, Identifiable {
 }
 
 /// The groups of the category list, in order. Everything under `.thisBoard`
-/// acts on one board, the one picked on the Connection page; the other
-/// groups are not tied to a board.
+/// acts on one board, the Settings config board (`SettingsBoardStore`); the
+/// other groups are not tied to a board.
 enum SettingsCategorySection: CaseIterable, Hashable {
     case controlCenter
     case boards

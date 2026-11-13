@@ -6425,28 +6425,6 @@
         }
       }
     },
-    "可连接多块璃奈板，点选要控制的板，其他板保持连接。多板 Wi-Fi 连接需处于同一网络；热点直连仅适用于当前加入的热点。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "You can connect several Rina-chan Boards. Tap the one you want to control; the others stay connected. Boards on Wi-Fi must be on the same network; a direct hotspot connection only works for the hotspot you’ve joined."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "複数の璃奈ちゃんボードに接続できます。操作するボードをタップしてください。ほかのボードも接続したままです。複数ボードを Wi-Fi で使うには同じネットワークに接続している必要があります。ボードの Wi-Fi への直接接続は、いま接続している Wi-Fi のボードにだけ使えます。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "可連線多塊璃奈板，點選要控制的板，其他板會保持連線。多板 Wi-Fi 連線需位於同一網路；熱點直連僅適用於目前加入的熱點。"
-          }
-        }
-      }
-    },
     "右移" : {
       "localizations" : {
         "en" : {
@@ -11426,28 +11404,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "目前燈號已熄滅"
-          }
-        }
-      }
-    },
-    "当前璃奈板" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Current Board"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "使用中の璃奈ボード"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "目前的璃奈板"
           }
         }
       }
@@ -30308,6 +30264,184 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "請先在「連線方式與網路」中選擇掃描到的網路，讓璃奈板加入 Wi-Fi"
+          }
+        }
+      }
+    },
+    "正在设置" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Setting Up"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "設定するボード"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在設定"
+          }
+        }
+      }
+    },
+    "还没有璃奈板" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No boards yet"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "璃奈ボードはまだありません"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "還沒有璃奈板"
+          }
+        }
+      }
+    },
+    "这里只决定设置页显示哪一块璃奈板的设置，不改变其他页面控制的对象。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This only chooses which board’s settings Settings shows. It doesn’t change what the other pages control."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ここでは「設定」に表示するボードを選ぶだけです。ほかの画面の操作対象は変わりません。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這裡只決定設定頁顯示哪一塊璃奈板的設定，不會改變其他頁面控制的對象。"
+          }
+        }
+      }
+    },
+    "%1$@ · 第 %2$lld 块" : {
+      "comment" : "stitched group name, the board's place in it",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · Board %2$lld"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · %2$lld 台目"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · 第 %2$lld 塊"
+          }
+        }
+      }
+    },
+    "%@ 未连接" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ is not connected"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ は未接続です"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 未連線"
+          }
+        }
+      }
+    },
+    "%lld 块在线" : {
+      "comment" : "number of connected boards",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld online"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 台オンライン"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 塊在線"
+          }
+        }
+      }
+    },
+    "控制中" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Controlling"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "操作中"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "控制中"
+          }
+        }
+      }
+    },
+    "可连接多块璃奈板。点一块板查看并修改它的设置，不改变其他页面控制的对象。多板 Wi-Fi 连接需处于同一网络；热点直连仅适用于当前加入的热点。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You can connect several Rina-chan Boards. Tap a board to see and change its settings; this doesn’t change what the other pages control. Boards on Wi-Fi must be on the same network; a direct hotspot connection only works for the hotspot you’ve joined."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "複数の璃奈ちゃんボードに接続できます。ボードをタップすると、そのボードの設定を表示・変更できます。ほかの画面の操作対象は変わりません。複数ボードを Wi-Fi で使うには同じネットワークに接続している必要があります。ボードの Wi-Fi への直接接続は、いま接続している Wi-Fi のボードにだけ使えます。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可連線多塊璃奈板。點一塊板可查看並修改它的設定，不會改變其他頁面控制的對象。多板 Wi-Fi 連線需位於同一網路；熱點直連僅適用於目前加入的熱點。"
           }
         }
       }

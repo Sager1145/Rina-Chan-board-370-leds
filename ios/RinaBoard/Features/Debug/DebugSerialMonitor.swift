@@ -45,8 +45,9 @@ struct DebugMonitorRequest {
 }
 
 struct DebugSerialMonitor: View {
-    @Environment(BoardConnection.self) private var connection
     @Bindable var vm: DebugViewModel
+    /// The board the terminal talks to: the Settings config board.
+    let connection: BoardConnection
     @State private var showCommands = false
     @State private var commandSearch = ""
 

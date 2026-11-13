@@ -909,7 +909,6 @@
 {"en": "Saved list", "hant": "儲存列表", "ja": "保存リスト", "k": "保存列表"}
 {"en": "Save to %@", "hant": "儲存到%@", "ja": "%@に保存", "k": "保存到%@"}
 {"en": "unknown board", "hant": "未知的璃奈板", "ja": "不明なボード", "k": "另一块璃奈板"}
-{"en": "You can connect several Rina-chan Boards. Tap the one you want to control; the others stay connected. Boards on Wi-Fi must be on the same network; a direct hotspot connection only works for the hotspot you’ve joined.", "hant": "可連線多塊璃奈板，點選要控制的板，其他板會保持連線。多板 Wi-Fi 連線需位於同一網路；熱點直連僅適用於目前加入的熱點。", "ja": "複数の璃奈ちゃんボードに接続できます。操作するボードをタップしてください。ほかのボードも接続したままです。複数ボードを Wi-Fi で使うには同じネットワークに接続している必要があります。ボードの Wi-Fi への直接接続は、いま接続している Wi-Fi のボードにだけ使えます。", "k": "可连接多块璃奈板，点选要控制的板，其他板保持连接。多板 Wi-Fi 连接需处于同一网络；热点直连仅适用于当前加入的热点。"}
 {"en": "Import failed: %d expressions in the file could not be read. Nothing was changed.", "hant": "匯入失敗：檔案中有 %d 個表情無法解析，未做任何變更", "ja": "読み込みに失敗しました：ファイル内の %d 個の表情を解析できなかったため、何も変更していません", "k": "导入失败：文件中有 %d 个表情无法解析，未做任何改动"}
 {"en": "Import failed: the selected file could not be read.", "hant": "匯入失敗：無法讀取所選檔案", "ja": "読み込みに失敗しました：選択したファイルを読み取れません", "k": "导入失败：无法读取所选文件"}
 {"en": "Connected to %@. To switch, disconnect first or choose a saved Rina-chan Board.", "hant": "已連線至 %@。如需切換，請先中斷連線或選擇已儲存的璃奈板", "ja": "%@ に接続中です。切り替えるには、先に接続を解除するか、保存した璃奈ちゃんボードを選んでください", "k": "已连接到 %@，如需切换请先断开或选择已保存的璃奈板"}
@@ -966,7 +965,6 @@
 {"en": "Add Board…", "hant": "新增璃奈板…", "ja": "璃奈ボードを追加…", "k": "添加璃奈板…"}
 {"en": "Wi-Fi & Hotspot", "hant": "Wi-Fi 與熱點", "ja": "Wi-Fiとホットスポット", "k": "Wi-Fi 与热点"}
 {"en": "Current", "hant": "目前", "ja": "使用中", "k": "当前"}
-{"en": "Current Board", "hant": "目前的璃奈板", "ja": "使用中の璃奈ボード", "k": "当前璃奈板"}
 {"en": "Boards · %lld online", "hant": "璃奈板 · %lld 塊在線", "ja": "璃奈ボード · %lld 台オンライン", "k": "璃奈板 · %lld 块在线"}
 {"en": "More Actions", "hant": "更多操作", "ja": "その他の操作", "k": "更多操作"}
 {"en": "No Board Selected", "hant": "未選擇璃奈板", "ja": "璃奈ボード未選択", "k": "未选择璃奈板"}
@@ -1333,3 +1331,11 @@
 {"k": "数据无法解析：格式不正确", "en": "The data could not be parsed: incorrect format", "hant": "無法解析資料：格式不正確", "ja": "データを解析できません：形式が正しくありません"}
 {"k":"settingsSection.app","hans":"应用","en":"App","hant":"應用程式","ja":"アプリ"}
 {"en": "General", "hant": "一般", "ja": "一般", "k": "通用"}
+{"en": "Setting Up", "hant": "正在設定", "ja": "設定するボード", "k": "正在设置"}
+{"en": "No boards yet", "hant": "還沒有璃奈板", "ja": "璃奈ボードはまだありません", "k": "还没有璃奈板"}
+{"en": "This only chooses which board’s settings Settings shows. It doesn’t change what the other pages control.", "hant": "這裡只決定設定頁顯示哪一塊璃奈板的設定，不會改變其他頁面控制的對象。", "ja": "ここでは「設定」に表示するボードを選ぶだけです。ほかの画面の操作対象は変わりません。", "k": "这里只决定设置页显示哪一块璃奈板的设置，不改变其他页面控制的对象。"}
+{"en": "%1$@ · Board %2$lld", "hant": "%1$@ · 第 %2$lld 塊", "ja": "%1$@ · %2$lld 台目", "k": "%1$@ · 第 %2$lld 块"}
+{"en": "%@ is not connected", "hant": "%@ 未連線", "ja": "%@ は未接続です", "k": "%@ 未连接"}
+{"en": "%lld online", "hant": "%lld 塊在線", "ja": "%lld 台オンライン", "k": "%lld 块在线"}
+{"en": "Controlling", "hant": "控制中", "ja": "操作中", "k": "控制中"}
+{"en": "You can connect several Rina-chan Boards. Tap a board to see and change its settings; this doesn’t change what the other pages control. Boards on Wi-Fi must be on the same network; a direct hotspot connection only works for the hotspot you’ve joined.", "hant": "可連線多塊璃奈板。點一塊板可查看並修改它的設定，不會改變其他頁面控制的對象。多板 Wi-Fi 連線需位於同一網路；熱點直連僅適用於目前加入的熱點。", "ja": "複数の璃奈ちゃんボードに接続できます。ボードをタップすると、そのボードの設定を表示・変更できます。ほかの画面の操作対象は変わりません。複数ボードを Wi-Fi で使うには同じネットワークに接続している必要があります。ボードの Wi-Fi への直接接続は、いま接続している Wi-Fi のボードにだけ使えます。", "k": "可连接多块璃奈板。点一块板查看并修改它的设置，不改变其他页面控制的对象。多板 Wi-Fi 连接需处于同一网络；热点直连仅适用于当前加入的热点。"}

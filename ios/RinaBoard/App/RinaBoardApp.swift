@@ -37,6 +37,8 @@ struct RinaBoardApp: App {
     @State private var bootLoader = RinaPerf.measure("ModelInit.bootLoader") { BootLoaderModel() }
     @State private var controlCenter: BoardControlCenterModel
     @State private var settingsWorkspace = SettingsWorkspace()
+    /// Settings' own "config board" choice, separate from `sessions.active`.
+    @State private var settingsBoardStore: SettingsBoardStore
     @State private var faceLibrary: FaceLibraryModel
     @State private var editor = RinaPerf.measure("ModelInit.editor") { ControlViewModel() }
     @State private var textModel = RinaPerf.measure("ModelInit.textModel") { TextViewModel() }
@@ -73,6 +75,7 @@ struct RinaBoardApp: App {
         let coordinator = BoardGroupCoordinator(store: boardGroupStore, sessions: sessions)
         sessions.isGroupOwned = { [weak coordinator] session in coordinator?.isGroupOwned(session) ?? false }
         _sessions = State(initialValue: sessions)
+        _settingsBoardStore = State(initialValue: SettingsBoardStore(sessions: sessions, boardStore: boardStore))
         _boardGroupStore = State(initialValue: boardGroupStore)
         _boardGroupCoordinator = State(initialValue: coordinator)
         let groupControlFanOut = GroupControlFanOut(
@@ -156,6 +159,7 @@ struct RinaBoardApp: App {
                 .environment(bootLoader)
                 .environment(controlCenter)
                 .environment(settingsWorkspace)
+                .environment(settingsBoardStore)
                 .environment(faceLibrary)
                 .environment(editor)
                 .environment(textModel)

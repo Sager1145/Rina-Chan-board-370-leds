@@ -3,7 +3,7 @@ import RinaCore
 
 /// Focused diagnostics: board snapshot, event history, test tools, then raw data.
 struct DebugView: View {
-    @Environment(BoardConnection.self) private var connection
+    @Environment(SettingsBoardStore.self) private var settingsBoard
     @Environment(BootLoaderModel.self) private var bootLoader
     #if DEBUG
     @AppStorage("bootMinimumDisplay") private var bootMinimumDisplay = 0.0
@@ -25,10 +25,13 @@ struct DebugView: View {
         self.isPassive = isPassive
     }
 
+    /// The config board's link: these tools reach that board only, whatever
+    /// the other pages control.
+    private var connection: BoardConnection { settingsBoard.connection }
     private var isConnected: Bool { connection.connectionState == .connected }
 
     /// Identifies one board session: the connection object changes when the
-    /// active board changes, and its generation changes when the same board
+    /// config board changes, and its generation changes when the same board
     /// reconnects. Keying the overview task on both means diagnostics follow
     /// the board instead of staying on whichever one was showing first.
     private var sessionKey: String {
@@ -38,11 +41,12 @@ struct DebugView: View {
     var body: some View {
         List {
             Group {
+                SettingsBoardHeaderSection(page: .debug)
                 switch settings.debugWorkspace {
                 case 1: logSection
                 case 2: testSection
                 case 3: rawDataSection
-                case 4: DebugSerialMonitor(vm: vm)
+                case 4: DebugSerialMonitor(vm: vm, connection: connection)
                 default: overviewSection
                 }
             }
@@ -50,7 +54,7 @@ struct DebugView: View {
         }
         .listSectionSpacing(.compact)
         .rinaScrollBackground()
-        .navigationTitle(SettingsCategory.debug.title)
+        .navigationTitle(SettingsCategory.debug.title(for: settingsBoard.current))
         .navigationBarTitleDisplayMode(.inline)
         .errorAlert($vm.lastLocalError)
         .safeAreaInset(edge: .top, spacing: 0) {
@@ -527,9 +531,16 @@ struct DebugView: View {
 }
 
 #Preview {
+    let workspace = SettingsWorkspace()
+    let sessions = BoardSessionStore()
+    let boardStore = BoardStore()
     NavigationStack {
-        DebugView(workspace: SettingsWorkspace())
-            .environment(BoardConnection())
-            .environment(BootLoaderModel())
+        DebugView(workspace: workspace)
     }
+    .environment(workspace)
+    .environment(sessions)
+    .environment(boardStore)
+    .environment(BoardGroupStore())
+    .environment(SettingsBoardStore(sessions: sessions, boardStore: boardStore))
+    .environment(BootLoaderModel())
 }

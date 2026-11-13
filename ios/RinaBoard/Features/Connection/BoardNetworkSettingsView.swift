@@ -1,11 +1,11 @@
 import SwiftUI
 import RinaCore
 
-/// "连接方式与网络" category: the selected board's own network settings
-/// (`wifi_*` over the active transport, RINALINK_PROTOCOL_V1 §8) — which
+/// "连接方式与网络" category: the config board's own network settings
+/// (`wifi_*` over its transport, RINALINK_PROTOCOL_V1 §8) — which
 /// network it joins and its own SoftAP.
 struct BoardNetworkSettingsView: View {
-    @Environment(BoardConnection.self) private var connection
+    @Environment(SettingsBoardStore.self) private var settingsBoard
     @Environment(BoardStore.self) private var boardStore
     @Bindable private var workspace: SettingsWorkspace
     @Bindable private var viewModel: ConnectionViewModel
@@ -18,11 +18,14 @@ struct BoardNetworkSettingsView: View {
         self.viewModel = workspace.connection
     }
 
+    /// The config board's link, not the one the other pages control.
+    private var connection: BoardConnection { settingsBoard.connection }
     private var isConnected: Bool { connection.connectionState == .connected }
 
     var body: some View {
         Form {
             Group {
+                SettingsBoardHeaderSection(page: .network)
                 statusSection
                 joinNetworkSection
                 boardHotspotSection
@@ -32,8 +35,11 @@ struct BoardNetworkSettingsView: View {
         }
         .listSectionSpacing(.compact)
         .rinaScrollBackground()
-        .navigationTitle(SettingsCategory.network.title)
-        .task(id: connection.connectionGeneration) {
+        .navigationTitle(SettingsCategory.network.title(for: settingsBoard.current))
+        // Keyed on the board as well: two boards' links are different
+        // objects whose generations say nothing about each other.
+        .task(id: ConnectionViewModel.BoardDetailsKey(connection: ObjectIdentifier(connection),
+                                                      generation: connection.connectionGeneration)) {
             guard isConnected, connection.wifi == nil else { return }
             _ = try? await connection.refreshWifiStatus()
         }
@@ -105,7 +111,7 @@ struct BoardNetworkSettingsView: View {
     }
 
     private var boardName: String {
-        connection.deviceName ?? String(localized: "此面板")
+        settingsBoard.current?.name ?? String(localized: "此面板")
     }
 
     private func requestModeChange(_ mode: String) {
@@ -127,6 +133,7 @@ struct BoardNetworkSettingsView: View {
 
     private func applyMode(_ mode: String) {
         isChangingMode = true
+        let connection = connection
         workspace.run(from: .network) {
             await viewModel.setMode(mode, connection: connection)
             isChangingMode = false
@@ -143,6 +150,7 @@ struct BoardNetworkSettingsView: View {
             }
 
             Button {
+                let connection = connection
                 workspace.run(from: .network) { await viewModel.scanNetworks(connection: connection) }
             } label: {
                 if viewModel.isScanningNetworks {
@@ -182,6 +190,7 @@ struct BoardNetworkSettingsView: View {
             .disabled(!isConnected)
 
             Button("忘记网络", role: .destructive) {
+                let connection = connection
                 workspace.run(from: .network) { await viewModel.forgetNetwork(connection: connection) }
             }
             .disabled(!isConnected)
