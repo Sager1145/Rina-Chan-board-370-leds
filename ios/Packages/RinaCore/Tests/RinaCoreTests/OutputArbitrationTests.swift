@@ -4,6 +4,13 @@ import XCTest
 /// One test per row of table 3.4 of the global multi-board design
 /// (`docs/superpowers/specs/2026-11-12-global-multiboard-design.zh-CN.md`),
 /// named by row number, followed by the rules the table leans on.
+///
+/// Three rows are not decisions of `OutputArbitration` (no request asks the
+/// table about them) and are tested where they live: row 30, stopping never
+/// asks (`ModeSwitchConfirmationTests`, `SyncedAutoCycleTests`); row 31, the
+/// Settings maintenance actions (`SettingsNavigationTests`); row 33, a press
+/// on a board's own buttons (`PeerSettingsDispatcherTests`,
+/// `SyncedAutoCycleTests`).
 final class OutputArbitrationTests: XCTestCase {
     private typealias A = OutputArbitration
 
@@ -207,9 +214,10 @@ final class OutputArbitrationTests: XCTestCase {
                 let asked = conflict(A.decide(request, by: .user, in: context(phase)))
                 XCTAssertEqual(asked?.reason, .removal)
                 XCTAssertEqual(asked?.protectedBoards, ["B"])
-                // The remaining members stay stitched.
+                // The member leaves; the remaining members stay stitched and
+                // keep playing: the plan stops nothing.
                 XCTAssertEqual(confirmed(request, choosing: .proceed, in: context(phase)),
-                               A.Plan(boards: ["B"], stopsPlayback: stops), "\(phase)")
+                               A.Plan(boards: ["B"], leaving: phase.locksOutput ? ["B"] : []), "\(phase)")
             }
             XCTAssertEqual(conflict(A.decide(.deleteLayout(stage.id), by: .user, in: context(phase)))?.reason, .removal)
             XCTAssertEqual(confirmed(.deleteLayout(stage.id), choosing: .proceed, in: context(phase)),
@@ -287,8 +295,9 @@ final class OutputArbitrationTests: XCTestCase {
             XCTAssertEqual(asked, A.Conflict(
                 reason: .removal, stitches: [stage.id], protectedBoards: ["B"], otherBoards: [], options: [.proceed]
             ))
+            // B leaves the old stitch, whose other members go on (row 13).
             XCTAssertEqual(confirmed(request, choosing: .proceed, in: context(phase, d: .video)), A.Plan(
-                boards: ["B", "D"], interrupted: ["D"], stopsPlayback: phase.locksOutput ? [stage.id] : []
+                boards: ["B", "D"], interrupted: ["D"], leaving: phase.locksOutput ? ["B"] : []
             ), "\(phase)")
         }
     }

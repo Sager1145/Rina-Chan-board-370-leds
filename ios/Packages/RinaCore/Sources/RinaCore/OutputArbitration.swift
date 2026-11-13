@@ -474,8 +474,12 @@ public enum OutputArbitration {
         case .formStitch(let boards):
             let observed = boards.filter { context.mode(of: $0) == .observedTimeline }
             let previous = context.stitches.filter { stitch in boards.contains { stitch.memberIDs.contains($0) } }
-            let plan = Plan(boards: boards, interrupted: context.busy(boards),
-                            stopsPlayback: previous.filter(context.isLocked).map(\.id))
+            // The boards that move into the new stitch leave the old one; its
+            // other members go on playing (row 13, 3.7).
+            let leaving = boards.filter { board in
+                previous.contains { context.isLocked($0) && $0.memberIDs.contains(board) }
+            }
+            let plan = Plan(boards: boards, interrupted: context.busy(boards), leaving: leaving)
             let asked = boards.filter { context.stitch(containing: $0) != nil || observed.contains($0) }
             guard !asked.isEmpty else { return .free(plan) }
             return confirm(previous.isEmpty ? .observedTimeline : .removal, stitches: previous, boards: asked,
@@ -496,8 +500,9 @@ public enum OutputArbitration {
 
         case .removeMember(let board), .forgetBoard(let board):
             guard let stitch = context.stitch(containing: board) else { return .free(Plan(boards: [board])) }
+            // The member leaves; the others keep playing, not re-anchored (3.7).
             return confirm(.removal, stitches: [stitch], boards: [board], plan: Plan(
-                boards: [board], stopsPlayback: context.isLocked(stitch) ? [stitch.id] : []
+                boards: [board], leaving: context.isLocked(stitch) ? [board] : []
             ))
 
         case .deleteLayout(let id):
