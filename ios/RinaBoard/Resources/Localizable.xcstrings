@@ -21086,24 +21086,24 @@
         }
       }
     },
-    "自动 %lld 秒" : {
+    "自动 %@ 秒" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Auto %lld s"
+            "value" : "Auto %@ s"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "自動 %lld 秒"
+            "value" : "自動 %@ 秒"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "自動 %lld 秒"
+            "value" : "自動 %@ 秒"
           }
         }
       }

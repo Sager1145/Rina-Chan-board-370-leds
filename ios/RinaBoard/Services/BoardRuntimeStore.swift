@@ -7,8 +7,8 @@ struct BoardRuntime: Equatable, Sendable {
     var mode: OutputArbitration.BoardMode
     /// How many boards the stitch this board plays in has ("拼接 2/3").
     var stitchSize: Int?
-    /// The auto interval the board reports ("自动 12 秒").
-    var autoIntervalSeconds: Int?
+    /// The auto interval the board reports ("自动 2.5 秒").
+    var autoIntervalMs: Int?
 }
 
 /// One `BoardRuntime` per physical board, keyed by `physicalBoardID`.
@@ -52,13 +52,27 @@ final class BoardRuntimeStore {
             status: connection?.status,
             preview: connection?.preview,
             groupPlayback: playback,
+            sharesScrollTimeline: connection.map { sharesScrollTimeline($0, boardID: physicalBoardID) } ?? false,
             syncedAutoRunning: isSyncedAutoRunning())
         var runtime = BoardRuntime(physicalBoardID: physicalBoardID, mode: mode)
         if case .stitched = mode { runtime.stitchSize = playback?.memberCount }
         if mode == .auto, let ms = connection?.status?.renderer?.autoIntervalMs, ms > 0 {
-            runtime.autoIntervalSeconds = Int((Double(ms) / 1000).rounded())
+            runtime.autoIntervalMs = ms
         }
         return runtime
+    }
+
+    /// Whether another board is scrolling the upload this board holds. Each
+    /// upload has its own timeline id, so only a group upload shares one.
+    private func sharesScrollTimeline(_ connection: BoardConnection, boardID: String) -> Bool {
+        guard let timelineID = connection.status?.renderer?.scrollTimelineId, !timelineID.isEmpty else { return false }
+        return sessions.sessions.contains { session in
+            let other = session.connection
+            // The same board over its second link is not another board.
+            guard other.connectionState == .connected, other.boardIdentity != boardID,
+                  let renderer = other.status?.renderer else { return false }
+            return renderer.firmwareScrollActive == true && renderer.scrollTimelineId == timelineID
+        }
     }
 
     /// The group scroll being prepared wins over the one still playing: a
@@ -98,6 +112,7 @@ final class BoardRuntimeStore {
         status: DeviceStatus?,
         preview: PreviewSync?,
         groupPlayback: GroupPlayback?,
+        sharesScrollTimeline: Bool,
         syncedAutoRunning: Bool
     ) -> OutputArbitration.BoardMode {
         guard isConnected else { return .offline }
@@ -121,9 +136,12 @@ final class BoardRuntimeStore {
 
         switch BoardResumeMode.resolve(status: status, preview: preview) {
         case .text:
-            // Group timing nobody here holds a lease for was started elsewhere.
-            let groupTimed = status.renderer?.groupTimed ?? preview?.groupTimed
-            return groupTimed == true ? .observedTimeline : .textScroll
+            // A group scroll this app is not playing was started elsewhere,
+            // or before this launch. A pause takes the firmware out of group
+            // timing, so a paused one is known by its upload instead.
+            let isGroupScroll = BoardResumeMode.isGroupTimed(status: status, preview: preview)
+                || (sharesScrollTimeline && BoardResumeMode.isScrollPaused(status: status, preview: preview))
+            return isGroupScroll ? .observedTimeline : .textScroll
         case .lipSync: return .lipSync
         case .performance: return .performance
         case .video: return .video

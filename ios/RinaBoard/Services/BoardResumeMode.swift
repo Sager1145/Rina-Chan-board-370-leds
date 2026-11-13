@@ -88,6 +88,15 @@ enum BoardResumeMode: Equatable, Sendable {
         Snapshot(status: status, preview: preview).mode?.lowercased() == "auto"
     }
 
+    /// A scroll pauses without ending: the board still reports it active.
+    static func isScrollPaused(status: DeviceStatus, preview: PreviewSync?) -> Bool {
+        Snapshot(status: status, preview: preview).firmwareScrollPaused == true
+    }
+
+    static func isGroupTimed(status: DeviceStatus, preview: PreviewSync?) -> Bool {
+        Snapshot(status: status, preview: preview).groupTimed == true
+    }
+
     private init?(outputMode: String?) {
         switch outputMode?.lowercased() {
         case "control": self = .control
@@ -109,6 +118,8 @@ private extension BoardResumeMode {
         let playback: String?
         let lastReason: String?
         let firmwareScrollActive: Bool?
+        let firmwareScrollPaused: Bool?
+        let groupTimed: Bool?
 
         init(status: DeviceStatus, preview: PreviewSync?) {
             let renderer = status.renderer
@@ -128,6 +139,8 @@ private extension BoardResumeMode {
                 playback = preview.playback
                 lastReason = preview.lastReason
                 firmwareScrollActive = preview.firmwareScrollActive
+                firmwareScrollPaused = preview.firmwareScrollPaused
+                groupTimed = preview.groupTimed
             } else if let renderer {
                 outputMode = renderer.outputMode
                 outputStreamID = renderer.outputStreamID
@@ -136,6 +149,8 @@ private extension BoardResumeMode {
                 playback = renderer.playback
                 lastReason = renderer.lastReason
                 firmwareScrollActive = renderer.firmwareScrollActive
+                firmwareScrollPaused = renderer.firmwareScrollPaused
+                groupTimed = renderer.groupTimed
             } else if let preview {
                 outputMode = preview.outputMode
                 outputStreamID = preview.outputStreamID
@@ -144,6 +159,8 @@ private extension BoardResumeMode {
                 playback = preview.playback
                 lastReason = preview.lastReason
                 firmwareScrollActive = preview.firmwareScrollActive
+                firmwareScrollPaused = preview.firmwareScrollPaused
+                groupTimed = preview.groupTimed
             } else {
                 outputMode = nil
                 outputStreamID = nil
@@ -152,6 +169,8 @@ private extension BoardResumeMode {
                 playback = nil
                 lastReason = nil
                 firmwareScrollActive = nil
+                firmwareScrollPaused = nil
+                groupTimed = nil
             }
         }
     }

@@ -893,6 +893,8 @@ final class GroupControlFakeTransport: RinaTransport {
     var rendererAutoIntervalMs: Int?
     /// M2: firmware `renderer.mode`, as reported by `getStatus`.
     var rendererMode = "manual"
+    /// Further `renderer` fields of the status reply, e.g. scroll state.
+    var rendererFields: [String: Any] = [:]
     var clockRxUs: Int64 = 1_000
     var clockTxUs: Int64 = 1_200
     var cmdReplyDelay: [String: TimeInterval] = [:]
@@ -979,7 +981,7 @@ final class GroupControlFakeTransport: RinaTransport {
             if let wifiBoardId { wifi["boardId"] = wifiBoardId }
             var object: [String: Any] = ["ok": true, "power": [:], "wifi": wifi]
             if includeRenderer {
-                var renderer: [String: Any] = ["mode": rendererMode]
+                var renderer = rendererFields.merging(["mode": rendererMode]) { $1 }
                 if let rendererBrightness { renderer["brightness"] = rendererBrightness }
                 if let rendererColor { renderer["color"] = rendererColor }
                 if let rendererAutoIntervalMs { renderer["autoIntervalMs"] = rendererAutoIntervalMs }

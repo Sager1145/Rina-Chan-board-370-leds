@@ -22,7 +22,6 @@ struct GroupMemberStatusList: View {
     @Environment(BoardGroupCoordinator.self) private var coordinator
     @Environment(GroupControlFanOut.self) private var fanOut
     @Environment(GroupAutoConnector.self) private var autoConnector
-    @Environment(BoardRuntimeStore.self) private var runtimes
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
@@ -38,13 +37,12 @@ struct GroupMemberStatusList: View {
         let isPrimary = member.physicalBoardID == fanOut.primaryID
         let name = connection?.deviceName ?? member.displayName
         let error = fanOut.memberErrors[member.physicalBoardID]
-        let runtime = runtimes.runtime(for: member.physicalBoardID)
 
         if dynamicTypeSize.isAccessibilitySize {
             VStack(alignment: .leading, spacing: 6) {
                 header(index: index, name: name, isPrimary: isPrimary)
                 statusLine(status, connection: connection, member: member)
-                batteryLine(connection, runtime: runtime)
+                batteryLine(connection, member: member)
                 errorLine(error)
             }
         } else {
@@ -54,7 +52,7 @@ struct GroupMemberStatusList: View {
                     Spacer(minLength: 8)
                     statusLine(status, connection: connection, member: member)
                 }
-                batteryLine(connection, runtime: runtime)
+                batteryLine(connection, member: member)
                 errorLine(error)
             }
         }
@@ -123,7 +121,7 @@ struct GroupMemberStatusList: View {
     }
 
     @ViewBuilder
-    private func batteryLine(_ connection: BoardConnection?, runtime: BoardRuntime) -> some View {
+    private func batteryLine(_ connection: BoardConnection?, member: BoardGroup.Member) -> some View {
         if let connection {
             // The mode badge sits here, not beside the name: the name row is
             // already tight on a phone.
@@ -133,7 +131,7 @@ struct GroupMemberStatusList: View {
                                   connectionState: connection.connectionState)
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                BoardModeBadge(runtime: runtime)
+                BoardModeBadge(boardID: member.physicalBoardID)
             }
         }
     }

@@ -15,7 +15,6 @@ struct BoardGroupEditorView: View {
     @Environment(BoardGroupStore.self) private var store
     @Environment(BoardGroupCoordinator.self) private var coordinator
     @Environment(BoardSessionStore.self) private var sessions
-    @Environment(BoardRuntimeStore.self) private var runtimes
     @Environment(AppRouter.self) private var router
     @Environment(\.editMode) private var editMode
     @Environment(\.duoWorkspace) private var duoWorkspace
@@ -207,7 +206,7 @@ struct BoardGroupEditorView: View {
                                       connectionState: connection.connectionState)
                         .foregroundStyle(.secondary)
                 }
-                BoardModeBadge(runtime: runtimes.runtime(for: member.physicalBoardID))
+                BoardModeBadge(boardID: member.physicalBoardID)
             }
             .font(.caption)
         }

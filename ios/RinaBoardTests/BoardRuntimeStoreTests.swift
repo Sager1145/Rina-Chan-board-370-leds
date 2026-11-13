@@ -9,17 +9,19 @@ final class BoardRuntimeStoreTests: XCTestCase {
     // MARK: - Lease source + status → mode
 
     private func status(mode: String = "manual", playback: String = "idle", outputMode: String? = "control",
-                        scrollActive: Bool? = nil, groupTimed: Bool? = nil, reason: String? = nil) -> DeviceStatus {
+                        scrollActive: Bool? = nil, scrollPaused: Bool? = nil, groupTimed: Bool? = nil,
+                        reason: String? = nil) -> DeviceStatus {
         DeviceStatus(renderer: RendererStatus(
             mode: mode, playback: playback, lastReason: reason, firmwareScrollActive: scrollActive,
-            outputMode: outputMode, groupTimed: groupTimed))
+            firmwareScrollPaused: scrollPaused, outputMode: outputMode, groupTimed: groupTimed))
     }
 
     private func mode(lease: BoardOutputSource?, status: DeviceStatus?, preview: PreviewSync? = nil,
                       connected: Bool = true, group: BoardRuntimeStore.GroupPlayback? = nil,
-                      syncedAuto: Bool = false) -> OutputArbitration.BoardMode {
+                      sharedTimeline: Bool = false, syncedAuto: Bool = false) -> OutputArbitration.BoardMode {
         BoardRuntimeStore.mode(isConnected: connected, lease: lease, status: status, preview: preview,
-                               groupPlayback: group, syncedAutoRunning: syncedAuto)
+                               groupPlayback: group, sharesScrollTimeline: sharedTimeline,
+                               syncedAutoRunning: syncedAuto)
     }
 
     func testABoardWithoutALinkIsOfflineWhateverItsLeaseSays() {
@@ -112,6 +114,46 @@ final class BoardRuntimeStoreTests: XCTestCase {
         let previewOnly = DeviceStatus(v: 1)
         XCTAssertEqual(mode(lease: nil, status: previewOnly,
                             preview: PreviewSync(v: 2, firmwareScrollActive: true, groupTimed: true)),
+                       .observedTimeline)
+    }
+
+    /// Group timing is read from the same report as the scroll itself.
+    func testGroupTimingComesFromTheFresherOfStatusAndPreview() {
+        var plain = status(outputMode: "text", scrollActive: true, groupTimed: false)
+        plain.v = 4
+        var timed = status(outputMode: "text", scrollActive: true, groupTimed: true)
+        timed.v = 4
+        func preview(v: Int, groupTimed: Bool) -> PreviewSync {
+            PreviewSync(v: v, firmwareScrollActive: true, outputMode: "text", groupTimed: groupTimed)
+        }
+        // Another device started a group scroll after the last status.
+        XCTAssertEqual(mode(lease: nil, status: plain, preview: preview(v: 5, groupTimed: true)), .observedTimeline)
+        // The group scroll was replaced by a single-board one.
+        XCTAssertEqual(mode(lease: nil, status: timed, preview: preview(v: 5, groupTimed: false)), .textScroll)
+        // An older preview does not override the status.
+        XCTAssertEqual(mode(lease: nil, status: plain, preview: preview(v: 3, groupTimed: true)), .textScroll)
+        XCTAssertEqual(mode(lease: nil, status: timed, preview: preview(v: 3, groupTimed: false)), .observedTimeline)
+    }
+
+    /// A paused group scroll reports no group timing; its shared upload
+    /// tells it from a paused single-board scroll.
+    func testAPausedScrollSharedWithAnotherBoardIsATimelineStartedElsewhere() {
+        let paused = status(playback: "paused", outputMode: "text", scrollActive: true, scrollPaused: true,
+                            groupTimed: false)
+        for lease in [nil, .manual, .text] as [BoardOutputSource?] {
+            XCTAssertEqual(mode(lease: lease, status: paused, sharedTimeline: true), .observedTimeline)
+            XCTAssertEqual(mode(lease: lease, status: paused), .textScroll)
+        }
+        // Two boards sent the same upload one by one are not a group while it runs.
+        let running = status(outputMode: "text", scrollActive: true, scrollPaused: false, groupTimed: false)
+        XCTAssertEqual(mode(lease: nil, status: running, sharedTimeline: true), .textScroll)
+        // The pause is read from the fresher report too.
+        var stale = running
+        stale.v = 4
+        XCTAssertEqual(mode(lease: nil, status: stale,
+                            preview: PreviewSync(v: 5, firmwareScrollActive: true, firmwareScrollPaused: true,
+                                                 outputMode: "text", groupTimed: false),
+                            sharedTimeline: true),
                        .observedTimeline)
     }
 
@@ -214,10 +256,83 @@ final class BoardRuntimeStoreTests: XCTestCase {
     func testAutoCarriesTheIntervalTheBoardReports() async throws {
         let h = Harness(defaults: makeIsolatedDefaults())
         await h.connect("AAAA", rendererMode: "auto")
-        XCTAssertNil(h.runtimes.runtime(for: "AAAA").autoIntervalSeconds)
-        h.transports["AAAA"]!.rendererAutoIntervalMs = 12_000
+        XCTAssertNil(h.runtimes.runtime(for: "AAAA").autoIntervalMs)
+        h.transports["AAAA"]!.rendererAutoIntervalMs = 2_500
         _ = try await h.connection("AAAA").getStatus()
-        XCTAssertEqual(h.runtimes.runtime(for: "AAAA").autoIntervalSeconds, 12)
+        XCTAssertEqual(h.runtimes.runtime(for: "AAAA").autoIntervalMs, 2_500)
+    }
+
+    /// The interval is set from 0.5 s to 10 s in tenths; the badge must not
+    /// round it to a different whole second than the slider shows.
+    func testTheAutoBadgeShowsTenthsOfASecond() {
+        func badge(_ ms: Int) -> String? {
+            BoardModeBadge.text(for: BoardRuntime(physicalBoardID: "AAAA", mode: .auto, autoIntervalMs: ms))
+        }
+        func tenths(_ seconds: Double) -> String {
+            seconds.formatted(.number.precision(.fractionLength(1)))
+        }
+        for (ms, seconds) in [(500, 0.5), (1_400, 1.4), (2_500, 2.5)] {
+            XCTAssertEqual(badge(ms), String(localized: "自动 \(tenths(seconds)) 秒"))
+        }
+        // A whole number of seconds has no ".0".
+        XCTAssertEqual(badge(3_000), String(localized: "自动 \("3") 秒"))
+        XCTAssertEqual(badge(10_000), String(localized: "自动 \("10") 秒"))
+        XCTAssertNotEqual(badge(500), badge(1_000))
+    }
+
+    /// A paused group scroll found on connect, before anything here plays it.
+    func testAPausedGroupScrollNobodyHerePlaysIsObservedOnEveryMember() async throws {
+        let h = Harness(defaults: makeIsolatedDefaults())
+        func pausedScroll(_ timelineID: String) -> [String: Any] {
+            ["outputMode": "text", "playback": "paused", "firmwareScrollActive": true,
+             "firmwareScrollPaused": true, "groupTimed": false, "scrollTimelineId": timelineID]
+        }
+        for (id, timelineID) in [("AAAA", "group-upload"), ("BBBB", "group-upload"), ("CCCC", "own-upload")] {
+            await h.connect(id)
+            h.transports[id]!.rendererFields = pausedScroll(timelineID)
+            _ = try await h.connection(id).getStatus()
+        }
+        XCTAssertNil(h.connection("AAAA").output.source)
+        XCTAssertEqual(h.mode("AAAA"), .observedTimeline)
+        XCTAssertEqual(h.mode("BBBB"), .observedTimeline)
+        // A paused scroll of its own is still plain text.
+        XCTAssertEqual(h.mode("CCCC"), .textScroll)
+
+        // One member alone cannot be told from a single-board scroll.
+        h.connection("BBBB").disconnect(userInitiated: true)
+        await waitUntilTrue { h.connection("BBBB").connectionState != .connected }
+        XCTAssertEqual(h.mode("AAAA"), .textScroll)
+    }
+
+    /// A board claimed for a new group scroll has left the one it was in,
+    /// while the new one is still uploading.
+    func testABoardClaimedForANewStitchIsPreparingInThatOne() async throws {
+        let h = Harness(defaults: makeIsolatedDefaults())
+        for id in ["AAAA", "BBBB", "CCCC", "DDDD"] { await h.connect(id) }
+        let old = try h.group(["AAAA", "BBBB", "CCCC"], mode: .stitched)
+        let new = try h.group(["BBBB", "DDDD"], mode: .stitched)
+        try await h.coordinator.play(group: old, text: "AB", fps: 10, loop: true)
+        XCTAssertEqual(h.mode("BBBB"), .stitched(slot: 1, phase: .playing))
+
+        h.transports["DDDD"]!.holdCmds = ["clock_sample"]
+        let play = Task { try await h.coordinator.play(group: new, text: "CD", fps: 10, loop: true) }
+        await waitUntilTrue { h.transports["DDDD"]!.heldCount("clock_sample") > 0 }
+        XCTAssertTrue(h.coordinator.isStarting)
+        XCTAssertEqual(h.coordinator.activeGroupID, old.id)
+        XCTAssertEqual(h.runtimes.runtime(for: "BBBB"),
+                       BoardRuntime(physicalBoardID: "BBBB", mode: .stitched(slot: 0, phase: .preparing),
+                                    stitchSize: 2))
+        XCTAssertEqual(h.mode("DDDD"), .stitched(slot: 1, phase: .preparing))
+        // The scroll the old group's other boards were in is over.
+        XCTAssertEqual(h.mode("AAAA"), .idle)
+        XCTAssertEqual(h.mode("CCCC"), .idle)
+
+        h.transports["DDDD"]!.holdCmds = []
+        h.transports["DDDD"]!.releaseHeld("clock_sample")
+        try await play.value
+        XCTAssertEqual(h.mode("BBBB"), .stitched(slot: 0, phase: .playing))
+        XCTAssertEqual(h.mode("DDDD"), .stitched(slot: 1, phase: .playing))
+        XCTAssertEqual(h.mode("AAAA"), .idle)
     }
 
     func testAStitchedGroupScrollGivesEachMemberItsSlotAndThePhase() async throws {
