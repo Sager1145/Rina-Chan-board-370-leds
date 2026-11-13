@@ -225,7 +225,7 @@ final class BoardSyncCoordinator {
                 case .text:
                     // Reads the scroll the board runs so the page's transport
                     // shows it; nothing is uploaded or started.
-                    await deps.textModel.restoreOnConnect(connection: connection)
+                    await deps.textModel.restoreOnConnect(connection: connection, interrupted: interrupted == .text)
                 case .lipSync:
                     guard interrupted == .lipSync else { break }
                     guard let streamID else {

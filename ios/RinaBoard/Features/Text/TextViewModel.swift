@@ -124,6 +124,24 @@ final class TextViewModel {
         self.releaseOutput()
     }
 
+    /// Timelines this app uploaded to a board, newest last. A board scrolling
+    /// one of them is scrolling this app's own text; any other id was
+    /// started by another device and is shown, not taken.
+    private static let ownedTimelinesKey = "textOwnedTimelineIDs"
+    private static let ownedTimelinesLimit = 16
+
+    private func recordOwnedTimeline(_ id: String) {
+        var ids = UserDefaults.standard.stringArray(forKey: Self.ownedTimelinesKey) ?? []
+        ids.removeAll { $0 == id }
+        ids.append(id)
+        UserDefaults.standard.set(Array(ids.suffix(Self.ownedTimelinesLimit)), forKey: Self.ownedTimelinesKey)
+    }
+
+    private func ownsTimeline(_ id: String?) -> Bool {
+        guard let id else { return false }
+        return (UserDefaults.standard.stringArray(forKey: Self.ownedTimelinesKey) ?? []).contains(id)
+    }
+
     func releaseOutput() {
         outputConnection = nil
         bindingRevision += 1
@@ -539,6 +557,7 @@ final class TextViewModel {
             // preview and the restore retry describing what the board shows.
             timeline = built
             boundTimelineId = boundId
+            recordOwnedTimeline(boundId)
             pll = ScrollPreviewController(frameCount: built.frameCount, userFps: Double(fpsInt))
             pll.bind(timelineId: boundId, frameCount: built.frameCount)
             syncPlayhead()
@@ -642,6 +661,28 @@ final class TextViewModel {
         boundTimelineId != nil && outputConnection === connection
     }
 
+    /// The page shows a scroll that runs on `connection` but that this app
+    /// did not start there: another device's. Its controls stay off until
+    /// the person takes the scroll over.
+    func observesForeignScroll(on connection: BoardConnection) -> Bool {
+        foreignTimelineId != nil && foreignTimelineId == boundTimelineId && !isUploading
+            && outputConnection !== connection
+            && connection.connectionState == .connected && boardHasScroll(connection: connection)
+    }
+
+    /// The timeline of a scroll bound for display only, which another device
+    /// started.
+    private(set) var foreignTimelineId: String?
+
+    /// The person's explicit takeover of the scroll running on `connection`.
+    func takeOverControl(connection: BoardConnection) {
+        guard boundTimelineId != nil, connection.connectionState == .connected else { return }
+        connection.arbiter.request(.text, on: connection, by: .user, continuing: true, onLeave: outputLeft)
+        outputConnection = connection
+        activeConnection = connection
+        foreignTimelineId = nil
+    }
+
     /// Stored locally even while disconnected. Sent, without an output
     /// claim, only to the scroll this page controls: a board showing
     /// anything else is not told how to loop.
@@ -652,6 +693,7 @@ final class TextViewModel {
     }
 
     func stepFrame(direction: Int, connection: BoardConnection) async {
+        guard !observesForeignScroll(on: connection) else { return }
         isStepping = true
         defer { isStepping = false }
         // The firmware latches a user pause on every step.
@@ -662,7 +704,7 @@ final class TextViewModel {
     /// from there, a paused one stays paused on it.
     func seek(toFrame index: Int, connection: BoardConnection) async {
         guard !isScrubbing, frameCount > 0, let identity = boundTimelineId,
-              connection.connectionState == .connected else { return }
+              connection.connectionState == .connected, !observesForeignScroll(on: connection) else { return }
         let revision = scrubGeneration
         let connectionGeneration = connection.connectionGeneration
         defer {
@@ -743,7 +785,9 @@ final class TextViewModel {
 
     // MARK: Restore from the board (§26)
 
-    func restoreOnConnect(connection: BoardConnection) async {
+    /// - Parameter interrupted: This app's own scroll was running on the
+    ///   board when its link dropped.
+    func restoreOnConnect(connection: BoardConnection, interrupted: Bool = false) async {
         let binding = bindingRevision
         let generation = connection.connectionGeneration
         let outputSession = connection.output.session
@@ -788,10 +832,17 @@ final class TextViewModel {
             guard connection.output.source == nil || connection.output.source == .text else { return }
             timeline = rebuilt
             boundTimelineId = meta.scrollTimelineId
-            // Record ownership of what is already on the board, so another
-            // tab starting output there releases these controls.
-            connection.arbiter.request(.text, on: connection, by: .automatic, continuing: true, onLeave: outputLeft)
-            outputConnection = connection
+            // What this app started is claimed again, so that other output
+            // there releases these controls. A scroll another device runs is
+            // only shown: no lease is taken and its controls stay off until
+            // the person takes it over.
+            if interrupted || ownsTimeline(meta.scrollTimelineId) {
+                connection.arbiter.request(.text, on: connection, by: .automatic, continuing: true, onLeave: outputLeft)
+                outputConnection = connection
+                foreignTimelineId = nil
+            } else {
+                foreignTimelineId = meta.scrollTimelineId
+            }
             // The speed is board state, not part of the draft: the controls
             // now retune this running scroll, so they must show its rate.
             pendingFps = nil

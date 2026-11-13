@@ -593,7 +593,8 @@ final class TextTransportTests: XCTestCase {
             rateEligible: true
         )
 
-        await model.restoreOnConnect(connection: connection)
+        // This app's own scroll was running when the link dropped.
+        await model.restoreOnConnect(connection: connection, interrupted: true)
         model.suspendPreviewLoop()
 
         XCTAssertEqual(model.text, boardText)
@@ -997,6 +998,83 @@ final class TextTransportTests: XCTestCase {
         } catch RinaTransportError.invalidResponse {
             // expected
         }
+    }
+
+    // MARK: A scroll another device runs (M8)
+
+    private func foreignScrollOnBoard() async throws -> (BoardConnection, RecordingTextTransport, ScrollTimeline) {
+        let (connection, transport) = try await connectedBoard()
+        let timeline = try makeTimeline()
+        transport.scrollMeta = restoreMeta(text: timeline.text, timelineId: "other-device-\(UUID().uuidString)",
+                                           timeline: timeline)
+        transport.previewSync = restorePreview(timelineId: transport.scrollMeta?.scrollTimelineId ?? "",
+                                               timeline: timeline, frameIndex: 2)
+        transport.pushStatus(#"{"ok":true,"renderer":{"mode":"manual","firmwareScrollActive":true,"scrollFrameCount":\#(timeline.frameCount),"scrollTimelineId":"\#(transport.scrollMeta?.scrollTimelineId ?? "")"}}"#)
+        try await Task.sleep(for: .milliseconds(300))
+        return (connection, transport, timeline)
+    }
+
+    func testAScrollAnotherDeviceStartedIsShownAndNotTaken() async throws {
+        let (connection, transport, timeline) = try await foreignScrollOnBoard()
+        let model = TextViewModel()
+
+        await model.restoreOnConnect(connection: connection)
+        model.suspendPreviewLoop()
+
+        XCTAssertEqual(model.frameCount, timeline.frameCount, "the page shows the scroll")
+        XCTAssertNil(connection.output.source, "no lease was taken")
+        XCTAssertNil(connection.arbiter.activity(on: connection))
+        XCTAssertFalse(model.controlsScroll(on: connection))
+        XCTAssertTrue(model.observesForeignScroll(on: connection))
+        transport.clearRecordedRequests()
+
+        // Nothing here retunes or steps a scroll this app did not start.
+        model.setRequestedFps(40, connection: connection)
+        await model.setLoopPlayback(false, connection: connection)
+        await model.stepFrame(direction: 1, connection: connection)
+        await model.seek(toFrame: 3, connection: connection)
+        XCTAssertTrue(transport.scrollCommands.isEmpty, "\(transport.scrollCommands.map(\.name))")
+        XCTAssertNil(connection.output.source)
+
+        // The person's takeover makes the controls work.
+        model.takeOverControl(connection: connection)
+        assertOutputGranted(.text, by: .user, on: connection)
+        XCTAssertTrue(model.controlsScroll(on: connection))
+        XCTAssertFalse(model.observesForeignScroll(on: connection))
+        await model.stepFrame(direction: 1, connection: connection)
+        XCTAssertEqual(transport.scrollCommands.map(\.name).last, "scroll_step")
+    }
+
+    func testAScrollThisAppUploadedIsClaimedAgainAfterARelaunch() async throws {
+        let (connection, transport) = try await connectedBoard()
+        let first = TextViewModel()
+        first.text = "Rina"
+        await first.send(connection: connection)
+        let uploaded = try XCTUnwrap(first.boundTimelineId)
+        first.releaseOutput()
+        connection.arbiter.release(on: connection)
+        XCTAssertNil(connection.output.source)
+
+        // A new launch: no model state, the board still scrolls the upload.
+        let timeline = try makeTimeline()
+        transport.scrollMeta = restoreMeta(text: timeline.text, timelineId: uploaded, timeline: timeline)
+        transport.previewSync = restorePreview(timelineId: uploaded, timeline: timeline, frameIndex: 1)
+        let relaunched = TextViewModel()
+        await relaunched.restoreOnConnect(connection: connection)
+        relaunched.suspendPreviewLoop()
+
+        XCTAssertTrue(relaunched.controlsScroll(on: connection), "evidence: this app uploaded that timeline")
+        assertOutputGranted(.text, by: .automatic, on: connection)
+    }
+
+    /// The scroll was running on the board when its link dropped, whether or
+    /// not the id was recorded: it comes back.
+    func testAnInterruptedScrollIsClaimedAgain() async throws {
+        let (connection, _, _) = try await foreignScrollOnBoard()
+        let model = TextViewModel()
+        await model.restoreOnConnect(connection: connection, interrupted: true)
+        model.suspendPreviewLoop()
+        XCTAssertTrue(model.controlsScroll(on: connection))
     }
 
     // MARK: Helpers

@@ -32,11 +32,14 @@ struct TextPlaybackControls: View {
     /// What the send pill is called while sending would take a board out of
     /// another mode; nil for the ordinary "发送并播放".
     var sendTitle: String? = nil
+    /// The scroll on the board was started by another device: the transport
+    /// stays off until the person takes it over.
+    var observingForeign = false
 
     /// Stepping, pausing and stopping act on the board's scroll session, so
     /// they only need one to exist there, not a timeline bound in the app.
     private var hasBoardScroll: Bool { hasTimeline || boardHasScroll }
-    private var transportEnabled: Bool { isConnected && hasBoardScroll }
+    private var transportEnabled: Bool { isConnected && hasBoardScroll && !observingForeign }
 
     var body: some View {
         HStack(spacing: 8) {

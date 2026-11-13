@@ -32237,6 +32237,116 @@
           }
         }
       }
+    },
+    "正在由其他设备滚动" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scrolling from another device"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "他のデバイスからスクロール中"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在由其他裝置捲動"
+          }
+        }
+      }
+    },
+    "接管控制…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Take Over…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "操作を引き継ぐ…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "接管控制…"
+          }
+        }
+      }
+    },
+    "接管这块面板的滚动？" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Take over this board's scroll?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このボードのスクロールを引き継ぎますか？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "接管這塊面板的捲動？"
+          }
+        }
+      }
+    },
+    "接管控制" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Take Over"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "引き継ぐ"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "接管控制"
+          }
+        }
+      }
+    },
+    "它正在滚动另一台设备发来的文字。接管后，这里的暂停、步进和速度会作用于它。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It is scrolling text sent from another device. After you take over, pause, step and speed here act on it."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "他のデバイスから送られた文字をスクロール中です。引き継ぐと、ここでの一時停止・コマ送り・速度が反映されます。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "它正在捲動另一台裝置傳來的文字。接管後，這裡的暫停、步進與速度會作用於它。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

@@ -63,6 +63,7 @@ struct ScrollTextView: View {
     /// changes are unaffected — those already debounce inside
     /// `TextViewModel`'s own `fpsSender`.
     @State private var groupPlaybackUpdateTask: Task<Void, Never>?
+    @State private var askTakeOver = false
 
     /// C1: the fps slider's own in-progress value while a drag (or a
     /// keyboard/VoiceOver adjust) is live, so the label/track never jump
@@ -301,6 +302,12 @@ struct ScrollTextView: View {
         }
     }
 
+    /// The board scrolls text another device started and this page only
+    /// shows it.
+    private var foreignScroll: Bool {
+        model.observesForeignScroll(on: connection) && !noBoardScrolls
+    }
+
     @ViewBuilder
     private var singleBoardPlaybackSection: some View {
         Section {
@@ -329,8 +336,25 @@ struct ScrollTextView: View {
                 onStop: { Task { await stopOrStopGroup() } },
                 onStepBackward: { Task { await model.stepFrame(direction: -1, connection: connection) } },
                 onStepForward: { Task { await model.stepFrame(direction: 1, connection: connection) } },
-                sendTitle: scope?.switchTitle(for: .text)
+                sendTitle: scope?.switchTitle(for: .text),
+                observingForeign: foreignScroll
             )
+            if foreignScroll {
+                HStack {
+                    Text("正在由其他设备滚动")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button("接管控制…") { askTakeOver = true }
+                        .font(.footnote)
+                }
+                .confirmationDialog("接管这块面板的滚动？", isPresented: $askTakeOver, titleVisibility: .visible) {
+                    Button("接管控制", role: .destructive) { model.takeOverControl(connection: connection) }
+                    Button("取消", role: .cancel) {}
+                } message: {
+                    Text("它正在滚动另一台设备发来的文字。接管后，这里的暂停、步进和速度会作用于它。")
+                }
+            }
         }
 
         Section {
