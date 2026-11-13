@@ -184,24 +184,39 @@ final class SnapshotAcceptanceUITests: XCTestCase {
         XCTAssertTrue(app.tabBars.buttons["表情显示"].isSelected)
     }
 
-    func testDebugCancelDestructiveDialogAndReplayBootLocally() {
+    /// Maintenance has one home, 璃奈板信息, and acts on a connected board;
+    /// the app-only boot replay is under 通用. Neither is among the debug
+    /// tools any more (settings revamp steps 4 and 6).
+    func testMaintenanceLivesOnTheBoardPageAndBootReplayUnderGeneral() {
         launch("settings")
         let debug = app.buttons["settings.category.debug"]
         reach(debug); debug.tap()
         XCTAssertTrue(app.descendants(matching: .any)["settings.detail.debug"].waitForExistence(timeout: 5))
         app.segmentedControls["debug.workspace"].buttons["测试"].tap()
-        let danger = app.buttons["危险操作"]
-        reach(danger); danger.tap()
-        let clear = app.buttons["清空用户表情"]
-        reach(clear); clear.tap()
-        XCTAssertTrue(app.alerts["清空用户表情"].waitForExistence(timeout: 3))
-        XCTAssertTrue(app.textFields["输入 CLEAR 以确认"].exists)
-        app.alerts.buttons["取消"].tap()
-        XCTAssertTrue(app.alerts.firstMatch.waitForNonExistence(timeout: 3))
-        let appTools = app.buttons["App 工具"]
-        // The group precedes the danger group. Scroll back toward the top if necessary.
-        if appTools.exists && !appTools.isHittable { app.swipeDown() }
-        reach(appTools); appTools.tap()
+        let retired = ["危险操作", "清空用户表情", "重启此面板", "App 工具", "重新播放启动动画"]
+        let assertRetired = { [app] (place: String) in
+            for title in retired {
+                XCTAssertFalse(app.descendants(matching: .any)[title].exists,
+                               "\(title) is still among the debug tools (\(place))")
+            }
+        }
+        reach(app.buttons["发送当前预览"])
+        assertRetired("first section")
+        // The list is lazy: rows below the fold are not in the tree, and the
+        // retired groups used to close the page. Its last row is the footer
+        // of the last section.
+        reach(app.staticTexts["ADC 模拟只在本机计算，不读取或修改面板。"])
+        app.swipeUp()
+        assertRetired("end of the page")
+
+        openCategory("board")
+        for title in ["重启此面板", "清空此面板的用户表情"] {
+            let action = app.buttons[title]
+            reach(action)
+            XCTAssertFalse(action.isEnabled, "\(title) must stay gated while offline")
+        }
+
+        openCategory("application")
         let replay = app.buttons["重新播放启动动画"]
         reach(replay); replay.tap()
         // The boot replay is not a UIKit alert — it is `BootLoaderOverlay`,
@@ -216,6 +231,19 @@ final class SnapshotAcceptanceUITests: XCTestCase {
             .firstMatch
         XCTAssertTrue(bootOverlay.waitForExistence(timeout: 3))
         XCTAssertTrue(bootOverlay.waitForNonExistence(timeout: 12))
-        XCTAssertTrue(app.descendants(matching: .any)["settings.detail.debug"].exists)
+        XCTAssertTrue(app.descendants(matching: .any)["settings.detail.application"].exists)
+    }
+
+    /// Opens another Settings page: beside the page in two columns, behind
+    /// the back button in one.
+    private func openCategory(_ rawValue: String) {
+        let row = app.buttons["settings.category.\(rawValue)"]
+        if !row.exists {
+            let duoReturn = app.buttons["settings.returnToMenu"]
+            (duoReturn.exists ? duoReturn : app.navigationBars.buttons.firstMatch).tap()
+        }
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        reach(row); row.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["settings.detail.\(rawValue)"].waitForExistence(timeout: 5))
     }
 }

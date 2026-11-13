@@ -69,11 +69,28 @@ final class DebugSerialMonitorTests: XCTestCase {
         XCTAssertEqual(vm.monitorEntries.last?.level, .error)
     }
 
-    func testDisconnectedDoesNotSendAndFirmwareLogAppearsInMonitor() async {
+    func testDisconnectedDoesNotSendAndFirmwareLogStaysOutOfTheMonitor() async {
         let vm = DebugViewModel()
         await vm.sendMonitorCommand(connection: BoardConnection())
         XCTAssertEqual(vm.commandAttempts, 0)
-        vm.log(.info, "board ready", source: .firmware)
-        XCTAssertEqual(vm.monitorEntries.last?.message, "EV_LOG · board ready")
+        // The terminal is the commands and their replies; the firmware log
+        // has its own page.
+        vm.logStore.log(.info, "board ready", source: .firmware)
+        XCTAssertTrue(vm.monitorEntries.isEmpty)
+    }
+
+    func testMonitorKeepsTheNewest500Entries() async {
+        let connection = BoardConnection()
+        let connected = await connection.connect(using: FakeRinaTransport())
+        XCTAssertTrue(connected)
+        let vm = DebugViewModel()
+        // Input that does not parse is one entry and sends nothing.
+        vm.monitorInput = "{}"
+        for _ in 0..<600 {
+            await vm.sendMonitorCommand(connection: connection)
+        }
+        XCTAssertEqual(vm.monitorEntries.count, 500)
+        XCTAssertEqual(Set(vm.monitorEntries.map(\.id)).count, 500)
+        connection.disconnect()
     }
 }

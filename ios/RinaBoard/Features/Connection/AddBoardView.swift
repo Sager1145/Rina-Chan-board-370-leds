@@ -1,23 +1,18 @@
 import SwiftUI
 import RinaCore
 
-/// "添加璃奈板" category: the three ways to reach a board that is not in the
-/// list yet — BLE scan, home Wi-Fi (Bonjour + manual host) and joining the
-/// board's own hotspot. Boards already known live on the Connection page.
+/// "添加璃奈板", an action of the 连接 page: the three ways to reach a board
+/// that is not in its list yet — BLE scan, home Wi-Fi (Bonjour + manual
+/// host) and joining the board's own hotspot.
 struct AddBoardView: View {
     @Environment(BoardSessionStore.self) private var sessions
     @Environment(BoardStore.self) private var boardStore
     @Bindable private var workspace: SettingsWorkspace
     @Bindable private var viewModel: ConnectionViewModel
 
-    /// Shown beside the category list without the user having opened it: does not
-    /// browse the network.
-    private let isPassive: Bool
-
-    init(workspace: SettingsWorkspace, isPassive: Bool = false) {
+    init(workspace: SettingsWorkspace) {
         self.workspace = workspace
         self.viewModel = workspace.connection
-        self.isPassive = isPassive
     }
 
     private var filteredPeripherals: [DiscoveredPeripheral] {
@@ -30,40 +25,36 @@ struct AddBoardView: View {
     }
 
     var body: some View {
+        // Always in a sheet, so it keeps the system sheet ground and cells.
         Form {
-            Group {
-                bluetoothSection
-                homeWifiSection
-                hotspotSection
-            }
-            .rinaTranslucentRows()
+            bluetoothSection
+            homeWifiSection
+            hotspotSection
         }
         .listSectionSpacing(.compact)
-        .rinaScrollBackground()
         .navigationTitle("添加璃奈板")
-        // Bonjour browses while an opened page that lists it is on screen. A
-        // task rather than onAppear/onDisappear: its cancellation always
-        // pairs with its start, so the browser cannot be left running.
-        .task(id: isPassive) {
-            guard !isPassive else { return }
+        // Bonjour browses while the page that lists it is on screen. A task
+        // rather than onAppear/onDisappear: its cancellation always pairs
+        // with its start, so the browser cannot be left running.
+        .task {
             workspace.connectionPageAppeared()
             while !Task.isCancelled { try? await Task.sleep(for: .seconds(3600)) }
             workspace.connectionPageDisappeared()
         }
-        .task(id: isPassive) {
-            guard !isPassive else { return }
+        .task {
             // The phone can wander onto a different remembered board hotspot
             // (or off it entirely) while this page isn't visible; refresh the
             // cache whenever it (re)appears rather than trusting a stale join.
             await HotspotJoiner.revalidateLastJoinedSSID()
         }
-        .errorAlert(workspace.connectionError(for: .addBoard))
+        .errorAlert(workspace.addBoardConnectionError)
     }
 
-    private func selectSession(id: String, name: String) -> BoardSession {
-        let target = sessions.session(for: id, name: name)
-        sessions.select(target)
-        return target
+    /// Adding a board never changes the scope: the board gets a session of
+    /// its own (the first one takes over the empty launch session) and the
+    /// shown board stays.
+    private func addedSession(id: String, name: String) -> BoardSession {
+        sessions.session(for: id, name: name)
     }
 
     // MARK: Bluetooth
@@ -75,7 +66,7 @@ struct AddBoardView: View {
             // and stops, and a switch implies a persistent setting that
             // survives leaving the page — it does not (connecting stops it).
             Button {
-                workspace.markConnectionAction(from: .addBoard)
+                workspace.markAddBoardAction()
                 viewModel.toggleBLEScan(ble: sessions.scanner)
             } label: {
                 HStack(spacing: 10) {
@@ -119,7 +110,7 @@ struct AddBoardView: View {
                 peripheralRow(peripheral)
             }
         } header: {
-            Text("蓝牙")
+            Text("蓝牙").smallSectionHeading()
         }
     }
 
@@ -132,8 +123,8 @@ struct AddBoardView: View {
         let isKnown = boardStore.boards.contains { $0.id == peripheral.id.uuidString }
 
         Button {
-            workspace.run(from: .addBoard) {
-                let target = selectSession(id: peripheral.id.uuidString, name: peripheral.name)
+            workspace.runFromAddBoard {
+                let target = addedSession(id: peripheral.id.uuidString, name: peripheral.name)
                 guard target.connection.connectionState != .connected else { return }
                 sessions.scanner.stopScan()
                 await viewModel.connectBLE(peripheral, ble: target.bleTransport, connection: target.connection, boardStore: boardStore, sessions: sessions)
@@ -192,9 +183,9 @@ struct AddBoardView: View {
         Section {
             ForEach(viewModel.bonjour.boards) { board in
                 Button {
-                    workspace.run(from: .addBoard) {
+                    workspace.runFromAddBoard {
                         guard board.isResolved else { return }
-                        let target = selectSession(id: board.serviceIdentity?.storageID ?? board.host ?? board.name, name: board.name)
+                        let target = addedSession(id: board.serviceIdentity?.storageID ?? board.host ?? board.name, name: board.name)
                         guard target.connection.connectionState != .connected else { return }
                         await viewModel.connectBonjour(board, connection: target.connection, boardStore: boardStore, sessions: sessions)
                     }
@@ -211,9 +202,9 @@ struct AddBoardView: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                 Button("连接") {
-                    workspace.run(from: .addBoard) {
+                    workspace.runFromAddBoard {
                         let host = viewModel.manualHost.trimmingCharacters(in: .whitespacesAndNewlines)
-                        let target = selectSession(id: host, name: host)
+                        let target = addedSession(id: host, name: host)
                         guard target.connection.connectionState != .connected else { return }
                         await viewModel.connectManualHost(connection: target.connection, boardStore: boardStore, sessions: sessions)
                     }
@@ -221,7 +212,7 @@ struct AddBoardView: View {
                 .disabled(viewModel.manualHost.trimmingCharacters(in: .whitespaces).isEmpty)
             }
         } header: {
-            Text("家庭 Wi-Fi")
+            Text("家庭 Wi-Fi").smallSectionHeading()
         }
     }
 
@@ -231,7 +222,7 @@ struct AddBoardView: View {
     private var hotspotSection: some View {
         Section {
             Button {
-                workspace.run(from: .addBoard) { await viewModel.connectHotspot(sessions: sessions, boardStore: boardStore) }
+                workspace.runFromAddBoard { await viewModel.connectHotspot(sessions: sessions, boardStore: boardStore, selects: false) }
             } label: {
                 if isJoiningHotspot {
                     ProgressView()
@@ -245,7 +236,7 @@ struct AddBoardView: View {
                 Text(status).font(.footnote).foregroundStyle(.secondary)
             }
         } header: {
-            Text("热点直连")
+            Text("热点直连").smallSectionHeading()
         }
     }
 
@@ -286,6 +277,29 @@ struct AddBoardView: View {
         case .failed(let message):
             message
         }
+    }
+}
+
+/// `AddBoardView` as the sheet 连接 and the config board picker open.
+/// Presented from `SettingsView` so it survives the Settings layout changing
+/// under it.
+struct AddBoardSheet: View {
+    @Bindable var workspace: SettingsWorkspace
+
+    var body: some View {
+        NavigationStack {
+            AddBoardView(workspace: workspace)
+                .toolbarTitleDisplayMode(.inline)
+                .toolbar {
+                    MenuToolbarItem(placement: .confirmationAction) {
+                        Button("完成") { workspace.isAddingBoard = false }
+                            .accessibilityIdentifier("settings.addBoard.done")
+                    }
+                }
+        }
+        // `.contain` keeps the page's own identifiers.
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("settings.addBoard")
     }
 }
 

@@ -1,11 +1,12 @@
 import SwiftUI
 import RinaCore
 
-/// "Wi-Fi 与热点" category: the selected board's own network settings
-/// (`wifi_*` over the active transport, RINALINK_PROTOCOL_V1 §8) — which
-/// network it joins and its own SoftAP.
+/// "连接方式与网络" category: the config board's link — connecting it,
+/// dropping it and which carrier it uses (`BoardLinkSection`) — and its own
+/// network settings (`wifi_*` over its transport, RINALINK_PROTOCOL_V1 §8):
+/// which network it joins and its own SoftAP.
 struct BoardNetworkSettingsView: View {
-    @Environment(BoardConnection.self) private var connection
+    @Environment(SettingsBoardStore.self) private var settingsBoard
     @Environment(BoardStore.self) private var boardStore
     @Bindable private var workspace: SettingsWorkspace
     @Bindable private var viewModel: ConnectionViewModel
@@ -18,11 +19,15 @@ struct BoardNetworkSettingsView: View {
         self.viewModel = workspace.connection
     }
 
+    /// The config board's link, not the one the other pages control.
+    private var connection: BoardConnection { settingsBoard.connection }
     private var isConnected: Bool { connection.connectionState == .connected }
 
     var body: some View {
         Form {
             Group {
+                SettingsBoardHeaderSection(page: .network)
+                BoardLinkSection()
                 statusSection
                 joinNetworkSection
                 boardHotspotSection
@@ -32,10 +37,18 @@ struct BoardNetworkSettingsView: View {
         }
         .listSectionSpacing(.compact)
         .rinaScrollBackground()
-        .navigationTitle("Wi-Fi 与热点")
-        .task(id: connection.connectionGeneration) {
+        .navigationTitle(SettingsCategory.network.title(for: settingsBoard.current))
+        // Keyed on the board as well: two boards' links are different
+        // objects whose generations say nothing about each other.
+        .task(id: ConnectionViewModel.BoardDetailsKey(connection: ObjectIdentifier(connection),
+                                                      generation: connection.connectionGeneration)) {
             guard isConnected, connection.wifi == nil else { return }
             _ = try? await connection.refreshWifiStatus()
+        }
+        .task {
+            // A saved hotspot board reconnects through the phone's current
+            // join; refresh that cache whenever the page (re)appears.
+            await HotspotJoiner.revalidateLastJoinedSSID()
         }
         .confirmationDialog("更改 Wi-Fi 模式？", isPresented: Binding(
             get: { pendingMode != nil },
@@ -82,14 +95,14 @@ struct BoardNetworkSettingsView: View {
             }
 
             if let wifi = connection.wifi {
-                LabeledContent("已连接网络", value: (wifi.staConnected == true ? wifi.ssid : nil) ?? String(localized: "无"))
+                LabeledContent("已连接网络", value: (wifi.staConnected == true ? wifi.ssid : nil) ?? "—")
                 LabeledContent("家庭 Wi-Fi IP", value: wifi.ip ?? "—")
                 LabeledContent("信号", value: wifi.rssi.map { "\($0) dBm" } ?? "—")
                 LabeledContent("热点状态", value: wifi.apActive == true ? String(localized: "开启") : String(localized: "关闭"))
                 LabeledContent("热点 IP", value: wifi.apIp ?? "—")
             }
         } header: {
-            Text("\(boardName) 的 Wi-Fi")
+            Text("\(boardName) 的 Wi-Fi").smallSectionHeading()
         } footer: {
             if !isConnected {
                 Text("连接璃奈板后可修改这些设置。")
@@ -105,7 +118,7 @@ struct BoardNetworkSettingsView: View {
     }
 
     private var boardName: String {
-        connection.deviceName ?? String(localized: "此面板")
+        settingsBoard.current?.name ?? String(localized: "此璃奈板")
     }
 
     private func requestModeChange(_ mode: String) {
@@ -127,6 +140,7 @@ struct BoardNetworkSettingsView: View {
 
     private func applyMode(_ mode: String) {
         isChangingMode = true
+        let connection = connection
         workspace.run(from: .network) {
             await viewModel.setMode(mode, connection: connection)
             isChangingMode = false
@@ -139,10 +153,11 @@ struct BoardNetworkSettingsView: View {
     private var joinNetworkSection: some View {
         Section {
             if let wifi = connection.wifi {
-                LabeledContent("家庭网络", value: wifi.homeSsid ?? String(localized: "无"))
+                LabeledContent("家庭网络", value: wifi.homeSsid ?? "—")
             }
 
             Button {
+                let connection = connection
                 workspace.run(from: .network) { await viewModel.scanNetworks(connection: connection) }
             } label: {
                 if viewModel.isScanningNetworks {
@@ -181,12 +196,11 @@ struct BoardNetworkSettingsView: View {
             }
             .disabled(!isConnected)
 
-            Button("忘记网络", role: .destructive) {
-                workspace.run(from: .network) { await viewModel.forgetNetwork(connection: connection) }
-            }
+            // Confirmed in `SettingsView`, with the other dialogs.
+            Button("忘记网络", role: .destructive) { workspace.confirmForgetNetwork = true }
             .disabled(!isConnected)
         } header: {
-            Text("家庭 Wi-Fi")
+            Text("家庭 Wi-Fi").smallSectionHeading()
         }
     }
 
@@ -233,7 +247,7 @@ struct BoardNetworkSettingsView: View {
             }
             .disabled(workspace.apSSID.isEmpty)
         } header: {
-            Text("热点名称与密码")
+            Text("热点名称与密码").smallSectionHeading()
         }
         .disabled(!isConnected)
     }
@@ -269,13 +283,12 @@ struct BoardNetworkSettingsView: View {
             if workspace.apIPSaveID != nil { ProgressView() }
 
             if isConnected && connection.transportKind != .bluetooth {
-                Text("请先在连接页面切换到蓝牙，再保存热点 IP；修改地址会断开热点连接。")
+                Text("请先在上方把连接方式切换到蓝牙，再保存热点 IP；修改地址会断开热点连接。")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
-                Button("打开连接设置") { workspace.selection = .connection }
             }
         } header: {
-            Text("热点 IP")
+            Text("热点 IP").smallSectionHeading()
         } footer: {
             Text("仅保存热点 IP，不改变热点名称、密码或开启状态。")
         }

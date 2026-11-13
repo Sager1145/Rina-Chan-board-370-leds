@@ -50,38 +50,38 @@ final class BootAnimationRotationUITests: XCTestCase {
         }
     }
 
-    func testDebugCanExtendAndReplayLoader() {
+    func testDeveloperSectionCanExtendAndReplayLoader() {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments = ["-initialTab", "debug", "-AppleLanguages", "(zh-Hans)",
+        app.launchArguments = ["-initialTab", "settings", "-AppleLanguages", "(zh-Hans)",
                                "-disableStarAnimation", "YES"]
         app.launch()
         defer { app.terminate() }
         let loader = app.descendants(matching: .any)["boot.loader"].firstMatch
         XCTAssertTrue(loader.waitForNonExistence(timeout: 15))
-        let workspace = app.segmentedControls["debug.workspace"]
-        XCTAssertTrue(workspace.waitForExistence(timeout: 10))
-        workspace.buttons["测试"].tap()
-        let tools = app.buttons["App 工具"]
+        // The boot tools are app-only and sit under 通用 › 开发.
+        let general = app.buttons["settings.category.application"]
+        XCTAssertTrue(general.waitForExistence(timeout: 10))
         for _ in 0..<6 {
-            if tools.isHittable { break }
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.75))
-                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.35)))
+            if general.isHittable { break }
+            app.swipeUp()
         }
-        XCTAssertTrue(tools.isHittable)
-        tools.tap()
+        general.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["settings.detail.application"].waitForExistence(timeout: 5))
         let slider = app.sliders["debug.boot.minimumDisplay"]
         XCTAssertTrue(slider.waitForExistence(timeout: 5))
+        // 开发 ends the page: bring it clear of the Control Center card. The
+        // drag starts near the top, since one that starts on the slider
+        // moves the slider instead of the page.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.3))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.1)))
         slider.adjust(toNormalizedSliderPosition: 0.25)
+        XCTAssertNotEqual(slider.value as? String, "0", "The slider did not move")
         let replay = app.buttons["debug.boot.replay"]
-        for _ in 0..<4 {
-            if replay.isHittable { break }
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.75))
-                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.45)))
-        }
+        XCTAssertTrue(replay.isHittable)
         replay.tap()
         XCTAssertTrue(loader.waitForExistence(timeout: 3))
-        XCTAssertFalse(loader.waitForNonExistence(timeout: 5), "The Debug option must extend playback")
+        XCTAssertFalse(loader.waitForNonExistence(timeout: 5), "The developer option must extend playback")
         XCTAssertTrue(loader.waitForNonExistence(timeout: 25))
         slider.adjust(toNormalizedSliderPosition: 0)
     }

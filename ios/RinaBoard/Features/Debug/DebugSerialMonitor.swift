@@ -45,8 +45,10 @@ struct DebugMonitorRequest {
 }
 
 struct DebugSerialMonitor: View {
-    @Environment(BoardConnection.self) private var connection
     @Bindable var vm: DebugViewModel
+    /// The board the terminal talks to: the Settings config board.
+    let connection: BoardConnection
+    @Environment(SettingsWorkspace.self) private var workspace
     @State private var showCommands = false
     @State private var commandSearch = ""
 
@@ -70,24 +72,25 @@ struct DebugSerialMonitor: View {
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .accessibilityIdentifier("debug.monitor.input")
-            if inputIsDestructive {
-                Toggle("我已检查内容，确认发送此指令", isOn: $vm.monitorDestructiveConfirmed)
-                    .accessibilityIdentifier("debug.monitor.confirm")
-            }
             Button {
-                Task { await vm.sendMonitorCommand(connection: connection) }
+                // A command that restarts or erases is confirmed first, in
+                // the dialog `SettingsView` attaches with the others.
+                if inputIsDestructive {
+                    workspace.confirmDebugMonitorSend = true
+                } else {
+                    Task { await vm.sendMonitorCommand(connection: connection) }
+                }
             } label: {
                 SwapLabel(vm.isMonitorSending ? "正在发送…" : "发送指令", systemImage: "paperplane")
             }
             .buttonStyle(.pill)
             .disabled(connection.connectionState != .connected || vm.isMonitorSending
-                      || vm.monitorInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                      || (inputIsDestructive && !vm.monitorDestructiveConfirmed))
+                      || vm.monitorInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             .accessibilityIdentifier("debug.monitor.send")
             Toggle("显示全部可用指令", isOn: $showCommands)
                 .accessibilityIdentifier("debug.monitor.commands")
         } header: {
-            Text("命令终端")
+            Text("命令终端").smallSectionHeading()
         } footer: {
             Text("通过当前蓝牙／Wi-Fi 连接发送 RinaLink 指令。带参数的指令请使用 JSON；USB 串口命令不适用于此页面。")
         }
@@ -98,7 +101,7 @@ struct DebugSerialMonitor: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
             } header: {
-                Text("可用指令")
+                Text("可用指令").smallSectionHeading()
             } footer: {
                 Text("列出当前项目固件支持的全部 CMD 指令及常用查询。点选示例后可修改参数，再发送；设备实际支持情况取决于固件版本。")
             }
@@ -106,7 +109,7 @@ struct DebugSerialMonitor: View {
             ForEach(DebugCommandGroup.allCases) { group in
                 let templates = matches.filter { $0.group == group }
                 if !templates.isEmpty {
-                    Section(group.title) {
+                    Section {
                         ForEach(templates) { command in
                             Button {
                                 vm.monitorInput = command.example
@@ -120,20 +123,14 @@ struct DebugSerialMonitor: View {
                             }
                             .buttonStyle(.plain)
                         }
+                    } header: {
+                        Text(group.title).smallSectionHeading()
                     }
                 }
             }
         }
 
         Section {
-            Toggle("接收固件日志", isOn: Binding(
-                get: { vm.firmwareLogState == .on || vm.firmwareLogState == .subscribing },
-                set: { vm.setFirmwareLogSubscribed($0, connection: connection) }
-            ))
-            .disabled(connection.connectionState != .connected)
-            if case .failed(let message) = vm.firmwareLogState {
-                Text(message).font(.caption).foregroundStyle(.orange)
-            }
             HStack {
                 Button("清空") { vm.clearMonitor() }
                 Spacer()
@@ -158,7 +155,7 @@ struct DebugSerialMonitor: View {
                 }
             }
         } header: {
-            Text("收发记录（最新在前）")
+            Text("收发记录（最新在前）").smallSectionHeading()
         }
     }
 }

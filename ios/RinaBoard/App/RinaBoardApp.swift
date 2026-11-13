@@ -35,6 +35,8 @@ struct RinaBoardApp: App {
     @State private var bootLoader = RinaPerf.measure("ModelInit.bootLoader") { BootLoaderModel() }
     @State private var controlCenter: BoardControlCenterModel
     @State private var settingsWorkspace = SettingsWorkspace()
+    /// Settings' own "config board" choice, separate from `sessions.active`.
+    @State private var settingsBoardStore: SettingsBoardStore
     @State private var faceLibrary: FaceLibraryModel
     @State private var editor = RinaPerf.measure("ModelInit.editor") { ControlViewModel() }
     @State private var textModel: TextViewModel
@@ -68,6 +70,7 @@ struct RinaBoardApp: App {
         let boardGroupStore = BoardGroupStore()
         let coordinator = BoardGroupCoordinator(store: boardGroupStore, sessions: sessions)
         _sessions = State(initialValue: sessions)
+        _settingsBoardStore = State(initialValue: SettingsBoardStore(sessions: sessions, boardStore: boardStore))
         _boardGroupStore = State(initialValue: boardGroupStore)
         _boardGroupCoordinator = State(initialValue: coordinator)
         _groupAutoConnector = State(initialValue: GroupAutoConnector(
@@ -185,6 +188,8 @@ struct RinaBoardApp: App {
                 .environment(bootLoader)
                 .environment(controlCenter)
                 .environment(settingsWorkspace)
+                .environment(settingsBoardStore)
+                .modifier(DebugLogLinks(log: settingsWorkspace.log, sessions: sessions))
                 .environment(faceLibrary)
                 .environment(editor)
                 .environment(textModel)
@@ -242,6 +247,14 @@ struct RinaBoardApp: App {
                     }
                     #endif
                 }
+        }
+        .commands {
+            // ⌘, is where a Mac app keeps its settings; here they are a tab.
+            // It answers a hardware keyboard on iPad too.
+            CommandGroup(replacing: .appSettings) {
+                Button("设置…") { router.selectedTab = .settings }
+                    .keyboardShortcut(",", modifiers: .command)
+            }
         }
     }
 }

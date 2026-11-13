@@ -162,6 +162,33 @@ final class BoardSessionStoreTests: XCTestCase {
         XCTAssertEqual(boards.boards.first?.hotspotSSID, ssid)
     }
 
+    /// Adding a board from Settings never moves the scope: with a single
+    /// board in scope, `sessions.active` is that board.
+    func testAddingABoardByHotspotWithoutSelectingLeavesTheShownBoard() async throws {
+        let suite = "BoardSessionStoreTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let boards = BoardStore(defaults: defaults)
+        let sessions = BoardSessionStore(scanner: StubScanner(), makeBLETransport: { StubBLECarrier() })
+        let shown = sessions.session(for: UUID().uuidString, name: "A")
+        let shownWire = SessionTransport(kind: .bluetooth)
+        shownWire.hotspotBoardID = "AAAAAAAAAAAA"
+        _ = await shown.connection.connect(using: shownWire)
+        defer { sessions.sessions.forEach { $0.connection.disconnect() } }
+        let ssid = "RinaChanBoard-BBBBBBBBBBBB"
+        let tcp = SessionTransport(kind: .hotspot)
+        tcp.hotspotBoardID = "BBBBBBBBBBBB"
+        await ConnectionViewModel(startBonjourBrowsing: false).connectHotspot(
+            sessions: sessions, boardStore: boards, selects: false, joinBoardHotspot: { ssid },
+            connectTransport: { target, _ in
+                XCTAssertFalse(target === shown)
+                return await target.connection.connect(using: tcp, expectedBoardIdentity: "BBBBBBBBBBBB")
+            })
+        XCTAssertEqual(sessions.sessions.count, 2)
+        XCTAssertTrue(sessions.active === shown, "adding a board changed the shown board")
+        XCTAssertEqual(boards.boards.count, 1)
+    }
+
     func testSavedBoardSwitchReusesOnlineSessionWithoutConnectingAgain() async throws {
         let store = BoardSessionStore()
         let firstID = UUID().uuidString

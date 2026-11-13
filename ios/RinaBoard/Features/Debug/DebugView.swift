@@ -1,13 +1,12 @@
 import SwiftUI
 import RinaCore
 
-/// Focused diagnostics: board snapshot, event history, test tools, then raw data.
+/// "调试工具" category: diagnostics for the config board — its snapshot, test
+/// output, raw data and a command terminal. Everything here reaches one
+/// board; the log is a page of its own (日志), tools that only concern the
+/// app are under 通用, and the board's maintenance actions under 璃奈板信息.
 struct DebugView: View {
-    @Environment(BoardConnection.self) private var connection
-    @Environment(BootLoaderModel.self) private var bootLoader
-    #if DEBUG
-    @AppStorage("bootMinimumDisplay") private var bootMinimumDisplay = 0.0
-    #endif
+    @Environment(SettingsBoardStore.self) private var settingsBoard
     /// The model, the selected workspace and the open confirmations live in
     /// the app-scoped Settings workspace: a resize that swaps the Settings
     /// layout rebuilds this page, and must not drop the terminal, the log or
@@ -25,41 +24,48 @@ struct DebugView: View {
         self.isPassive = isPassive
     }
 
+    /// The config board's link: these tools reach that board only, whatever
+    /// the other pages control.
+    private var connection: BoardConnection { settingsBoard.connection }
     private var isConnected: Bool { connection.connectionState == .connected }
 
     /// Identifies one board session: the connection object changes when the
-    /// active board changes, and its generation changes when the same board
+    /// config board changes, and its generation changes when the same board
     /// reconnects. Keying the overview task on both means diagnostics follow
     /// the board instead of staying on whichever one was showing first.
     private var sessionKey: String {
         "\(ObjectIdentifier(connection).hashValue)-\(connection.connectionGeneration)"
     }
 
+    private var logBoard: DebugLogBoard? {
+        guard let board = settingsBoard.current, let session = board.session else { return nil }
+        return DebugLogBoard(id: session.id, name: board.name)
+    }
+
     var body: some View {
         List {
             Group {
+                SettingsBoardHeaderSection(page: .debug)
                 switch settings.debugWorkspace {
-                case 1: logSection
-                case 2: testSection
-                case 3: rawDataSection
-                case 4: DebugSerialMonitor(vm: vm)
-                default: overviewSection
+                case 1: testSections
+                case 2: rawDataSections
+                case 3: DebugSerialMonitor(vm: vm, connection: connection)
+                default: overviewSections
                 }
             }
             .rinaTranslucentRows()
         }
         .listSectionSpacing(.compact)
         .rinaScrollBackground()
-        .navigationTitle("调试")
+        .navigationTitle(SettingsCategory.debug.title(for: settingsBoard.current))
         .navigationBarTitleDisplayMode(.inline)
         .errorAlert($vm.lastLocalError)
         .safeAreaInset(edge: .top, spacing: 0) {
             Picker("调试工作区", selection: $settings.debugWorkspace) {
                 Text("概览").tag(0)
-                Text("日志").tag(1)
-                Text("测试").tag(2)
-                Text("原始数据").tag(3)
-                Text("终端").tag(4)
+                Text("测试").tag(1)
+                Text("原始数据").tag(2)
+                Text("终端").tag(3)
             }
             .pickerStyle(.segmented)
             .accessibilityIdentifier("debug.workspace")
@@ -76,6 +82,8 @@ struct DebugView: View {
             await vm.pageAppeared(sessionKey: sessionKey, connection: connection)
         }
         .refreshable { await vm.refreshOverview(connection: connection) }
+        // This page's lines go into the log under the board it is about.
+        .onChange(of: logBoard, initial: true) { _, board in vm.logBoard = board }
         .onChange(of: connection.connectionState) { _, state in
             vm.handleConnectionStateChange(state)
         }
@@ -86,7 +94,8 @@ struct DebugView: View {
 
     // MARK: - Overview
 
-    private var overviewSection: some View {
+    @ViewBuilder
+    private var overviewSections: some View {
         Section {
             HStack {
                 Text("连接")
@@ -103,54 +112,14 @@ struct DebugView: View {
                 }
             }
 
-            LabeledContent("设备", value: vm.deviceInfo?.device ?? vm.statusSnapshot?.device ?? String(localized: "未知"))
+            LabeledContent("设备", value: vm.deviceInfo?.device ?? vm.statusSnapshot?.device ?? "—")
+            // Brightness is a Control Center value and is not repeated here.
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 125), alignment: .leading)], alignment: .leading, spacing: 16) {
-                metric("播放", value: vm.statusSnapshot?.renderer?.playback ?? String(localized: "未知"), symbol: "play.circle")
-                metric("亮度", value: vm.statusSnapshot?.renderer?.brightness.map(String.init) ?? String(localized: "未知"), symbol: "sun.max")
-                metric("点亮 LED", value: vm.statusSnapshot?.renderer?.lit.map(String.init) ?? String(localized: "未知"), symbol: "lightbulb")
-                metric("电池", value: vm.powerSnapshot?.batteryPercent.map { "\($0)%" } ?? String(localized: "未知"), symbol: "battery.100percent")
+                metric("播放", value: vm.statusSnapshot?.renderer?.playback ?? "—", symbol: "play.circle")
+                metric("点亮 LED", value: vm.statusSnapshot?.renderer?.lit.map(String.init) ?? "—", symbol: "lightbulb")
+                metric("电池", value: vm.powerSnapshot?.batteryPercent.map { "\($0)%" } ?? "—", symbol: "battery.100percent")
             }
             .padding(.vertical, 6)
-
-            DisclosureGroup("硬件与网络详情") {
-                LabeledContent("固件", value: vm.deviceInfo?.fw ?? String(localized: "未知"))
-                LabeledContent("LED 后端", value: vm.deviceInfo?.ledBackend ?? vm.statusSnapshot?.renderer?.ledBackend ?? String(localized: "未知"))
-                LabeledContent("构建", value: vm.deviceInfo?.build ?? String(localized: "未知"))
-                LabeledContent("空闲堆内存", value: vm.deviceInfo?.heapFree.map { "\($0) B" } ?? String(localized: "未知"))
-                LabeledContent("空闲 PSRAM", value: vm.deviceInfo?.psramFree.map { "\($0) B" } ?? String(localized: "未知"))
-                LabeledContent("网络模式", value: vm.statusSnapshot?.wifi?.mode ?? String(localized: "未知"))
-                LabeledContent("SSID", value: vm.statusSnapshot?.wifi?.ssid ?? String(localized: "未知"))
-                LabeledContent("IP", value: vm.statusSnapshot?.wifi?.ip ?? String(localized: "未知"))
-                LabeledContent("热点已开启", value: DebugViewModel.triState(vm.statusSnapshot?.wifi?.apActive))
-            }
-
-            if let power = vm.powerSnapshot {
-                LabeledContent("电池电压", value: power.vbat.map { String(format: "%.2f V", $0) } ?? String(localized: "未知"))
-                LabeledContent("正在充电", value: DebugViewModel.triState(power.charging))
-                DisclosureGroup("电源详情") {
-                    LabeledContent("读数正常", value: DebugViewModel.triState(power.ok))
-                    LabeledContent("充电电压", value: power.vcharge.map { String(format: "%.2f V", $0) } ?? String(localized: "未知"))
-                    LabeledContent("充电电压有效", value: DebugViewModel.triState(power.chargeValid))
-                    LabeledContent("电池读数有效", value: DebugViewModel.triState(power.batteryValid))
-                    LabeledContent("电池供电", value: DebugViewModel.triState(power.batteryPowered))
-                    LabeledContent("电池已断开", value: DebugViewModel.triState(power.batteryDisconnected))
-                    LabeledContent("低压且无外部电源", value: DebugViewModel.triState(power.batteryLowVoltageUnpowered))
-                }
-            } else {
-                LabeledContent("电源") { Text("未采样") }
-            }
-
-            if let watts = vm.estimatedWatts {
-                Label {
-                    LabeledContent("客户端估算功耗", value: String(format: "%.2f W", watts))
-                } icon: {
-                    Image(systemName: watts > 40 ? "exclamationmark.triangle.fill" : "bolt.fill")
-                        .foregroundStyle(watts > 40 ? .red : .secondary)
-                }
-            } else {
-                LabeledContent("客户端估算功耗", value: String(localized: "输入不足"))
-                    .foregroundStyle(.secondary)
-            }
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(vm.freshnessText(for: vm.statusUpdatedAt, connected: isConnected))
@@ -175,21 +144,66 @@ struct DebugView: View {
             }
             .buttonStyle(.pill)
 
-            DisclosureGroup("本次调试会话") {
-                LabeledContent("命令尝试", value: "\(vm.commandAttempts)")
-                LabeledContent("设备拒绝", value: "\(vm.commandRejected)")
-                LabeledContent("通信失败", value: "\(vm.commandFailures)")
-                LabeledContent("帧尝试 / 失败", value: "\(vm.frameAttempts) / \(vm.frameFailures)")
-                Text("仅统计从本页发起的操作；不代表设备或整个 App 的累计通信量。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
             Button("复制诊断摘要") { vm.copyDiagnostics(connection: connection) }
         } header: {
-            Text("概览")
+            Text("概览").smallSectionHeading()
         } footer: {
             Text("读数来自最近一次 GET_STATUS、GET_POWER 与 get_info；功耗由状态中的点亮数、亮度和颜色在本机估算。")
+        }
+
+        Section {
+            LabeledContent("固件", value: vm.deviceInfo?.fw ?? "—")
+            LabeledContent("LED 后端", value: vm.deviceInfo?.ledBackend ?? vm.statusSnapshot?.renderer?.ledBackend ?? "—")
+            LabeledContent("构建", value: vm.deviceInfo?.build ?? "—")
+            LabeledContent("空闲堆内存", value: vm.deviceInfo?.heapFree.map { "\($0) B" } ?? "—")
+            LabeledContent("空闲 PSRAM", value: vm.deviceInfo?.psramFree.map { "\($0) B" } ?? "—")
+            LabeledContent("网络模式", value: vm.statusSnapshot?.wifi?.mode ?? "—")
+            LabeledContent("SSID", value: vm.statusSnapshot?.wifi?.ssid ?? "—")
+            LabeledContent("IP", value: vm.statusSnapshot?.wifi?.ip ?? "—")
+            LabeledContent("热点已开启", value: DebugViewModel.triState(vm.statusSnapshot?.wifi?.apActive))
+        } header: {
+            Text("硬件与网络详情").smallSectionHeading()
+        }
+
+        Section {
+            if let power = vm.powerSnapshot {
+                LabeledContent("电池电压", value: power.vbat.map { String(format: "%.2f V", $0) } ?? "—")
+                LabeledContent("正在充电", value: DebugViewModel.triState(power.charging))
+                LabeledContent("读数正常", value: DebugViewModel.triState(power.ok))
+                LabeledContent("充电电压", value: power.vcharge.map { String(format: "%.2f V", $0) } ?? "—")
+                LabeledContent("充电电压有效", value: DebugViewModel.triState(power.chargeValid))
+                LabeledContent("电池读数有效", value: DebugViewModel.triState(power.batteryValid))
+                LabeledContent("电池供电", value: DebugViewModel.triState(power.batteryPowered))
+                LabeledContent("电池已断开", value: DebugViewModel.triState(power.batteryDisconnected))
+                LabeledContent("低压且无外部电源", value: DebugViewModel.triState(power.batteryLowVoltageUnpowered))
+            } else {
+                Text("未采样").foregroundStyle(.secondary)
+            }
+
+            if let watts = vm.estimatedWatts {
+                Label {
+                    LabeledContent("客户端估算功耗", value: String(format: "%.2f W", watts))
+                } icon: {
+                    Image(systemName: watts > 40 ? "exclamationmark.triangle.fill" : "bolt.fill")
+                        .foregroundStyle(watts > 40 ? .red : .secondary)
+                }
+            } else {
+                LabeledContent("客户端估算功耗", value: String(localized: "输入不足"))
+                    .foregroundStyle(.secondary)
+            }
+        } header: {
+            Text("电源").smallSectionHeading()
+        }
+
+        Section {
+            LabeledContent("命令尝试", value: "\(vm.commandAttempts)")
+            LabeledContent("设备拒绝", value: "\(vm.commandRejected)")
+            LabeledContent("通信失败", value: "\(vm.commandFailures)")
+            LabeledContent("帧尝试 / 失败", value: "\(vm.frameAttempts) / \(vm.frameFailures)")
+        } header: {
+            Text("本次调试会话").smallSectionHeading()
+        } footer: {
+            Text("仅统计从本页发起的操作；不代表设备或整个 App 的累计通信量。")
         }
     }
 
@@ -205,143 +219,18 @@ struct DebugView: View {
         .accessibilityElement(children: .combine)
     }
 
-    // MARK: - Logs
-
-    private var logSection: some View {
-        Section {
-            TextField("搜索日志", text: $vm.logSearch)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-
-            Picker("来源", selection: $vm.logSource) {
-                Text("全部").tag(nil as DebugLogSource?)
-                ForEach(DebugLogSource.allCases) { source in
-                    Text(source.label).tag(source as DebugLogSource?)
-                }
-            }
-            .rinaSegmentedRow()
-
-            Picker("最低级别", selection: $vm.logFilter) {
-                ForEach(DebugLogFilter.allCases) { filter in
-                    Text(filter.label).tag(filter)
-                }
-            }
-
-            Toggle("暂停列表更新", isOn: $vm.isLogDisplayPaused)
-            firmwareLogControl
-
-            if vm.visibleLogs.isEmpty {
-                ContentUnavailableView("没有匹配的日志", systemImage: "text.magnifyingglass")
-            } else {
-                ForEach(vm.visibleLogs) { entry in
-                    VStack(alignment: .leading, spacing: 3) {
-                        HStack(spacing: 7) {
-                            Text(entry.timeString)
-                            Text(entry.source.label)
-                            Text(entry.level.label)
-                        }
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        Text(entry.message)
-                            .font(.caption)
-                            .textSelection(.enabled)
-                    }
-                    .accessibilityElement(children: .combine)
-                }
-            }
-
-            HStack {
-                Button("清空") { vm.clearLog() }
-                Button("复制脱敏日志") { vm.copyLog() }
-                ShareLink(item: vm.logShareText) { Text("分享脱敏日志") }
-            }
-            .buttonStyle(.pill)
-        } header: {
-            Text("日志")
-        } footer: {
-            Text(vm.isLogDisplayPaused
-                 ? "列表已冻结，日志仍在后台收集。复制和分享会隐藏密码、令牌等敏感字段。"
-                 : "应用日志记录本页操作；固件日志来自 EV_LOG。这里不是完整的收发数据包跟踪。")
-        }
-    }
-
-    @ViewBuilder
-    private var firmwareLogControl: some View {
-        switch vm.firmwareLogState {
-        case .off:
-            Button("开始接收固件日志") { vm.setFirmwareLogSubscribed(true, connection: connection) }
-                .disabled(!isConnected)
-        case .subscribing:
-            HStack {
-                ProgressView()
-                Text("正在订阅固件日志…")
-                Spacer()
-                Button("取消") { vm.setFirmwareLogSubscribed(false, connection: connection) }
-            }
-        case .on:
-            HStack {
-                Label("正在接收固件日志", systemImage: "dot.radiowaves.left.and.right")
-                    .foregroundStyle(.green)
-                Spacer()
-                Button("停止") { vm.setFirmwareLogSubscribed(false, connection: connection) }
-            }
-        case .failed(let message):
-            VStack(alignment: .leading, spacing: 6) {
-                Label("固件日志不可用：\(message)", systemImage: "exclamationmark.circle")
-                    .font(.footnote)
-                    .foregroundStyle(.orange)
-                Button("重试") { vm.setFirmwareLogSubscribed(true, connection: connection) }
-                    .disabled(!isConnected)
-            }
-        }
-    }
-
     // MARK: - Test tools
 
-    private var testSection: some View {
-        Section {
-            patternTool
-            buttonSimulator
-            packedFrameLab
-            powerMaintenance
-
-            DisclosureGroup("App 工具") {
-                #if DEBUG
-                VStack(alignment: .leading) {
-                    Text("启动动画最短停留：\(Int(bootMinimumDisplay)) 秒")
-                    Slider(value: $bootMinimumDisplay, in: 0...60, step: 5)
-                        .accessibilityLabel("启动动画最短停留秒数")
-                        .accessibilityIdentifier("debug.boot.minimumDisplay")
-                    Text("临时调试：延长呼吸阶段，便于测试折叠和旋转；0 秒恢复默认。下次播放生效。")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                #endif
-                Button("重新播放启动动画") { bootLoader.replay() }
-                    .accessibilityIdentifier("debug.boot.replay")
-                Text("只在当前 App 中重放启动动画，不向面板发送数据。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
-            DisclosureGroup("危险操作") {
-                Button("清空用户表情", role: .destructive) {
-                    vm.clearFacesConfirmText = ""
-                    settings.confirmDebugClearFaces = true
-                }
-                Button("重启此面板", role: .destructive) { settings.confirmBoardReboot = true }
-            }
-        } header: {
-            Text("测试")
-        } footer: {
-            Text("选择图案仅更新本机预览；发送、按键模拟和维护操作会直接控制面板。")
-        }
-        // The confirmations are attached in `SettingsView`, above the layout
-        // switch, so a resize cannot dismiss them.
+    @ViewBuilder
+    private var testSections: some View {
+        patternTool
+        batteryOverlayTool
+        packedFrameLab
+        powerMaintenance
     }
 
     private var patternTool: some View {
-        DisclosureGroup("测试图案") {
+        Section {
             Picker("图案", selection: $vm.selectedPattern) {
                 Text("无").tag(nil as DebugPattern?)
                 ForEach(DebugPattern.allCases) { pattern in
@@ -357,6 +246,8 @@ struct DebugView: View {
                             brightness: vm.statusSnapshot?.renderer?.brightness ?? 50,
                             holdsForLaunchSync: false)
 
+            // The confirmation is attached in `SettingsView`, above the
+            // layout switch, so a resize cannot dismiss it.
             Button("发送当前预览") {
                 guard let pattern = vm.selectedPattern else { return }
                 if pattern == .allOn {
@@ -367,24 +258,27 @@ struct DebugView: View {
             }
             .buttonStyle(.pill)
             .disabled(vm.selectedPattern == nil || !isConnected)
+        } header: {
+            Text("测试图案").smallSectionHeading()
+        } footer: {
+            Text("选择图案只更新本机预览；发送后才会显示在璃奈板上。")
         }
     }
 
-    private var buttonSimulator: some View {
-        DisclosureGroup("按键模拟") {
+    /// The one board button with no control elsewhere in the app. The other
+    /// buttons step faces and change mode, brightness and interval, which the
+    /// Control Center does; the terminal can still send any `button` command.
+    private var batteryOverlayTool: some View {
+        Section {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 105))], spacing: 8) {
-                simButton("B1 下一个", .button(button: "B1"))
-                simButton("B2 上一个", .button(button: "B2"))
-                simButton("B3 自动/手动", .button(button: "B3"))
-                simButton("B4 亮度−", .button(button: "B4"))
-                simButton("B5 亮度+", .button(button: "B5"))
-                simButton("B3B1 间隔−", .button(button: "B3B1"))
-                simButton("B3B2 间隔+", .button(button: "B3B2"))
                 simButton("B6 电量", .batteryOverlay(singleShot: true))
                 simButton("B6 详情", .batteryOverlay(singleShot: false))
-                simButton("暂停滚动", .pauseScroll)
             }
             .padding(.vertical, 4)
+        } header: {
+            Text("按键模拟").smallSectionHeading()
+        } footer: {
+            Text("在璃奈板上显示电量画面，与按下 B6 相同。")
         }
     }
 
@@ -395,7 +289,7 @@ struct DebugView: View {
     }
 
     private var packedFrameLab: some View {
-        DisclosureGroup("帧数据测试") {
+        Section {
             TextEditor(text: $vm.packedLabText)
                 .frame(minHeight: 96)
                 .font(.system(.caption, design: .monospaced))
@@ -425,11 +319,15 @@ struct DebugView: View {
             }
             .buttonStyle(.pill)
             Button("复制预览帧") { vm.copyPreviewFrame() }
+        } header: {
+            Text("帧数据测试").smallSectionHeading()
         }
     }
 
+    /// The confirmations are attached in `SettingsView`, above the layout
+    /// switch, so a resize cannot dismiss them.
     private var powerMaintenance: some View {
-        DisclosureGroup("电源维护与 ADC 模拟") {
+        Section {
             Button("重置最低电压") { settings.confirmDebugResetMin = true }.disabled(!isConnected)
             Button("重置最高电压") { settings.confirmDebugResetMax = true }.disabled(!isConnected)
             LabeledContent("ADC 原始值") {
@@ -443,47 +341,48 @@ struct DebugView: View {
                     .multilineTextAlignment(.trailing)
             }
             LabeledContent("本地计算电压", value: String(format: "%.3f V", vm.simADCVoltage))
+        } header: {
+            Text("电源维护与 ADC 模拟").smallSectionHeading()
+        } footer: {
             Text("ADC 模拟只在本机计算，不读取或修改面板。")
-                .font(.caption)
-                .foregroundStyle(.secondary)
         }
     }
 
     // MARK: - Raw data
 
-    private var rawDataSection: some View {
+    @ViewBuilder
+    private var rawDataSections: some View {
         Section {
             TextField("搜索字段、值或来源", text: $vm.rawFieldSearch)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
 
-            DisclosureGroup("原始字段（\(vm.filteredRawRows.count)）") {
-                if vm.filteredRawRows.isEmpty {
-                    Text("没有匹配字段").foregroundStyle(.secondary)
-                } else {
-                    ForEach(vm.filteredRawRows) { row in
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("\(row.source) · \(row.key)")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                            Text(row.value)
-                                .font(.caption.monospaced())
-                                .textSelection(.enabled)
-                        }
+            if vm.filteredRawRows.isEmpty {
+                Text("没有匹配字段").foregroundStyle(.secondary)
+            } else {
+                ForEach(vm.filteredRawRows) { row in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("\(row.source) · \(row.key)")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                        Text(row.value)
+                            .font(.caption.monospaced())
+                            .textSelection(.enabled)
                     }
                 }
             }
-
-            DisclosureGroup("原始 JSON") {
-                rawJSONBlock("GET_STATUS", vm.statusRawText)
-                rawJSONBlock("GET_POWER", vm.powerRawText)
-                Button("复制脱敏快照") { vm.copyRawSnapshots() }
-            }
-
         } header: {
-            Text("原始数据")
+            Text("原始字段（\(vm.filteredRawRows.count)）").smallSectionHeading()
         } footer: {
             Text("字段直接来自固件回复，包含当前 App 尚未建模的未知键。发送指令请使用「终端」。")
+        }
+
+        Section {
+            rawJSONBlock("GET_STATUS", vm.statusRawText)
+            rawJSONBlock("GET_POWER", vm.powerRawText)
+            Button("复制脱敏快照") { vm.copyRawSnapshots() }
+        } header: {
+            Text("原始 JSON").smallSectionHeading()
         }
     }
 
@@ -527,9 +426,15 @@ struct DebugView: View {
 }
 
 #Preview {
+    let workspace = SettingsWorkspace()
+    let sessions = BoardSessionStore()
+    let boardStore = BoardStore()
     NavigationStack {
-        DebugView(workspace: SettingsWorkspace())
-            .environment(BoardConnection())
-            .environment(BootLoaderModel())
+        DebugView(workspace: workspace)
     }
+    .environment(workspace)
+    .environment(sessions)
+    .environment(boardStore)
+    .environment(BoardGroupStore())
+    .environment(SettingsBoardStore(sessions: sessions, boardStore: boardStore))
 }

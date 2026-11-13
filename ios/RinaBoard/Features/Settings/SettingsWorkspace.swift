@@ -18,14 +18,7 @@ final class SettingsWorkspace {
     /// new navigation.
     var selection: SettingsCategory? {
         didSet {
-            // The page that was on screen: with nothing selected, the split
-            // layout shows the last one visited.
-            let shown = oldValue ?? lastVisited
             if let selection { lastVisited = selection }
-            // Leaving Debug ends its firmware-log stream, as closing the page
-            // did when the page owned the model. A layout change never
-            // changes `selection`, so it keeps the stream.
-            if shown == .debug, selection != .debug { debug.handleSessionChange() }
             // Another category starts at its root; a layout change never
             // gets here, so it keeps the editor open.
             if selection != oldValue, selection != .groups { editingGroupID = nil }
@@ -36,6 +29,10 @@ final class SettingsWorkspace {
     /// second-level page, kept here so crossing between the layouts, which
     /// rebuilds the stack, reopens it.
     var editingGroupID: UUID?
+    /// The add-board sheet, an action of 连接 that the config board picker
+    /// offers too. Kept here, and presented above the layout switch, so a
+    /// resize leaves it and its Bluetooth filter up.
+    var isAddingBoard = false
     var newGroupName = ""
     var isPresentingCreateGroup = false
     /// Duo uses the same in-place routes on both displays; a temporary
@@ -49,7 +46,10 @@ final class SettingsWorkspace {
     /// Browses Bonjour only while the Connection page is on screen — see
     /// `connectionPageAppeared()`.
     let connection = ConnectionViewModel(startBonjourBrowsing: false)
-    let debug = DebugViewModel()
+    /// The app's log, on its own page (日志). App-scoped so it collects
+    /// while Settings is showing another page or another tab is.
+    let log: DebugLogStore
+    let debug: DebugViewModel
 
     // MARK: Connection drafts
 
@@ -72,24 +72,42 @@ final class SettingsWorkspace {
     var confirmDebugResetMin = false
     var confirmDebugResetMax = false
     var confirmDebugAllOn = false
-    var confirmDebugClearFaces = false
+    /// The terminal holds a command that restarts or erases; sending it is
+    /// confirmed like every other such action.
+    var confirmDebugMonitorSend = false
+    var confirmForgetNetwork = false
 
     // MARK: Board
 
     var confirmBoardReboot = false
-    var boardRebootError: String?
+    var confirmBoardClearFaces = false
+    var confirmBoardRestoreName = false
+    /// A maintenance action that failed. The page has no log, so every
+    /// failure is an alert.
+    var boardMaintenanceError: String?
+    /// How the last clear ended, or that one is running; shown under 维护.
+    var boardMaintenanceStatus: String?
+    private(set) var isClearingBoardFaces = false
 
     /// The board a destructive confirmation was opened for. The dialogs are
-    /// dropped when the controlled board changes — see `boardChanged(to:)` —
+    /// dropped when the config board changes — see `boardChanged(to:)` —
     /// so confirming can never act on a board the user did not choose.
     @ObservationIgnored private var boardKey: ObjectIdentifier?
     @ObservationIgnored private var connectionPageVisits = 0
 
-    init(initialSelection: SettingsCategory? = SettingsCategory(
+    init(route: SettingsRoute? = SettingsRoute(
         launchArgument: UserDefaults.standard.string(forKey: "initialTab"))
     ) {
-        selection = initialSelection
-        lastVisited = initialSelection ?? .connection
+        let log = DebugLogStore()
+        self.log = log
+        debug = DebugViewModel(log: log)
+        selection = route?.category
+        lastVisited = route?.category ?? .connection
+        isAddingBoard = route?.addsBoard ?? false
+    }
+
+    convenience init(initialSelection: SettingsCategory?) {
+        self.init(route: initialSelection.map { SettingsRoute(category: $0) })
     }
 
     /// The categories the list shows, in order. The Control Center entry only
@@ -117,14 +135,24 @@ final class SettingsWorkspace {
 
     // MARK: Connection errors
 
-    /// The page whose action last went through `connection`. Four pages
-    /// share that model's `lastErrorMessage`; only this one alerts it, so an
-    /// error from a connect that outlives its page does not pop up on
-    /// whichever page opens next. Errors from no page belong to 连接.
-    private(set) var connectionErrorPage: SettingsCategory?
+    /// Where the action that last went through `connection` was started.
+    enum ConnectionErrorSource: Equatable {
+        case page(SettingsCategory)
+        case addBoard
+    }
+
+    /// The pages and the add-board sheet share `connection`'s
+    /// `lastErrorMessage`; only the one that acted alerts it, so an error
+    /// from a connect that outlives its page does not pop up on whichever
+    /// page opens next. Errors from nowhere belong to 连接.
+    private(set) var connectionErrorSource: ConnectionErrorSource?
 
     func markConnectionAction(from page: SettingsCategory) {
-        connectionErrorPage = page
+        connectionErrorSource = .page(page)
+    }
+
+    func markAddBoardAction() {
+        connectionErrorSource = .addBoard
     }
 
     /// Runs a page's `connection` action with its errors attributed to it.
@@ -133,27 +161,61 @@ final class SettingsWorkspace {
         Task { await action() }
     }
 
+    /// Runs one of the add-board sheet's `connection` actions.
+    func runFromAddBoard(_ action: @escaping @MainActor () async -> Void) {
+        markAddBoardAction()
+        Task { await action() }
+    }
+
+    /// Dials a saved board from a Settings page. Settings manages links: the
+    /// board connects on its own session and the board the other pages
+    /// control stays where it is.
+    func connect(_ board: KnownBoard, from page: SettingsCategory,
+                 sessions: BoardSessionStore, boardStore: BoardStore) {
+        run(from: page) { [connection] in
+            await connection.connectSavedBoard(board, sessions: sessions, boardStore: boardStore, selects: false)
+        }
+    }
+
     func connectionError(for page: SettingsCategory) -> Binding<String?> {
+        connectionError { [self] in
+            !isAddingBoard && (connectionErrorSource ?? .page(.connection)) == .page(page)
+        }
+    }
+
+    /// The add-board sheet covers every page, and a page under a sheet
+    /// cannot alert: while the sheet is up it shows every connection error.
+    var addBoardConnectionError: Binding<String?> {
+        connectionError { [self] in isAddingBoard }
+    }
+
+    /// A dial started in the add-board sheet can fail after 完成. The sheet
+    /// opens over any page, so no page owns that error: Settings alerts it
+    /// itself, when it happens and whichever page is showing.
+    var closedAddBoardConnectionError: Binding<String?> {
+        connectionError { [self] in !isAddingBoard && connectionErrorSource == .addBoard }
+    }
+
+    private func connectionError(when shows: @escaping @MainActor () -> Bool) -> Binding<String?> {
         Binding(
-            get: { [self] in
-                (connectionErrorPage ?? .connection) == page ? connection.lastErrorMessage : nil
-            },
+            get: { [self] in shows() ? connection.lastErrorMessage : nil },
             set: { [self] in if $0 == nil { connection.lastErrorMessage = nil } }
         )
     }
 
     // MARK: Board changes
 
-    /// Drops what belonged to the previously controlled board: its Wi-Fi
+    /// Drops what belonged to the board Settings was configuring: its Wi-Fi
     /// scan, the hotspot fields typed for it and every destructive
     /// confirmation opened against it. Layout changes never come through
-    /// here; only the active connection object changing does.
+    /// here; only the config board's connection object changing does.
     func boardChanged(to connection: BoardConnection) {
         let key = ObjectIdentifier(connection)
         defer { boardKey = key }
         guard let boardKey, boardKey != key else { return }
         self.connection.wifiNetworks = []
-        boardRebootError = nil
+        boardMaintenanceError = nil
+        boardMaintenanceStatus = nil
         apSSID = ""
         apPassword = ""
         apIP = ""
@@ -162,10 +224,64 @@ final class SettingsWorkspace {
         networkForPassword = nil
         passwordInput = ""
         confirmBoardReboot = false
+        confirmBoardClearFaces = false
+        confirmBoardRestoreName = false
+        confirmForgetNetwork = false
         confirmDebugResetMin = false
         confirmDebugResetMax = false
         confirmDebugAllOn = false
-        confirmDebugClearFaces = false
-        debug.clearFacesConfirmText = ""
+        confirmDebugMonitorSend = false
+    }
+
+    // MARK: Board name
+
+    /// Sends the name in the field to `session`'s board; an empty field
+    /// restores the default. The session is the caller's capture: the config
+    /// board can change before the rename runs, and the name belongs to the
+    /// board it was typed for.
+    func renameBoard(_ session: BoardSession, boardStore: BoardStore, groupStore: BoardGroupStore) {
+        run(from: .board) { [connection] in
+            await connection.renameBoard(connection: session.connection, boardStore: boardStore,
+                                         groupStore: groupStore, ble: session.bleTransport)
+        }
+    }
+
+    // MARK: Board maintenance
+
+    /// Runs the confirmed clear and reports how it ended. `boardName` and
+    /// `send` are captured when the user confirms: the config board can
+    /// change while the command is out, and the outcome names the board it
+    /// was sent to.
+    func clearBoardUserFaces(boardName: String, send: @MainActor () async throws -> FaceOpReply) async {
+        guard !isClearingBoardFaces else { return }
+        isClearingBoardFaces = true
+        boardMaintenanceStatus = String(localized: "正在清空用户表情…")
+        defer { isClearingBoardFaces = false }
+        do {
+            let reply = try await send()
+            guard reply.ok != false else {
+                clearFailed(String(format: NSLocalizedString("「%@」拒绝了清空用户表情。",
+                                                             comment: "clear user faces rejected, board name"),
+                                   boardName))
+                return
+            }
+            boardMaintenanceStatus = String(
+                format: NSLocalizedString("已清空「%@」的用户表情，保留 %lld 个默认表情。",
+                                          comment: "clear user faces succeeded: board name, default faces kept"),
+                boardName, Int64(reply.count ?? 0))
+        } catch is CancellationError {
+            clearFailed(String(format: NSLocalizedString("「%@」的清空被新的输出操作打断，用户表情可能尚未清空。",
+                                                         comment: "clear user faces superseded, board name"),
+                               boardName))
+        } catch {
+            clearFailed(String(format: NSLocalizedString("「%@」清空用户表情失败：%@",
+                                                         comment: "clear user faces failed: board name, reason"),
+                               boardName, RinaErrorText.message(for: error)))
+        }
+    }
+
+    private func clearFailed(_ message: String) {
+        boardMaintenanceStatus = nil
+        boardMaintenanceError = message
     }
 }

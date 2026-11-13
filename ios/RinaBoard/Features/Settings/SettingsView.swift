@@ -21,7 +21,7 @@ import RinaCore
 /// duplicated (§33).
 struct SettingsView: View {
     @Environment(SettingsWorkspace.self) private var workspace
-    @Environment(BoardConnection.self) private var connection
+    @Environment(SettingsBoardStore.self) private var settingsBoard
     @Environment(BoardGroupStore.self) private var groupStore
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -61,8 +61,18 @@ struct SettingsView: View {
                 if workspace.layoutMode != mode { workspace.layoutMode = mode }
             }
         }
-        .onChange(of: ObjectIdentifier(connection), initial: true) {
-            workspace.boardChanged(to: connection)
+        .onChange(of: ObjectIdentifier(settingsBoard.connection), initial: true) {
+            workspace.boardChanged(to: settingsBoard.connection)
+        }
+        // The fallback after the config board was forgotten becomes the
+        // stored choice.
+        .onChange(of: settingsBoard.boards.map(\.id), initial: true) {
+            settingsBoard.settle()
+        }
+        // The first-run default is only stored once a board is controlled,
+        // which the launch reconnect decides after this view has mounted.
+        .onChange(of: settingsBoard.controlledBoardID) {
+            settingsBoard.settle()
         }
         .onChange(of: duoWorkspace || foldedDuo, initial: true) { _, isDuo in
             if isDuo { workspace.usesDuoMenuRouting = true }
@@ -77,26 +87,31 @@ struct SettingsView: View {
 
 // MARK: - Layouts
 
-/// The categories beside the selected page, as the two equal columns every
-/// other tab has (`BoardSplitPage`): plain grouped lists on one backdrop, no
+/// The categories beside the selected page, on one backdrop with no
 /// navigation bars. There is no board preview here, so the left column is
-/// only the category list.
+/// only the category list — a narrow one (`SettingsLayoutPolicy.sidebarWidth`)
+/// except in a Duo workspace, which keeps the halves every other tab has
+/// (`BoardSplitPage`). It is a native selection list, so the arrow keys move
+/// between categories and step over the group headings.
 private struct SettingsSplitLayout: View {
     @Environment(SettingsWorkspace.self) private var workspace
     @Environment(\.duoWorkspace) private var duoWorkspace
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         let shown = workspace.selection ?? workspace.lastVisited
         NavigationStack {
             GeometryReader { proxy in
                 let activeDivision = division(in: proxy)
-                SettingsColumnPlacement(size: proxy.size, division: activeDivision) {
-                    List {
-                        Group {
-                            SettingsCategoryRows(shown: shown) { workspace.selection = $0 }
-                        }
-                        .rinaTranslucentRows()
+                SettingsColumnPlacement(
+                    size: proxy.size, division: activeDivision,
+                    sidebarWidth: SettingsLayoutPolicy.sidebarWidth(dynamicTypeSize: dynamicTypeSize,
+                                                                    duoWorkspace: duoWorkspace)
+                ) {
+                    List(selection: shownCategory) {
+                        SettingsCategoryRows(presentation: .selection)
                     }
+                    .listStyle(.sidebar)
                     .listSectionSpacing(.compact)
                     .rinaScrollBackground()
                     .contentMargins(.top, 0, for: .scrollContent)
@@ -125,6 +140,14 @@ private struct SettingsSplitLayout: View {
             .environment(\.rinaBackdropIsShared, true)
         }
     }
+
+    /// The page on screen is the selected row. The list clearing its
+    /// selection is not a navigation: the page stays.
+    private var shownCategory: Binding<SettingsCategory?> {
+        Binding(get: { workspace.selection ?? workspace.lastVisited },
+                set: { if let category = $0 { workspace.selection = category } })
+    }
+
     private func division(in proxy: GeometryProxy) -> CGRect? {
         #if !targetEnvironment(macCatalyst)
         if #available(iOS 27.1, *), duoWorkspace {
@@ -147,12 +170,12 @@ private struct SettingsStackLayout: View {
                 if let category = workspace.selection {
                     SettingsDetail(category: category, isPassive: false, hidesBar: false)
                 } else {
-                    categoryList(open: { workspace.selection = $0 })
+                    categoryList(.buttons { workspace.selection = $0 })
                 }
             }
         } else {
             NavigationStack(path: path) {
-                categoryList(open: nil)
+                categoryList(.links)
                     .navigationDestination(for: SettingsCategory.self) { category in
                         SettingsDetail(category: category, isPassive: false, hidesBar: false)
                     }
@@ -160,12 +183,13 @@ private struct SettingsStackLayout: View {
         }
     }
 
-    private func categoryList(open: ((SettingsCategory) -> Void)?) -> some View {
+    private func categoryList(_ presentation: SettingsCategoryRows.Presentation) -> some View {
         Form {
-            Group { SettingsCategoryRows(open: open) }.rinaTranslucentRows()
+            SettingsCategoryRows(presentation: presentation)
         }
         .listSectionSpacing(.compact)
         .rinaScrollBackground()
+        .modifier(ControlCenterCardClearance())
         .modifier(FoldedControlCenterToolbar(hidesNavigationBar: false))
         .navigationTitle("设置")
         .toolbarTitleDisplayMode(.inline)
@@ -187,12 +211,20 @@ private struct SettingsStackLayout: View {
 
 /// The category rows both layouts show, in one order.
 private struct SettingsCategoryRows: View {
-    /// The split layout's page on screen and how to open another. Without
-    /// them the rows are links for the stack they sit in.
-    var shown: SettingsCategory?
-    var open: ((SettingsCategory) -> Void)?
+    enum Presentation {
+        /// Links for the navigation stack the rows sit in.
+        case links
+        /// Buttons that open the page themselves (Duo menu routing).
+        case buttons((SettingsCategory) -> Void)
+        /// Rows of a `List(selection:)`, which opens the page.
+        case selection
+    }
+
+    let presentation: Presentation
 
     @Environment(SettingsWorkspace.self) private var workspace
+    @Environment(SettingsBoardStore.self) private var settingsBoard
+    /// The controlled board, for the Control Center row's summary only.
     @Environment(BoardConnection.self) private var connection
     @Environment(BoardGroupStore.self) private var groupStore
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -214,33 +246,51 @@ private struct SettingsCategoryRows: View {
             let rows = categories.filter { $0.section == section }
             if !rows.isEmpty {
                 Section {
-                    ForEach(rows) { row($0) }
+                    // The row surface goes on the rows, never on the section:
+                    // a heading must not be able to pick up a row's ground.
+                    // Selectable rows keep the list's own, which is what
+                    // shows the selection.
+                    Group {
+                        // A row of its own, not the heading: it opens the
+                        // list of boards these pages can be about.
+                        if section == .thisBoard { SettingsBoardPickerRow(inCategoryList: true) }
+                        ForEach(rows) { row($0) }
+                    }
+                    .rinaTranslucentRows(!isSelectionList)
                 } header: {
-                    if let title = section.title { Text(title) }
+                    if let title = section.title { Text(title).smallSectionHeading() }
                 }
             }
         }
     }
 
+    private var isSelectionList: Bool {
+        if case .selection = presentation { true } else { false }
+    }
+
     @ViewBuilder
     private func row(_ category: SettingsCategory) -> some View {
-        if let open {
+        let identifier = "settings.category.\(category.rawValue)"
+        switch presentation {
+        case .links:
+            NavigationLink(value: category) { rowLabel(category) }
+                .accessibilityIdentifier(identifier)
+        case .buttons(let open):
             Button { open(category) } label: {
                 rowLabel(category)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            // Its own background replaces `rinaTranslucentRows()`' one, so the
-            // unselected rows repeat that surface.
-            .listRowBackground(category == shown
-                               ? Color.accentColor.opacity(0.18)
-                               : Color(.secondarySystemGroupedBackground).opacity(0.75))
-            .accessibilityAddTraits(category == shown ? .isSelected : [])
-            .accessibilityIdentifier("settings.category.\(category.rawValue)")
-        } else {
-            NavigationLink(value: category) { rowLabel(category) }
-                .accessibilityIdentifier("settings.category.\(category.rawValue)")
+            .accessibilityIdentifier(identifier)
+        case .selection:
+            rowLabel(category)
+                .tag(category)
+                // One element that acts like the button it replaces, so
+                // VoiceOver and the UI tests find the row as before.
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isButton)
+                .accessibilityIdentifier(identifier)
         }
     }
 
@@ -265,11 +315,12 @@ private struct SettingsCategoryRows: View {
         }
     }
 
-    /// The selected board's name while it is online, so the list itself says
-    /// which board the "当前璃奈板" pages act on; otherwise the link state.
-    private var connectionSummary: String {
-        if connection.connectionState == .connected, let name = connection.deviceName { return name }
-        return stateText
+    /// How many boards are online. The page lists every board, so its row
+    /// does not name one: the "正在设置" row says which board is configured.
+    private var connectionSummary: String? {
+        guard !settingsBoard.boards.isEmpty else { return nil }
+        return String(format: NSLocalizedString("%lld 块在线", comment: "number of connected boards"),
+                      Int64(settingsBoard.connected.count))
     }
 
     /// "单板 · <board>" / "多板组 · <name>" — the current 控制对象, shown as
@@ -282,16 +333,6 @@ private struct SettingsCategoryRows: View {
         case .group(let id):
             let name = groupStore.groups.first { $0.id == id }?.name ?? String(localized: "多板组")
             return String(format: NSLocalizedString("多板组 · %@", comment: "board-group control target summary"), name)
-        }
-    }
-
-    private var stateText: String {
-        switch connection.connectionState {
-        case .connected: return NSLocalizedString("已连接", comment: "connection state connected")
-        case .connecting: return NSLocalizedString("连接中", comment: "connection state connecting")
-        case .reconnecting: return NSLocalizedString("重连中", comment: "connection state reconnecting")
-        case .disconnected: return NSLocalizedString("未连接", comment: "connection state disconnected")
-        case .failed: return NSLocalizedString("连接失败", comment: "connection state failed")
         }
     }
 }
@@ -315,7 +356,6 @@ private struct SettingsDetail: View {
             switch category {
             case .controlCenter: BoardControlCenterView()
             case .connection: ConnectionView(workspace: workspace, isPassive: isPassive)
-            case .addBoard: AddBoardView(workspace: workspace, isPassive: isPassive)
             case .groups:
                 if let id = workspace.editingGroupID, workspace.usesDuoMenuRouting || duoWorkspace || foldedDuo {
                     BoardGroupEditorView(groupID: id, onReturn: { workspace.editingGroupID = nil })
@@ -327,6 +367,7 @@ private struct SettingsDetail: View {
             case .application: ApplicationSettingsView()
             case .debug: DebugView(workspace: workspace, isPassive: isPassive)
             case .about: AboutView()
+            case .log: DebugLogView(store: workspace.log)
             }
         }
         // `.contain` keeps the page's own identifiers; a bare identifier on
@@ -353,6 +394,29 @@ private struct SettingsDetail: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("settings.detail.\(category.rawValue)")
+    }
+}
+
+/// Keeps the end of a scroll view clear of the collapsed Control Center card
+/// that lies over the bottom of the tab. The card reserves that space
+/// itself, but from outside the tab's navigation stack, which does not pass
+/// it on to the pages inside: the last row would rest under the card.
+struct ControlCenterCardClearance: ViewModifier {
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.duoWorkspace) private var duoWorkspace
+    @Environment(\.foldedDuo) private var foldedDuo
+
+    private var height: CGFloat {
+        let placement = ControlCenterPlacement.resolve(
+            splitLayout: BoardPageColumns.isSplit(horizontalSizeClass, duoWorkspace: duoWorkspace),
+            foldedDuo: foldedDuo)
+        return placement == .menuCard ? ControlCenterCardStop.collapsed.height(in: .infinity) : 0
+    }
+
+    func body(content: Content) -> some View {
+        content.safeAreaInset(edge: .bottom, spacing: 0) {
+            Color.clear.frame(height: height)
+        }
     }
 }
 
@@ -389,29 +453,62 @@ private struct BarlessTopMargin: ViewModifier {
 
 /// Every sheet and confirmation the Settings pages open, attached above the
 /// layout switch so a resize that rebuilds the page leaves them up.
+///
+/// Whatever a board cannot take back is confirmed the same way: a
+/// confirmation dialog whose title names the board it reaches.
 private struct SettingsDialogs: ViewModifier {
     @Environment(SettingsWorkspace.self) private var workspace
-    @Environment(BoardConnection.self) private var connection
+    @Environment(SettingsBoardStore.self) private var settingsBoard
+    @Environment(BoardStore.self) private var boardStore
+    @Environment(BoardGroupStore.self) private var groupStore
+
+    /// Every dialog here acts on the config board, whatever the other pages
+    /// control.
+    private var connection: BoardConnection { settingsBoard.connection }
 
     func body(content: Content) -> some View {
         @Bindable var workspace = workspace
         let debug = workspace.debug
         content
+            .sheet(isPresented: $workspace.isAddingBoard) {
+                AddBoardSheet(workspace: workspace)
+            }
+            .errorAlert(workspace.closedAddBoardConnectionError)
             .sheet(item: $workspace.networkForPassword) { network in
                 ConnectionPasswordSheet(network: network, workspace: workspace, connection: connection)
             }
             // Board page.
-            .confirmationDialog(rebootTitle, isPresented: $workspace.confirmBoardReboot,
-                                titleVisibility: .visible) {
+            .confirmationDialog(title(NSLocalizedString("重启「%@」？", comment: "reboot confirmation, board name")),
+                                isPresented: $workspace.confirmBoardReboot, titleVisibility: .visible) {
                 Button("重启", role: .destructive) { rebootBoard() }
                 Button("取消", role: .cancel) {}
             } message: {
-                Text("只有这块面板会断开连接并重新启动，多板组里的其他面板不受影响。")
+                Text("只有这块璃奈板会断开连接并重新启动，其他璃奈板不受影响。")
             }
-            .errorAlert($workspace.boardRebootError)
+            .errorAlert($workspace.boardMaintenanceError)
+            .confirmationDialog(title(NSLocalizedString("清空「%@」的用户表情？", comment: "clear user faces confirmation, board name")),
+                                isPresented: $workspace.confirmBoardClearFaces, titleVisibility: .visible) {
+                Button("清空用户表情", role: .destructive) { clearBoardFaces() }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("这块璃奈板上所有非默认表情都会被删除，且不可撤销。")
+            }
+            .confirmationDialog(title(NSLocalizedString("恢复「%@」的默认名称？", comment: "restore default name confirmation, board name")),
+                                isPresented: $workspace.confirmBoardRestoreName, titleVisibility: .visible) {
+                Button("恢复默认名称", role: .destructive) { restoreBoardName() }
+                Button("取消", role: .cancel) {}
+            }
+            // Network page.
+            .confirmationDialog(title(NSLocalizedString("让「%@」忘记家庭 Wi-Fi？", comment: "forget home Wi-Fi confirmation, board name")),
+                                isPresented: $workspace.confirmForgetNetwork, titleVisibility: .visible) {
+                Button("忘记网络", role: .destructive) { forgetNetwork() }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("这块璃奈板会删除已保存的家庭 Wi-Fi 名称和密码。")
+            }
             // Debug page.
-            .confirmationDialog("发送全亮图案？", isPresented: $workspace.confirmDebugAllOn,
-                                titleVisibility: .visible) {
+            .confirmationDialog(title(NSLocalizedString("向「%@」发送全亮图案？", comment: "all-on test pattern confirmation, board name")),
+                                isPresented: $workspace.confirmDebugAllOn, titleVisibility: .visible) {
                 Button("发送全亮", role: .destructive) {
                     Task { await debug.sendPattern(.allOn, connection: connection) }
                 }
@@ -419,40 +516,75 @@ private struct SettingsDialogs: ViewModifier {
             } message: {
                 Text("全亮会点亮全部 370 颗 LED，估算功耗可能超过 40 W。")
             }
-            .confirmationDialog("重置最低电压？", isPresented: $workspace.confirmDebugResetMin,
-                                titleVisibility: .visible) {
+            .confirmationDialog(title(NSLocalizedString("重置「%@」的最低电压？", comment: "reset minimum battery voltage confirmation, board name")),
+                                isPresented: $workspace.confirmDebugResetMin, titleVisibility: .visible) {
                 Button("重置", role: .destructive) {
                     Task { await debug.runCommand(.resetBatteryMin, connection: connection) }
                 }
                 Button("取消", role: .cancel) {}
             }
-            .confirmationDialog("重置最高电压？", isPresented: $workspace.confirmDebugResetMax,
-                                titleVisibility: .visible) {
+            .confirmationDialog(title(NSLocalizedString("重置「%@」的最高电压？", comment: "reset maximum battery voltage confirmation, board name")),
+                                isPresented: $workspace.confirmDebugResetMax, titleVisibility: .visible) {
                 Button("重置", role: .destructive) {
                     Task { await debug.runCommand(.resetBatteryMax, connection: connection) }
                 }
                 Button("取消", role: .cancel) {}
             }
-            .alert("清空用户表情", isPresented: $workspace.confirmDebugClearFaces) {
-                TextField("输入 CLEAR 以确认", text: Bindable(debug).clearFacesConfirmText)
-                Button("确认清空", role: .destructive) {
-                    guard debug.clearFacesConfirmText == "CLEAR" else { return }
-                    Task { await debug.clearUserFaces(connection: connection) }
+            .confirmationDialog(title(NSLocalizedString("向「%@」发送此指令？", comment: "destructive terminal command confirmation, board name")),
+                                isPresented: $workspace.confirmDebugMonitorSend, titleVisibility: .visible) {
+                Button("发送指令", role: .destructive) {
+                    // The confirmation covers the text on screen: the model
+                    // drops it as soon as the input changes.
+                    debug.monitorDestructiveConfirmed = true
+                    Task { await debug.sendMonitorCommand(connection: connection) }
                 }
                 Button("取消", role: .cancel) {}
             } message: {
-                Text("此操作会删除所有非默认表情，且不可撤销。输入 CLEAR 确认。")
+                Text(verbatim: debug.monitorInput.trimmingCharacters(in: .whitespacesAndNewlines))
             }
     }
 
-    /// Names the board: reboot reaches the active session only, whatever the
-    /// Control Center's target is.
-    private var rebootTitle: String {
-        String(format: NSLocalizedString("重启「%@」？", comment: "reboot confirmation, board name"),
-               connection.deviceName ?? String(localized: "此面板"))
+    /// A dialog title with the config board's name in it: each of these
+    /// reaches that board only, whatever the Control Center's target is.
+    private func title(_ format: String) -> String {
+        String(format: format, boardName)
+    }
+
+    private var boardName: String { settingsBoard.current?.name ?? String(localized: "此璃奈板") }
+
+    private func clearBoardFaces() {
+        // Captured now: the config board can change while the command is out.
+        let connection = connection
+        let boardName = boardName
+        Task {
+            await workspace.clearBoardUserFaces(boardName: boardName) {
+                // Deleting faces changes what the board shows, so it takes
+                // the output the way the face library's own edits do.
+                let session = connection.arbiter.request(.manual, on: connection, by: .user).token
+                return try await connection.withOutput(session) {
+                    try await connection.facesClearUser()
+                }
+            }
+        }
+    }
+
+    private func restoreBoardName() {
+        guard let session = settingsBoard.current?.session else { return }
+        workspace.connection.boardNameInput = ""
+        workspace.renameBoard(session, boardStore: boardStore, groupStore: groupStore)
+    }
+
+    private func forgetNetwork() {
+        // Captured now: the config board can change while the command is out.
+        let connection = connection
+        workspace.run(from: .network) { [viewModel = workspace.connection] in
+            await viewModel.forgetNetwork(connection: connection)
+        }
     }
 
     private func rebootBoard() {
+        // Captured now: the config board can change while the command is out.
+        let connection = connection
         Task {
             do {
                 _ = try await connection.command(.reboot)
@@ -460,7 +592,7 @@ private struct SettingsDialogs: ViewModifier {
                 // The firmware acknowledges `reboot` and only reboots
                 // 200 ms later, so a failure here means the command
                 // never arrived rather than "it rebooted, link gone".
-                workspace.boardRebootError = String(
+                workspace.boardMaintenanceError = String(
                     format: NSLocalizedString("重启命令未送达：%@",
                                               comment: "reboot command failed to reach the board"),
                     RinaErrorText.message(for: error)

@@ -219,8 +219,6 @@ final class OutputRequestSiteTests: XCTestCase {
         debug.monitorInput = #"{"cmd":"start_scroll","intervalMs":100}"#
         try await takesTheBoard("monitor") { await debug.sendMonitorCommand(connection: board) }
         XCTAssertEqual(wire.receivedCmdNames.last, "start_scroll")
-
-        try await takesTheBoard("clear_faces") { await debug.clearUserFaces(connection: board) }
     }
 
     // MARK: - Watch

@@ -43,7 +43,7 @@ final class MacWindowLayoutTests: XCTestCase {
         workspace.apSSID = "RinaBoard-AP"
         workspace.apPassword = "unsaved password"
         workspace.apIP = "10.244.142.9"
-        workspace.debugWorkspace = 4
+        workspace.debugWorkspace = 3
 
         let layouts: [(CGFloat, SettingsLayoutMode)] = [
             (1200, .split), (600, .compact), (1200, .split)
@@ -55,7 +55,7 @@ final class MacWindowLayoutTests: XCTestCase {
             XCTAssertEqual(workspace.apSSID, "RinaBoard-AP")
             XCTAssertEqual(workspace.apPassword, "unsaved password")
             XCTAssertEqual(workspace.apIP, "10.244.142.9")
-            XCTAssertEqual(workspace.debugWorkspace, 4)
+            XCTAssertEqual(workspace.debugWorkspace, 3)
         }
     }
 

@@ -90,7 +90,7 @@ The `RinaBoard` build embeds `RinaBoardWatch.app`. Select the `RinaBoardWatch` s
 
 ## Connect your first board
 
-Start in **Settings → Add Board** (`设置 → 添加璃奈板`), connect over Bluetooth, then send an expression from the editor or library. Use **Settings → Connection** to manage devices and targets, and **Wi-Fi & Hotspot** to configure networking.
+Start in **Settings → Connection → Add Board…** (`设置 → 连接 → 添加璃奈板…`), connect over Bluetooth, then send an expression from the editor or library. Use **Settings → Connection** to manage devices and targets, and **Wi-Fi & Hotspot** to configure networking.
 
 | Transport | Setup |
 |---|---|

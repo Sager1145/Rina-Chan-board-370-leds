@@ -72,7 +72,6 @@
 {"hant": "十六進位", "ja": "16 進数", "k": "十六进制"}
 {"hant": "通訊協定版本", "ja": "プロトコルバージョン", "k": "协议版本"}
 {"hant": "單步", "ja": "ステップ", "k": "单步"}
-{"hant": "危險操作", "ja": "危険な操作", "k": "危险操作"}
 {"hant": "即將推出。", "ja": "近日公開予定です。", "k": "即将推出。"}
 {"hant": "原始值", "ja": "生の値", "k": "原始值"}
 {"hant": "原始指令", "ja": "raw コマンド", "k": "原始指令"}
@@ -183,7 +182,6 @@
 {"hant": "格式必須為 #RRGGBB", "ja": "形式は #RRGGBB にしてください", "k": "格式应为 #RRGGBB"}
 {"en": "Mode", "hant": "模式", "ja": "モード", "k": "模式"}
 {"hant": "充電中", "ja": "充電中", "k": "正在充电"}
-{"en": "This will delete all non-default expressions and cannot be undone. Type CLEAR to confirm.", "hant": "此操作會刪除所有非預設表情，且無法復原。請輸入 CLEAR 以確認。", "ja": "この操作はデフォルト以外のすべての表情を削除し、取り消せません。確認のため CLEAR と入力してください。", "k": "此操作会删除所有非默认表情，且不可撤销。输入 CLEAR 确认。"}
 {"en": "This expression has invalid frame data", "hant": "此表情的影格資料無效", "ja": "この表情のフレームデータは無効です", "k": "此表情的帧数据无效"}
 {"hant": "測試圖樣", "ja": "テストパターン", "k": "测试图案"}
 {"hant": "清空", "ja": "消去", "k": "清空"}
@@ -215,7 +213,6 @@
 {"hant": "相位鎖定", "ja": "位相ロック", "k": "相位锁定"}
 {"hant": "確定", "ja": "OK", "k": "确定"}
 {"hant": "確定要重新啟動裝置嗎？", "ja": "デバイスを再起動しますか？", "k": "确定要重启设备吗？"}
-{"hant": "確認清空", "ja": "消去を確認", "k": "确认清空"}
 {"hant": "離線", "ja": "オフライン", "k": "离线"}
 {"hant": "閒置", "ja": "待機中", "k": "空闲"}
 {"hant": "管理表情", "ja": "表情を管理", "k": "管理表情"}
@@ -248,7 +245,6 @@
 {"hant": "除錯工具", "ja": "デバッグツール", "k": "调试工具"}
 {"hant": "超出韌體 %lld 位元組上限，傳送前請縮短文字；不會自動截斷。", "ja": "ファームウェアの上限 %lld バイトを超えています。送信前にテキストを短くしてください。自動では切り詰められません。", "k": "超出固件 %lld 字节上限，发送前请缩短文字；不会自动截断。"}
 {"hant": "點一下即可套用到面板。", "ja": "タップするとボードに適用されます。", "k": "轻点以应用到面板。"}
-{"hant": "輸入 CLEAR 以確認", "ja": "確認のため CLEAR と入力", "k": "输入 CLEAR 以确认"}
 {"hant": "輸入要跑馬燈顯示的文字…", "ja": "スクロールさせるテキストを入力…", "k": "输入要滚动的文字…"}
 {"en": "Connect", "hant": "連線", "ja": "接続", "k": "连接"}
 {"hant": "連線中", "ja": "接続中", "k": "连接中"}
@@ -271,9 +267,7 @@
 {"hant": "重新播放啟動動畫", "ja": "起動アニメーションを再生", "k": "重新播放启动动画"}
 {"hant": "重置", "ja": "リセット", "k": "重置"}
 {"hant": "重置最低電壓", "ja": "最低電圧をリセット", "k": "重置最低电压"}
-{"hant": "要重置最低電壓嗎？", "ja": "最低電圧をリセットしますか？", "k": "重置最低电压？"}
 {"hant": "重置最高電壓", "ja": "最高電圧をリセット", "k": "重置最高电压"}
-{"hant": "要重置最高電壓嗎？", "ja": "最高電圧をリセットしますか？", "k": "重置最高电压？"}
 {"hant": "重新連線中", "ja": "再接続中", "k": "重连中"}
 {"hant": "重新連線中（第 %lld 次）", "ja": "再接続中（%lld 回目）", "k": "重连中（第 %lld 次）"}
 {"hant": "鎖定", "ja": "ロック", "k": "锁定"}
@@ -543,7 +537,6 @@
 {"k":"0–4095","nt":true}
 {"k":"ADC 原始值","en":"Raw ADC value","hant":"ADC 原始值","ja":"ADC の生値"}
 {"k":"ADC 模拟只在本机计算，不读取或修改面板。","en":"ADC simulation is calculated only on this device. It does not read or change the board.","hant":"ADC 模擬只在本機計算，不會讀取或修改面板。","ja":"ADC シミュレーションはこのデバイス内だけで計算されます。ボードの読み取りや変更は行いません。"}
-{"k":"App 工具","en":"App tools","hant":"App 工具","ja":"App ツール"}
 {"k":"JSON 对象无效","en":"Invalid JSON object","hant":"JSON 物件無效","ja":"JSON オブジェクトが無効です"}
 {"k":"JSON 对象有效","en":"Valid JSON object","hant":"JSON 物件有效","ja":"JSON オブジェクトは有効です"}
 {"k":"JSON 指令","en":"JSON command","hant":"JSON 指令","ja":"JSON コマンド"}
@@ -581,7 +574,6 @@
 {"k":"原始数据","en":"Raw data","hant":"原始資料","ja":"生データ"}
 {"k":"双眼同步","en":"Sync both eyes","hant":"雙眼同步","ja":"両目を同期"}
 {"k":"发送中","en":"Sending","hant":"傳送中","ja":"送信中"}
-{"k": "发送全亮图案？", "en": "Send all-on pattern?", "hant": "傳送全亮圖樣？", "ja": "全点灯パターンを送信しますか？"}
 {"k":"发送原始指令","en":"Send raw command","hant":"傳送原始指令","ja":"raw コマンドを送信"}
 {"k":"发送当前预览","en":"Send current preview","hant":"傳送目前預覽","ja":"現在のプレビューを送信"}
 {"k":"发送表情","en":"Send face","hant":"傳送表情","ja":"表情を送信"}
@@ -684,7 +676,6 @@
 {"k":"电池","en":"Battery","hant":"電池","ja":"バッテリー"}
 {"k":"电源","en":"Power","hant":"電源","ja":"電源"}
 {"k":"电源维护与 ADC 模拟","en":"Power maintenance and ADC simulation","hant":"電源維護與 ADC 模擬","ja":"電源メンテナンスと ADC シミュレーション"}
-{"k":"电源详情","en":"Power details","hant":"電源詳細資料","ja":"電源の詳細"}
 {"k":"电源：%@","en":"Power: %@","hant":"電源：%@","ja":"電源：%@"}
 {"k":"画亮","en":"Draw on","hant":"畫亮","ja":"点灯"}
 {"k":"画灭","en":"Erase","hant":"畫滅","ja":"消灯"}
@@ -826,7 +817,6 @@
 {"k":"错误：%@","en":"Error: %@","hant":"錯誤：%@","ja":"エラー：%@"}
 {"en": "Default or locked expressions cannot be deleted", "hant": "無法刪除預設或鎖定的表情", "ja": "デフォルトまたはロックされた表情は削除できません", "k": "默认或锁定表情不可删除"}
 {"en": "Default or locked expressions cannot be renamed. Create a copy first.", "hant": "無法重新命名預設或鎖定的表情，請先建立副本。", "ja": "デフォルトまたはロックされた表情は名前を変更できません。先にコピーを作成してください。", "k": "默认或锁定表情不可重命名，可先创建副本"}
-{"k":"选择图案仅更新本机预览；发送、按键模拟和维护操作会直接控制面板。","en":"Selecting a pattern updates only the local preview. Send, button simulation, and maintenance actions control the board directly.","hant":"選擇圖案只會更新本機預覽；傳送、按鍵模擬和維護操作會直接控制面板。","ja":"パターンを選んでもローカルプレビューだけが更新されます。送信、ボタン操作のシミュレーション、メンテナンス操作はボードを直接制御します。"}
 {"k":"无法恢复播放音频","en":"Could not resume audio playback","hant":"無法恢復播放音訊","ja":"オーディオ再生を再開できませんでした"}
 {"k":"仅本地预览","en":"Local preview only","hant":"僅本機預覽","ja":"ローカルプレビューのみ"}
 {"k":"已同步","en":"Synced","hant":"已同步","ja":"同期済み"}
@@ -881,7 +871,6 @@
 {"en": "Send the all-on pattern?", "hant": "傳送全部點亮的圖樣？", "ja": "全点灯パターンを送信しますか？", "k": "发送全部点亮的图案？"}
 {"en": "Send all-on pattern", "hant": "傳送全亮圖樣", "ja": "全点灯パターンを送信", "k": "发送全亮图案"}
 {"en": "This debug session", "hant": "本次除錯工作階段", "ja": "今回のデバッグセッション", "k": "本次调试会话"}
-{"en": "I’ve reviewed this command and want to send it", "hant": "我已檢查內容，確認傳送此指令", "ja": "内容を確認し、このコマンドを送信します", "k": "我已检查内容，确认发送此指令"}
 {"en": "Frame data test", "hant": "影格資料測試", "ja": "フレームデータのテスト", "k": "帧数据测试"}
 {"en": "94 hex characters / 47-integer JSON array / Base64", "hant": "94 個十六進位字元 / 47 項整數 JSON 陣列 / Base64", "ja": "94 桁の16進数 / 47 要素の整数 JSON 配列 / Base64", "k": "94 个十六进制字符 / 47 项整数 JSON 数组 / Base64"}
 {"en": "Could not parse: expected 94 hex characters, a 47-integer JSON array, or Base64", "hant": "無法解析：需要 94 個十六進位字元 / 47 項整數 JSON 陣列 / Base64", "ja": "解析できません：94 桁の16進数 / 47 要素の整数 JSON 配列 / Base64 のいずれかが必要です", "k": "无法解析：需要 94 个十六进制字符 / 47 项整数 JSON 数组 / Base64"}
@@ -909,7 +898,6 @@
 {"en": "Saved list", "hant": "儲存列表", "ja": "保存リスト", "k": "保存列表"}
 {"en": "Save to %@", "hant": "儲存到%@", "ja": "%@に保存", "k": "保存到%@"}
 {"en": "unknown board", "hant": "未知的璃奈板", "ja": "不明なボード", "k": "另一块璃奈板"}
-{"en": "You can connect several Rina-chan Boards. Tap the one you want to control; the others stay connected. Boards on Wi-Fi must be on the same network; a direct hotspot connection only works for the hotspot you’ve joined.", "hant": "可連線多塊璃奈板，點選要控制的板，其他板會保持連線。多板 Wi-Fi 連線需位於同一網路；熱點直連僅適用於目前加入的熱點。", "ja": "複数の璃奈ちゃんボードに接続できます。操作するボードをタップしてください。ほかのボードも接続したままです。複数ボードを Wi-Fi で使うには同じネットワークに接続している必要があります。ボードの Wi-Fi への直接接続は、いま接続している Wi-Fi のボードにだけ使えます。", "k": "可连接多块璃奈板，点选要控制的板，其他板保持连接。多板 Wi-Fi 连接需处于同一网络；热点直连仅适用于当前加入的热点。"}
 {"en": "Import failed: %d expressions in the file could not be read. Nothing was changed.", "hant": "匯入失敗：檔案中有 %d 個表情無法解析，未做任何變更", "ja": "読み込みに失敗しました：ファイル内の %d 個の表情を解析できなかったため、何も変更していません", "k": "导入失败：文件中有 %d 个表情无法解析，未做任何改动"}
 {"en": "Import failed: the selected file could not be read.", "hant": "匯入失敗：無法讀取所選檔案", "ja": "読み込みに失敗しました：選択したファイルを読み取れません", "k": "导入失败：无法读取所选文件"}
 {"en": "Connected to %@. To switch, disconnect first or choose a saved Rina-chan Board.", "hant": "已連線至 %@。如需切換，請先中斷連線或選擇已儲存的璃奈板", "ja": "%@ に接続中です。切り替えるには、先に接続を解除するか、保存した璃奈ちゃんボードを選んでください", "k": "已连接到 %@，如需切换请先断开或选择已保存的璃奈板"}
@@ -966,7 +954,6 @@
 {"en": "Add Board…", "hant": "新增璃奈板…", "ja": "璃奈ボードを追加…", "k": "添加璃奈板…"}
 {"en": "Wi-Fi & Hotspot", "hant": "Wi-Fi 與熱點", "ja": "Wi-Fiとホットスポット", "k": "Wi-Fi 与热点"}
 {"en": "Current", "hant": "目前", "ja": "使用中", "k": "当前"}
-{"en": "Current Board", "hant": "目前的璃奈板", "ja": "使用中の璃奈ボード", "k": "当前璃奈板"}
 {"en": "Boards · %lld online", "hant": "璃奈板 · %lld 塊在線", "ja": "璃奈ボード · %lld 台オンライン", "k": "璃奈板 · %lld 块在线"}
 {"en": "More Actions", "hant": "更多操作", "ja": "その他の操作", "k": "更多操作"}
 {"en": "No Board Selected", "hant": "未選擇璃奈板", "ja": "璃奈ボード未選択", "k": "未选择璃奈板"}
@@ -1037,14 +1024,12 @@
 {"k": "%lld. %@", "nt": true}
 {"en": "Love Live! names, characters and music belong to their respective rights holders and are not covered by the open-source licenses above. This is a fan project with no official affiliation.", "hant": "《LoveLive!》相關名稱、角色與音樂歸各自權利人所有，不屬於上述開源授權的範圍。本專案是愛好者作品，與官方無關。", "ja": "「ラブライブ！」に関する名称・キャラクター・楽曲は各権利者に帰属し、上記のオープンソースライセンスの対象外です。本プロジェクトはファンによる作品で、公式とは関係ありません。", "k": "《LoveLive!》相关名称、角色与音乐归各自权利人所有，不属于上述开源许可的范围。本项目是爱好者作品，与官方无关。"}
 {"en": "Lip sync and the preset Lives follow the implementations by 738NGX and flyAkari, rewritten in Swift.", "hant": "嘴型同步與預設 Live 分別參照 738NGX 與 flyAkari 的實作，以 Swift 重新撰寫。", "ja": "リップシンクとプリセット Live は、それぞれ 738NGX と flyAkari の実装を参考に Swift で書き直したものです。", "k": "口型同步与预设 Live 分别参照 738NGX 与 flyAkari 的实现，用 Swift 重新编写。"}
-{"en": "Only this board disconnects and restarts. Other boards in the group are not affected.", "hant": "只有這塊面板會中斷連線並重新啟動，多板群組裡的其他面板不受影響。", "ja": "このボードだけが切断されて再起動します。グループ内のほかのボードには影響しません。", "k": "只有这块面板会断开连接并重新启动，多板组里的其他面板不受影响。"}
 {"en": "Command Terminal", "hant": "指令終端機", "ja": "コマンドターミナル", "k": "命令终端"}
 {"en": "Firmware Build", "hant": "韌體建置", "ja": "ファームウェアビルド", "k": "固件构建"}
 {"en": "Play This Group in the Text Tab", "hant": "在文字頁播放此群組", "ja": "テキストタブでこのグループを再生", "k": "在文字页播放此组"}
 {"en": "Fonts", "hant": "字型", "ja": "フォント", "k": "字体"}
 {"en": "Fields come straight from the firmware reply, including keys this app does not model yet. Use Terminal to send commands.", "hant": "欄位直接來自韌體回覆，包含目前 App 尚未建模的未知鍵。傳送指令請使用「終端機」。", "ja": "フィールドはファームウェアの応答そのままで、このアプリがまだ扱っていないキーも含みます。コマンドの送信は「ターミナル」を使ってください。", "k": "字段直接来自固件回复，包含当前 App 尚未建模的未知键。发送指令请使用「终端」。"}
 {"en": "Build Tools", "hant": "建置工具", "ja": "ビルドツール", "k": "构建工具"}
-{"en": "This Board", "hant": "此面板", "ja": "このボード", "k": "此面板"}
 {"en": "Clear User Expressions on This Board", "hant": "清除此面板的使用者表情", "ja": "このボードのユーザー表情を消去", "k": "清空此面板的用户表情"}
 {"en": "Maintenance", "hant": "維護", "ja": "メンテナンス", "k": "维护"}
 {"en": "Restart This Board", "hant": "重新啟動此面板", "ja": "このボードを再起動", "k": "重启此面板"}
@@ -1095,13 +1080,6 @@
 {"k":"%lld 块 · 镜像 · %lld/%lld 在线","en":"%lld boards · Mirror · %lld/%lld online","hant":"%lld 塊 · 鏡像 · %lld/%lld 在線","ja":"%lld 台 · ミラー · %lld/%lld 台オンライン"}
 {"k":"%lld/%lld 在线","en":"%lld/%lld online","hant":"%lld/%lld 在線","ja":"%lld/%lld 台オンライン"}
 {"k":"%lld–%lld 间隙：%lld 列","en":"%lld–%lld gap: %lld columns","hant":"%lld–%lld 間隙：%lld 列","ja":"%lld～%lld の間隔：%lld 列"}
-{"k":"B1 下一个","en":"B1 Next","hant":"B1 下一個","ja":"B1 次へ"}
-{"k":"B2 上一个","en":"B2 Previous","hant":"B2 上一個","ja":"B2 前へ"}
-{"k":"B3 自动/手动","en":"B3 Auto/Manual","hant":"B3 自動／手動","ja":"B3 自動／手動"}
-{"k":"B3B1 间隔−","en":"B3B1 Gap −","hant":"B3B1 間隔−","ja":"B3B1 間隔−"}
-{"k":"B3B2 间隔+","en":"B3B2 Gap +","hant":"B3B2 間隔+","ja":"B3B2 間隔+"}
-{"k":"B4 亮度−","en":"B4 Brightness −","hant":"B4 亮度−","ja":"B4 明るさ−"}
-{"k":"B5 亮度+","en":"B5 Brightness +","hant":"B5 亮度+","ja":"B5 明るさ+"}
 {"k":"B6 电量","en":"B6 Battery","hant":"B6 電量","ja":"B6 バッテリー"}
 {"k":"B6 详情","en":"B6 Details","hant":"B6 詳細資料","ja":"B6 詳細"}
 {"k":"上传中 %lld%%","en":"Uploading %lld%%","hant":"上傳中 %lld%%","ja":"アップロード中 %lld%%"}
@@ -1123,7 +1101,6 @@
 {"k": "忘记璃奈板？", "en": "Forget Rina-chan Board?", "hant": "忘記璃奈板？", "ja": "璃奈ちゃんボードを削除しますか？"}
 {"k":"所有板子均已离线，重新连接后会自动继续","en":"All boards are offline. It will continue automatically after reconnecting","hant":"所有板子均已離線，重新連線後會自動繼續","ja":"すべてのボードがオフラインです。再接続すると自動的に再開します"}
 {"k":"时钟同步失败：%@","en":"Clock sync failed: %@","hant":"時鐘同步失敗：%@","ja":"時刻の同期に失敗しました：%@"}
-{"k":"暂停滚动","en":"Pause scrolling","hant":"暫停捲動","ja":"スクロールを一時停止"}
 {"k":"更换视频","en":"Change video","hant":"更換影片","ja":"ビデオを変更"}
 {"k":"更改 Wi-Fi 模式？","en":"Change Wi-Fi mode?","hant":"更改 Wi-Fi 模式？","ja":"Wi-Fi モードを変更しますか？"}
 {"k":"更改后会断开与“%@”的当前连接。","en":"Changing this will disconnect the current connection to “%@”.","hant":"更改後會中斷與「%@」的目前連線。","ja":"変更すると「%@」との現在の接続が切断されます。"}
@@ -1386,3 +1363,35 @@
 {"k": "正在读取 %@ 的状态…", "en": "Reading the state of %@…", "hant": "正在讀取 %@ 的狀態…", "ja": "%@ の状態を読み込み中…"}
 {"k": "状态已变化，请重试", "en": "The state has changed. Please try again.", "hant": "狀態已變化，請重試", "ja": "状態が変わりました。もう一度お試しください。"}
 {"k": "，", "en": ", ", "hant": "，", "ja": "、"}
+{"k":"settingsSection.app","hans":"应用","en":"App","hant":"應用程式","ja":"アプリ"}
+{"en": "General", "hant": "一般", "ja": "一般", "k": "通用"}
+{"en": "Setting Up", "hant": "正在設定", "ja": "設定するボード", "k": "正在设置"}
+{"en": "No boards yet", "hant": "還沒有璃奈板", "ja": "璃奈ボードはまだありません", "k": "还没有璃奈板"}
+{"en": "This only chooses which board’s settings Settings shows. It doesn’t change what the other pages control.", "hant": "這裡只決定設定頁顯示哪一塊璃奈板的設定，不會改變其他頁面控制的對象。", "ja": "ここでは「設定」に表示するボードを選ぶだけです。ほかの画面の操作対象は変わりません。", "k": "这里只决定设置页显示哪一块璃奈板的设置，不改变其他页面控制的对象。"}
+{"en": "%1$@ · Board %2$lld", "hant": "%1$@ · 第 %2$lld 塊", "ja": "%1$@ · %2$lld 台目", "k": "%1$@ · 第 %2$lld 块"}
+{"en": "%@ is not connected", "hant": "%@ 未連線", "ja": "%@ は未接続です", "k": "%@ 未连接"}
+{"en": "%lld online", "hant": "%lld 塊在線", "ja": "%lld 台オンライン", "k": "%lld 块在线"}
+{"en": "Controlling", "hant": "控制中", "ja": "操作中", "k": "控制中"}
+{"en": "You can connect several Rina-chan Boards. Tap a board to see and change its settings; this doesn’t change what the other pages control. Boards on Wi-Fi must be on the same network; a direct hotspot connection only works for the hotspot you’ve joined.", "hant": "可連線多塊璃奈板。點一塊板可查看並修改它的設定，不會改變其他頁面控制的對象。多板 Wi-Fi 連線需位於同一網路；熱點直連僅適用於目前加入的熱點。", "ja": "複数の璃奈ちゃんボードに接続できます。ボードをタップすると、そのボードの設定を表示・変更できます。ほかの画面の操作対象は変わりません。複数ボードを Wi-Fi で使うには同じネットワークに接続している必要があります。ボードの Wi-Fi への直接接続は、いま接続している Wi-Fi のボードにだけ使えます。", "k": "可连接多块璃奈板。点一块板查看并修改它的设置，不改变其他页面控制的对象。多板 Wi-Fi 连接需处于同一网络；热点直连仅适用于当前加入的热点。"}
+{"en": "Connection Method", "hant": "連線方式", "ja": "接続方法", "k": "连接方式"}
+{"en": "Switch the connection method above to Bluetooth before saving the hotspot IP. Changing the address disconnects the hotspot connection.", "hant": "請先在上方將連線方式切換至藍牙，再儲存熱點 IP；變更位址會中斷熱點連線。", "ja": "上の接続方法を Bluetooth に切り替えてから、ホットスポット IP を保存してください。アドレスを変更するとホットスポット接続が切断されます。", "k": "请先在上方把连接方式切换到蓝牙，再保存热点 IP；修改地址会断开热点连接。"}
+{"en": "Display", "hant": "顯示", "ja": "表示", "k": "显示"}
+{"en": "Behavior", "hant": "行為", "ja": "動作", "k": "行为"}
+{"en": "Developer", "hant": "開發", "ja": "開発", "k": "开发"}
+{"en": "Shows a photo of the Rina-chan Board behind the LED matrix in previews.", "hant": "在預覽的 LED 點陣後方顯示璃奈板的照片。", "ja": "プレビューの LED マトリクスの後ろに璃奈ちゃんボードの写真を表示します。", "k": "在预览的 LED 点阵后面显示璃奈板的照片。"}
+{"en": "These options only affect the app on this device. Nothing is sent to a Rina-chan Board.", "hant": "這些選項只影響這部裝置上的 App，不會傳送到璃奈板。", "ja": "これらのオプションはこのデバイスのアプリだけに影響し、璃奈ちゃんボードには送信されません。", "k": "这些选项只影响这台设备上的 App，不会发送到璃奈板。"}
+{"en": "The language the app is shown in.", "hant": "App 介面使用的語言。", "ja": "アプリの表示に使う言語です。", "k": "App 界面使用的语言。"}
+{"en": "Choosing a pattern only updates the preview here. It appears on the Rina-chan Board once you send it.", "hant": "選擇圖樣只會更新本機預覽；傳送後才會顯示在璃奈板上。", "ja": "パターンを選んでも、このデバイスのプレビューが変わるだけです。送信すると璃奈ちゃんボードに表示されます。", "k": "选择图案只更新本机预览；发送后才会显示在璃奈板上。"}
+{"en": "Shows the battery screen on the Rina-chan Board, the same as pressing B6.", "hant": "在璃奈板上顯示電量畫面，與按下 B6 相同。", "ja": "璃奈ちゃんボードにバッテリー画面を表示します。B6 を押したときと同じです。", "k": "在璃奈板上显示电量画面，与按下 B6 相同。"}
+{"k": "设置…", "en": "Settings…", "hant": "設定…", "ja": "設定…"}
+{"k": "忘记此璃奈板…", "en": "Forget This Board…", "hant": "忘記此璃奈板…", "ja": "この璃奈ボードを削除…"}
+{"k": "只有这块璃奈板会断开连接并重新启动，其他璃奈板不受影响。", "en": "Only this board disconnects and restarts. Other boards are not affected.", "hant": "只有這塊璃奈板會中斷連線並重新啟動，其他璃奈板不受影響。", "ja": "この璃奈ボードだけが切断されて再起動します。ほかの璃奈ボードには影響しません。"}
+{"k": "清空「%@」的用户表情？", "en": "Delete all user expressions on “%@”?", "hant": "清空「%@」的使用者表情？", "ja": "「%@」のユーザー表情をすべて削除しますか？"}
+{"k": "这块璃奈板上所有非默认表情都会被删除，且不可撤销。", "en": "All non-default expressions on this board will be deleted. This cannot be undone.", "hant": "這塊璃奈板上所有非預設表情都會被刪除，且無法復原。", "ja": "この璃奈ボードのデフォルト以外の表情がすべて削除されます。この操作は取り消せません。"}
+{"k": "恢复「%@」的默认名称？", "en": "Restore the default name of “%@”?", "hant": "恢復「%@」的預設名稱？", "ja": "「%@」をデフォルト名に戻しますか？"}
+{"k": "让「%@」忘记家庭 Wi-Fi？", "en": "Make “%@” forget its home Wi-Fi?", "hant": "讓「%@」忘記家用 Wi-Fi？", "ja": "「%@」の自宅の Wi-Fi 設定を削除しますか？"}
+{"k": "这块璃奈板会删除已保存的家庭 Wi-Fi 名称和密码。", "en": "This board will delete its saved home Wi-Fi name and password.", "hant": "這塊璃奈板會刪除已儲存的家用 Wi-Fi 名稱和密碼。", "ja": "この璃奈ボードに保存されている自宅の Wi-Fi の名前とパスワードが削除されます。"}
+{"k": "向「%@」发送全亮图案？", "en": "Send all-on pattern to “%@”?", "hant": "向「%@」傳送全亮圖樣？", "ja": "「%@」に全点灯パターンを送信しますか？"}
+{"k": "重置「%@」的最低电压？", "en": "Reset the minimum voltage of “%@”?", "hant": "要重置「%@」的最低電壓嗎？", "ja": "「%@」の最低電圧をリセットしますか？"}
+{"k": "重置「%@」的最高电压？", "en": "Reset the maximum voltage of “%@”?", "hant": "要重置「%@」的最高電壓嗎？", "ja": "「%@」の最高電圧をリセットしますか？"}
+{"k": "向「%@」发送此指令？", "en": "Send this command to “%@”?", "hant": "向「%@」傳送此指令？", "ja": "「%@」にこのコマンドを送信しますか？"}

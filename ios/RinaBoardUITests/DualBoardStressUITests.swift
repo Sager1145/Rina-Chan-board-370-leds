@@ -270,10 +270,22 @@ final class DualBoardStressUITests: XCTestCase {
         openSettingsCategory("connection", title: "连接")
     }
 
-    /// 设定 → 添加璃奈板 (SettingsView category list → AddBoardView).
+    /// 设定 → 连接 → 添加璃奈板… (ConnectionView's last row → AddBoardView
+    /// in a sheet).
     @discardableResult
     private func openAddBoardScreen() -> Bool {
-        openSettingsCategory("addBoard", title: "添加璃奈板")
+        guard openConnectionScreen() else { return false }
+        let add = app.buttons["connection.addBoard"]
+        guard add.waitForExistence(timeout: 5), scrollToElement(add) else { return false }
+        add.tap()
+        return app.descendants(matching: .any)["settings.addBoard"].waitForExistence(timeout: 5)
+    }
+
+    /// The add-board sheet covers the tab bar until it is closed.
+    private func closeAddBoardScreen() {
+        let done = app.buttons["settings.addBoard.done"]
+        if done.exists { done.tap() }
+        _ = app.descendants(matching: .any)["settings.addBoard"].waitForNonExistence(timeout: 5)
     }
 
     private func openSettingsCategory(_ rawValue: String, title: String) -> Bool {
@@ -368,6 +380,7 @@ final class DualBoardStressUITests: XCTestCase {
 
         let discoveredCount = scanResultRows().count
         guard discoveredCount >= minBoards else {
+            closeAddBoardScreen()
             throw XCTSkip("Only \(discoveredCount) board(s) discovered; need >= \(minBoards)")
         }
 
@@ -388,6 +401,7 @@ final class DualBoardStressUITests: XCTestCase {
             }
         }
 
+        closeAddBoardScreen()
         XCTAssertTrue(openConnectionScreen(), "Could not reach the connection screen")
         let online = onlineBoards()
         XCTAssertEqual(online.count, discoveredCount,
@@ -395,16 +409,20 @@ final class DualBoardStressUITests: XCTestCase {
         return online
     }
 
-    /// 连接 → each board row's "更多操作" menu → 忘记, until no row is left.
+    /// 连接 → each board row's "更多操作" menu → 忘记此璃奈板… → 忘记, until no
+    /// row is left.
     private func forgetAllSavedBoards() {
         XCTAssertTrue(openConnectionScreen(), "Could not reach the connection screen")
         for _ in 0..<10 {
             let more = app.buttons["更多操作"].firstMatch
             guard more.waitForExistence(timeout: 2) else { return }
             more.tap()
-            let forget = app.buttons["忘记"].firstMatch
+            let forget = app.buttons["忘记此璃奈板…"].firstMatch
             guard forget.waitForExistence(timeout: 3) else { return }
             forget.tap()
+            let confirm = app.buttons["忘记"].firstMatch
+            guard confirm.waitForExistence(timeout: 3) else { return }
+            confirm.tap()
             Thread.sleep(forTimeInterval: 1)
         }
     }
@@ -415,22 +433,37 @@ final class DualBoardStressUITests: XCTestCase {
         XCTAssertTrue(openConnectionScreen())
         let online = onlineBoards()
         if let active = activeBoard(), online.contains(active) { return }
-        if let row = sessionRows().first(where: { parseSessionRow($0).online }) {
-            row.tap()
+        if let target = online.first {
+            try switchControl(to: target)
             return
         }
         Thread.sleep(forTimeInterval: 10)
         _ = try connectAllDiscovered(step: step)
     }
 
-    /// E1: taps the "控制对象" row matching `identifier`.
+    /// E1: makes `identifier` the controlled board, after checking Settings
+    /// lists it.
     private func selectSessionRow(identifier: String) throws {
         XCTAssertTrue(openConnectionScreen())
-        guard let row = sessionRows().first(where: { parseSessionRow($0).identifier == identifier }) else {
+        guard sessionRows().contains(where: { parseSessionRow($0).identifier == identifier }) else {
             XCTFail("Session row for \(identifier) not found")
             return
         }
-        row.tap()
+        try switchControl(to: identifier)
+    }
+
+    /// Picks `identifier` in the Control Center's "控制对象" menu. Tapping a
+    /// row of Settings' board list no longer does this: it only chooses the
+    /// board Settings configures.
+    private func switchControl(to identifier: String) throws {
+        try openControlCenter()
+        let menu = controlCenterBoardMenu()
+        XCTAssertTrue(menu.waitForExistence(timeout: 5), "控制对象 menu not found in Control Center")
+        menu.tap()
+        let item = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", identifier)).firstMatch
+        XCTAssertTrue(item.waitForExistence(timeout: 5), "\(identifier) not offered in the 控制对象 menu")
+        item.tap()
+        closeControlCenterIfPresented()
     }
 
     // MARK: - Routing actions (non-flash)
@@ -501,8 +534,9 @@ final class DualBoardStressUITests: XCTestCase {
     }
 
     /// Board rows in `ConnectionView.boardsSection`: one per board, labelled
-    /// with the board's name, valued "在线"/"未连接", and carrying the
-    /// selected trait on the board the app is controlling.
+    /// with the board's name and valued "在线"/"未连接", plus "控制中" on the
+    /// board the app is controlling. The selected trait marks the board
+    /// Settings configures, which is a separate choice.
     private func sessionRows() -> [XCUIElement] {
         // Any type: the row is one combined element, which XCUI may not
         // report as a Button.
@@ -520,7 +554,7 @@ final class DualBoardStressUITests: XCTestCase {
     }
 
     private func activeBoard() -> String? {
-        for row in sessionRows() where row.isSelected {
+        for row in sessionRows() where (row.value as? String ?? "").contains("控制中") {
             let parsed = parseSessionRow(row)
             if parsed.online { return parsed.identifier }
         }

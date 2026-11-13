@@ -820,28 +820,6 @@
         }
       }
     },
-    "App 工具" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "App tools"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "App ツール"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "App 工具"
-          }
-        }
-      }
-    },
     "App 已通过网络连接璃奈板" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -861,160 +839,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "App 已透過網路連線璃奈板"
-          }
-        }
-      }
-    },
-    "B1 下一个" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "B1 Next"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "B1 次へ"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "B1 下一個"
-          }
-        }
-      }
-    },
-    "B2 上一个" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "B2 Previous"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "B2 前へ"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "B2 上一個"
-          }
-        }
-      }
-    },
-    "B3 自动/手动" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "B3 Auto/Manual"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "B3 自動／手動"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "B3 自動／手動"
-          }
-        }
-      }
-    },
-    "B3B1 间隔−" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "B3B1 Gap −"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "B3B1 間隔−"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "B3B1 間隔−"
-          }
-        }
-      }
-    },
-    "B3B2 间隔+" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "B3B2 Gap +"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "B3B2 間隔+"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "B3B2 間隔+"
-          }
-        }
-      }
-    },
-    "B4 亮度−" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "B4 Brightness −"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "B4 明るさ−"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "B4 亮度−"
-          }
-        }
-      }
-    },
-    "B5 亮度+" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "B5 Brightness +"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "B5 明るさ+"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "B5 亮度+"
           }
         }
       }
@@ -1685,28 +1509,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Wi-Fi TCP · %@"
-          }
-        }
-      }
-    },
-    "Wi-Fi 与热点" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wi-Fi & Hotspot"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wi-Fiとホットスポット"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wi-Fi 與熱點"
           }
         }
       }
@@ -2481,29 +2283,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "只統計從此頁面發起的操作；不代表裝置或整個 App 的累計通訊量。"
-          }
-        }
-      }
-    },
-    "仅错误" : {
-      "comment" : "debug log filter",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Errors only"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "エラーのみ"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "僅錯誤"
           }
         }
       }
@@ -3302,29 +3081,6 @@
         }
       }
     },
-    "信息及以上" : {
-      "comment" : "debug log filter",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Info and above"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "情報以上"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "資訊及以上"
-          }
-        }
-      }
-    },
     "修改仅保存在本机，点击发送表情后才更新面板。" : {
       "comment" : "live preview disabled explanation",
       "extractionState" : "stale",
@@ -4106,28 +3862,6 @@
         }
       }
     },
-    "最低级别" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Minimum level"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "最低レベル"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "最低層級"
-          }
-        }
-      }
-    },
     "最近发送成功" : {
       "comment" : "face was sent recently",
       "extractionState" : "stale",
@@ -4243,28 +3977,6 @@
         }
       }
     },
-    "分享脱敏日志" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Share redacted log"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "機密情報を伏せたログを共有"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "分享已遮蔽敏感資訊的記錄"
-          }
-        }
-      }
-    },
     "切回单板" : {
       "localizations" : {
         "en" : {
@@ -4350,28 +4062,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "列出目前專案韌體支援的全部 CMD 指令及常用查詢。點選範例後可修改參數，再傳送；裝置實際支援情況取決於韌體版本。"
-          }
-        }
-      }
-    },
-    "列表已冻结，日志仍在后台收集。复制和分享会隐藏密码、令牌等敏感字段。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The list is frozen, but logs are still collected in the background. Copying and sharing hide sensitive fields such as passwords and tokens."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "リストは停止中ですが、ログはバックグラウンドで収集されています。コピーや共有時には、パスワードやトークンなどの機密フィールドが伏せられます。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "列表已凍結，但記錄仍會在背景收集。複製和分享時會隱藏密碼、權杖等敏感欄位。"
           }
         }
       }
@@ -5101,28 +4791,6 @@
         }
       }
     },
-    "危险操作" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dangerous action"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "危険な操作"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "危險操作"
-          }
-        }
-      }
-    },
     "即将推出。" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -5667,28 +5335,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "傳送全亮圖樣"
-          }
-        }
-      }
-    },
-    "发送全亮图案？" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Send all-on pattern?"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "全点灯パターンを送信しますか？"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "傳送全亮圖樣？"
           }
         }
       }
@@ -6375,28 +6021,6 @@
         }
       }
     },
-    "只有这块面板会断开连接并重新启动，多板组里的其他面板不受影响。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Only this board disconnects and restarts. Other boards in the group are not affected."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "このボードだけが切断されて再起動します。グループ内のほかのボードには影響しません。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "只有這塊面板會中斷連線並重新啟動，多板群組裡的其他面板不受影響。"
-          }
-        }
-      }
-    },
     "可以从另一个表情库复制表情。" : {
       "comment" : "empty face library help",
       "extractionState" : "stale",
@@ -6510,28 +6134,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "可能已過期 · %@"
-          }
-        }
-      }
-    },
-    "可连接多块璃奈板，点选要控制的板，其他板保持连接。多板 Wi-Fi 连接需处于同一网络；热点直连仅适用于当前加入的热点。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "You can connect several Rina-chan Boards. Tap the one you want to control; the others stay connected. Boards on Wi-Fi must be on the same network; a direct hotspot connection only works for the hotspot you’ve joined."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "複数の璃奈ちゃんボードに接続できます。操作するボードをタップしてください。ほかのボードも接続したままです。複数ボードを Wi-Fi で使うには同じネットワークに接続している必要があります。ボードの Wi-Fi への直接接続は、いま接続している Wi-Fi のボードにだけ使えます。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "可連線多塊璃奈板，點選要控制的板，其他板會保持連線。多板 Wi-Fi 連線需位於同一網路；熱點直連僅適用於目前加入的熱點。"
           }
         }
       }
@@ -7231,28 +6833,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "韌體記錄 (log_subscribe)"
-          }
-        }
-      }
-    },
-    "固件日志不可用：%@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Firmware logs unavailable: %@"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ファームウェアログを利用できません：%@"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "韌體記錄無法使用：%@"
           }
         }
       }
@@ -10431,29 +10011,6 @@
         }
       }
     },
-    "已清空用户表情，保留 %lld 个默认表情 (gen=%lld)" : {
-      "comment" : "debug clear faces succeeded",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cleared user expressions; kept %lld default expressions (gen=%lld)"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ユーザー表情を消去し、%lld 個のデフォルト表情を保持しました（gen=%lld）"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已清除使用者表情，保留 %lld 個預設表情 (gen=%lld)"
-          }
-        }
-      }
-    },
     "已生效，但未能写入板子存储（重启后会丢失）" : {
       "comment" : "board rename not persisted",
       "localizations" : {
@@ -11178,28 +10735,6 @@
         }
       }
     },
-    "应用日志记录本页操作；固件日志来自 EV_LOG。这里不是完整的收发数据包跟踪。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The app log records actions from this screen; firmware logs come from EV_LOG. This is not a complete packet trace."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "App ログにはこの画面での操作が記録され、ファームウェアログは EV_LOG から取得されます。完全なパケットトレースではありません。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "應用程式記錄會記下此頁面的操作；韌體記錄來自 EV_LOG。這裡不是完整的封包收發追蹤。"
-          }
-        }
-      }
-    },
     "开启" : {
       "localizations" : {
         "en" : {
@@ -11241,28 +10776,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "開始同步"
-          }
-        }
-      }
-    },
-    "开始接收固件日志" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Start receiving firmware logs"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ファームウェアログの受信を開始"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "開始接收韌體記錄"
           }
         }
       }
@@ -11515,28 +11028,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "目前燈號已熄滅"
-          }
-        }
-      }
-    },
-    "当前璃奈板" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Current Board"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "使用中の璃奈ボード"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "目前的璃奈板"
           }
         }
       }
@@ -12042,28 +11533,6 @@
         }
       }
     },
-    "我已检查内容，确认发送此指令" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "I’ve reviewed this command and want to send it"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "内容を確認し、このコマンドを送信します"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "我已檢查內容，確認傳送此指令"
-          }
-        }
-      }
-    },
     "我的表情" : {
       "localizations" : {
         "en" : {
@@ -12356,28 +11825,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "開啟 App 設定"
-          }
-        }
-      }
-    },
-    "打开连接设置" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Open Connection Settings"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "接続設定を開く"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "開啟連線設定"
           }
         }
       }
@@ -12782,28 +12229,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "排序清單已變更，請取消後再試一次。"
-          }
-        }
-      }
-    },
-    "接收固件日志" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Receive firmware logs"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ファームウェアログを受信"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "接收韌體記錄"
           }
         }
       }
@@ -14424,28 +13849,6 @@
         }
       }
     },
-    "暂停列表更新" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pause list updates"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "リストの更新を一時停止"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "暫停列表更新"
-          }
-        }
-      }
-    },
     "暂停当前活动" : {
       "comment" : "pause current activity accessibility action",
       "extractionState" : "stale",
@@ -14466,28 +13869,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "暫停目前活動"
-          }
-        }
-      }
-    },
-    "暂停滚动" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pause scrolling"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "スクロールを一時停止"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "暫停捲動"
           }
         }
       }
@@ -16580,28 +15961,6 @@
         }
       }
     },
-    "正在接收固件日志" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Receiving firmware logs"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ファームウェアログを受信中"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在接收韌體記錄"
-          }
-        }
-      }
-    },
     "正在接管上次的多板滚动" : {
       "localizations" : {
         "en" : {
@@ -16758,28 +16117,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在解析位址"
-          }
-        }
-      }
-    },
-    "正在订阅固件日志…" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Subscribing to firmware logs…"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ファームウェアログを購読中…"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在訂閱韌體記錄…"
           }
         }
       }
@@ -16969,28 +16306,6 @@
         }
       }
     },
-    "此操作会删除所有非默认表情，且不可撤销。输入 CLEAR 确认。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "This will delete all non-default expressions and cannot be undone. Type CLEAR to confirm."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "この操作はデフォルト以外のすべての表情を削除し、取り消せません。確認のため CLEAR と入力してください。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "此操作會刪除所有非預設表情，且無法復原。請輸入 CLEAR 以確認。"
-          }
-        }
-      }
-    },
     "此操作会点亮全部 370 颗 LED，估算功耗可能超过 40 W。" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -17079,28 +16394,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此表情的影格資料無效"
-          }
-        }
-      }
-    },
-    "此面板" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "This Board"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "このボード"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "此面板"
           }
         }
       }
@@ -17594,75 +16887,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "清空使用者表情"
-          }
-        }
-      }
-    },
-    "清空用户表情失败：%@" : {
-      "comment" : "debug clear faces failed",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Failed to clear user expressions: %@"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ユーザー表情を消去できませんでした：%@"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "清除使用者表情失敗：%@"
-          }
-        }
-      }
-    },
-    "清空用户表情已被新的输出操作替代" : {
-      "comment" : "debug clear faces superseded",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Clearing user expressions was replaced by a newer output operation"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ユーザー表情の消去は新しい出力操作に置き換えられました"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "清除使用者表情已被新的輸出操作取代"
-          }
-        }
-      }
-    },
-    "清空用户表情被设备拒绝" : {
-      "comment" : "debug clear faces rejected",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The device rejected clearing user expressions"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "デバイスがユーザー表情の消去を拒否しました"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "裝置拒絕清除使用者表情"
           }
         }
       }
@@ -19149,28 +18373,6 @@
         }
       }
     },
-    "电源详情" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Power details"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "電源の詳細"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "電源詳細資料"
-          }
-        }
-      }
-    },
     "电源面板" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -19583,28 +18785,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "確定要重新啟動裝置嗎？"
-          }
-        }
-      }
-    },
-    "确认清空" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Confirm clear"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "消去を確認"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "確認清空"
           }
         }
       }
@@ -22289,29 +21469,6 @@
         }
       }
     },
-    "请先在 Wi-Fi 与热点中选择扫描到的网络，让板子加入 Wi-Fi" : {
-      "comment" : "selected board missing Wi-Fi address",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "First choose a scanned network in Wi-Fi & Hotspot to connect the board to Wi-Fi."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "まず「Wi-Fi とホットスポット」でスキャンしたネットワークを選択し、ボードを Wi-Fi に接続してください。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "請先在 Wi-Fi 與熱點中選擇掃描到的網路，讓板子加入 Wi-Fi"
-          }
-        }
-      }
-    },
     "请先在添加璃奈板中扫描并连接这块板的蓝牙" : {
       "comment" : "selected board missing BLE address",
       "localizations" : {
@@ -22331,28 +21488,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "請先在新增璃奈板中掃描並連接這塊板的藍牙"
-          }
-        }
-      }
-    },
-    "请先在连接页面切换到蓝牙，再保存热点 IP；修改地址会断开热点连接。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Switch to Bluetooth on the Connection page before saving the hotspot IP. Changing the address disconnects the hotspot connection."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "接続画面で Bluetooth に切り替えてから、ホットスポット IP を保存してください。アドレスを変更するとホットスポット接続が切断されます。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "請先在連線頁面切換至藍牙，再儲存熱點 IP；變更位址會中斷熱點連線。"
           }
         }
       }
@@ -22886,28 +22021,6 @@
         }
       }
     },
-    "调试" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Debug"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "デバッグ"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "除錯"
-          }
-        }
-      }
-    },
     "调试工作区" : {
       "localizations" : {
         "en" : {
@@ -22931,12 +22044,11 @@
       }
     },
     "调试工具" : {
-      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Debug tools"
+            "value" : "Debug Tools"
           }
         },
         "ja" : {
@@ -23019,29 +22131,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "警告與錯誤"
-          }
-        }
-      }
-    },
-    "警告及以上" : {
-      "comment" : "debug log filter",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Warnings and above"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "警告以上"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "警告及以上"
           }
         }
       }
@@ -23155,28 +22244,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "點一下即可套用到面板。"
-          }
-        }
-      }
-    },
-    "输入 CLEAR 以确认" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Type CLEAR to confirm"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "確認のため CLEAR と入力"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "輸入 CLEAR 以確認"
           }
         }
       }
@@ -23544,7 +22611,6 @@
       }
     },
     "连接 %@" : {
-      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -24278,28 +23344,6 @@
         }
       }
     },
-    "选择图案仅更新本机预览；发送、按键模拟和维护操作会直接控制面板。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Selecting a pattern updates only the local preview. Send, button simulation, and maintenance actions control the board directly."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "パターンを選んでもローカルプレビューだけが更新されます。送信、ボタン操作のシミュレーション、メンテナンス操作はボードを直接制御します。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "選擇圖案只會更新本機預覽；傳送、按鍵模擬和維護操作會直接控制面板。"
-          }
-        }
-      }
-    },
     "选择并导入音频" : {
       "comment" : "select performance and import audio",
       "extractionState" : "stale",
@@ -24390,28 +23434,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "選擇腳本…"
-          }
-        }
-      }
-    },
-    "选择连接方式" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Choose a connection method"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "接続方法を選択"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "選擇連線方式"
           }
         }
       }
@@ -25073,28 +24095,6 @@
         }
       }
     },
-    "重置最低电压？" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Reset minimum voltage?"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "最低電圧をリセットしますか？"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "要重置最低電壓嗎？"
-          }
-        }
-      }
-    },
     "重置最高电压" : {
       "localizations" : {
         "en" : {
@@ -25113,28 +24113,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "重置最高電壓"
-          }
-        }
-      }
-    },
-    "重置最高电压？" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Reset maximum voltage?"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "最高電圧をリセットしますか？"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "要重置最高電壓嗎？"
           }
         }
       }
@@ -25648,28 +24626,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "靜音"
-          }
-        }
-      }
-    },
-    "面板" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Board"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ボード"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "面板"
           }
         }
       }
@@ -31668,6 +30624,1264 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "，"
+          }
+        }
+      }
+    },
+    "%@ · 固件日志不可用：%@" : {
+      "comment" : "board name, firmware log failure",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · Firmware logs unavailable: %2$@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · ファームウェアログを利用できません：%2$@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · 韌體記錄無法使用：%2$@"
+          }
+        }
+      }
+    },
+    "「%@」拒绝了清空用户表情。" : {
+      "comment" : "clear user faces rejected, board name",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” rejected clearing user expressions."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%@」がユーザー表情の消去を拒否しました。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%@」拒絕清除使用者表情。"
+          }
+        }
+      }
+    },
+    "「%@」清空用户表情失败：%@" : {
+      "comment" : "clear user faces failed: board name, reason",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t clear user expressions on “%1$@”: %2$@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%1$@」のユーザー表情を消去できませんでした：%2$@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%1$@」清除使用者表情失敗：%2$@"
+          }
+        }
+      }
+    },
+    "「%@」的清空被新的输出操作打断，用户表情可能尚未清空。" : {
+      "comment" : "clear user faces superseded, board name",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clearing “%@” was interrupted by a new output action. Its user expressions may not have been cleared."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%@」の消去は新しい出力操作によって中断されました。ユーザー表情が消去されていない可能性があります。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%@」的清除被新的輸出操作打斷，使用者表情可能尚未清除。"
+          }
+        }
+      }
+    },
+    "全部璃奈板" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All Boards"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "すべての璃奈ボード"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所有璃奈板"
+          }
+        }
+      }
+    },
+    "回到最新" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jump to Latest"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最新へ移動"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回到最新"
+          }
+        }
+      }
+    },
+    "固件日志" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Firmware Logs"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ファームウェアログ"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "韌體記錄"
+          }
+        }
+      }
+    },
+    "导出脱敏 .log 文件" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Export Redacted .log File"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "機密情報を伏せた .log ファイルを書き出す"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "匯出已遮蔽敏感資訊的 .log 檔案"
+          }
+        }
+      }
+    },
+    "已暂停 · %lld 条新日志" : {
+      "comment" : "log page paused, lines since",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paused · %lld new"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一時停止中 · 新着 %lld 件"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已暫停 · %lld 則新記錄"
+          }
+        }
+      }
+    },
+    "板上表情" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Board Expressions"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ボードの表情"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "板上表情"
+          }
+        }
+      }
+    },
+    "标签" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tag"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "タグ"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "標籤"
+          }
+        }
+      }
+    },
+    "正在接收 %lld 块璃奈板的固件日志" : {
+      "comment" : "boards streaming firmware logs",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Receiving firmware logs from %lld board(s)"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 台の璃奈ボードからファームウェアログを受信中"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在接收 %lld 塊璃奈板的韌體記錄"
+          }
+        }
+      }
+    },
+    "璃奈板日志" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rina Board Log"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "璃奈ボードのログ"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "璃奈板記錄"
+          }
+        }
+      }
+    },
+    "璃奈板连接后开始接收固件日志。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Firmware logs start when a board connects."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "璃奈ボードが接続されるとファームウェアログの受信を開始します。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "璃奈板連線後開始接收韌體記錄。"
+          }
+        }
+      }
+    },
+    "筛选" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Filter"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "フィルタ"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "篩選"
+          }
+        }
+      }
+    },
+    "诊断" : {
+      "comment" : "Settings category list: heading of the group holding the log",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diagnostics"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "診断"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "診斷"
+          }
+        }
+      }
+    },
+    "还没有日志" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No Logs Yet"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ログはまだありません"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "尚無記錄"
+          }
+        }
+      }
+    },
+    "重试 %@" : {
+      "comment" : "VoiceOver label of a board row's retry button; %@ is the board name",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retry %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ を再試行"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重試 %@"
+          }
+        }
+      }
+    },
+    "已清空「%@」的用户表情，保留 %lld 个默认表情。" : {
+      "comment" : "clear user faces succeeded: board name, default faces kept",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cleared user expressions on “%1$@”. %2$lld default expressions kept."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%1$@」のユーザー表情を消去しました。デフォルト表情 %2$lld 個は保持されます。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已清除「%1$@」的使用者表情，保留 %2$lld 個預設表情。"
+          }
+        }
+      }
+    },
+    "settingsSection.app" : {
+      "comment" : "Settings category list: heading of the app group",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アプリ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "应用"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "應用程式"
+          }
+        }
+      }
+    },
+    "通用" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "General"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一般"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一般"
+          }
+        }
+      }
+    },
+    "璃奈板信息" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Board Info"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "璃奈ボードの情報"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "璃奈板資訊"
+          }
+        }
+      }
+    },
+    "连接方式与网络" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connection & Network"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "接続方法とネットワーク"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "連線方式與網路"
+          }
+        }
+      }
+    },
+    "此璃奈板" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This Board"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この璃奈ボード"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此璃奈板"
+          }
+        }
+      }
+    },
+    "请先在「连接方式与网络」中选择扫描到的网络，让璃奈板加入 Wi-Fi" : {
+      "comment" : "selected board missing Wi-Fi address",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "First choose a scanned network in Connection & Network so the board joins Wi-Fi."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "まず「接続方法とネットワーク」でスキャンしたネットワークを選択し、璃奈ボードを Wi-Fi に接続してください。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請先在「連線方式與網路」中選擇掃描到的網路，讓璃奈板加入 Wi-Fi"
+          }
+        }
+      }
+    },
+    "正在设置" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Setting Up"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "設定するボード"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在設定"
+          }
+        }
+      }
+    },
+    "正在清空用户表情…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clearing user expressions…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ユーザー表情を消去中…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在清除使用者表情…"
+          }
+        }
+      }
+    },
+    "还没有璃奈板" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No boards yet"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "璃奈ボードはまだありません"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "還沒有璃奈板"
+          }
+        }
+      }
+    },
+    "这里只决定设置页显示哪一块璃奈板的设置，不改变其他页面控制的对象。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This only chooses which board’s settings Settings shows. It doesn’t change what the other pages control."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ここでは「設定」に表示するボードを選ぶだけです。ほかの画面の操作対象は変わりません。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這裡只決定設定頁顯示哪一塊璃奈板的設定，不會改變其他頁面控制的對象。"
+          }
+        }
+      }
+    },
+    "%1$@ · 第 %2$lld 块" : {
+      "comment" : "stitched group name, the board's place in it",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · Board %2$lld"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · %2$lld 台目"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · 第 %2$lld 塊"
+          }
+        }
+      }
+    },
+    "%@ 未连接" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ is not connected"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ は未接続です"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 未連線"
+          }
+        }
+      }
+    },
+    "%lld 块在线" : {
+      "comment" : "number of connected boards",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld online"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 台オンライン"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 塊在線"
+          }
+        }
+      }
+    },
+    "控制中" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Controlling"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "操作中"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "控制中"
+          }
+        }
+      }
+    },
+    "可连接多块璃奈板。点一块板查看并修改它的设置，不改变其他页面控制的对象。多板 Wi-Fi 连接需处于同一网络；热点直连仅适用于当前加入的热点。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You can connect several Rina-chan Boards. Tap a board to see and change its settings; this doesn’t change what the other pages control. Boards on Wi-Fi must be on the same network; a direct hotspot connection only works for the hotspot you’ve joined."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "複数の璃奈ちゃんボードに接続できます。ボードをタップすると、そのボードの設定を表示・変更できます。ほかの画面の操作対象は変わりません。複数ボードを Wi-Fi で使うには同じネットワークに接続している必要があります。ボードの Wi-Fi への直接接続は、いま接続している Wi-Fi のボードにだけ使えます。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可連線多塊璃奈板。點一塊板可查看並修改它的設定，不會改變其他頁面控制的對象。多板 Wi-Fi 連線需位於同一網路；熱點直連僅適用於目前加入的熱點。"
+          }
+        }
+      }
+    },
+    "连接方式" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connection Method"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "接続方法"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "連線方式"
+          }
+        }
+      }
+    },
+    "请先在上方把连接方式切换到蓝牙，再保存热点 IP；修改地址会断开热点连接。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Switch the connection method above to Bluetooth before saving the hotspot IP. Changing the address disconnects the hotspot connection."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上の接続方法を Bluetooth に切り替えてから、ホットスポット IP を保存してください。アドレスを変更するとホットスポット接続が切断されます。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請先在上方將連線方式切換至藍牙，再儲存熱點 IP；變更位址會中斷熱點連線。"
+          }
+        }
+      }
+    },
+    "显示" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Display"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "表示"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顯示"
+          }
+        }
+      }
+    },
+    "行为" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Behavior"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "動作"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "行為"
+          }
+        }
+      }
+    },
+    "开发" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Developer"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開発"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開發"
+          }
+        }
+      }
+    },
+    "在预览的 LED 点阵后面显示璃奈板的照片。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shows a photo of the Rina-chan Board behind the LED matrix in previews."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "プレビューの LED マトリクスの後ろに璃奈ちゃんボードの写真を表示します。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在預覽的 LED 點陣後方顯示璃奈板的照片。"
+          }
+        }
+      }
+    },
+    "这些选项只影响这台设备上的 App，不会发送到璃奈板。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "These options only affect the app on this device. Nothing is sent to a Rina-chan Board."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "これらのオプションはこのデバイスのアプリだけに影響し、璃奈ちゃんボードには送信されません。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這些選項只影響這部裝置上的 App，不會傳送到璃奈板。"
+          }
+        }
+      }
+    },
+    "App 界面使用的语言。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The language the app is shown in."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アプリの表示に使う言語です。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App 介面使用的語言。"
+          }
+        }
+      }
+    },
+    "选择图案只更新本机预览；发送后才会显示在璃奈板上。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choosing a pattern only updates the preview here. It appears on the Rina-chan Board once you send it."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "パターンを選んでも、このデバイスのプレビューが変わるだけです。送信すると璃奈ちゃんボードに表示されます。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選擇圖樣只會更新本機預覽；傳送後才會顯示在璃奈板上。"
+          }
+        }
+      }
+    },
+    "在璃奈板上显示电量画面，与按下 B6 相同。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shows the battery screen on the Rina-chan Board, the same as pressing B6."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "璃奈ちゃんボードにバッテリー画面を表示します。B6 を押したときと同じです。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在璃奈板上顯示電量畫面，與按下 B6 相同。"
+          }
+        }
+      }
+    },
+    "设置…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Settings…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "設定…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "設定…"
+          }
+        }
+      }
+    },
+    "忘记此璃奈板…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Forget This Board…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この璃奈ボードを削除…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "忘記此璃奈板…"
+          }
+        }
+      }
+    },
+    "只有这块璃奈板会断开连接并重新启动，其他璃奈板不受影响。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only this board disconnects and restarts. Other boards are not affected."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この璃奈ボードだけが切断されて再起動します。ほかの璃奈ボードには影響しません。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只有這塊璃奈板會中斷連線並重新啟動，其他璃奈板不受影響。"
+          }
+        }
+      }
+    },
+    "清空「%@」的用户表情？" : {
+      "comment" : "clear user faces confirmation, board name",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete all user expressions on “%@”?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%@」のユーザー表情をすべて削除しますか？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清空「%@」的使用者表情？"
+          }
+        }
+      }
+    },
+    "这块璃奈板上所有非默认表情都会被删除，且不可撤销。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All non-default expressions on this board will be deleted. This cannot be undone."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この璃奈ボードのデフォルト以外の表情がすべて削除されます。この操作は取り消せません。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這塊璃奈板上所有非預設表情都會被刪除，且無法復原。"
+          }
+        }
+      }
+    },
+    "恢复「%@」的默认名称？" : {
+      "comment" : "restore default name confirmation, board name",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restore the default name of “%@”?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%@」をデフォルト名に戻しますか？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "恢復「%@」的預設名稱？"
+          }
+        }
+      }
+    },
+    "让「%@」忘记家庭 Wi-Fi？" : {
+      "comment" : "forget home Wi-Fi confirmation, board name",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Make “%@” forget its home Wi-Fi?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%@」の自宅の Wi-Fi 設定を削除しますか？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "讓「%@」忘記家用 Wi-Fi？"
+          }
+        }
+      }
+    },
+    "这块璃奈板会删除已保存的家庭 Wi-Fi 名称和密码。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This board will delete its saved home Wi-Fi name and password."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この璃奈ボードに保存されている自宅の Wi-Fi の名前とパスワードが削除されます。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這塊璃奈板會刪除已儲存的家用 Wi-Fi 名稱和密碼。"
+          }
+        }
+      }
+    },
+    "向「%@」发送全亮图案？" : {
+      "comment" : "all-on test pattern confirmation, board name",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Send all-on pattern to “%@”?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%@」に全点灯パターンを送信しますか？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "向「%@」傳送全亮圖樣？"
+          }
+        }
+      }
+    },
+    "重置「%@」的最低电压？" : {
+      "comment" : "reset minimum battery voltage confirmation, board name",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reset the minimum voltage of “%@”?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%@」の最低電圧をリセットしますか？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要重置「%@」的最低電壓嗎？"
+          }
+        }
+      }
+    },
+    "重置「%@」的最高电压？" : {
+      "comment" : "reset maximum battery voltage confirmation, board name",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reset the maximum voltage of “%@”?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%@」の最高電圧をリセットしますか？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要重置「%@」的最高電壓嗎？"
+          }
+        }
+      }
+    },
+    "向「%@」发送此指令？" : {
+      "comment" : "destructive terminal command confirmation, board name",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Send this command to “%@”?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%@」にこのコマンドを送信しますか？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "向「%@」傳送此指令？"
           }
         }
       }

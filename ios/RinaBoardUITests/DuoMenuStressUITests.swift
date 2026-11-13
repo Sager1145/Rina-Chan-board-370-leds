@@ -435,7 +435,7 @@ final class DuoMenuStressUITests: XCTestCase {
         case "Settings":
             return state.first(.collectionView, identifier: "settings.sidebar") != nil
                 || state.first(identifierPrefix: "settings.detail.") != nil
-                || state.first(.button, label: "App") != nil
+                || state.first(.button, label: "General") != nil
         default: return false
         }
     }
