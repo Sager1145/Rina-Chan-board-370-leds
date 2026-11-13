@@ -47,6 +47,24 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 WORK=${RINA_VERIFY_DIR:-${TMPDIR:-/tmp}/rinaboard-verify}
 mkdir -p "$WORK"
 
+# iCloud leaves conflict copies named "<file> 2.swift" beside the originals;
+# compiling both gives "invalid redeclaration" for every type. The inner
+# quotes keep the pattern one value (it would split on the space otherwise).
+EXCLUDE_CONFLICT_COPIES='EXCLUDED_SOURCE_FILE_NAMES="* 2.swift"'
+
+# `swift test` ignores that build setting, so the SwiftPM lanes refuse to start
+# instead. $1 lane, $2 package directory; returns 1 after recording the failure.
+refuse_conflict_copies() {
+    local lane=$1 copies
+    copies=$(find "$2" -name .build -prune -o -type f -name '* 2.swift' -print)
+    [ -z "$copies" ] && return 0
+    echo "$lane: iCloud conflict copies would be compiled as duplicate sources. Delete them and rerun:" >&2
+    printf '%s\n' "$copies" | sed 's/^/    /' >&2
+    failed+=("$lane")
+    summary+=("$lane: FAIL, conflict copies named \"* 2.swift\" in $2 (listed above)")
+    return 1
+}
+
 lanes=("$@")
 [ ${#lanes[@]} -eq 0 ] && lanes=(core facesync facesync-guard app concurrency mac)
 
@@ -78,6 +96,7 @@ judge_tests() {
 
 lane_core() {
     local log="$WORK/core.log"
+    refuse_conflict_copies core "$ROOT/ios/Packages/RinaCore" || return
     echo "==> core: swift test (RinaCore)"
     swift test --package-path "$ROOT/ios/Packages/RinaCore" \
         --scratch-path "$WORK/rinacore-build" >"$log" 2>&1
@@ -86,6 +105,7 @@ lane_core() {
 
 lane_facesync() {
     local log="$WORK/facesync.log"
+    refuse_conflict_copies facesync "$ROOT/ios/Packages/RinaFaceSync" || return
     echo "==> facesync: swift test (RinaFaceSync)"
     swift test --package-path "$ROOT/ios/Packages/RinaFaceSync" \
         --scratch-path "$WORK/facesync-build" >"$log" 2>&1
@@ -110,7 +130,7 @@ lane_ui() {
     echo "==> ui: RinaBoardUITests on $RINA_SIM_ID"
     xcodebuild test -project "$ROOT/ios/RinaBoard.xcodeproj" -scheme RinaBoard \
         -destination "platform=iOS Simulator,id=$RINA_SIM_ID" -derivedDataPath "$WORK/ui-dd" \
-        CODE_SIGNING_ALLOWED=NO -only-testing:RinaBoardUITests \
+        CODE_SIGNING_ALLOWED=NO "$EXCLUDE_CONFLICT_COPIES" -only-testing:RinaBoardUITests \
         -test-timeouts-enabled YES -maximum-test-execution-time-allowance 120 >"$log" 2>&1
     judge_tests ui "$log" $?
 }
@@ -130,6 +150,7 @@ lane_app() {
     echo "==> app: RinaBoardTests on $RINA_SIM_ID"
     if ! xcodebuild build-for-testing -project "$ROOT/ios/RinaBoard.xcodeproj" -scheme RinaBoard \
             -destination "$dest" -derivedDataPath "$WORK/app-dd" CODE_SIGNING_ALLOWED=NO \
+            "$EXCLUDE_CONFLICT_COPIES" \
             >"$WORK/app-build.log" 2>&1; then
         failed+=(app)
         summary+=("app: FAIL, build-for-testing failed; see $WORK/app-build.log")
@@ -151,6 +172,7 @@ lane_mac() {
     TEST_RUNNER_RINA_MAC_TEST_HOST=1 xcodebuild test -project "$ROOT/ios/RinaBoard.xcodeproj" -scheme RinaBoardMac \
         -destination 'platform=macOS,variant=Mac Catalyst' -derivedDataPath "$WORK/mac-dd" \
         CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="$sign_identity" DEVELOPMENT_TEAM= \
+        "$EXCLUDE_CONFLICT_COPIES" \
         -only-testing:RinaBoardTests -skip-testing:RinaBoardTests/MacBoardHardwareTests \
         -skip-testing:RinaBoardTests/MacFeatureHardwareTests \
         -skip-testing:RinaBoardTests/MacBoardStressHardwareTests \
@@ -167,7 +189,8 @@ lane_concurrency() {
     rm -rf "$WORK/concurrency-dd"
     if ! xcodebuild build -project "$ROOT/ios/RinaBoard.xcodeproj" -scheme RinaBoard \
             -destination 'generic/platform=iOS Simulator' -derivedDataPath "$WORK/concurrency-dd" \
-            CODE_SIGNING_ALLOWED=NO SWIFT_STRICT_CONCURRENCY=complete >"$log" 2>&1; then
+            CODE_SIGNING_ALLOWED=NO SWIFT_STRICT_CONCURRENCY=complete \
+            "$EXCLUDE_CONFLICT_COPIES" >"$log" 2>&1; then
         failed+=(concurrency)
         summary+=("concurrency: FAIL, build failed; see $log")
         return

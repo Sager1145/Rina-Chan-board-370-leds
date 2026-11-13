@@ -6,10 +6,14 @@ CONFIG=${1:-Release}
 SIGN_IDENTITY=${RINA_MAC_SIGN_IDENTITY:--}
 WORK=${RINA_MAC_DERIVED_DATA:-${TMPDIR:-/tmp}/rina-mac-build}
 OUT=${RINA_MAC_OUTPUT:-$HOME/Applications/RinaBoard-Mac}
+# iCloud leaves conflict copies named "<file> 2.swift" beside the originals;
+# compiling both gives "invalid redeclaration" for every type. The inner
+# quotes keep the pattern one value (it would split on the space otherwise).
+EXCLUDE_CONFLICT_COPIES='EXCLUDED_SOURCE_FILE_NAMES="* 2.swift"'
 xcodebuild build -project "$ROOT/ios/RinaBoard.xcodeproj" -scheme RinaBoardMac \
     -configuration "$CONFIG" -destination 'platform=macOS,variant=Mac Catalyst' \
     -derivedDataPath "$WORK" CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="$SIGN_IDENTITY" DEVELOPMENT_TEAM= \
-    CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO
+    CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO "$EXCLUDE_CONFLICT_COPIES"
 mkdir -p "$OUT"
 ditto --norsrc --noextattr "$WORK/Build/Products/$CONFIG-maccatalyst/RinaBoard.app" "$OUT/RinaBoard.app"
 # File-provider folders can attach Finder metadata during the copy. Remove

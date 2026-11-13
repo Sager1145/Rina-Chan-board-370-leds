@@ -56,6 +56,63 @@ Mac control models, checks both boards' real readback, and restores their state.
 Run only one physical suite or interactive controller at a time; capture serial
 logs from both boards separately while it runs.
 
+Without a test Wi-Fi network, run the feature suite over Bluetooth only:
+
+```sh
+RINA_MAC_BLE_ONLY=1 ./tools/test_mac_features.sh
+```
+
+The script passes the switch to the test runner as
+`TEST_RUNNER_RINA_MAC_BLE_ONLY`. The suite then skips the station Wi-Fi
+requirement and the TCP carrier steps; everything else runs as usual.
+
+Two more physical suites are opt-in and have no wrapper script. Each needs its
+own switch in addition to the hardware one, and skips itself without it.
+`MacExtraStressHardwareTests` covers command floods, mode thrash, maximum-rate
+frame streams, interrupted scroll uploads, connect/disconnect churn, face churn,
+and group thrash; methods that upload a scroll timeline reboot each board once
+in cleanup:
+
+```sh
+TEST_RUNNER_RINA_MAC_HARDWARE_TESTS=1 TEST_RUNNER_RINA_MAC_STRESS_TESTS=1 \
+TEST_RUNNER_RINA_MAC_EXTRA_STRESS=1 xcodebuild test \
+    -project ios/RinaBoard.xcodeproj -scheme RinaBoardMac \
+    -destination 'platform=macOS,variant=Mac Catalyst' \
+    -derivedDataPath "${RINA_MAC_DERIVED_DATA:-${TMPDIR:-/tmp}/rina-mac-build}" \
+    CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="${RINA_MAC_SIGN_IDENTITY:--}" DEVELOPMENT_TEAM= \
+    'EXCLUDED_SOURCE_FILE_NAMES="* 2.swift"' \
+    -only-testing:RinaBoardTests/MacExtraStressHardwareTests \
+    -parallel-testing-enabled NO -collect-test-diagnostics never \
+    -test-timeouts-enabled YES -maximum-test-execution-time-allowance 900
+```
+
+`MacErrorPathHardwareTests` sends only requests the firmware rejects or clamps
+(Wi-Fi credential validation, malformed and out-of-range commands, saved-face
+errors, blob framing) and checks the board's error replies:
+
+```sh
+TEST_RUNNER_RINA_MAC_HARDWARE_TESTS=1 TEST_RUNNER_RINA_MAC_ERROR_PATH_TESTS=1 \
+xcodebuild test \
+    -project ios/RinaBoard.xcodeproj -scheme RinaBoardMac \
+    -destination 'platform=macOS,variant=Mac Catalyst' \
+    -derivedDataPath "${RINA_MAC_DERIVED_DATA:-${TMPDIR:-/tmp}/rina-mac-build}" \
+    CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="${RINA_MAC_SIGN_IDENTITY:--}" DEVELOPMENT_TEAM= \
+    'EXCLUDED_SOURCE_FILE_NAMES="* 2.swift"' \
+    -only-testing:RinaBoardTests/MacErrorPathHardwareTests \
+    -parallel-testing-enabled NO -collect-test-diagnostics never \
+    -test-timeouts-enabled YES -maximum-test-execution-time-allowance 600
+```
+
+Run both from the repository root. Append `/<testMethodName>` to the
+`-only-testing` value to run one method at a time. Run
+`swift ./tools/check_mac_board_pairings.swift` before and afterward, as the
+wrapper scripts do.
+
+The build and test scripts pass `EXCLUDED_SOURCE_FILE_NAMES="* 2.swift"` so
+iCloud conflict copies of source files do not break the Xcode build. SwiftPM
+ignores that setting: the `core` and `facesync` lanes of `verify_ios.sh` stop
+and list the copies, which must be deleted first.
+
 See the [port validation record](2026-10-12-validation.md) and the
 [expanded feature verification](2026-10-12-full-feature-testing.md) for actual
 results and outstanding physical checks.
