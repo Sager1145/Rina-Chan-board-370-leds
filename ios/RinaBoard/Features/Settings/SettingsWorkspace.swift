@@ -126,20 +126,35 @@ final class SettingsWorkspace {
 
     // MARK: Connection errors
 
-    /// The page whose action last went through `connection`. The pages
-    /// share that model's `lastErrorMessage`; only this one alerts it, so an
-    /// error from a connect that outlives its page does not pop up on
-    /// whichever page opens next. Errors from no page belong to 连接, and so
-    /// do the add-board sheet's once it has closed.
-    private(set) var connectionErrorPage: SettingsCategory?
+    /// Where the action that last went through `connection` was started.
+    enum ConnectionErrorSource: Equatable {
+        case page(SettingsCategory)
+        case addBoard
+    }
+
+    /// The pages and the add-board sheet share `connection`'s
+    /// `lastErrorMessage`; only the one that acted alerts it, so an error
+    /// from a connect that outlives its page does not pop up on whichever
+    /// page opens next. Errors from nowhere belong to 连接.
+    private(set) var connectionErrorSource: ConnectionErrorSource?
 
     func markConnectionAction(from page: SettingsCategory) {
-        connectionErrorPage = page
+        connectionErrorSource = .page(page)
+    }
+
+    func markAddBoardAction() {
+        connectionErrorSource = .addBoard
     }
 
     /// Runs a page's `connection` action with its errors attributed to it.
     func run(from page: SettingsCategory, _ action: @escaping @MainActor () async -> Void) {
         markConnectionAction(from: page)
+        Task { await action() }
+    }
+
+    /// Runs one of the add-board sheet's `connection` actions.
+    func runFromAddBoard(_ action: @escaping @MainActor () async -> Void) {
+        markAddBoardAction()
         Task { await action() }
     }
 
@@ -154,20 +169,27 @@ final class SettingsWorkspace {
     }
 
     func connectionError(for page: SettingsCategory) -> Binding<String?> {
-        Binding(
-            get: { [self] in
-                !isAddingBoard && (connectionErrorPage ?? .connection) == page
-                    ? connection.lastErrorMessage : nil
-            },
-            set: { [self] in if $0 == nil { connection.lastErrorMessage = nil } }
-        )
+        connectionError { [self] in
+            !isAddingBoard && (connectionErrorSource ?? .page(.connection)) == .page(page)
+        }
     }
 
     /// The add-board sheet covers every page, and a page under a sheet
     /// cannot alert: while the sheet is up it shows every connection error.
     var addBoardConnectionError: Binding<String?> {
+        connectionError { [self] in isAddingBoard }
+    }
+
+    /// A dial started in the add-board sheet can fail after 完成. The sheet
+    /// opens over any page, so no page owns that error: Settings alerts it
+    /// itself, when it happens and whichever page is showing.
+    var closedAddBoardConnectionError: Binding<String?> {
+        connectionError { [self] in !isAddingBoard && connectionErrorSource == .addBoard }
+    }
+
+    private func connectionError(when shows: @escaping @MainActor () -> Bool) -> Binding<String?> {
         Binding(
-            get: { [self] in isAddingBoard ? connection.lastErrorMessage : nil },
+            get: { [self] in shows() ? connection.lastErrorMessage : nil },
             set: { [self] in if $0 == nil { connection.lastErrorMessage = nil } }
         )
     }

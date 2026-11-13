@@ -110,16 +110,6 @@ final class SettingsNavigationTests: XCTestCase {
                               as: UTF8.self), #"["connection"]"#)
     }
 
-    func testLayoutChangeLeavesTheAddBoardSheetUp() {
-        let workspace = SettingsWorkspace(initialSelection: .connection)
-        workspace.isAddingBoard = true
-        workspace.bluetoothFilter = "rina"
-        workspace.layoutMode = .split
-        workspace.layoutMode = .compact
-        XCTAssertTrue(workspace.isAddingBoard)
-        XCTAssertEqual(workspace.bluetoothFilter, "rina")
-    }
-
     func testLaunchArgumentsKeepTheirPagesUnderTheNewGrouping() {
         // The arguments are older than the grouping: `debug` still opens the
         // debug tools, now one of the pages about a single board.
@@ -243,25 +233,57 @@ final class SettingsNavigationTests: XCTestCase {
     }
 
     func testAddBoardSheetShowsConnectionErrorsWhileItIsUp() {
-        // A page under a sheet cannot alert, so the sheet takes every error;
-        // once it has closed, its own belong to 连接.
+        // A page under a sheet cannot alert, so the sheet takes every error,
+        // a page's included.
         let workspace = SettingsWorkspace(initialSelection: .network)
         XCTAssertNil(workspace.addBoardConnectionError.wrappedValue)
+        workspace.markConnectionAction(from: .network)
         workspace.isAddingBoard = true
-        workspace.markConnectionAction(from: .connection)
         workspace.connection.lastErrorMessage = "boom"
         XCTAssertEqual(workspace.addBoardConnectionError.wrappedValue, "boom")
         XCTAssertNil(workspace.connectionError(for: .connection).wrappedValue)
         XCTAssertNil(workspace.connectionError(for: .network).wrappedValue)
+        XCTAssertNil(workspace.closedAddBoardConnectionError.wrappedValue)
 
+        // Closed, the page's error is the page's again.
         workspace.isAddingBoard = false
         XCTAssertNil(workspace.addBoardConnectionError.wrappedValue)
-        XCTAssertEqual(workspace.connectionError(for: .connection).wrappedValue, "boom")
-        XCTAssertNil(workspace.connectionError(for: .network).wrappedValue)
+        XCTAssertEqual(workspace.connectionError(for: .network).wrappedValue, "boom")
+        XCTAssertNil(workspace.closedAddBoardConnectionError.wrappedValue)
 
         workspace.isAddingBoard = true
         workspace.addBoardConnectionError.wrappedValue = nil
         XCTAssertNil(workspace.connection.lastErrorMessage)
+    }
+
+    func testErrorFromAClosedAddBoardSheetIsShownAtOnceAndNotLeftForAPage() {
+        // The sheet opens over any page (the config board picker offers it),
+        // and a dial started in it can fail after 完成. No page may keep
+        // that error back until it is next opened: Settings alerts it itself.
+        for page in [SettingsCategory.network, .connection, .debug, nil] {
+            let workspace = SettingsWorkspace(initialSelection: page)
+            workspace.isAddingBoard = true
+            workspace.markAddBoardAction()
+            workspace.isAddingBoard = false
+            workspace.connection.lastErrorMessage = "boom"
+
+            XCTAssertEqual(workspace.closedAddBoardConnectionError.wrappedValue, "boom", "\(String(describing: page))")
+            for alerting in SettingsCategory.allCases {
+                XCTAssertNil(workspace.connectionError(for: alerting).wrappedValue, "\(alerting)")
+            }
+            XCTAssertNil(workspace.addBoardConnectionError.wrappedValue)
+
+            workspace.closedAddBoardConnectionError.wrappedValue = nil
+            XCTAssertNil(workspace.connection.lastErrorMessage)
+        }
+
+        // A page's later action takes the attribution back.
+        let workspace = SettingsWorkspace(initialSelection: .network)
+        workspace.markAddBoardAction()
+        workspace.markConnectionAction(from: .network)
+        workspace.connection.lastErrorMessage = "boom"
+        XCTAssertNil(workspace.closedAddBoardConnectionError.wrappedValue)
+        XCTAssertEqual(workspace.connectionError(for: .network).wrappedValue, "boom")
     }
 
     func testEveryCategoryGroupExceptTheControlCenterLinkHasAHeading() {

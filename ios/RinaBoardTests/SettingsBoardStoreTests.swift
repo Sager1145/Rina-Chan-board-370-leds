@@ -265,10 +265,10 @@ final class SettingsBoardStoreTests: XCTestCase {
     }
 }
 
-// MARK: - Stand-ins
+// MARK: - Stand-ins (shared with `SettingsConnectionRowTests`)
 
 @MainActor
-private final class ConfigBoardScanner: BoardScanning {
+final class ConfigBoardScanner: BoardScanning {
     private(set) var discoveredPeripherals: [DiscoveredPeripheral] = []
     private(set) var isScanning = false
     private(set) var scanDidTimeOut = false
@@ -278,7 +278,7 @@ private final class ConfigBoardScanner: BoardScanning {
 }
 
 @MainActor
-private final class ConfigBoardBLE: BLEConnecting {
+final class ConfigBoardBLE: BLEConnecting {
     let kind: TransportKind = .bluetooth
     let preferredChunkBytes = 180
     var peripheralIdentifier: UUID?
@@ -303,7 +303,7 @@ private final class ConfigBoardBLE: BLEConnecting {
 
 /// A link that answers every request and counts every write.
 @MainActor
-private final class ConfigBoardWire: RinaTransport {
+final class ConfigBoardWire: RinaTransport {
     let kind: TransportKind
     let preferredChunkBytes = 512
     private let decoder = RinaLinkDecoder()

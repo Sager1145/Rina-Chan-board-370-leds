@@ -166,8 +166,7 @@ struct SettingsBoardHeaderSection: View {
     var body: some View {
         Section {
             SettingsBoardPickerRow()
-            // 连接方式与网络 shows the link itself, right below.
-            if page != .network, let board = settingsBoard.current, !board.isConnected {
+            if let board = Self.offlineBoard(on: page, current: settingsBoard.current) {
                 HStack {
                     Text("\(board.name) 未连接")
                         .foregroundStyle(.secondary)
@@ -179,6 +178,13 @@ struct SettingsBoardHeaderSection: View {
                 }
             }
         }
+    }
+
+    /// The board the "未连接" line is about, or `nil` for no line.
+    /// 连接方式与网络 shows the link itself, right below the picker.
+    static func offlineBoard(on page: SettingsCategory, current: SettingsBoard?) -> SettingsBoard? {
+        guard page != .network, let current, !current.isConnected else { return nil }
+        return current
     }
 }
 

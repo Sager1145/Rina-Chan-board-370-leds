@@ -108,15 +108,9 @@ struct ConnectionView: View {
 
     @ViewBuilder
     private func boardRow(_ row: SettingsBoard, isControlled: Bool) -> some View {
-        let state = row.session?.connection.connectionState
-        let isOnline = state == .connected
+        let link = BoardRowLink(row, connectingSavedBoardID: viewModel.connectingSavedBoardID)
         let isActive = row.id == settingsBoard.current?.id
-        let isConnecting = (row.saved != nil && viewModel.connectingSavedBoardID == row.saved?.id)
-            || state?.isInProgress == true
         let name = row.name
-        let canDisconnect = state.map { $0 != .disconnected } ?? false
-        let canConnect = row.saved != nil && !isConnecting && (state == nil || state == .disconnected || isFailed(state))
-        let canRetry = row.session?.connection.canRetry == true
 
         HStack {
             Button {
@@ -144,7 +138,7 @@ struct ConnectionView: View {
                                     .foregroundStyle(.secondary)
                             }
                         }
-                        Text(rowSubtitle(row))
+                        Text(rowSubtitle(row, link: link))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -154,54 +148,69 @@ struct ConnectionView: View {
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(name)
+            // The whole state the subtitle and the spinner show: a board
+            // being redialled is not read as "未连接".
             .accessibilityValue(isControlled
-                ? Text(isOnline ? "在线" : "未连接") + Text(verbatim: ", ") + Text("控制中")
-                : Text(isOnline ? "在线" : "未连接"))
+                ? rowStateText(link) + Text(verbatim: ", ") + Text("控制中")
+                : rowStateText(link))
             // `.ignore` makes a new element, which drops the button trait.
             .accessibilityAddTraits(isActive ? [.isButton, .isSelected] : .isButton)
             .accessibilityIdentifier("connection.boardRow")
 
             // The row's one action is what gets an offline board back; the
-            // rest, and disconnecting, are in the menu.
-            if isConnecting {
+            // rest, and disconnecting, are in the menu. The spinner and
+            // "在线" are hidden from VoiceOver: the row's value says both.
+            switch link.action {
+            case .progress:
                 ProgressView()
-            } else if isOnline {
+                    .accessibilityHidden(true)
+            case .online:
                 Text("在线")
                     .foregroundStyle(.green)
                     .accessibilityHidden(true)
-            } else if canRetry, isFailed(state) || !canConnect, let session = row.session {
-                Button("重试") { retry(session) }
-                    .disabled(viewModel.isSwitchingTransport)
-                    .accessibilityIdentifier("connection.boardRetry.\(row.id)")
-            } else if canConnect, let saved = row.saved {
-                Button("连接") { connect(saved) }
-                    .disabled(viewModel.isDialling)
-                    .accessibilityIdentifier("connection.boardConnect.\(row.id)")
+            case .retry:
+                if let session = row.session {
+                    Button("重试") { retry(session) }
+                        .disabled(viewModel.isSwitchingTransport)
+                        // Named, as the ⋯ menu beside it is: several rows
+                        // carry the same button.
+                        .accessibilityLabel(Text("重试 \(name)"))
+                        .accessibilityIdentifier("connection.boardRetry.\(row.id)")
+                }
+            case .connect:
+                if let saved = row.saved {
+                    Button("连接") { connect(saved) }
+                        .disabled(viewModel.isDialling)
+                        .accessibilityLabel(Text("连接 \(name)"))
+                        .accessibilityIdentifier("connection.boardConnect.\(row.id)")
+                }
+            case .none:
+                EmptyView()
             }
 
             Menu {
-                if canConnect, let saved = row.saved {
+                if link.canConnect, let saved = row.saved {
                     Button("连接", systemImage: "link") { connect(saved) }
                         .disabled(viewModel.isDialling)
                 }
-                if canRetry, let session = row.session {
+                if link.canRetry, let session = row.session {
                     Button("立即重试", systemImage: "arrow.clockwise") { retry(session) }
                         .disabled(viewModel.isSwitchingTransport)
                         .accessibilityIdentifier("connection.boardRetryNow.\(row.id)")
 
-                    if session.connection.isAutomaticReconnectEnabled {
+                    if link.canStopAutomaticRetry {
                         Button("停止自动重试", systemImage: "stop.circle", role: .destructive) {
                             session.connection.stopAutomaticReconnect()
                         }
                         .accessibilityIdentifier("connection.boardStopAutomaticRetry.\(row.id)")
                     }
                 }
-                if canDisconnect, let session = row.session {
+                if link.canDisconnect, let session = row.session {
                     Button("断开", systemImage: "xmark.circle", role: .destructive) {
                         session.connection.disconnect(userInitiated: true)
                     }
                 }
-                if canConnect || canRetry || canDisconnect { Divider() }
+                if link.canConnect || link.canRetry || link.canDisconnect { Divider() }
                 Button("忘记", systemImage: "trash", role: .destructive) {
                     requestForget(row, name: name)
                 }
@@ -294,9 +303,8 @@ struct ConnectionView: View {
 
     /// "蓝牙" while online, else the carrier the board was saved with and
     /// why it is off: "蓝牙 · 未连接", "家庭 Wi-Fi · 自动重试已停止".
-    private func rowSubtitle(_ row: SettingsBoard) -> String {
-        let link = row.session?.connection
-        if let link, link.connectionState == .connected, let transport = link.transportKind {
+    private func rowSubtitle(_ row: SettingsBoard, link: BoardRowLink) -> String {
+        if link.status == .online, let transport = row.session?.connection.transportKind {
             return transport.linkLabel
         }
         let transport: String? = switch row.saved?.preferredTransport {
@@ -305,16 +313,12 @@ struct ConnectionView: View {
         case .some: String(localized: "家庭 Wi-Fi")
         case nil: nil
         }
-        let state = if let link, link.canRetry, !link.isAutomaticReconnectEnabled {
-            String(localized: "自动重试已停止")
-        } else {
-            (link?.connectionState ?? .disconnected).linkLabel
-        }
-        return [transport, state].compactMap { $0 }.joined(separator: " · ")
+        return [transport, link.status.label].compactMap { $0 }.joined(separator: " · ")
     }
 
-    private func isFailed(_ state: BoardConnectionState?) -> Bool {
-        if case .failed = state { true } else { false }
+    /// "在线", as the row's trailing text says it, or why the board is off.
+    private func rowStateText(_ link: BoardRowLink) -> Text {
+        link.status == .online ? Text("在线") : Text(verbatim: link.status.label)
     }
 }
 

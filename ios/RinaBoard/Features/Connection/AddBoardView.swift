@@ -65,7 +65,7 @@ struct AddBoardView: View {
             // and stops, and a switch implies a persistent setting that
             // survives leaving the page — it does not (connecting stops it).
             Button {
-                workspace.markConnectionAction(from: .connection)
+                workspace.markAddBoardAction()
                 viewModel.toggleBLEScan(ble: sessions.scanner)
             } label: {
                 HStack(spacing: 10) {
@@ -122,7 +122,7 @@ struct AddBoardView: View {
         let isKnown = boardStore.boards.contains { $0.id == peripheral.id.uuidString }
 
         Button {
-            workspace.run(from: .connection) {
+            workspace.runFromAddBoard {
                 let target = selectSession(id: peripheral.id.uuidString, name: peripheral.name)
                 guard target.connection.connectionState != .connected else { return }
                 sessions.scanner.stopScan()
@@ -182,7 +182,7 @@ struct AddBoardView: View {
         Section {
             ForEach(viewModel.bonjour.boards) { board in
                 Button {
-                    workspace.run(from: .connection) {
+                    workspace.runFromAddBoard {
                         guard board.isResolved else { return }
                         let target = selectSession(id: board.serviceIdentity?.storageID ?? board.host ?? board.name, name: board.name)
                         guard target.connection.connectionState != .connected else { return }
@@ -201,7 +201,7 @@ struct AddBoardView: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                 Button("连接") {
-                    workspace.run(from: .connection) {
+                    workspace.runFromAddBoard {
                         let host = viewModel.manualHost.trimmingCharacters(in: .whitespacesAndNewlines)
                         let target = selectSession(id: host, name: host)
                         guard target.connection.connectionState != .connected else { return }
@@ -221,7 +221,7 @@ struct AddBoardView: View {
     private var hotspotSection: some View {
         Section {
             Button {
-                workspace.run(from: .connection) { await viewModel.connectHotspot(sessions: sessions, boardStore: boardStore) }
+                workspace.runFromAddBoard { await viewModel.connectHotspot(sessions: sessions, boardStore: boardStore) }
             } label: {
                 if isJoiningHotspot {
                     ProgressView()

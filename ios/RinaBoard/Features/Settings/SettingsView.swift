@@ -437,6 +437,7 @@ private struct SettingsDialogs: ViewModifier {
             .sheet(isPresented: $workspace.isAddingBoard) {
                 AddBoardSheet(workspace: workspace)
             }
+            .errorAlert(workspace.closedAddBoardConnectionError)
             .sheet(item: $workspace.networkForPassword) { network in
                 ConnectionPasswordSheet(network: network, workspace: workspace, connection: connection)
             }
