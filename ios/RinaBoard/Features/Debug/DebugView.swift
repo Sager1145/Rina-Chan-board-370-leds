@@ -38,6 +38,13 @@ struct DebugView: View {
         "\(ObjectIdentifier(connection).hashValue)-\(connection.connectionGeneration)"
     }
 
+    /// The state with the board it belongs to, so that showing another board
+    /// is not read as that board's link changing.
+    private struct StateKey: Equatable {
+        let board: ObjectIdentifier
+        let state: BoardConnectionState
+    }
+
     private var logBoard: DebugLogBoard? {
         guard let board = settingsBoard.current, let session = board.session else { return nil }
         return DebugLogBoard(id: session.id, name: board.name)
@@ -88,8 +95,9 @@ struct DebugView: View {
         .refreshable { await vm.refreshOverview(connection: connection) }
         // This page's lines go into the log under the board it is about.
         .onChange(of: logBoard, initial: true) { _, board in vm.logBoard = board }
-        .onChange(of: connection.connectionState) { _, state in
-            vm.handleConnectionStateChange(state)
+        .onChange(of: StateKey(board: ObjectIdentifier(connection), state: connection.connectionState)) { old, new in
+            guard DebugViewModel.isStateChange(from: (old.board, old.state), to: (new.board, new.state)) else { return }
+            vm.handleConnectionStateChange(new.state)
         }
         .onChange(of: connection.currentFrame) { _, frame in
             vm.syncDebugFrameWithLiveFrame(frame)

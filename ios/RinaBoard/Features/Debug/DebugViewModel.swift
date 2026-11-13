@@ -223,6 +223,21 @@ final class DebugViewModel {
         logStore.log(level, message, board: logBoard)
     }
 
+    /// `log` with the board the page is about now. An operation that waits
+    /// for a board takes this before it first waits, so its later lines go
+    /// under the board it began with, not whichever the page shows then.
+    private func boundLog() -> (DebugLogLevel, String) -> Void {
+        let board = logBoard
+        return { [logStore] level, message in logStore.log(level, message, board: board) }
+    }
+
+    /// A connection state worth a log line: the same board's link changed. A
+    /// switch of the board the page shows is not one.
+    static func isStateChange(from old: (board: ObjectIdentifier, state: BoardConnectionState),
+                              to new: (board: ObjectIdentifier, state: BoardConnectionState)) -> Bool {
+        old.board == new.board && old.state != new.state
+    }
+
     @ObservationIgnored private var lastSessionKey: String?
     @ObservationIgnored private weak var snapshotConnection: BoardConnection?
     @ObservationIgnored private var snapshotEpoch = UUID()
@@ -334,6 +349,7 @@ final class DebugViewModel {
     }
 
     func refreshStatus(connection: BoardConnection) async {
+        let log = boundLog()
         guard let epoch = snapshotScope(for: connection) else { return }
         let generation = connection.connectionGeneration
         do {
@@ -358,6 +374,7 @@ final class DebugViewModel {
     }
 
     func refreshPower(connection: BoardConnection) async {
+        let log = boundLog()
         guard let epoch = snapshotScope(for: connection) else { return }
         let generation = connection.connectionGeneration
         do {
@@ -377,6 +394,7 @@ final class DebugViewModel {
     }
 
     func refreshDeviceInfo(connection: BoardConnection) async {
+        let log = boundLog()
         guard let epoch = snapshotScope(for: connection) else { return }
         let generation = connection.connectionGeneration
         do {
@@ -424,6 +442,7 @@ final class DebugViewModel {
     }
 
     func pingBoard(connection: BoardConnection) async {
+        let log = boundLog()
         do {
             let (uptime, rtt) = try await connection.pingRoundTrip()
             pingMs = rtt
@@ -481,6 +500,7 @@ final class DebugViewModel {
 
     @discardableResult
     func runCommand(_ cmd: RinaCommand, connection: BoardConnection, note: String? = nil) async -> Bool {
+        let log = boundLog()
         commandAttempts += 1
         // The settings buttons are plain commands: no lease, nothing ended.
         let outputSession = Self.isSettingCommand(cmd) ? nil
@@ -518,6 +538,7 @@ final class DebugViewModel {
     }
 
     func sendPattern(_ pattern: DebugPattern, connection: BoardConnection) async {
+        let log = boundLog()
         let frame = pattern.frame(savedFrame: connection.currentFrame)
         frameAttempts += 1
         let outputSession = connection.arbiter.request(.debug, on: connection, by: .user).token
@@ -584,6 +605,7 @@ final class DebugViewModel {
     }
 
     func sendPackedLab(connection: BoardConnection) async {
+        let log = boundLog()
         guard let frame = packedLabValid else { return }
         frameAttempts += 1
         let outputSession = connection.arbiter.request(.debug, on: connection, by: .user).token
