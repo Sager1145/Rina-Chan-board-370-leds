@@ -13,6 +13,7 @@ enum SettingsCategory: String, CaseIterable, Codable, Hashable, Identifiable {
     case debug
     case application
     case about
+    case log
 
     var id: String { rawValue }
 
@@ -26,6 +27,7 @@ enum SettingsCategory: String, CaseIterable, Codable, Hashable, Identifiable {
         case .debug: "调试工具"
         case .application: "通用"
         case .about: "关于"
+        case .log: "日志"
         }
     }
 
@@ -39,6 +41,7 @@ enum SettingsCategory: String, CaseIterable, Codable, Hashable, Identifiable {
         case .debug: "ladybug"
         case .application: "gearshape"
         case .about: "info.circle"
+        case .log: "list.bullet.rectangle"
         }
     }
 
@@ -49,6 +52,7 @@ enum SettingsCategory: String, CaseIterable, Codable, Hashable, Identifiable {
         case .connection, .groups: .boards
         case .board, .network, .debug: .thisBoard
         case .application, .about: .app
+        case .log: .diagnostics
         }
     }
 
@@ -104,12 +108,14 @@ struct SettingsRoute: Equatable {
 
 /// The groups of the category list, in order. Everything under `.thisBoard`
 /// acts on one board, the Settings config board (`SettingsBoardStore`); the
-/// other groups are not tied to a board.
+/// other groups are not tied to a board: the log under `.diagnostics` covers
+/// every board and the app.
 enum SettingsCategorySection: CaseIterable, Hashable {
     case controlCenter
     case boards
     case thisBoard
     case app
+    case diagnostics
 
     var title: LocalizedStringKey? {
         switch self {
@@ -118,6 +124,7 @@ enum SettingsCategorySection: CaseIterable, Hashable {
         case .thisBoard: "此璃奈板"
         // Its own catalog entry: "应用" is the debug log's source tag.
         case .app: "settingsSection.app"
+        case .diagnostics: "诊断"
         }
     }
 }

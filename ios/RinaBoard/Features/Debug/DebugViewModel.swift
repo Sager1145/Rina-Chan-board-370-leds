@@ -2,88 +2,6 @@ import Foundation
 import UIKit
 import RinaCore
 
-// MARK: - Comms log (C10)
-
-enum DebugLogLevel: Int, Comparable, CaseIterable {
-    case debug = 0
-    case info = 1
-    case warn = 2
-    case error = 3
-
-    static func < (lhs: DebugLogLevel, rhs: DebugLogLevel) -> Bool { lhs.rawValue < rhs.rawValue }
-
-    var label: String {
-        switch self {
-        case .debug: return NSLocalizedString("详细", comment: "debug log level")
-        case .info: return NSLocalizedString("信息", comment: "debug log level")
-        case .warn: return NSLocalizedString("警告", comment: "debug log level")
-        case .error: return NSLocalizedString("错误", comment: "debug log level")
-        }
-    }
-}
-
-enum DebugLogSource: String, CaseIterable, Identifiable {
-    case app
-    case firmware
-
-    var id: String { rawValue }
-    var label: String {
-        switch self {
-        case .app: return NSLocalizedString("应用", comment: "debug log source")
-        case .firmware: return NSLocalizedString("固件", comment: "debug log source")
-        }
-    }
-}
-
-struct DebugLogEntry: Identifiable {
-    private static let timeFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.dateFormat = "HH:mm:ss.SSS"
-        return f
-    }()
-
-    let id = UUID()
-    let date = Date()
-    let source: DebugLogSource
-    let level: DebugLogLevel
-    let message: String
-
-    init(source: DebugLogSource = .app, level: DebugLogLevel, message: String) {
-        self.source = source
-        self.level = level
-        self.message = message
-    }
-
-    var timeString: String { Self.timeFormatter.string(from: date) }
-}
-
-enum DebugLogFilter: String, CaseIterable, Identifiable {
-    case errorsOnly
-    case warnAndUp
-    case normal
-    case verbose
-
-    var id: String { rawValue }
-
-    var label: String {
-        switch self {
-        case .errorsOnly: return NSLocalizedString("仅错误", comment: "debug log filter")
-        case .warnAndUp: return NSLocalizedString("警告及以上", comment: "debug log filter")
-        case .normal: return NSLocalizedString("信息及以上", comment: "debug log filter")
-        case .verbose: return NSLocalizedString("详细", comment: "debug log filter")
-        }
-    }
-
-    var minLevel: DebugLogLevel {
-        switch self {
-        case .errorsOnly: return .error
-        case .warnAndUp: return .warn
-        case .normal: return .info
-        case .verbose: return .debug
-        }
-    }
-}
-
 // MARK: - JSON helpers
 
 enum DebugJSON {
@@ -248,57 +166,21 @@ final class DebugViewModel {
     var packedLabValid: PackedFrame?
     var packedLabError: String?
 
-    // C10 comms log
-    /// Ground truth ring buffer (capacity 500). Not `@Observable`-tracked:
-    /// lines are appended to it immediately and in full on every `log()`
-    /// call (from whichever thread/actor calls in — always hopped to
-    /// `@MainActor` since this whole model is `@MainActor`), but the
-    /// published `logs` snapshot below is only refreshed on a coalesced
-    /// schedule so a burst of firmware log lines doesn't force a SwiftUI
-    /// diff per line.
-    @ObservationIgnored private var logRing = RingBuffer<DebugLogEntry>(capacity: 500)
-    /// Published snapshot of `logRing`, refreshed by `flushPendingLogs()`.
-    /// `visibleLogs` (and everything else that renders the log) reads this,
-    /// not `logRing` directly.
-    private(set) var logs: [DebugLogEntry] = []
-    @ObservationIgnored private var hasScheduledLogFlush = false
-    var logFilter: DebugLogFilter = .normal {
-        didSet { recomputeVisibleLogs() }
+    // C10 log
+    /// The app's log. Lines from this page are written to it under the board
+    /// the page is about.
+    let logStore: DebugLogStore
+    /// The config board, while it has a session.
+    @ObservationIgnored var logBoard: DebugLogBoard?
+
+    init(log: DebugLogStore) {
+        logStore = log
     }
-    var logSource: DebugLogSource? {
-        didSet { recomputeVisibleLogs() }
+
+    /// With a log of its own, for use outside Settings.
+    convenience init() {
+        self.init(log: DebugLogStore())
     }
-    var logSearch = "" {
-        didSet { recomputeVisibleLogs() }
-    }
-    var isLogDisplayPaused = false {
-        didSet {
-            guard isLogDisplayPaused != oldValue else { return }
-            if isLogDisplayPaused {
-                // Flush so the paused snapshot reflects everything logged up
-                // to this instant, matching the old synchronous behavior.
-                flushPendingLogs()
-                pausedLogs = logs
-            } else {
-                // Flush so resuming immediately shows lines that arrived
-                // while paused, instead of waiting for the next scheduled
-                // flush.
-                flushPendingLogs()
-                pausedLogs = nil
-            }
-        }
-    }
-    private var pausedLogs: [DebugLogEntry]? {
-        didSet { recomputeVisibleLogs() }
-    }
-    enum FirmwareLogState: Equatable {
-        case off
-        case subscribing
-        case on
-        case failed(String)
-    }
-    private(set) var firmwareLogState: FirmwareLogState = .off
-    private var firmwareLogTask: Task<Void, Never>?
 
     var selectedPattern: DebugPattern?
 
@@ -309,6 +191,7 @@ final class DebugViewModel {
     var monitorDestructiveConfirmed = false
     var isMonitorSending = false
     private var monitorRing = RingBuffer<DebugLogEntry>(capacity: 500)
+    @ObservationIgnored private var nextMonitorID = 0
     /// O(1): checks the ring buffer directly instead of materializing
     /// `monitorEntries` (which is O(n)) just to test emptiness.
     var isMonitorEntriesEmpty: Bool { monitorRing.isEmpty }
@@ -320,27 +203,6 @@ final class DebugViewModel {
 
     func clearMonitor() {
         monitorRing.removeAll()
-    }
-
-    /// Filters + sorts (newest first, capped to 120) on `logs`/`pausedLogs`.
-    /// A `@Observable`-tracked stored property, eagerly recomputed by
-    /// `recomputeVisibleLogs()` whenever an input actually changes (see the
-    /// `didSet`s on `logFilter`/`logSource`/`logSearch`/`pausedLogs`, and
-    /// `flushPendingLogs()`/`clearLog()` for `logs`). It must be a *stored*
-    /// property recomputed on write, not a lazily-recomputed getter: a getter
-    /// that only reads its dependencies on a "dirty" branch registers no
-    /// Observation dependency on a clean read, so a body pass that hits the
-    /// clean path wouldn't be re-invoked by a later flush.
-    private(set) var visibleLogs: [DebugLogEntry] = []
-
-    private func recomputeVisibleLogs() {
-        let source = pausedLogs ?? logs
-        let query = logSearch.trimmingCharacters(in: .whitespacesAndNewlines)
-        visibleLogs = Array(source.filter { entry in
-            entry.level >= logFilter.minLevel
-                && (logSource == nil || entry.source == logSource)
-                && (query.isEmpty || entry.message.localizedCaseInsensitiveContains(query))
-        }.suffix(120).reversed())
     }
 
     var filteredRawRows: [DebugRawField] {
@@ -357,132 +219,10 @@ final class DebugViewModel {
 
     // MARK: Logging
 
-    /// Called from wherever a log line originates (this whole view model is
-    /// `@MainActor`, so `log` itself always runs on the main actor even
-    /// though callers may be resuming from an arbitrary background
-    /// continuation, e.g. the firmware `EV_LOG` stream in
-    /// `setFirmwareLogSubscribed`). Appends to the ring buffer immediately
-    /// (O(1), not `@Observable`-tracked) and schedules a coalesced flush of
-    /// the published `logs` snapshot instead of publishing every single line.
-    func log(_ level: DebugLogLevel, _ message: String, source: DebugLogSource = .app) {
-        if source == .firmware { appendMonitor(level, "EV_LOG · \(message)") }
-        logRing.append(DebugLogEntry(source: source, level: level, message: message))
-        scheduleLogFlush()
+    func log(_ level: DebugLogLevel, _ message: String) {
+        logStore.log(level, message, board: logBoard)
     }
 
-    @ObservationIgnored private var pendingFlushTask: Task<Void, Never>?
-
-    private func scheduleLogFlush() {
-        guard !hasScheduledLogFlush else { return }
-        hasScheduledLogFlush = true
-        pendingFlushTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 75_000_000)
-            // `Task.sleep` throws `CancellationError`, which `try?` swallows
-            // above — without this explicit check, cancelling the task (see
-            // `flushPendingLogs()`) would make it fall straight through to
-            // `flushPendingLogs()` immediately instead of not running at all,
-            // which is worse than not cancelling: a burst plus a rapid pause
-            // toggle could cascade (task A is cancelled, flushes anyway,
-            // which cancels task B, which wakes and flushes too).
-            guard !Task.isCancelled else { return }
-            self?.flushPendingLogs()
-        }
-    }
-
-    /// Copies the ring buffer's current contents into the published `logs`
-    /// snapshot. Runs on its own coalesced schedule (see `scheduleLogFlush`),
-    /// but is also called synchronously wherever an exact, up-to-the-instant
-    /// view of the log is required (export, pause/resume) — and is exposed
-    /// so tests can force deterministic, synchronous flushing. Cancels any
-    /// still-sleeping scheduled flush so a synchronous flush doesn't leave an
-    /// orphan wake-up behind (the "one-shot" scheduling really is one-shot).
-    func flushPendingLogs() {
-        hasScheduledLogFlush = false
-        pendingFlushTask?.cancel()
-        pendingFlushTask = nil
-        logs = logRing.elements
-        // While paused, `visibleLogs` is driven by the frozen `pausedLogs`
-        // snapshot (see its `didSet`), not by `logs` — so recomputing here
-        // would provably return the same result while still invalidating
-        // every SwiftUI observer of `visibleLogs` on each coalesced flush
-        // (~13/s), and re-running the search filter over up to 500 entries
-        // on the main actor for a list nobody can see change.
-        guard pausedLogs == nil else { return }
-        recomputeVisibleLogs()
-    }
-
-    func clearLog() {
-        logRing.removeAll()
-        logs.removeAll()
-        pausedLogs?.removeAll()
-        recomputeVisibleLogs()
-    }
-
-    /// C10 firmware log toggle: on subscribes via `log_subscribe{on:true}` and
-    /// mirrors `EV_LOG` (0x94) events into the comms log; off unsubscribes and
-    /// cancels the consuming task.
-    func setFirmwareLogSubscribed(_ on: Bool, connection: BoardConnection) {
-        firmwareLogTask?.cancel()
-        firmwareLogTask = nil
-        guard on else {
-            firmwareLogState = .off
-            Task {
-                do {
-                    _ = try await connection.command(.logSubscribe(on: false))
-                } catch is CancellationError {
-                } catch {
-                    log(.warn, String(format: NSLocalizedString("关闭固件日志订阅失败：%@", comment: "debug firmware log unsubscribe failed"), RinaErrorText.message(for: error)))
-                }
-            }
-            return
-        }
-        guard connection.connectionState == .connected else {
-            firmwareLogState = .failed(NSLocalizedString("设备未连接", comment: "debug firmware logging unavailable"))
-            return
-        }
-        firmwareLogState = .subscribing
-        firmwareLogTask = Task { [weak self] in
-            do {
-                guard !Task.isCancelled else { return }
-                let reply = try await connection.command(.logSubscribe(on: true))
-                guard reply.ok else {
-                    self?.firmwareLogState = .failed(
-                        reply.error.map { RinaErrorText.boardMessage($0, code: reply.code) }
-                            ?? NSLocalizedString("固件拒绝订阅", comment: "debug firmware log subscription rejected"))
-                    return
-                }
-                guard !Task.isCancelled else { return }
-                self?.firmwareLogState = .on
-                // Resolve `self` per event rather than binding it for the whole
-                // loop: `self.firmwareLogTask` holds this task, so a strong
-                // binding held across the stream's awaits is a retain cycle and
-                // the model outlives the screen, still mirroring EV_LOG into its
-                // rings and running the redaction regexes on the main actor.
-                for await event in connection.events() {
-                    if Task.isCancelled { return }
-                    guard let self else { return }
-                    if case .log(let entry) = event {
-                        let tag = entry.tag.map { "[\($0)] " } ?? ""
-                        self.log(Self.debugLevel(for: entry.level),
-                                 "\(tag)\(entry.msg ?? "")",
-                                 source: .firmware)
-                    }
-                }
-                if !Task.isCancelled {
-                    self?.firmwareLogState = .failed(NSLocalizedString("固件日志流已停止", comment: "debug firmware log stream ended"))
-                }
-            } catch is CancellationError {
-            } catch {
-                self?.firmwareLogState = .failed(RinaErrorText.message(for: error))
-            }
-        }
-    }
-
-    /// The active board changed. `handleConnectionStateChange` is driven by
-    /// `connectionState`, so switching between two boards that are both
-    /// `.connected` never reached it: the old board's log task kept streaming
-    /// (it holds the old connection), the header still claimed the firmware log
-    /// was on, and the overview stayed on the previous board.
     @ObservationIgnored private var lastSessionKey: String?
     @ObservationIgnored private weak var snapshotConnection: BoardConnection?
     @ObservationIgnored private var snapshotEpoch = UUID()
@@ -491,8 +231,8 @@ final class DebugViewModel {
     /// How old an overview may be before the page reloads it on appearing.
     static let overviewFreshness: TimeInterval = 10
 
-    /// Called whenever the Debug page is built. A different session resets
-    /// the firmware log and reloads; the same session only reloads a stale
+    /// Called whenever the Debug page is built. A different session
+    /// reloads; the same session only reloads a stale
     /// snapshot, so a resize that rebuilds the page sends nothing.
     func pageAppeared(sessionKey: String, connection: BoardConnection) async {
         if sessionKey != lastSessionKey {
@@ -501,7 +241,6 @@ final class DebugViewModel {
             snapshotEpoch = UUID()
             overviewRefreshID = nil
             isRefreshingOverview = false
-            handleSessionChange()
             // The model outlives the page; never show one board's snapshot
             // as another's, which a disconnected board would otherwise do.
             clearSnapshots()
@@ -526,32 +265,8 @@ final class DebugViewModel {
         estimatedWatts = nil
     }
 
-    func handleSessionChange() {
-        firmwareLogTask?.cancel()
-        firmwareLogTask = nil
-        firmwareLogState = .off
-    }
-
     func handleConnectionStateChange(_ state: BoardConnectionState) {
         log(.info, String(format: NSLocalizedString("连接状态：%@", comment: "debug connection state log"), Self.connectionStateLabel(state)))
-        guard state != .connected else { return }
-        firmwareLogTask?.cancel()
-        firmwareLogTask = nil
-        if case .on = firmwareLogState {
-            firmwareLogState = .failed(NSLocalizedString("连接已断开", comment: "debug firmware log disconnected"))
-        } else if case .subscribing = firmwareLogState {
-            firmwareLogState = .failed(NSLocalizedString("连接已断开", comment: "debug firmware log disconnected"))
-        }
-    }
-
-    private static func debugLevel(for firmwareLevel: String?) -> DebugLogLevel {
-        switch firmwareLevel?.uppercased().first {
-        case "E": return .error
-        case "W": return .warn
-        case "I": return .info
-        case "D", "V": return .debug
-        default: return .info
-        }
     }
 
     private static func connectionStateLabel(_ state: BoardConnectionState) -> String {
@@ -567,50 +282,6 @@ final class DebugViewModel {
         case .failed(let message):
             return String(format: NSLocalizedString("连接失败：%@", comment: "debug failed connection state"), message)
         }
-    }
-
-    /// Export/copy text. Reads `logRing` (the ground truth) directly instead
-    /// of `logs`, so it always reflects every line logged so far regardless
-    /// of the coalesced publish schedule — without mutating any
-    /// `@Observable`-tracked state from a getter. `ShareLink(item:)` and
-    /// similar SwiftUI call sites evaluate this eagerly on every body pass,
-    /// so this must stay a pure read.
-    var logShareText: String {
-        logRing.elements.map {
-            Self.redactSensitive("[\($0.timeString)] [\($0.source.label)] \($0.level.label): \($0.message)")
-        }.joined(separator: "\n")
-    }
-
-    // Compiled once, not per call: `redactSensitive` runs over every line of
-    // `logShareText`/`copyRawSnapshots` (up to 500 lines), and recompiling
-    // two `NSRegularExpression`s per line made this the single largest
-    // per-body-pass cost on the Debug log page — the exact page this PR
-    // exists to speed up.
-    private static let quotedValuePattern = #"\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'"#
-    // Authorization header values commonly contain a scheme and credential
-    // separated by whitespace. Redact the complete value before applying
-    // the generic single-value rule below.
-    private static let authorizationExpression = try? NSRegularExpression(
-        pattern: #"(?i)(\"?authorization\"?\s*[:=]\s*)("# + quotedValuePattern + #"|[^\r\n,}\]]+)"#
-    )
-    private static let sensitiveValueExpression = try? NSRegularExpression(
-        pattern: #"(?i)(\"?(?:password|passwd|pwd|psk|secret|token)\"?\s*[:=]\s*)("# + quotedValuePattern + #"|[^\s,}\]]+)"#
-    )
-
-    private static func redactSensitive(_ value: String) -> String {
-        let hidden = NSLocalizedString("<已隐藏>", comment: "redacted debug value placeholder")
-
-        return [authorizationExpression, sensitiveValueExpression].reduce(value) { redacted, expression in
-            guard let expression else { return redacted }
-            let range = NSRange(redacted.startIndex..<redacted.endIndex, in: redacted)
-            return expression.stringByReplacingMatches(in: redacted,
-                                                       range: range,
-                                                       withTemplate: "$1\(hidden)")
-        }
-    }
-
-    func copyLog() {
-        UIPasteboard.general.string = logShareText
     }
 
     // MARK: C2/C3 refresh
@@ -781,7 +452,7 @@ final class DebugViewModel {
 
     func copyRawSnapshots() {
         let combined = "GET_STATUS\n\(statusRawText)\n\nGET_POWER\n\(powerRawText)"
-        UIPasteboard.general.string = Self.redactSensitive(combined)
+        UIPasteboard.general.string = DebugLogExporter.redact(combined)
         log(.info, NSLocalizedString("已复制脱敏原始快照", comment: "debug redacted snapshots copied"))
     }
 
@@ -928,7 +599,8 @@ final class DebugViewModel {
     // MARK: Serial monitor
 
     private func appendMonitor(_ level: DebugLogLevel, _ message: String) {
-        monitorRing.append(DebugLogEntry(level: level, message: Self.redactSensitive(message)))
+        monitorRing.append(DebugLogEntry(id: nextMonitorID, level: level, message: DebugLogExporter.redact(message)))
+        nextMonitorID += 1
     }
 
     func copyMonitor() {

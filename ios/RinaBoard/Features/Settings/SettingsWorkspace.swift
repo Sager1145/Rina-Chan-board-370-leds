@@ -18,14 +18,7 @@ final class SettingsWorkspace {
     /// new navigation.
     var selection: SettingsCategory? {
         didSet {
-            // The page that was on screen: with nothing selected, the split
-            // layout shows the last one visited.
-            let shown = oldValue ?? lastVisited
             if let selection { lastVisited = selection }
-            // Leaving Debug ends its firmware-log stream, as closing the page
-            // did when the page owned the model. A layout change never
-            // changes `selection`, so it keeps the stream.
-            if shown == .debug, selection != .debug { debug.handleSessionChange() }
             // Another category starts at its root; a layout change never
             // gets here, so it keeps the editor open.
             if selection != oldValue, selection != .groups { editingGroupID = nil }
@@ -53,7 +46,10 @@ final class SettingsWorkspace {
     /// Browses Bonjour only while the Connection page is on screen — see
     /// `connectionPageAppeared()`.
     let connection = ConnectionViewModel(startBonjourBrowsing: false)
-    let debug = DebugViewModel()
+    /// The app's log, on its own page (日志). App-scoped so it collects
+    /// while Settings is showing another page or another tab is.
+    let log: DebugLogStore
+    let debug: DebugViewModel
 
     // MARK: Connection drafts
 
@@ -98,6 +94,9 @@ final class SettingsWorkspace {
     init(route: SettingsRoute? = SettingsRoute(
         launchArgument: UserDefaults.standard.string(forKey: "initialTab"))
     ) {
+        let log = DebugLogStore()
+        self.log = log
+        debug = DebugViewModel(log: log)
         selection = route?.category
         lastVisited = route?.category ?? .connection
         isAddingBoard = route?.addsBoard ?? false

@@ -120,17 +120,19 @@ final class SettingsNavigationTests: XCTestCase {
     }
 
     func testCategoriesAreListedByWhatTheyActOn() {
-        // All boards, then the pages about one board, then the app's own.
+        // All boards, then the pages about one board, then the app's own,
+        // then the log, which covers every board and the app.
         let listed = SettingsWorkspace(initialSelection: nil).categories(controlCenterInSettings: false)
-        XCTAssertEqual(listed, [.connection, .groups, .board, .network, .debug, .application, .about])
+        XCTAssertEqual(listed, [.connection, .groups, .board, .network, .debug, .application, .about, .log])
         let grouped = Dictionary(grouping: listed, by: \.section)
         XCTAssertEqual(grouped[.boards], [.connection, .groups])
         XCTAssertEqual(grouped[.thisBoard], [.board, .network, .debug])
         XCTAssertEqual(grouped[.app], [.application, .about])
+        XCTAssertEqual(grouped[.diagnostics], [.log])
         // Each group's rows are adjacent, in the order of the groups.
         XCTAssertEqual(listed.map(\.section).reduce(into: [SettingsCategorySection]()) {
             if $0.last != $1 { $0.append($1) }
-        }, [.boards, .thisBoard, .app])
+        }, [.boards, .thisBoard, .app, .diagnostics])
     }
 
     func testRoutesKeepTheirRawValues() {
@@ -139,6 +141,7 @@ final class SettingsNavigationTests: XCTestCase {
         XCTAssertEqual(SettingsCategory.board.rawValue, "board")
         XCTAssertEqual(SettingsCategory.network.rawValue, "network")
         XCTAssertEqual(SettingsCategory.debug.rawValue, "debug")
+        XCTAssertEqual(SettingsCategory.log.rawValue, "log")
     }
 
     func testReturningToTheListKeepsTheLastVisitedPage() {
@@ -154,7 +157,7 @@ final class SettingsNavigationTests: XCTestCase {
         workspace.apSSID = "RinaBoard-AP"
         workspace.apPassword = "draft"
         workspace.apIP = "10.244.142.9"
-        workspace.debugWorkspace = 4
+        workspace.debugWorkspace = 3
         workspace.layoutMode = .split
         workspace.layoutMode = .compact
         workspace.layoutMode = .split
@@ -162,7 +165,7 @@ final class SettingsNavigationTests: XCTestCase {
         XCTAssertEqual(workspace.apSSID, "RinaBoard-AP")
         XCTAssertEqual(workspace.apPassword, "draft")
         XCTAssertEqual(workspace.apIP, "10.244.142.9")
-        XCTAssertEqual(workspace.debugWorkspace, 4)
+        XCTAssertEqual(workspace.debugWorkspace, 3)
     }
 
     func testControlCenterEntryStaysWhileOpen() {
@@ -392,6 +395,22 @@ final class SettingsNavigationTests: XCTestCase {
             "璃奈板信息": ["en": "Board Info", "ja": "璃奈ボードの情報", "zh-Hant": "璃奈板資訊"],
             "连接方式与网络": ["en": "Connection & Network", "ja": "接続方法とネットワーク", "zh-Hant": "連線方式與網路"],
             "调试工具": ["en": "Debug Tools", "ja": "デバッグツール", "zh-Hant": "除錯工具"],
+        ]
+        for (key, translations) in expected {
+            for (language, title) in translations {
+                let path = try XCTUnwrap(Bundle.main.path(forResource: language, ofType: "lproj"), language)
+                let bundle = try XCTUnwrap(Bundle(path: path))
+                XCTAssertEqual(bundle.localizedString(forKey: key, value: nil, table: nil), title, "\(key) \(language)")
+            }
+        }
+    }
+
+    func testLogPageAndItsGroupAreTranslatedInEveryLanguage() throws {
+        XCTAssertEqual(SettingsCategorySection.diagnostics.title, LocalizedStringKey("诊断"))
+        XCTAssertEqual(SettingsCategory.log.title, LocalizedStringKey("日志"))
+        let expected = [
+            "诊断": ["en": "Diagnostics", "ja": "診断", "zh-Hant": "診斷"],
+            "日志": ["en": "Logs", "ja": "ログ", "zh-Hant": "記錄"],
         ]
         for (key, translations) in expected {
             for (language, title) in translations {

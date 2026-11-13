@@ -160,6 +160,7 @@ struct RinaBoardApp: App {
                 .environment(controlCenter)
                 .environment(settingsWorkspace)
                 .environment(settingsBoardStore)
+                .modifier(DebugLogLinks(log: settingsWorkspace.log, sessions: sessions))
                 .environment(faceLibrary)
                 .environment(editor)
                 .environment(textModel)

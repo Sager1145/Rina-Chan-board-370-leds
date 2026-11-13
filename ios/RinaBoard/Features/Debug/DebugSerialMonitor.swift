@@ -129,14 +129,6 @@ struct DebugSerialMonitor: View {
         }
 
         Section {
-            Toggle("接收固件日志", isOn: Binding(
-                get: { vm.firmwareLogState == .on || vm.firmwareLogState == .subscribing },
-                set: { vm.setFirmwareLogSubscribed($0, connection: connection) }
-            ))
-            .disabled(connection.connectionState != .connected)
-            if case .failed(let message) = vm.firmwareLogState {
-                Text(message).font(.caption).foregroundStyle(.orange)
-            }
             HStack {
                 Button("清空") { vm.clearMonitor() }
                 Spacer()

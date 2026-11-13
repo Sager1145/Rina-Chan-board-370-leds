@@ -4,32 +4,33 @@ import XCTest
 
 @MainActor
 final class AcceptanceRecoveryTests: XCTestCase {
-    func testLogExportRedactsJSONPasswordAndKeepsDiagnosticContext() {
-        let model = DebugViewModel()
-        model.log(.info, #"{"password":"ACCEPTANCE_FAKE_PASSWORD","operation":"connect"}"#)
+    func testLogExportRedactsJSONPasswordAndKeepsDiagnosticContext() async {
+        let log = DebugLogStore()
+        log.log(.info, #"{"password":"ACCEPTANCE_FAKE_PASSWORD","operation":"connect"}"#)
 
-        let exported = model.logShareText
+        let exported = await log.redactedText()
         XCTAssertFalse(exported.contains("ACCEPTANCE_FAKE_PASSWORD"))
         XCTAssertTrue(exported.contains("connect"), "Redaction must retain useful diagnostic context")
     }
 
-    func testLogExportRedactsEntireBearerAuthorizationValue() {
-        let model = DebugViewModel()
-        model.log(.warn, "Authorization: Bearer ACCEPTANCE_FAKE_BEARER_TOKEN")
+    func testLogExportRedactsEntireBearerAuthorizationValue() async {
+        let log = DebugLogStore()
+        log.log(.warn, "Authorization: Bearer ACCEPTANCE_FAKE_BEARER_TOKEN")
 
-        XCTAssertFalse(model.logShareText.contains("ACCEPTANCE_FAKE_BEARER_TOKEN"),
+        let exported = await log.redactedText()
+        XCTAssertFalse(exported.contains("ACCEPTANCE_FAKE_BEARER_TOKEN"),
                        "Redacting only the Bearer scheme leaves the credential in the export")
     }
 
-    func testLogExportDoesNotLeakPasswordSuffixAfterEscapedJSONQuote() throws {
-        let model = DebugViewModel()
+    func testLogExportDoesNotLeakPasswordSuffixAfterEscapedJSONQuote() async throws {
+        let log = DebugLogStore()
         let message = #"{"password":"ACCEPTANCE_PREFIX\"ACCEPTANCE_SECRET_SUFFIX","operation":"connect"}"#
         // Verify this is valid JSON containing one password before testing export.
         let object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(message.utf8)) as? [String: String])
         XCTAssertEqual(object["password"], "ACCEPTANCE_PREFIX\"ACCEPTANCE_SECRET_SUFFIX")
-        model.log(.info, message)
+        log.log(.info, message)
 
-        let exported = model.logShareText
+        let exported = await log.redactedText()
         XCTAssertFalse(exported.contains("ACCEPTANCE_PREFIX"))
         XCTAssertFalse(exported.contains("ACCEPTANCE_SECRET_SUFFIX"),
                        "An escaped quote must not terminate password redaction")

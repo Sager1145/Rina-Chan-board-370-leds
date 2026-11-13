@@ -183,6 +183,7 @@ private struct SettingsStackLayout: View {
         }
         .listSectionSpacing(.compact)
         .rinaScrollBackground()
+        .modifier(ControlCenterCardClearance())
         .modifier(FoldedControlCenterToolbar(hidesNavigationBar: false))
         .navigationTitle("设置")
         .toolbarTitleDisplayMode(.inline)
@@ -360,6 +361,7 @@ private struct SettingsDetail: View {
             case .application: ApplicationSettingsView()
             case .debug: DebugView(workspace: workspace, isPassive: isPassive)
             case .about: AboutView()
+            case .log: DebugLogView(store: workspace.log)
             }
         }
         // `.contain` keeps the page's own identifiers; a bare identifier on
@@ -386,6 +388,29 @@ private struct SettingsDetail: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("settings.detail.\(category.rawValue)")
+    }
+}
+
+/// Keeps the end of a scroll view clear of the collapsed Control Center card
+/// that lies over the bottom of the tab. The card reserves that space
+/// itself, but from outside the tab's navigation stack, which does not pass
+/// it on to the pages inside: the last row would rest under the card.
+struct ControlCenterCardClearance: ViewModifier {
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.duoWorkspace) private var duoWorkspace
+    @Environment(\.foldedDuo) private var foldedDuo
+
+    private var height: CGFloat {
+        let placement = ControlCenterPlacement.resolve(
+            splitLayout: BoardPageColumns.isSplit(horizontalSizeClass, duoWorkspace: duoWorkspace),
+            foldedDuo: foldedDuo)
+        return placement == .menuCard ? ControlCenterCardStop.collapsed.height(in: .infinity) : 0
+    }
+
+    func body(content: Content) -> some View {
+        content.safeAreaInset(edge: .bottom, spacing: 0) {
+            Color.clear.frame(height: height)
+        }
     }
 }
 

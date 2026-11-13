@@ -49,7 +49,6 @@ final class RinaBoardUITests: XCTestCase {
         XCTAssertTrue(workspace.waitForExistence(timeout: 2))
         let destinations = [
             ("概览", "复制诊断摘要"),
-            ("日志", "开始接收固件日志"),
             ("测试", "发送当前预览"),
             ("原始数据", "复制脱敏快照")
         ]
@@ -63,6 +62,32 @@ final class RinaBoardUITests: XCTestCase {
             XCTAssertTrue(content.waitForExistence(timeout: 2),
                           "Debug workspace \(segment) did not reveal its content")
         }
+    }
+
+    func testLogPageHasItsControlsAboveTheLines() throws {
+        launch(initialTab: "settings")
+        let log = app.buttons["settings.category.log"]
+        XCTAssertTrue(log.waitForExistence(timeout: 6))
+        // The last row of the list: it starts under the Control Center bar
+        // and comes to rest just above it, lower than `scrollToElement`
+        // accepts.
+        app.swipeUp()
+        XCTAssertTrue(log.isHittable)
+        log.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["settings.detail.log"].waitForExistence(timeout: 3))
+
+        // Fixed above the lines, so reachable without scrolling.
+        XCTAssertTrue(app.textFields["debugLog.search"].waitForExistence(timeout: 2))
+        for identifier in ["debugLog.pause", "debugLog.clear", "debugLog.share",
+                           "debugLog.level.E", "debugLog.level.W", "debugLog.level.I", "debugLog.level.D"] {
+            XCTAssertTrue(app.descendants(matching: .any)[identifier].firstMatch.isHittable, identifier)
+        }
+        let pause = app.buttons["debugLog.pause"]
+        pause.tap()
+        XCTAssertTrue(app.staticTexts["debugLog.status"].waitForExistence(timeout: 2),
+                      "A paused log says so and counts what arrives")
+        pause.tap()
+        XCTAssertFalse(app.staticTexts["debugLog.status"].exists)
     }
 
     func testSerialMonitorCommandPicker() throws {

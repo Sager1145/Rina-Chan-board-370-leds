@@ -4,6 +4,29 @@
     "" : {
       "shouldTranslate" : false
     },
+    "%@ · 固件日志不可用：%@" : {
+      "comment" : "board name, firmware log failure",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · Firmware logs unavailable: %2$@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · ファームウェアログを利用できません：%2$@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · 韌體記錄無法使用：%2$@"
+          }
+        }
+      }
+    },
     "「%@」拒绝了清空用户表情。" : {
       "comment" : "clear user faces rejected, board name",
       "localizations" : {
@@ -69,6 +92,117 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "「%@」的清除被新的輸出操作打斷，使用者表情可能尚未清除。"
+          }
+        }
+      }
+    },
+    "全部璃奈板" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All Boards"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "すべての璃奈ボード"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所有璃奈板"
+          }
+        }
+      }
+    },
+    "回到最新" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jump to Latest"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最新へ移動"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回到最新"
+          }
+        }
+      }
+    },
+    "固件日志" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Firmware Logs"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ファームウェアログ"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "韌體記錄"
+          }
+        }
+      }
+    },
+    "导出脱敏 .log 文件" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Export Redacted .log File"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "機密情報を伏せた .log ファイルを書き出す"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "匯出已遮蔽敏感資訊的 .log 檔案"
+          }
+        }
+      }
+    },
+    "已暂停 · %lld 条新日志" : {
+      "comment" : "log page paused, lines since",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paused · %lld new"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一時停止中 · 新着 %lld 件"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已暫停 · %lld 則新記錄"
           }
         }
       }
@@ -2377,29 +2511,6 @@
         }
       }
     },
-    "仅错误" : {
-      "comment" : "debug log filter",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Errors only"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "エラーのみ"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "僅錯誤"
-          }
-        }
-      }
-    },
     "从文件选择" : {
       "localizations" : {
         "en" : {
@@ -3194,29 +3305,6 @@
         }
       }
     },
-    "信息及以上" : {
-      "comment" : "debug log filter",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Info and above"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "情報以上"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "資訊及以上"
-          }
-        }
-      }
-    },
     "修改仅保存在本机，点击发送表情后才更新面板。" : {
       "comment" : "live preview disabled explanation",
       "extractionState" : "stale",
@@ -3932,28 +4020,6 @@
         }
       }
     },
-    "最低级别" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Minimum level"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "最低レベル"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "最低層級"
-          }
-        }
-      }
-    },
     "最近发送成功" : {
       "comment" : "face was sent recently",
       "extractionState" : "stale",
@@ -4069,28 +4135,6 @@
         }
       }
     },
-    "分享脱敏日志" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Share redacted log"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "機密情報を伏せたログを共有"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "分享已遮蔽敏感資訊的記錄"
-          }
-        }
-      }
-    },
     "切回单板" : {
       "localizations" : {
         "en" : {
@@ -4176,28 +4220,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "列出目前專案韌體支援的全部 CMD 指令及常用查詢。點選範例後可修改參數，再傳送；裝置實際支援情況取決於韌體版本。"
-          }
-        }
-      }
-    },
-    "列表已冻结，日志仍在后台收集。复制和分享会隐藏密码、令牌等敏感字段。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The list is frozen, but logs are still collected in the background. Copying and sharing hide sensitive fields such as passwords and tokens."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "リストは停止中ですが、ログはバックグラウンドで収集されています。コピーや共有時には、パスワードやトークンなどの機密フィールドが伏せられます。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "列表已凍結，但記錄仍會在背景收集。複製和分享時會隱藏密碼、權杖等敏感欄位。"
           }
         }
       }
@@ -6991,28 +7013,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "韌體記錄 (log_subscribe)"
-          }
-        }
-      }
-    },
-    "固件日志不可用：%@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Firmware logs unavailable: %@"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ファームウェアログを利用できません：%@"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "韌體記錄無法使用：%@"
           }
         }
       }
@@ -10915,28 +10915,6 @@
         }
       }
     },
-    "应用日志记录本页操作；固件日志来自 EV_LOG。这里不是完整的收发数据包跟踪。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The app log records actions from this screen; firmware logs come from EV_LOG. This is not a complete packet trace."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "App ログにはこの画面での操作が記録され、ファームウェアログは EV_LOG から取得されます。完全なパケットトレースではありません。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "應用程式記錄會記下此頁面的操作；韌體記錄來自 EV_LOG。這裡不是完整的封包收發追蹤。"
-          }
-        }
-      }
-    },
     "开启" : {
       "localizations" : {
         "en" : {
@@ -10978,28 +10956,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "開始同步"
-          }
-        }
-      }
-    },
-    "开始接收固件日志" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Start receiving firmware logs"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ファームウェアログの受信を開始"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "開始接收韌體記錄"
           }
         }
       }
@@ -12475,28 +12431,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "排序清單已變更，請取消後再試一次。"
-          }
-        }
-      }
-    },
-    "接收固件日志" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Receive firmware logs"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ファームウェアログを受信"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "接收韌體記錄"
           }
         }
       }
@@ -14113,28 +14047,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "暫停"
-          }
-        }
-      }
-    },
-    "暂停列表更新" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pause list updates"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "リストの更新を一時停止"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "暫停列表更新"
           }
         }
       }
@@ -15947,6 +15859,28 @@
         }
       }
     },
+    "标签" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tag"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "タグ"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "標籤"
+          }
+        }
+      }
+    },
     "校准" : {
       "comment" : "calibrate one vowel",
       "localizations" : {
@@ -16252,24 +16186,25 @@
         }
       }
     },
-    "正在接收固件日志" : {
+    "正在接收 %lld 块璃奈板的固件日志" : {
+      "comment" : "boards streaming firmware logs",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Receiving firmware logs"
+            "value" : "Receiving firmware logs from %lld board(s)"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ファームウェアログを受信中"
+            "value" : "%lld 台の璃奈ボードからファームウェアログを受信中"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "正在接收韌體記錄"
+            "value" : "正在接收 %lld 塊璃奈板的韌體記錄"
           }
         }
       }
@@ -16430,28 +16365,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在解析位址"
-          }
-        }
-      }
-    },
-    "正在订阅固件日志…" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Subscribing to firmware logs…"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ファームウェアログを購読中…"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在訂閱韌體記錄…"
           }
         }
       }
@@ -18438,6 +18351,28 @@
         }
       }
     },
+    "璃奈板日志" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rina Board Log"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "璃奈ボードのログ"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "璃奈板記錄"
+          }
+        }
+      }
+    },
     "璃奈板直连热点" : {
       "comment" : "board direct AP transport",
       "extractionState" : "stale",
@@ -18481,6 +18416,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "璃奈板網路與名稱"
+          }
+        }
+      }
+    },
+    "璃奈板连接后开始接收固件日志。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Firmware logs start when a board connects."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "璃奈ボードが接続されるとファームウェアログの受信を開始します。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "璃奈板連線後開始接收韌體記錄。"
           }
         }
       }
@@ -19164,6 +19121,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "確認清空"
+          }
+        }
+      }
+    },
+    "筛选" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Filter"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "フィルタ"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "篩選"
           }
         }
       }
@@ -21735,6 +21714,29 @@
         }
       }
     },
+    "诊断" : {
+      "comment" : "Settings category list: heading of the group holding the log",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diagnostics"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "診断"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "診斷"
+          }
+        }
+      }
+    },
     "该文件不包含视频画面" : {
       "comment" : "imported file has no video track",
       "localizations" : {
@@ -22469,29 +22471,6 @@
         }
       }
     },
-    "警告及以上" : {
-      "comment" : "debug log filter",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Warnings and above"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "警告以上"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "警告及以上"
-          }
-        }
-      }
-    },
     "超出固件 %lld 字节上限，发送前请缩短文字；不会自动截断。" : {
       "localizations" : {
         "en" : {
@@ -22758,6 +22737,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "還沒有多板組。點一下右上角的加號建立一個，把 2–5 塊已連線的面板拼成一塊大螢幕。"
+          }
+        }
+      }
+    },
+    "还没有日志" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No Logs Yet"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ログはまだありません"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "尚無記錄"
           }
         }
       }

@@ -1,10 +1,10 @@
 import SwiftUI
 import RinaCore
 
-/// "调试工具" category: diagnostics for the config board — its snapshot, event
-/// history, test output, raw data and a command terminal. Everything here
-/// reaches one board; tools that only concern the app are under 通用, and the
-/// board's maintenance actions under 璃奈板信息.
+/// "调试工具" category: diagnostics for the config board — its snapshot, test
+/// output, raw data and a command terminal. Everything here reaches one
+/// board; the log is a page of its own (日志), tools that only concern the
+/// app are under 通用, and the board's maintenance actions under 璃奈板信息.
 struct DebugView: View {
     @Environment(SettingsBoardStore.self) private var settingsBoard
     /// The model, the selected workspace and the open confirmations live in
@@ -37,15 +37,19 @@ struct DebugView: View {
         "\(ObjectIdentifier(connection).hashValue)-\(connection.connectionGeneration)"
     }
 
+    private var logBoard: DebugLogBoard? {
+        guard let board = settingsBoard.current, let session = board.session else { return nil }
+        return DebugLogBoard(id: session.id, name: board.name)
+    }
+
     var body: some View {
         List {
             Group {
                 SettingsBoardHeaderSection(page: .debug)
                 switch settings.debugWorkspace {
-                case 1: logSection
-                case 2: testSections
-                case 3: rawDataSections
-                case 4: DebugSerialMonitor(vm: vm, connection: connection)
+                case 1: testSections
+                case 2: rawDataSections
+                case 3: DebugSerialMonitor(vm: vm, connection: connection)
                 default: overviewSections
                 }
             }
@@ -59,10 +63,9 @@ struct DebugView: View {
         .safeAreaInset(edge: .top, spacing: 0) {
             Picker("调试工作区", selection: $settings.debugWorkspace) {
                 Text("概览").tag(0)
-                Text("日志").tag(1)
-                Text("测试").tag(2)
-                Text("原始数据").tag(3)
-                Text("终端").tag(4)
+                Text("测试").tag(1)
+                Text("原始数据").tag(2)
+                Text("终端").tag(3)
             }
             .pickerStyle(.segmented)
             .accessibilityIdentifier("debug.workspace")
@@ -79,6 +82,8 @@ struct DebugView: View {
             await vm.pageAppeared(sessionKey: sessionKey, connection: connection)
         }
         .refreshable { await vm.refreshOverview(connection: connection) }
+        // This page's lines go into the log under the board it is about.
+        .onChange(of: logBoard, initial: true) { _, board in vm.logBoard = board }
         .onChange(of: connection.connectionState) { _, state in
             vm.handleConnectionStateChange(state)
         }
@@ -212,97 +217,6 @@ struct DebugView: View {
                 .lineLimit(2)
         }
         .accessibilityElement(children: .combine)
-    }
-
-    // MARK: - Logs
-
-    private var logSection: some View {
-        Section {
-            TextField("搜索日志", text: $vm.logSearch)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-
-            Picker("来源", selection: $vm.logSource) {
-                Text("全部").tag(nil as DebugLogSource?)
-                ForEach(DebugLogSource.allCases) { source in
-                    Text(source.label).tag(source as DebugLogSource?)
-                }
-            }
-            .rinaSegmentedRow()
-
-            Picker("最低级别", selection: $vm.logFilter) {
-                ForEach(DebugLogFilter.allCases) { filter in
-                    Text(filter.label).tag(filter)
-                }
-            }
-
-            Toggle("暂停列表更新", isOn: $vm.isLogDisplayPaused)
-            firmwareLogControl
-
-            if vm.visibleLogs.isEmpty {
-                ContentUnavailableView("没有匹配的日志", systemImage: "text.magnifyingglass")
-            } else {
-                ForEach(vm.visibleLogs) { entry in
-                    VStack(alignment: .leading, spacing: 3) {
-                        HStack(spacing: 7) {
-                            Text(entry.timeString)
-                            Text(entry.source.label)
-                            Text(entry.level.label)
-                        }
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        Text(entry.message)
-                            .font(.caption)
-                            .textSelection(.enabled)
-                    }
-                    .accessibilityElement(children: .combine)
-                }
-            }
-
-            HStack {
-                Button("清空") { vm.clearLog() }
-                Button("复制脱敏日志") { vm.copyLog() }
-                ShareLink(item: vm.logShareText) { Text("分享脱敏日志") }
-            }
-            .buttonStyle(.pill)
-        } header: {
-            Text("日志").smallSectionHeading()
-        } footer: {
-            Text(vm.isLogDisplayPaused
-                 ? "列表已冻结，日志仍在后台收集。复制和分享会隐藏密码、令牌等敏感字段。"
-                 : "应用日志记录本页操作；固件日志来自 EV_LOG。这里不是完整的收发数据包跟踪。")
-        }
-    }
-
-    @ViewBuilder
-    private var firmwareLogControl: some View {
-        switch vm.firmwareLogState {
-        case .off:
-            Button("开始接收固件日志") { vm.setFirmwareLogSubscribed(true, connection: connection) }
-                .disabled(!isConnected)
-        case .subscribing:
-            HStack {
-                ProgressView()
-                Text("正在订阅固件日志…")
-                Spacer()
-                Button("取消") { vm.setFirmwareLogSubscribed(false, connection: connection) }
-            }
-        case .on:
-            HStack {
-                Label("正在接收固件日志", systemImage: "dot.radiowaves.left.and.right")
-                    .foregroundStyle(.green)
-                Spacer()
-                Button("停止") { vm.setFirmwareLogSubscribed(false, connection: connection) }
-            }
-        case .failed(let message):
-            VStack(alignment: .leading, spacing: 6) {
-                Label("固件日志不可用：\(message)", systemImage: "exclamationmark.circle")
-                    .font(.footnote)
-                    .foregroundStyle(.orange)
-                Button("重试") { vm.setFirmwareLogSubscribed(true, connection: connection) }
-                    .disabled(!isConnected)
-            }
-        }
     }
 
     // MARK: - Test tools
