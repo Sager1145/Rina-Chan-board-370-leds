@@ -143,6 +143,40 @@ final class SettingsBoardStoreTests: XCTestCase {
         XCTAssertEqual(defaults.string(forKey: SettingsBoardStore.defaultsKey), "b.local")
     }
 
+    /// H1/H3 on the real selection store: the scope is a group, the config
+    /// board is chosen, and neither moves the other.
+    func testChoosingAConfigBoardLeavesARealScopeUntouchedAndTheScopeLeavesTheConfigBoard() async throws {
+        let a = await connectBoard("a.local", name: "A")
+        let b = await connectBoard("b.local", name: "B")
+        let groups = BoardGroupStore(defaults: defaults)
+        let selection = BoardSelectionStore(groups: groups, sessions: sessions, boards: boards,
+                                            defaults: defaults, lastBoardID: nil)
+        let group = groups.create(name: "组")
+        try groups.addMember(groupID: group.id, member: .init(physicalBoardID: "a.local", displayName: "A"))
+        try groups.addMember(groupID: group.id, member: .init(physicalBoardID: "b.local", displayName: "B"))
+        selection.target = .group(group.id)
+        let target = selection.target
+        let stored = defaults.data(forKey: BoardSelectionStore.selectionKey)
+        let storedGroup = defaults.string(forKey: BoardSelectionStore.targetGroupKey)
+        XCTAssertNotNil(storedGroup)
+        let store = makeStore()
+
+        store.choose(try XCTUnwrap(store.boards.first { $0.id == "b.local" }))
+
+        XCTAssertEqual(selection.target, target, "choosing a config board changed the scope")
+        XCTAssertEqual(defaults.data(forKey: BoardSelectionStore.selectionKey), stored)
+        XCTAssertEqual(defaults.string(forKey: BoardSelectionStore.targetGroupKey), storedGroup)
+        XCTAssertTrue(sessions.active === a.session)
+
+        // The other way round: the scope changes, the config board stays.
+        selection.target = .single
+        XCTAssertEqual(store.current?.id, "b.local")
+        selection.target = .group(group.id)
+        XCTAssertEqual(store.current?.id, "b.local")
+        XCTAssertEqual(defaults.string(forKey: SettingsBoardStore.defaultsKey), "b.local")
+        _ = b
+    }
+
     func testFirstRunTakesTheControlledBoardOnceThenStopsFollowingIt() async {
         let a = await connectBoard("a.local", name: "A")
         let b = await connectBoard("b.local", name: "B")

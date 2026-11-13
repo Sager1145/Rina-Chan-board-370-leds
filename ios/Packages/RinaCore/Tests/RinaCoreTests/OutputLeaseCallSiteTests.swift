@@ -44,6 +44,7 @@ final class OutputLeaseCallSiteTests: XCTestCase {
         ],
         "Features/Text/TextViewModel.swift": [
             ".text by .user",                                      // send
+            ".text by .user continuing",                           // take over a scroll another device runs
             ".text by .automatic continuing",                      // adopt a running scroll
             ".text by .user continuing",                           // transport buttons
         ],
@@ -220,6 +221,34 @@ final class OutputLeaseCallSiteTests: XCTestCase {
             let text = try XCTUnwrap(code[path], path)
             XCTAssertEqual(try count(#"\bsessions\s*\.\s*(active|select)\b|\.\s*active\s*\.\s*connection\b"#, in: text), 0,
                            "\(path) reads or changes the board the pages show")
+        }
+    }
+
+    /// Step 6a: no page asks the arbiter for a board. Only the models and
+    /// services do, from an explicit action, so a page appearing (its
+    /// `.onAppear` and `.task`) cannot take one.
+    func testNoViewAsksTheArbiterForABoard() throws {
+        for (path, text) in try appCode() where path.hasSuffix("View.swift") || path.contains("Views/") {
+            XCTAssertEqual(try count(#"\barbiter\s*\.\s*(request|begin)\s*\("#, in: text), 0,
+                           "\(path) asks the arbiter for a board from a view")
+        }
+    }
+
+    /// Settings and the connection pages pick their own board: they never
+    /// write the control target, and the one place that selects a session
+    /// does it only when its caller asks to.
+    func testSettingsAndConnectionPagesDoNotWriteTheControlTarget() throws {
+        let write = #"\b(selection|selectionStore)\s*\.\s*target\s*=[^=]|\.setTarget\s*\("#
+        for (path, text) in try appCode()
+        where path.hasPrefix("Features/Settings/") || path.hasPrefix("Features/Connection/") || path.hasPrefix("Features/Debug/") {
+            XCTAssertEqual(try count(write, in: text), 0, "\(path) writes the control target")
+            let selects = try count(#"\bsessions\s*\.\s*select\s*\("#, in: text)
+            if path == "Features/Connection/ConnectionViewModel.swift" {
+                XCTAssertEqual(try count(#"if selects \{ sessions\s*\.\s*select\("#, in: text), selects,
+                               "every selection in \(path) is behind the caller's `selects`")
+            } else {
+                XCTAssertEqual(selects, 0, "\(path) selects a board session")
+            }
         }
     }
 
