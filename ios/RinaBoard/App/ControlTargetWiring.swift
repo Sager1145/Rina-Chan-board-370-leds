@@ -9,13 +9,32 @@ struct ControlTargetWiring: ViewModifier {
     let groups: BoardGroupStore
     let autoConnector: GroupAutoConnector
     let autoCycle: SyncedAutoCycle
+    let editor: ControlViewModel
     /// Distinguishes the launch-time restore of `selection.target` (the
     /// `onChange(initial: true)` first call) from every later, genuine
     /// change.
     @State private var hasRestoredControlTarget = false
 
+    /// What the pages look at: the target and, for a single board, which
+    /// board is current.
+    private struct Scope: Equatable {
+        let target: ControlTarget
+        let board: ObjectIdentifier
+        /// The session the app starts with, before any board is known. Going
+        /// from it to the first board is not the person changing the scope.
+        let isUnbound: Bool
+    }
+
     func body(content: Content) -> some View {
-        content.onChange(of: selection.target, initial: true) { oldTarget, newTarget in
+        content
+        // Looking at other boards sends nothing and ends no output. The one
+        // thing that ends is the editor's live preview, which was turned on
+        // for the boards looked at before.
+        .onChange(of: Scope(target: selection.target, board: ObjectIdentifier(sessions.active),
+                            isUnbound: sessions.active.boardID == nil)) { old, _ in
+            if !old.isUnbound { editor.scopeChanged() }
+        }
+        .onChange(of: selection.target, initial: true) { oldTarget, newTarget in
             // The very first call (`initial: true`) is a launch-time
             // restore of the persisted target, not a user choice. Every
             // later call is a real change to the stored value, i.e. an

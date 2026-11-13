@@ -115,6 +115,61 @@ final class Fix44GroupTests: XCTestCase {
         await relaunched.stop(group: relaunchedStore.groups[0])
     }
 
+    /// Step 6a of the global multi-board design: a group scroll left running
+    /// is taken over when its boards report it, by the coordinator, with no
+    /// page on screen and no upload. A scroll the app has no matching record
+    /// of is left alone.
+    func testScrollTheBoardsReportIsTakenOverWithoutAnyPageOnlyWhenItIsOurs() async throws {
+        let sessions = BoardSessionStore()
+        let defaults = makeIsolatedDefaults()
+        let store = BoardGroupStore(defaults: defaults)
+        let first = BoardGroupCoordinator(store: store, sessions: sessions)
+        let transports = ["A": Fix44GroupTransport(), "B": Fix44GroupTransport()]
+        let group = store.create(name: "自动接管组")
+        for id in ["A", "B"] {
+            _ = await connectedSession(sessions: sessions, identity: id, transport: transports[id]!)
+            try store.addMember(groupID: group.id, member: .init(physicalBoardID: id, displayName: id))
+        }
+        try await first.play(group: store.groups[0], text: Self.longScrollText, fps: 10, loop: true)
+        let frameCount = try XCTUnwrap(first.playbackSnapshot?.frameCount)
+        let timelineId = try XCTUnwrap(transports["A"]?.lastBlobBeginMeta?["timelineId"] as? String)
+        first.markSupersededByControl()
+
+        // App relaunch. The boards report someone else's timeline first.
+        let relaunchedStore = BoardGroupStore(defaults: defaults)
+        let relaunched = BoardGroupCoordinator(store: relaunchedStore, sessions: sessions)
+        sessions.arbiter.onBoardReported = { relaunched.boardReported($0) }
+        var adoptedFps: [Int] = []
+        relaunched.onScrollAdopted = { adoptedFps.append($0) }
+        let uploadsBefore = transports.values.reduce(0) { $0 + $1.blobBeginCount }
+        func report(timeline: String) async throws {
+            for (id, transport) in transports {
+                transport.renderer = ["mode": "manual", "firmwareScrollActive": true, "scrollFrameCount": frameCount,
+                                      "scrollTimelineId": timeline, "scrollLoop": true, "groupTimed": true]
+                transport.scrollMeta = runningMeta(timelineId: timeline, text: Self.longScrollText,
+                                                   frameCount: frameCount, frameIndex: 5, paused: false)
+                let session = try XCTUnwrap(sessions.session(matchingGroupMember: id))
+                _ = try await session.connection.getStatus()
+            }
+        }
+
+        try await report(timeline: "started-by-another-device")
+        try? await Task.sleep(for: .milliseconds(200))
+        XCTAssertFalse(relaunched.isPlaying, "a scroll this app has no record of is not taken over")
+        XCTAssertTrue(adoptedFps.isEmpty)
+
+        try await report(timeline: timelineId)
+        await waitUntilTrue("the boards' own scroll was never taken over") { relaunched.isPlaying }
+        XCTAssertEqual(relaunched.activeGroupID, group.id)
+        await waitUntilTrue("the speed control was never told the rate") { adoptedFps == [10] }
+        XCTAssertEqual(transports.values.reduce(0) { $0 + $1.blobBeginCount }, uploadsBefore, "nothing is uploaded")
+        for id in ["A", "B"] {
+            let connection = try XCTUnwrap(sessions.session(matchingGroupMember: id)).connection
+            assertOutputGranted(.group, by: .automatic, on: connection)
+        }
+        await relaunched.stop(group: relaunchedStore.groups[0])
+    }
+
     /// The record survives a relaunch: an unchanged layout is still adopted
     /// without re-uploading by a store freshly loaded from the same defaults.
     func testAdoptionWithUnchangedLayoutAfterRelaunchDoesNotReupload() async throws {
@@ -239,6 +294,8 @@ private final class Fix44GroupTransport: RinaTransport {
     var cmdReplyDelay: [String: TimeInterval] = [:]
     /// `GET_SCROLL_META` reply; `nil` replies with an empty meta.
     var scrollMeta: [String: Any]?
+    /// The `renderer` of the status reply.
+    var renderer: [String: Any] = ["mode": "manual"]
     private(set) var blobBeginCount = 0
     private(set) var lastBlobBeginMeta: [String: Any]?
     private(set) var sentGroupStartFrames: [Int] = []
@@ -293,7 +350,7 @@ private final class Fix44GroupTransport: RinaTransport {
         case .getStatus:
             var wifi: [String: Any] = ["ip": "192.168.4.1"]
             if let wifiBoardId { wifi["boardId"] = wifiBoardId }
-            return json(["ok": true, "renderer": ["mode": "manual"], "power": [String: Any](), "wifi": wifi])
+            return json(["ok": true, "renderer": renderer, "power": [String: Any](), "wifi": wifi])
         case .getPreviewSync:
             return json(["ok": true, "mode": "manual"])
         case .getFrame:

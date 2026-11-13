@@ -85,6 +85,12 @@ final class BoardSelectionStore {
         return target
     }
 
+    /// The saved group the scope is; nil for a single board.
+    var targetedGroup: BoardGroup? {
+        guard case .group(let id) = resolvedTarget else { return nil }
+        return groups.groups.first { $0.id == id }
+    }
+
     /// The link the board in scope `boardID` is reached by now. The one
     /// current board is in scope also before it has said who it is.
     func connection(forBoard boardID: String) -> BoardConnection? {

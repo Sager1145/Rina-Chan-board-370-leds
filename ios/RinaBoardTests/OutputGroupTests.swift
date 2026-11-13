@@ -519,6 +519,8 @@ final class GroupControlFakeTransport: RinaTransport {
     private(set) var sentGroupStartAtUs: [Int64] = []
     private(set) var receivedCmdNames: [String] = []
     private(set) var receivedFrameBytes: [[UInt8]] = []
+    /// How many uploads (a scroll bitmap, a face document) were started.
+    private(set) var blobBeginCount = 0
     private var lastCmdPayloads: [String: [String: Any]] = [:]
 
     private let decoder = RinaLinkDecoder()
@@ -607,6 +609,7 @@ final class GroupControlFakeTransport: RinaTransport {
             receivedFrameBytes.append(bytes)
             return Data(#"{"ok":true}"#.utf8)
         case .blobBegin:
+            blobBeginCount += 1
             return Data(#"{"ok":true,"offset":0,"chunkMax":512}"#.utf8)
         case .blobChunk:
             let offset = request.payload.prefix(4).withUnsafeBytes { $0.load(as: UInt32.self) }

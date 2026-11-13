@@ -1,0 +1,142 @@
+import Foundation
+import RinaCore
+
+/// The app's one pending confirmation. An explicit action that would take
+/// boards out of another mode asks here first; what it does afterwards is
+/// decided again on the state at the moment the person answers.
+///
+/// Only an explicit action reaches this: dragging a draft control, a page
+/// appearing or a change of scope never asks and never sends.
+@Observable
+@MainActor
+final class ConfirmationPresenter {
+    /// What the dialog shows.
+    struct Pending: Identifiable {
+        let id = UUID()
+        let title: String
+        let message: String
+        let proceedTitle: String
+        /// "Only the boards already in this mode"; nil when there is none
+        /// or the action cannot be narrowed.
+        let onlyOthersTitle: String?
+        fileprivate let page: ContentPage
+        fileprivate let request: OutputArbitration.Request
+        fileprivate let conflict: OutputArbitration.Conflict
+        fileprivate let action: @MainActor () -> Void
+    }
+
+    private(set) var pending: Pending?
+    /// Why a confirmed action was not carried out.
+    var notice: String?
+    /// How many sheets on screen present the dialog themselves.
+    var sheetHosts = 0
+
+    @ObservationIgnored private let scope: PageScope
+
+    init(scope: PageScope) {
+        self.scope = scope
+    }
+
+    /// Runs `action`, the page's explicit output of `content`, once the
+    /// boards it would take out of another mode are agreed to.
+    ///
+    /// - Parameter canLimit: whether `action` can go to part of the scope.
+    ///   It then runs with `BoardOutputContext.memberLimit` set when the
+    ///   person chooses the boards already in the mode.
+    func perform(_ content: OutputArbitration.Content, on page: ContentPage, canLimit: Bool = true,
+                 action: @escaping @MainActor () -> Void) {
+        scope.refresh()
+        let request = self.request(content, on: page)
+        switch OutputArbitration.decide(request, by: .user, in: context(for: page)) {
+        case .confirm(let conflict):
+            // One dialog at a time: a request that would ask while another
+            // waits for its answer is dropped.
+            guard pending == nil else { return }
+            pending = presentation(of: conflict, request: request, page: page, canLimit: canLimit, action: action)
+        default:
+            action()
+        }
+    }
+
+    func confirm(_ option: OutputArbitration.Option) {
+        guard let asked = pending else { return }
+        pending = nil
+        scope.refresh()
+        // The request is rebuilt too: the scope may hold other boards now.
+        guard case .content(let content, let boards) = asked.request,
+              case .content(_, let current) = request(content, on: asked.page), Set(current) == Set(boards),
+              let plan = OutputArbitration.resolve(asked.request, asked: asked.conflict, choosing: option,
+                                                   in: context(for: asked.page)) else {
+            notice = String(localized: "状态已变化，请重试")
+            return
+        }
+        guard option == .onlyOtherBoards else { return asked.action() }
+        // Boards that had not reported were never part of the question.
+        let unread = scope.boards(for: asked.page).filter { $0.mode == .unknown }.map(\.id)
+        BoardOutputContext.$memberLimit.withValue(Set(plan.boards + unread)) { asked.action() }
+    }
+
+    /// The person declined, the app left the foreground, or the window
+    /// that asked went away: nothing is carried out.
+    func cancel() {
+        pending = nil
+    }
+
+    /// The boards whose mode is known. One that has not reported yet is
+    /// not asked about; it gets the output with the rest.
+    private func request(_ content: OutputArbitration.Content, on page: ContentPage) -> OutputArbitration.Request {
+        .content(content, boards: scope.boards(for: page).filter { $0.mode != .unknown }.map(\.id))
+    }
+
+    /// Until stitch protection lands, a scrolling stitch is an ordinary
+    /// board in the text mode: the mode switch is the one thing asked.
+    private func context(for page: ContentPage) -> OutputArbitration.Context {
+        var modes: [String: OutputArbitration.BoardMode] = [:]
+        for board in scope.boards(for: page) where board.mode != .unknown {
+            switch board.mode {
+            case .stitched(_, let phase): modes[board.id] = phase.locksOutput ? .syncedText : .idle
+            case .observedTimeline: modes[board.id] = .syncedText
+            default: modes[board.id] = board.mode
+            }
+        }
+        return OutputArbitration.Context(modes: modes, knownBoardCount: scope.knownBoardCount)
+    }
+
+    private func presentation(of conflict: OutputArbitration.Conflict, request: OutputArbitration.Request,
+                              page: ContentPage, canLimit: Bool,
+                              action: @escaping @MainActor () -> Void) -> Pending {
+        let boards = scope.boards(for: page)
+        let switching = boards.filter { conflict.switchingBoards.contains($0.id) }
+        let mode = ModeSwitchText.modeName(page)
+        let result = ModeSwitchText.result(page)
+        let title: String, message: String
+        if switching.count == 1, let board = switching.first {
+            title = String(localized: "把“\(board.name)”切换到\(mode)？")
+            message = String(localized: "它\(ModeSwitchText.activity(board.mode))。继续后会改为\(result)，原来的内容会停止。其他面板不受影响。")
+        } else {
+            title = String(localized: "把 \(switching.count) 块面板切换到\(mode)？")
+            let facts = switching.map(ModeSwitchText.fact).joined(separator: String(localized: "，"))
+            message = String(localized: "\(facts)。继续后它们会改为\(result)。")
+        }
+        let staying = boards.filter { board in
+            conflict.otherBoards.contains(board.id) && board.mode.modeGroup == page.modeGroup
+        }
+        let offersOthers = canLimit && conflict.options.contains(.onlyOtherBoards)
+        return Pending(
+            title: title, message: message,
+            proceedTitle: ModeSwitchText.confirmTitle(page, all: switching.count > 1),
+            onlyOthersTitle: offersOthers ? ModeSwitchText.onlyOwnTitle(page, count: staying.count) : nil,
+            page: page, request: request, conflict: conflict, action: action
+        )
+    }
+}
+
+extension Optional where Wrapped == ConfirmationPresenter {
+    /// A view hosted without the presenter (a preview, a test host) has
+    /// nobody to ask, and acts at once.
+    @MainActor
+    func perform(_ content: OutputArbitration.Content, on page: ContentPage, canLimit: Bool = true,
+                 action: @escaping @MainActor () -> Void) {
+        if let self { self.perform(content, on: page, canLimit: canLimit, action: action) } else { action() }
+    }
+}

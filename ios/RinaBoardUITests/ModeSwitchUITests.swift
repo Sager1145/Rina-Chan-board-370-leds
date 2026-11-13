@@ -1,0 +1,91 @@
+import XCTest
+
+#if targetEnvironment(simulator)
+/// Step 6a of the global multi-board design, on the real app: the text page
+/// looking at a board that shows a face says so, writes nothing, and sends
+/// only once the mode switch is confirmed. With one known board the
+/// labelled button is the confirmation.
+///
+/// The boards are the local protocol emulators
+/// (`tools/run_simulator_group_boards.py`), which log every command and
+/// frame they receive; "nothing was written" is read from those logs.
+/// Skipped when they are not running.
+@MainActor
+final class ModeSwitchUITests: XCTestCase {
+    private var logDirectory: String {
+        ProcessInfo.processInfo.environment["RINA_EMU_LOG_DIR"] ?? "/tmp"
+    }
+
+    /// The commands and frames emulated board `index` has received that
+    /// could change what it shows: everything but reads and the handshake.
+    private func writes(board index: Int) throws -> [String] {
+        let log = try String(contentsOfFile: "\(logDirectory)/rina-simulator-board-\(index).log", encoding: .utf8)
+        let reads = ["get_", "subscribe", "clock_sample", "identify"]
+        return log.split(separator: "\n").map(String.init).filter { line in
+            if line.contains(" SET_FRAME ") { return true }
+            guard line.contains(" CMD ") else { return false }
+            return !reads.contains { line.contains("'cmd': '\($0)") }
+        }
+    }
+
+    private func launch(boards: Int) throws -> XCUIApplication {
+        try XCTSkipUnless(FileManager.default.fileExists(atPath: "\(logDirectory)/rina-simulator-board-1.log"),
+                          "Run tools/run_simulator_group_boards.py first")
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN", "-initialTab", "text",
+            "-disableStarAnimation", "YES", "-seedTestGroups", "YES", "-connectTestBoards", "YES",
+            "-testBoardPort", "15370", "-testBoardCount", "\(boards)", "-testControlTarget", "single",
+            "-playTestGroup", "NO",
+        ]
+        app.launch()
+        return app
+    }
+
+    func testTextPageOverABoardShowingAFaceSendsOnlyAfterTheConfirmation() throws {
+        let app = try launch(boards: 2)
+        defer { app.terminate() }
+        let card = app.descendants(matching: .any)["board.stateCard"]
+        XCTAssertTrue(card.waitForExistence(timeout: 20), "the state card never appeared")
+        let switchButton = app.buttons["board.stateCard.switch"]
+        XCTAssertTrue(switchButton.label.hasSuffix("…"), "a confirmation follows: \(switchButton.label)")
+        let before = try writes(board: 1)
+        let otherBefore = try writes(board: 2)
+
+        // Asking writes nothing; neither does declining.
+        switchButton.tap()
+        let alert = app.alerts.firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: 5), "the mode-switch confirmation never appeared")
+        XCTAssertTrue(alert.label.contains("Test board 1"), alert.label)
+        XCTAssertEqual(try writes(board: 1), before)
+        alert.buttons["取消"].tap()
+        XCTAssertTrue(alert.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(card.exists, "declined: the board still shows its face")
+        sleep(1)
+        XCTAssertEqual(try writes(board: 1), before)
+
+        // Confirmed: the text is sent, and the card goes with the old mode.
+        switchButton.tap()
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        alert.buttons["切换并发送"].tap()
+        XCTAssertTrue(card.waitForNonExistence(timeout: 20), "the board never left the other mode")
+        XCTAssertGreaterThan(try writes(board: 1).count, before.count)
+        XCTAssertEqual(try writes(board: 2), otherBefore, "the board out of scope was written nothing")
+    }
+
+    func testWithOneKnownBoardTheLabelledButtonSwitchesWithoutADialog() throws {
+        let app = try launch(boards: 1)
+        defer { app.terminate() }
+        let card = app.descendants(matching: .any)["board.stateCard"]
+        XCTAssertTrue(card.waitForExistence(timeout: 20), "the state card never appeared")
+        let switchButton = app.buttons["board.stateCard.switch"]
+        try XCTSkipIf(switchButton.label.hasSuffix("…"),
+                      "This simulator has other boards saved, so it is not the one-known-board case")
+
+        switchButton.tap()
+        XCTAssertFalse(app.alerts.firstMatch.waitForExistence(timeout: 2), "one known board: no dialog")
+        XCTAssertTrue(card.waitForNonExistence(timeout: 20), "the text was never sent")
+    }
+}
+#endif

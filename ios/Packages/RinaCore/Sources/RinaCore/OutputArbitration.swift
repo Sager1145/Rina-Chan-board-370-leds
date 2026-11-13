@@ -133,11 +133,24 @@ public enum OutputArbitration {
         public var stitches: [EngagedStitch]
         /// By `physicalBoardID`: the activity this app runs on the board.
         public var activities: [String: UUID]
+        /// How many boards the app knows. With exactly one there is nothing
+        /// a mode switch could surprise, so its labelled button is the
+        /// confirmation. Nil counts the boards in `modes`.
+        public var knownBoardCount: Int?
 
-        public init(modes: [String: BoardMode], stitches: [EngagedStitch] = [], activities: [String: UUID] = [:]) {
+        public init(modes: [String: BoardMode], stitches: [EngagedStitch] = [], activities: [String: UUID] = [:],
+                    knownBoardCount: Int? = nil) {
             self.modes = modes
             self.stitches = stitches
             self.activities = activities
+            self.knownBoardCount = knownBoardCount
+        }
+
+        var hasOneKnownBoard: Bool { (knownBoardCount ?? modes.count) == 1 }
+
+        /// Of `boards`, those `content` would take out of another mode group.
+        func switching(_ boards: [String], to content: Content) -> [String] {
+            boards.filter { mode(of: $0).modeGroup.map { $0 != content.modeGroup } ?? false }
         }
 
         func mode(of board: String) -> BoardMode { modes[board] ?? .unknown }
@@ -194,7 +207,8 @@ public enum OutputArbitration {
     public enum Option: Sendable {
         /// The destructive default: do what was asked.
         case proceed
-        /// Send only to the boards that are not protected.
+        /// Send only to the boards the confirmation is not about: those
+        /// that are not protected, or are already in the requested mode.
         case onlyOtherBoards
         /// Only the named members leave the playback; the rest go on.
         case onlyTheseBoardsLeave
@@ -204,6 +218,10 @@ public enum OutputArbitration {
         public enum Reason: Sendable {
             case stitchPlaying, observedTimeline
             case unstitch, memberLeaves, removal, memberDisconnects, memberMaintenance
+            /// The request takes boards out of another mode group. Nothing
+            /// is protected; the person is asked because the boards would
+            /// stop what they are doing.
+            case modeSwitch
         }
 
         public var reason: Reason
@@ -213,6 +231,10 @@ public enum OutputArbitration {
         /// Of `protectedBoards`, those another device is driving: going on
         /// takes them off that device's playback, whatever `reason` says.
         public var observedBoards: [String] = []
+        /// The requested boards that leave another mode group. With
+        /// `.modeSwitch` these are the boards asked about; with a stitch
+        /// reason they are one more sentence of the same confirmation.
+        public var switchingBoards: [String] = []
         /// The requested boards that are free.
         public var otherBoards: [String]
         public var options: [Option]
@@ -229,6 +251,9 @@ public enum OutputArbitration {
             case outranked
             /// An automatic request never writes before the first status.
             case statusUnknown
+            /// An automatic request never takes a board into a mode group
+            /// it is not in.
+            case otherMode
             /// The request names a stitch or member that is not in the state
             /// it needs.
             case notApplicable
@@ -272,6 +297,9 @@ public enum OutputArbitration {
         case .conflict(let conflict, _):
             switch initiator {
             case .user: return .confirm(conflict)
+            // The Watch asks about a mode switch itself; only a stitch
+            // needs the phone.
+            case .watch where conflict.reason == .modeSwitch: return .confirm(conflict)
             case .watch: return .refuse([Refusal(reason: .confirmOnPhone, boards: conflict.protectedBoards)])
             case .automatic: return .refuse([Refusal(reason: .protected, boards: conflict.protectedBoards)])
             }
@@ -286,18 +314,31 @@ public enum OutputArbitration {
     public static func resolve(_ request: Request, asked: Conflict, choosing option: Option,
                                in context: Context) -> Plan? {
         guard context.unknown(statusBoards(request, in: context)).isEmpty else { return nil }
-        let plan: Plan?
-        switch evaluate(request, in: context) {
-        case .free(let free): plan = free
-        case .notApplicable: return nil
-        case .conflict(_, let plans): plan = plans[option]
+        var request = request
+        if option == .onlyOtherBoards {
+            // The person chose not to send to the boards they were asked
+            // about; that holds even if those boards have become free since.
+            guard case .content(let content, let boards) = request else { return nil }
+            let remaining = boards.filter { !asked.protectedBoards.contains($0) }
+            guard !remaining.isEmpty else { return nil }
+            request = .content(content, boards: remaining)
         }
-        guard option == .onlyOtherBoards, var limited = plan else { return plan }
-        // The person chose not to send to the boards they were asked about;
-        // that holds even if those boards have become free since.
-        limited.boards.removeAll { asked.protectedBoards.contains($0) }
-        limited.interrupted.removeAll { asked.protectedBoards.contains($0) }
-        return limited.boards.isEmpty ? nil : limited
+        switch evaluate(request, in: context) {
+        case .free(let plan):
+            return plan
+        case .notApplicable:
+            return nil
+        case .conflict(let now, let plans):
+            // Nothing beyond what the person was told is carried out: a
+            // board that would newly leave its mode, or protection that
+            // was not there when they were asked.
+            let toldOfSwitches = Set(now.switchingBoards).isSubset(of: asked.switchingBoards)
+            let toldOfProtection = now.reason == .modeSwitch || asked.reason != .modeSwitch
+            if option == .onlyOtherBoards {
+                return plans[now.reason == .modeSwitch && toldOfSwitches ? .proceed : .onlyOtherBoards]
+            }
+            return toldOfSwitches && toldOfProtection ? plans[option] : nil
+        }
     }
 
     /// An automatic content or setting request goes to the boards it may
@@ -313,7 +354,7 @@ public enum OutputArbitration {
         default: return nil
         }
         var allowed: [String] = [], own: [String] = []
-        var unknown: [String] = [], protected: [String] = [], outranked: [String] = []
+        var unknown: [String] = [], protected: [String] = [], outranked: [String] = [], otherMode: [String] = []
         for board in targets {
             let mode = context.mode(of: board)
             if mode == .unknown {
@@ -326,6 +367,8 @@ public enum OutputArbitration {
                     protected.append(board)
                 } else if let tier = mode.tier, tier != .t0, content.tier <= tier {
                     outranked.append(board)
+                } else if let group = mode.modeGroup, group != content.modeGroup {
+                    otherMode.append(board)
                 } else {
                     allowed.append(board)
                 }
@@ -335,7 +378,7 @@ public enum OutputArbitration {
         }
         let skipped = [
             Refusal(reason: .statusUnknown, boards: unknown), Refusal(reason: .protected, boards: protected),
-            Refusal(reason: .outranked, boards: outranked),
+            Refusal(reason: .outranked, boards: outranked), Refusal(reason: .otherMode, boards: otherMode),
         ].filter { !$0.boards.isEmpty }
         if allowed.isEmpty, !skipped.isEmpty { return .refuse(skipped) }
         return .proceed(Plan(
@@ -482,17 +525,36 @@ public enum OutputArbitration {
 
     private static func evaluateContent(_ content: Content, boards: [String], in context: Context) -> Evaluation {
         let observed = boards.filter { context.mode(of: $0) == .observedTimeline }
-        // Text sent to exactly one stitch is that stitch's own playback, so
-        // resending it is never an interruption, unless it would take a
-        // member off another device's playback.
+        // Text sent to exactly one stitch that is scrolling is that
+        // stitch's own playback, so resending it is never an interruption,
+        // unless it would take a member off another device's playback.
         if content == .text, observed.isEmpty,
-           let stitch = context.stitches.first(where: { Set($0.memberIDs) == Set(boards) }) {
+           let stitch = context.stitches.first(where: { Set($0.memberIDs) == Set(boards) }),
+           context.isLocked(stitch) {
             return .free(Plan(boards: stitch.memberIDs, interrupted: context.busy(stitch.memberIDs)))
         }
         let protected = boards.filter { context.mode(of: $0).isProtected }
         let others = boards.filter { !protected.contains($0) }
         let interrupted = context.busy(others)
-        guard !protected.isEmpty else { return .free(Plan(boards: boards, interrupted: interrupted)) }
+        let switching = context.switching(others, to: content)
+        guard !protected.isEmpty else {
+            let plan = Plan(boards: boards, interrupted: interrupted)
+            guard !switching.isEmpty, !context.hasOneKnownBoard else { return .free(plan) }
+            // Offered only when a board already in the requested mode is
+            // left to send to.
+            let staying = others.filter { !switching.contains($0) }
+            var options: [Option] = [.proceed]
+            var plans: [Option: Plan] = [.proceed: plan]
+            if staying.contains(where: { context.mode(of: $0).modeGroup == content.modeGroup }) {
+                options.append(.onlyOtherBoards)
+                plans[.onlyOtherBoards] = Plan(boards: staying, interrupted: context.busy(staying))
+            }
+            return .conflict(
+                Conflict(reason: .modeSwitch, stitches: [], protectedBoards: switching,
+                         switchingBoards: switching, otherBoards: staying, options: options),
+                plans: plans
+            )
+        }
 
         // Only what this app is playing can be stopped or stepped out of.
         let members = protected.filter { context.mode(of: $0).locksStitch && context.stitch(containing: $0) != nil }
@@ -517,7 +579,7 @@ public enum OutputArbitration {
         let conflict = Conflict(
             reason: stitches.isEmpty ? .observedTimeline : .stitchPlaying,
             stitches: stitches.map(\.id), protectedBoards: protected, observedBoards: observed,
-            otherBoards: others, options: options
+            switchingBoards: switching, otherBoards: others, options: options
         )
         return .conflict(conflict, plans: plans)
     }

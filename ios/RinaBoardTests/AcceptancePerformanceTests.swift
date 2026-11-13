@@ -303,7 +303,7 @@ final class AcceptancePerformanceTests: XCTestCase {
         _ rig: PeerOutputRig, performance: PresetLiveModel
     ) -> BoardSyncCoordinator.Dependencies {
         BoardSyncCoordinator.Dependencies(
-            sessions: rig.sessions, router: AppRouter(), boardStore: BoardStore(defaults: rig.defaults),
+            router: AppRouter(), boardStore: BoardStore(defaults: rig.defaults),
             editor: ControlViewModel(), textModel: TextViewModel(), lipSyncModel: LipSyncModel(),
             controlCenter: BoardControlCenterModel(), faceLibrary: FaceLibraryModel(),
             performance: performance, video: VideoPlayerModel(), scenePhase: { .active })

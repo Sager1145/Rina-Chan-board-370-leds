@@ -11,6 +11,9 @@ struct LipSyncView: View {
     @Environment(BoardConnection.self) private var connection
     @Environment(LipSyncModel.self) private var model
     @Environment(BoardControlCenterModel.self) private var controlCenter
+    /// Optional, like every object a preview or a test host may leave out.
+    @Environment(PageScope.self) private var scope: PageScope?
+    @Environment(ConfirmationPresenter.self) private var confirmations: ConfirmationPresenter?
     @Environment(\.duoWorkspace) private var duoWorkspace
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var isMouthMappingPresented = false
@@ -26,6 +29,7 @@ struct LipSyncView: View {
             } status: {
                 previewStatus
             } controls: {
+                BoardStateCard(page: .lipSync, isEnabled: canStart, action: requestStart)
                 transportSection
                 recognitionSection(model: $model)
                 calibrationSection
@@ -53,8 +57,24 @@ struct LipSyncView: View {
 
     @ViewBuilder
     private var previewBoard: some View {
-        BoardPreviewRow(frame: model.previewFrame,
-                        accessibilityDescription: previewAccessibilityDescription)
+        BoardPagePreview(page: .lipSync) {
+            BoardPreviewRow(frame: model.previewFrame,
+                            accessibilityDescription: previewAccessibilityDescription)
+        }
+    }
+
+    private var canStart: Bool {
+        isConnected && !model.isRunning && !model.isCalibrating && !model.isStarting && model.library != nil
+            && scope?.isReading(for: .lipSync) != true
+    }
+
+    /// Starting is the page's explicit output: the microphone opens and
+    /// frames go out only from here. Over boards in another mode it asks
+    /// first.
+    private func requestStart() {
+        confirmations.perform(.lipSync, on: .lipSync) {
+            Task { await model.start(connection: connection) }
+        }
     }
 
     @ViewBuilder
@@ -120,12 +140,13 @@ struct LipSyncView: View {
                 if model.isRunning {
                     model.stop()
                 } else {
-                    Task { await model.start(connection: connection) }
+                    requestStart()
                 }
             } label: {
                 SwapLabel(model.isRunning
                             ? LocalizedStringKey("停止同步")
-                            : LocalizedStringKey("开始同步"),
+                            : scope?.switchTitle(for: .lipSync).map { LocalizedStringKey($0) }
+                                ?? LocalizedStringKey("开始同步"),
                           systemImage: model.isRunning ? "stop.circle.fill" : "mic.circle.fill")
                     .frame(maxWidth: .infinity)
             }
@@ -136,7 +157,7 @@ struct LipSyncView: View {
             // owns the microphone, so greying it out while the mic is open
             // would leave the user no way to close it — the board going away
             // is a reason to stop, not a reason to be unable to.
-            .disabled(model.isRunning ? false : (!isConnected || model.isCalibrating || model.isStarting || model.library == nil))
+            .disabled(model.isRunning ? false : !canStart)
             .pillButtonRow()
         }
 

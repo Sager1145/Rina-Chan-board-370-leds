@@ -203,7 +203,11 @@ final class BoardSyncCoordinatorTests: XCTestCase {
                        "reconnection must still read and synchronize board controls")
     }
 
-    func testInitialConnectionAndExplicitBoardSwitchRestoreIdleBoardTab() async throws {
+    /// Only the first connection after a cold start moves to the tab owning
+    /// the board's mode. Looking at another board later keeps the tab the
+    /// person chose (global multi-board step 6a; before it, an explicit
+    /// board switch moved to that board's tab too).
+    func testOnlyTheFirstConnectionOfARunMovesToTheBoardsTab() async throws {
         let sessions = BoardSessionStore()
         let coordinator = BoardSyncCoordinator()
         let deps = makeDeps(sessions: sessions)
@@ -214,14 +218,83 @@ final class BoardSyncCoordinatorTests: XCTestCase {
         let connectedA = await sessionA.connection.connect(using: SyncTransport())
         XCTAssertTrue(connectedA)
         await synchronize(coordinator, connection: sessionA.connection, deps: deps, draftsRestored: true)
-        XCTAssertEqual(deps.router.selectedTab, .control, "initial connection must restore the board's mode")
+        XCTAssertEqual(deps.router.selectedTab, .control, "the first connection moves to the board's mode")
 
         deps.router.selectedTab = .text
         let connectedB = await sessionB.connection.connect(using: SyncTransport())
         XCTAssertTrue(connectedB)
         sessions.select(sessionB)
         await synchronize(coordinator, connection: sessionB.connection, deps: deps, draftsRestored: true)
-        XCTAssertEqual(deps.router.selectedTab, .control, "explicit board selection must restore its mode")
+        XCTAssertEqual(deps.router.selectedTab, .text, "looking at another board keeps the tab")
+    }
+
+    // MARK: A board found in a mode is shown, not joined (global multi-board step 6a)
+
+    /// Lip sync this device started earlier is still on the board when the
+    /// app comes up cold. The first connection moves to the lip sync tab and
+    /// stops there: no microphone, no lease, nothing sent. The same holds
+    /// when the pages later look at another board that is in that mode.
+    func testBoardFoundInLipSyncIsNeitherResumedNorWrittenTo() async throws {
+        let sessions = BoardSessionStore()
+        let coordinator = BoardSyncCoordinator()
+        let defaults = makeIsolatedDefaults()
+        let streamID = UUID().uuidString
+        defaults.set(streamID, forKey: "lipSyncStreamID")
+        let lipSync = LipSyncModel(defaults: defaults, capture: SyncSilentCapture(), permissionRequest: { .granted })
+        let deps = makeDeps(sessions: sessions, lipSync: lipSync)
+        let lipSyncStatus = DeviceStatus(ok: true, renderer: RendererStatus(
+            mode: "manual", playback: "idle", outputMode: "lipsync", outputStreamID: streamID
+        ))
+
+        for (index, name) in ["A", "B"].enumerated() {
+            let session = sessions.session(for: "board-\(name)", name: name)
+            let transport = SyncTransport()
+            transport.status = lipSyncStatus
+            let connected = await session.connection.connect(using: transport)
+            XCTAssertTrue(connected)
+            sessions.select(session)
+            deps.router.selectedTab = index == 0 ? .control : .lipSync
+            await synchronize(coordinator, connection: session.connection, deps: deps, draftsRestored: true)
+
+            XCTAssertEqual(deps.router.selectedTab, .lipSync)
+            XCTAssertFalse(lipSync.isRunning, "\(name): the microphone must not open by itself")
+            XCTAssertNil(session.connection.output.source, "\(name): no lease was taken")
+            XCTAssertEqual(transport.writeCount, 0, "\(name): nothing was sent")
+        }
+    }
+
+    /// What this app was playing on a board when its link dropped does come
+    /// back with the link: that is the board returning to its own activity.
+    func testLipSyncInterruptedByALinkDropResumesWhenTheBoardReturns() async throws {
+        let sessions = BoardSessionStore()
+        let coordinator = BoardSyncCoordinator()
+        let defaults = makeIsolatedDefaults()
+        let lipSync = LipSyncModel(defaults: defaults, capture: SyncSilentCapture(), permissionRequest: { .granted })
+        let deps = makeDeps(sessions: sessions, lipSync: lipSync)
+        let connection = sessions.active.connection
+        let connected = await connection.connect(using: SyncTransport())
+        XCTAssertTrue(connected)
+        await synchronize(coordinator, connection: connection, deps: deps, draftsRestored: true)
+        deps.router.selectedTab = .lipSync
+        await lipSync.start(connection: connection)
+        XCTAssertTrue(lipSync.isRunning)
+        let streamID = try XCTUnwrap(defaults.string(forKey: "lipSyncStreamID"))
+
+        connection.disconnect()
+        await synchronize(coordinator, connection: connection, deps: deps, draftsRestored: true)
+        XCTAssertFalse(lipSync.isRunning, "the microphone closes with the last board")
+
+        let transport = SyncTransport()
+        transport.status = DeviceStatus(ok: true, renderer: RendererStatus(
+            mode: "manual", playback: "idle", outputMode: "lipsync", outputStreamID: streamID
+        ))
+        let reconnected = await connection.connect(using: transport)
+        XCTAssertTrue(reconnected)
+        await synchronize(coordinator, connection: connection, deps: deps, draftsRestored: true)
+
+        XCTAssertTrue(lipSync.isRunning)
+        XCTAssertEqual(connection.output.source, .lipSync)
+        lipSync.stop()
     }
 
     // MARK: Showing another board ends no output (global multi-board step 5)
@@ -388,7 +461,6 @@ final class BoardSyncCoordinatorTests: XCTestCase {
     ) -> BoardSyncCoordinator.Dependencies {
         let defaults = makeIsolatedDefaults()
         return BoardSyncCoordinator.Dependencies(
-            sessions: sessions,
             router: AppRouter(),
             boardStore: BoardStore(defaults: defaults),
             editor: ControlViewModel(),
@@ -462,6 +534,8 @@ private final class SyncTransport: RinaTransport {
     private(set) var getStatusCount = 0
     private(set) var getPreviewSyncCount = 0
     private(set) var getFrameCount = 0
+    /// Frames, uploads and commands that could change what the board shows.
+    private(set) var writeCount = 0
 
     private let decoder = RinaLinkDecoder()
     private var stateContinuation: AsyncStream<TransportState>.Continuation?
@@ -483,6 +557,11 @@ private final class SyncTransport: RinaTransport {
                 getPreviewSyncCount += 1
             case .getFrame:
                 getFrameCount += 1
+            case .setFrame, .blobBegin:
+                writeCount += 1
+            case .cmd:
+                let name = (try? JSONSerialization.jsonObject(with: request.payload) as? [String: Any])?["cmd"] as? String
+                if let name, !name.hasPrefix("get_"), name != "subscribe" { writeCount += 1 }
             default:
                 break
             }

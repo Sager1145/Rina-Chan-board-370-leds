@@ -7,9 +7,14 @@ import RinaCore
 /// other way round). Extracted so host-level tests can drive board-session
 /// switches without going through SwiftUI's view body.
 ///
+/// It follows the link it is given, by that link's generation. Which board
+/// the pages look at is not its business: when they move to another board
+/// its caller cancels the run and starts one for that board's link, and
+/// nothing here stops, restores or sends because of the move.
+///
 /// Also fixes: a resume-only re-run (foreground return bumping
 /// `resumeGeneration` with the same connection generation and the same
-/// active session) must still perform its resync reads, but must not run the
+/// link) must still perform its resync reads, but must not run the
 /// destructive "connection changed" clearing that a real generation/session
 /// change requires — otherwise returning from background can cancel an
 /// in-flight text upload (`TextViewModel.releaseOutput()`, which
@@ -17,8 +22,8 @@ import RinaCore
 @MainActor
 final class BoardSyncCoordinator {
     private struct HandledKey: Equatable {
+        let link: ObjectIdentifier
         let generation: UUID
-        let sessionID: UUID?
         let connected: Bool
     }
     private var lastHandledKey: HandledKey?
@@ -30,7 +35,6 @@ final class BoardSyncCoordinator {
     /// The environment objects `RootTabView`'s `.task(id:)` closure used to
     /// capture directly. Grouped so call sites (and tests) pass them once.
     struct Dependencies {
-        let sessions: BoardSessionStore
         let router: AppRouter
         let boardStore: BoardStore
         let editor: ControlViewModel
@@ -59,21 +63,21 @@ final class BoardSyncCoordinator {
         deps.faceLibrary.synchronizeBoardGeneration(connection.connectionGeneration)
 
         let previousKey = lastHandledKey
-        let key = HandledKey(generation: connection.connectionGeneration, sessionID: deps.sessions.active.id,
+        let key = HandledKey(link: ObjectIdentifier(connection), generation: connection.connectionGeneration,
                              connected: connection.connectionState == .connected)
         let isResumeOnly = previousKey == key
         lastHandledKey = key
-        // A genuine reconnect: the same session was connected before, dropped
+        // A genuine reconnect: the same link was connected before, dropped
         // (its `connected` flag went false, which only happens on a real
         // disconnect/reconnecting transition — see `HandledKey`), and is
         // connected again. The very first successful connection this run is
         // reported separately below, once the board actually answers.
         let isGenuineReconnect = key.connected && !isResumeOnly && hasConnectedSuccessfullyThisRun
-            && previousKey?.sessionID == key.sessionID && previousKey?.connected == false
+            && previousKey?.link == key.link && previousKey?.connected == false
         let isFirstConnectionThisRun = key.connected && !isResumeOnly && !hasConnectedSuccessfullyThisRun
 
         deps.controlCenter.connectionChanged()
-        // A pure resume (same generation, same active session) must not
+        // A pure resume (same generation, same link) must not
         // cancel an in-flight text upload; a real generation/session change
         // still clears it exactly as before.
         if !isResumeOnly {
@@ -130,13 +134,11 @@ final class BoardSyncCoordinator {
         // trip above can outlast foregrounding. This is the last check before
         // playback or mic restores.
         guard !Task.isCancelled, generation == connection.connectionGeneration,
-              deps.sessions.active.connection === connection,
               session == connection.output.session,
               initialTab == deps.router.selectedTab,
               startedActive, deps.scenePhase() != .background else { return }
-        // The board has answered and is still the active one — the proof
-        // the greeting lines require, not merely the transport reporting
-        // `.connected`.
+        // The board has answered on this link — the proof the greeting
+        // lines require, not merely the transport reporting `.connected`.
         if isFirstConnectionThisRun {
             hasConnectedSuccessfullyThisRun = true
             deps.controlCenter.showConnectionGreeting(
@@ -160,13 +162,13 @@ final class BoardSyncCoordinator {
             let reconcilesVideo = { !deps.video.playsElsewhere(than: connection) }
             if mode != .performance, reconcilesPerformance() { deps.performance.pause() }
             if mode != .video, reconcilesVideo() { deps.video.pause() }
-            // First connection and explicit board selection restore the tab
-            // owning the board's mode. A genuine reconnect preserves the tab
-            // the user chose before the transport dropped, while still
-            // reconciling board state below. Connections made from Settings
-            // also stay there; playback resumes skip when their tab isn't shown.
-            let stayInSettings = initialTab == .settings
-            if !stayInSettings, !isGenuineReconnect { deps.router.showBoardMode(mode) }
+            // Only the first connection after a cold start moves to the tab
+            // owning the board's mode: the person has no page in mind yet.
+            // Looking at another board later, or a reconnect, keeps the tab
+            // they chose; that page shows what the board is doing instead.
+            // Connections made from Settings also stay there.
+            let movesToBoardMode = isFirstConnectionThisRun && initialTab != .settings
+            if movesToBoardMode { deps.router.showBoardMode(mode) }
             // Neither of these is user-initiated, and written back to back
             // they land in one SwiftUI update: the sheet's collapse and a tab
             // change then play over each other. Crossing a frame first lets
@@ -175,10 +177,8 @@ final class BoardSyncCoordinator {
             // already in place. A bare `Task.yield()` can resume inside the
             // same run-loop turn, so this is a timer hop (see RootTabView's
             // boot sequence). Only when there is actually a sheet to collapse.
-            if !stayInSettings, showControlCenter.wrappedValue {
+            if movesToBoardMode, showControlCenter.wrappedValue {
                 try? await Task.sleep(for: .milliseconds(16))
-                // Live-read: this is the last await before the mode-specific
-                // restores below start playback or the mic.
                 guard !Task.isCancelled, generation == connection.connectionGeneration,
                       deps.scenePhase() != .background else { return }
                 showControlCenter.wrappedValue = false
@@ -195,12 +195,21 @@ final class BoardSyncCoordinator {
                 await deps.faceLibrary.reload(connection: connection)
                 return
             }
+            // The microphone and playback come back only for what this app
+            // itself was playing on the board when its link dropped. A board
+            // found in a mode (after a cold start, when looked at for the
+            // first time, driven by another device) is shown, never joined:
+            // that takes the person's explicit start.
+            let interrupted = connection.arbiter.takeInterruptedActivity(on: connection)
             switch mode {
             case .control:
                 break
             case .text:
+                // Reads the scroll the board runs so the page's transport
+                // shows it; nothing is uploaded or started.
                 await deps.textModel.restoreOnConnect(connection: connection)
             case .lipSync:
+                guard interrupted == .lipSync else { break }
                 guard let streamID else {
                     deps.lipSyncModel.errorMessage = String(localized: "面板未提供原同步记录，无法自动恢复嘴形同步。")
                     break
@@ -211,7 +220,7 @@ final class BoardSyncCoordinator {
                                                         session: session, connection: connection, deps: deps)
                 }
             case .performance:
-                guard reconcilesPerformance() else { break }
+                guard interrupted == .performance, reconcilesPerformance() else { break }
                 guard let streamID else {
                     deps.performance.pause()
                     deps.performance.errorMessage = String(localized: "面板未提供原播放记录，无法自动恢复演出。")
@@ -226,7 +235,7 @@ final class BoardSyncCoordinator {
                                                         session: session, connection: connection, deps: deps)
                 }
             case .video:
-                guard reconcilesVideo() else { break }
+                guard interrupted == .video, reconcilesVideo() else { break }
                 guard let streamID else {
                     deps.video.pause()
                     deps.video.errorMessage = String(localized: "面板未提供原播放记录，无法自动恢复视频。")
@@ -242,8 +251,7 @@ final class BoardSyncCoordinator {
                 }
             }
         }
-        guard !Task.isCancelled, generation == connection.connectionGeneration,
-              deps.sessions.active.connection === connection else { return }
+        guard !Task.isCancelled, generation == connection.connectionGeneration else { return }
 
         await deps.faceLibrary.reload(connection: connection)
     }
@@ -255,13 +263,11 @@ final class BoardSyncCoordinator {
         connection: BoardConnection, deps: Dependencies
     ) async -> Bool {
         guard !Task.isCancelled, deps.scenePhase() != .background,
-              deps.sessions.active.connection === connection,
               generation == connection.connectionGeneration,
               session == connection.output.session else { return false }
         guard let status = try? await connection.getStatus() else { return false }
         let preview = try? await connection.getPreviewSync()
         guard !Task.isCancelled, deps.scenePhase() != .background,
-              deps.sessions.active.connection === connection,
               generation == connection.connectionGeneration,
               session == connection.output.session,
               BoardResumeMode.resolve(status: status, preview: preview) == mode,

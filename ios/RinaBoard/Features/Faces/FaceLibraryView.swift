@@ -8,6 +8,7 @@ import RinaCore
 struct FaceLibraryView: View {
     @Environment(BoardConnection.self) private var connection
     @Environment(FaceLibraryModel.self) private var model
+    @Environment(ConfirmationPresenter.self) private var confirmations: ConfirmationPresenter?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.duoWorkspace) private var duoWorkspace
     @Environment(\.foldedDuo) private var foldedDuo
@@ -400,7 +401,11 @@ struct FaceLibraryView: View {
     private func send(_ face: SavedFace) {
         guard canManage, isConnected, !editMode.isEditing else { return }
         let source = location; let link = connection
-        perform { await model.apply(face, from: source, connection: link) }
+        // Showing a face is an explicit output: over boards in another
+        // mode it asks first.
+        confirmations.perform(.face, on: .control) {
+            perform { await model.apply(face, from: source, connection: link) }
+        }
     }
     private func edit(_ face: SavedFace) {
         guard canManage, !editMode.isEditing, face.packedFrame != nil else { return }

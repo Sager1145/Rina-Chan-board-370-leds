@@ -63,7 +63,10 @@ final class ControlViewModel {
 
     // MARK: Command row (§18)
 
-    /// Starts on so edits reach a connected board immediately.
+    /// The person's choice, which starts on. It takes effect only while
+    /// the boards in scope show a plain face (`isLivePreviewOn`), and a
+    /// change of scope turns it off: the boards now looked at were never
+    /// asked to follow the editor.
     var livePreview = true
     /// §18.3, parts row "镜像": keeps the two eye *parts* mirrored — picking
     /// one eye selects the mirrored part for the other, and 随机 draws a
@@ -318,6 +321,34 @@ final class ControlViewModel {
         liveSender?.cancel()
         liveOutput?.detach()
         liveOutput = nil
+    }
+
+    /// The pages now look at other boards. 即时预览 ends with the scope it
+    /// was turned on for: nothing is sent, the boards it ran on keep their
+    /// last frame, and the switch is off until it is turned on again.
+    func scopeChanged() {
+        releaseOutput()
+        livePreview = false
+    }
+
+    /// Whether the 即时预览 switch shows on: it is sending, or the next edit
+    /// would start it. Over an auto cycle or any other mode it shows off,
+    /// and only turning it on by hand takes the boards.
+    func isLivePreviewOn(connection: BoardConnection) -> Bool {
+        guard livePreview, connection.connectionState == .connected else { return false }
+        return liveOutput?.isCurrent == true || BoardRuntimeStore.showsPlainFaces(around: connection)
+    }
+
+    /// The person flipped the 即时预览 switch. Turning it on over boards
+    /// that do something else takes them now and shows them the draft;
+    /// over plain faces it waits for the first edit, as it always has.
+    func setLivePreview(_ enabled: Bool, connection: BoardConnection) {
+        livePreview = enabled
+        guard enabled else { return releaseOutput() }
+        guard connection.connectionState == .connected, draftBelongs(to: connection),
+              liveOutput?.isCurrent != true, !BoardRuntimeStore.showsPlainFaces(around: connection) else { return }
+        beginLiveOutput(connection: connection)
+        submitLive(connection: connection)
     }
     func connectionChanged(generation: UUID? = nil) {
         clearSendConfirmation()
@@ -711,27 +742,35 @@ final class ControlViewModel {
         }
     }
 
+    /// An edit reaches the boards only under the grant 即时预览 holds. With
+    /// the switch on and the boards showing plain faces, the edit itself is
+    /// the person asking for them; over anything else the frame is dropped
+    /// and only the draft changes.
     private func pushLiveIfNeeded(connection: BoardConnection) {
         guard livePreview, connection.connectionState == .connected,
               draftBelongs(to: connection) else { return }
-        let frame = draftFrame
-        let owner = draftBoardID
-        // An edit asks for every board in scope again: one that other
-        // output took since the last edit is taken back, and one that came
-        // back from a dropped link is sent to again.
-        if liveOutput?.isWhole != true {
-            liveOutput?.detach()
-            var started: OutputGroup?
-            let output = connection.arbiter.begin(.manual, by: .user, around: connection,
-                                                  continuing: true) { [weak self] _ in
-                guard let self, self.liveOutput === started else { return }
-                self.releaseOutput()
-            }
-            started = output
-            liveOutput = output
+        if liveOutput?.isCurrent != true {
+            guard BoardRuntimeStore.showsPlainFaces(around: connection) else { return }
+            beginLiveOutput(connection: connection)
         }
+        submitLive(connection: connection)
+    }
+
+    private func beginLiveOutput(connection: BoardConnection) {
+        liveOutput?.detach()
+        var started: OutputGroup?
+        let output = connection.arbiter.begin(.manual, by: .user, around: connection,
+                                              continuing: true) { [weak self] _ in
+            guard let self, self.liveOutput === started else { return }
+            self.releaseOutput()
+        }
+        started = output
+        liveOutput = output
+    }
+
+    private func submitLive(connection: BoardConnection) {
         guard let output = liveOutput else { return }
-        liveSender?.submit(LiveFrameSubmission(frame: frame, owner: owner, output: output,
+        liveSender?.submit(LiveFrameSubmission(frame: draftFrame, owner: draftBoardID, output: output,
                                                generation: connection.connectionGeneration,
                                                connection: connection))
     }
@@ -787,8 +826,7 @@ final class ControlViewModel {
     /// leaves a stale hint behind.
     func syncBoardHint(connection: BoardConnection) {
         var target = hoveredLED.map { HintTarget(led: $0, mirror: pencilHoverMirror(of: $0)) }
-        if target != nil, !(livePreview
-                            && connection.connectionState == .connected
+        if target != nil, !(isLivePreviewOn(connection: connection)
                             && draftBelongs(to: connection)
                             // Not over another feature's output (a scroll, a
                             // performance) that the board is showing instead.

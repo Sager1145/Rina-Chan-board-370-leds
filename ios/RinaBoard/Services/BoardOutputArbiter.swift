@@ -36,6 +36,9 @@ final class BoardOutputArbiter {
     @ObservationIgnored private var holdings: [ObjectIdentifier: Holding] = [:]
     @ObservationIgnored private var running: [UUID: OutputActivity] = [:]
 
+    @ObservationIgnored private var interrupted: [ObjectIdentifier: BoardOutputSource] = [:]
+    @ObservationIgnored var onBoardReported: ((BoardConnection) -> Void)?
+
     /// The boards in scope right now. Set by the app; without it every
     /// output goes to the one board it was asked of.
     @ObservationIgnored var scope: (() -> [OutputGroup.Member])?
@@ -62,6 +65,9 @@ final class BoardOutputArbiter {
                  onLeave: ((BoardConnection) -> Void)? = nil) -> OutputGrant {
         let token = continuing ? connection.output.claim(source) : connection.output.begin(source)
         let key = ObjectIdentifier(connection)
+        // What a person asks of the board now replaces what was on it when
+        // its link dropped.
+        if initiator != .automatic { interrupted[key] = nil }
         // A continued lease keeps the callbacks of the requests it already
         // served: they all send under it.
         var callbacks = holdings[key].flatMap { $0.connection === connection && $0.grant.token == token ? $0.onLeave : nil } ?? []
@@ -90,11 +96,36 @@ final class BoardOutputArbiter {
         release(on: connection)
     }
 
-    /// Ends whatever output the board holds: its link dropped or the user
-    /// stopped it.
+    /// Ends whatever output the board holds: the user stopped it, or its
+    /// link is being replaced.
     func release(on connection: BoardConnection) {
         connection.output.invalidate()
         prune()
+    }
+
+    /// The board's link dropped. What this app was playing on it is kept
+    /// on record, so that only that is restored when the board returns.
+    func linkDropped(on connection: BoardConnection) {
+        let key = ObjectIdentifier(connection)
+        if let source = activity(on: connection)?.source {
+            interrupted[key] = source
+        } else {
+            interrupted[key] = nil
+        }
+        release(on: connection)
+    }
+
+    /// What this app was playing on the board when its link last dropped,
+    /// handed out once. Nil for a board the app was not playing on: a
+    /// reconnect never takes a board into a mode it was not in for us.
+    func takeInterruptedActivity(on connection: BoardConnection) -> BoardOutputSource? {
+        interrupted.removeValue(forKey: ObjectIdentifier(connection))
+    }
+
+    /// The board reported its state. Told to whoever follows boards on
+    /// their own, whatever page is showing and whatever is in scope.
+    func boardReported(_ connection: BoardConnection) {
+        onBoardReported?(connection)
     }
 
     /// The board's lease `token` is over. Tells the requests that sent under
@@ -130,8 +161,11 @@ final class BoardOutputArbiter {
     /// None of them is special: each gets the output over its own link.
     func members(around connection: BoardConnection) -> [OutputGroup.Member] {
         let inScope = scope?() ?? []
-        if inScope.contains(where: { $0.connection() === connection }) { return inScope }
-        return [OutputGroup.Member(connection)]
+        guard inScope.contains(where: { $0.connection() === connection }) else {
+            return [OutputGroup.Member(connection)]
+        }
+        guard let limit = BoardOutputContext.memberLimit else { return inScope }
+        return inScope.filter { limit.contains($0.id) }
     }
 
     /// The other connected boards a setting asked of `connection` also goes

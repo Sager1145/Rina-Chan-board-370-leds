@@ -42,7 +42,8 @@ enum SimulatorBoardGroupFixtures {
                         coordinator: BoardGroupCoordinator, textModel: TextViewModel) async {
         guard requested, argument("connectTestBoards") == "YES" else { return }
         let port = argument("testBoardPort").flatMap(UInt16.init) ?? 15370
-        for index in 1...5 {
+        // `-testBoardCount 1` is the one-known-board case.
+        for index in 1...max(1, min(5, argument("testBoardCount").flatMap(Int.init) ?? 5)) {
             let host = "127.0.0.\(index)"
             let session = sessions.session(for: "simulator-test-board-\(index)", name: "Test board \(index)")
             let connected = await session.connection.connect(using: TCPTransport(host: "127.0.0.1", port: port + UInt16(index - 1)),

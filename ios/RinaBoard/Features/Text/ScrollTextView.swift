@@ -52,6 +52,10 @@ struct ScrollTextView: View {
     /// diagnostics act on / report the whole group; the preview stays
     /// single-board.
     @Environment(BoardSelectionStore.self) private var selectionStore
+    /// What the boards in scope are doing. Optional, like the presenter
+    /// below: a host that mounts the page alone leaves both out.
+    @Environment(PageScope.self) private var scope: PageScope?
+    @Environment(ConfirmationPresenter.self) private var confirmations: ConfirmationPresenter?
 
     /// Debounces rapid speed-slider drags (250 ms trailing) while a group is
     /// targeted, so `BoardGroupCoordinator.updatePlayback` isn't called on
@@ -92,6 +96,7 @@ struct ScrollTextView: View {
             } status: {
                 previewStatus
             } controls: {
+                BoardStateCard(page: .text, isEnabled: canSend, action: requestSend)
                 playbackSection
                 editorSection
                 speedSection
@@ -105,8 +110,10 @@ struct ScrollTextView: View {
         }
         .onAppear {
             model.loadDefaultsIfNeeded()
-            // Status changes while another tab was showing never reached onChange.
-            model.observe(status: connection.status, connection: connection)
+            // Read only: the page appearing takes nothing over. A scroll the
+            // board runs is bound by the connection sync and the status
+            // reports `RootTabView` follows, whatever page is showing.
+            model.observe(status: connection.status)
         }
         .task { await model.refreshPreview(connection: connection) }
         .onDisappear {
@@ -115,9 +122,6 @@ struct ScrollTextView: View {
         }
         .onChange(of: connection.preview) { _, preview in
             model.observe(preview: preview)
-        }
-        .onChange(of: connection.status) { _, status in
-            model.observe(status: status, connection: connection)
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
@@ -152,7 +156,7 @@ struct ScrollTextView: View {
         } else {
             // `.inert` by default: the scroll preview mirrors the board's
             // own animation and is not editable (§22.1).
-            TextPreviewBoard(model: model)
+            BoardPagePreview(page: .text) { TextPreviewBoard(model: model) }
         }
     }
 
@@ -217,17 +221,11 @@ struct ScrollTextView: View {
         // reconnect): keep the transport live. Stop works as is; the other
         // controls take the scroll over first (`adoptRunningScroll`).
         let orphaned = !playing && !paused && !starting && groupCoordinator.hasOrphanedScroll(group: group)
-        // Drives the adoption `.task(id:)` below. Deliberately omits
-        // `!starting`: `adoptRunningScrollIfNeeded` itself flips `isStarting`
-        // while it runs, so an id that included it would cancel and restart
-        // the task on every attempt (the task would never live long enough
-        // to finish, and `model.adoptGroupFps` would never run).
-        let needsAdoption = !playing && !paused && groupCoordinator.hasOrphanedScroll(group: group)
         return Section {
             TextPlaybackControls(
                 isConnected: allOnline,
                 hasTimeline: playing || paused,
-                boardHasScroll: orphaned,
+                boardHasScroll: orphaned && !noBoardScrolls,
                 isPaused: paused,
                 isUploading: starting,
                 uploadProgress: starting ? groupCoordinator.uploadProgress(for: group) : nil,
@@ -241,13 +239,14 @@ struct ScrollTextView: View {
                     }
                 ),
                 loopDisabled: false,
-                onSend: { Task { await sendOrPlayGroup() } },
+                onSend: requestSend,
                 onPlay: { Task { if await adoptIfOrphaned(group) { await groupCoordinator.resume(group: group) } } },
                 onPause: { Task { if await adoptIfOrphaned(group) { await groupCoordinator.pause(group: group) } } },
                 onStop: { Task { await stopOrStopGroup() } },
                 onStepBackward: { Task { if await adoptIfOrphaned(group) { await groupCoordinator.step(group: group, direction: -1) } } },
                 onStepForward: { Task { if await adoptIfOrphaned(group) { await groupCoordinator.step(group: group, direction: 1) } } },
-                canStop: starting || playing || paused || orphaned
+                canStop: starting || playing || paused || orphaned,
+                sendTitle: scope?.switchTitle(for: .text)
             )
             if playing && groupCoordinator.allMembersOffline {
                 Text("所有板子均已离线，重新连接后会自动继续")
@@ -261,16 +260,13 @@ struct ScrollTextView: View {
                     .foregroundStyle(.red)
             }
         }
-        // Take a still-running group scroll back as soon as every member is
-        // online again, so pause/step/speed work without a tap first.
-        .task(id: "\(group.id)|\(allOnline)|\(needsAdoption)") {
-            if allOnline && needsAdoption { _ = await adoptIfOrphaned(group) }
-        }
     }
 
     /// Makes sure the coordinator drives `group` before a transport action:
     /// adopts a still-running scroll if needed. `false` if nothing is
-    /// playing or paused afterwards (the action would be a no-op).
+    /// playing or paused afterwards (the action would be a no-op). Only a
+    /// transport tap comes here; a scroll the boards report is taken over
+    /// by `BoardGroupCoordinator.boardReported`, with no page involved.
     private func adoptIfOrphaned(_ group: BoardGroup) async -> Bool {
         let driving = groupCoordinator.activeGroupID == group.id
             && (groupCoordinator.isPlaying || groupCoordinator.isPaused)
@@ -312,8 +308,8 @@ struct ScrollTextView: View {
             // on the board the stop slot becomes "send and play".
             TextPlaybackControls(
                 isConnected: isConnected,
-                hasTimeline: model.boundTimelineId != nil,
-                boardHasScroll: model.boardHasScroll(connection: connection),
+                hasTimeline: model.boundTimelineId != nil && !noBoardScrolls,
+                boardHasScroll: model.boardHasScroll(connection: connection) && !noBoardScrolls,
                 isPaused: model.boardPaused,
                 isUploading: model.isUploading,
                 uploadProgress: model.isUploading ? model.uploadProgress : nil,
@@ -327,12 +323,13 @@ struct ScrollTextView: View {
                     }
                 ),
                 loopDisabled: loopUnsupported,
-                onSend: { Task { await sendOrPlayGroup() } },
+                onSend: requestSend,
                 onPlay: { Task { await model.resume(connection: connection) } },
                 onPause: { Task { await model.pause(connection: connection) } },
                 onStop: { Task { await stopOrStopGroup() } },
                 onStepBackward: { Task { await model.stepFrame(direction: -1, connection: connection) } },
-                onStepForward: { Task { await model.stepFrame(direction: 1, connection: connection) } }
+                onStepForward: { Task { await model.stepFrame(direction: 1, connection: connection) } },
+                sendTitle: scope?.switchTitle(for: .text)
             )
         }
 
@@ -353,6 +350,28 @@ struct ScrollTextView: View {
     }
 
     // MARK: Board group target (BOARD_GROUP_SPEC.md §3)
+
+    /// No board in scope is in the text mode, so there is no scroll for
+    /// this page's transport to act on: a scroll left stored on a board
+    /// that now shows something else is not played by a pause or step
+    /// button. The first pill is then the labelled switch.
+    private var noBoardScrolls: Bool {
+        guard let relation = scope?.relation(for: .text) else { return false }
+        return relation.own.isEmpty && !relation.switching.isEmpty
+    }
+
+    private var canSend: Bool {
+        !model.exceedsByteLimit && !model.text.isEmpty && !model.isUploading
+    }
+
+    /// The page's one explicit output action. Over boards in another mode
+    /// it asks first; a group plays as a whole, so it cannot be narrowed to
+    /// the boards already scrolling.
+    private func requestSend() {
+        confirmations.perform(.text, on: .text, canLimit: false) {
+            Task { await sendOrPlayGroup() }
+        }
+    }
 
     /// Send: plays to the targeted group when one is set, otherwise the
     /// single-board `model.send(connection:)` — byte-for-byte unchanged in
@@ -549,6 +568,12 @@ struct ScrollTextView: View {
             } else {
                 TextMeasuredFpsRow(model: model)
             }
+        } footer: {
+            // Speed and loop retune only a scroll this page controls; with
+            // none they are the draft's, and no board is told.
+            if !controlsRunningScroll {
+                Text("下次发送时生效")
+            }
         }
         .onChange(of: connection.connectionGeneration) { _, _ in
             fpsCommitTask?.cancel()
@@ -604,6 +629,15 @@ struct ScrollTextView: View {
                 model.setRequestedFps(value, connection: connection)
             }
         }
+    }
+
+    /// A scroll this page started or took over is on the boards in scope.
+    private var controlsRunningScroll: Bool {
+        if let group = targetedGroup {
+            return groupCoordinator.activeGroupID == group.id
+                && (groupCoordinator.isPlaying || groupCoordinator.isPaused)
+        }
+        return model.controlsScroll(on: connection)
     }
 
     // MARK: §29 Sync status

@@ -15,6 +15,9 @@ struct PresetLiveView: View {
 
     @Environment(BoardConnection.self) private var connection
     @Environment(PresetLiveModel.self) private var model
+    /// Optional, like every object a preview or a test host may leave out.
+    @Environment(PageScope.self) private var scope: PageScope?
+    @Environment(ConfirmationPresenter.self) private var confirmations: ConfirmationPresenter?
 
     @State private var isImportingAudio = false
     @State private var isImportingScript = false
@@ -46,10 +49,20 @@ struct PresetLiveView: View {
 
     @ViewBuilder
     private var previewBoard: some View {
-        BoardPreviewRow(
-            frame: model.previewFrame,
-            accessibilityDescription: previewAccessibilityDescription
-        )
+        BoardPagePreview(page: .performance) {
+            BoardPreviewRow(
+                frame: model.previewFrame,
+                accessibilityDescription: previewAccessibilityDescription
+            )
+        }
+    }
+
+    /// Playing is the page's explicit output. Over boards in another mode
+    /// it asks first.
+    private func requestPlay() {
+        confirmations.perform(.performance, on: .performance) {
+            _ = model.play(connection: connection)
+        }
     }
 
     @ViewBuilder
@@ -98,21 +111,22 @@ struct PresetLiveView: View {
     /// section with ordinary rows left it sitting on top of a broken card.
     @ViewBuilder
     private var playbackSection: some View {
+        BoardStateCard(page: .performance, isEnabled: !model.isPlaying && model.canPlay, action: requestPlay)
         Section {
             HStack(spacing: 8) {
                 Button {
                     if model.isPlaying {
                         model.pause()
                     } else {
-                        model.play(connection: connection)
+                        requestPlay()
                     }
                 } label: {
                     SwapSymbol(systemName: model.isPlaying ? "pause.fill" : "play.fill")
                         .frame(maxWidth: .infinity)
                 }
                 .accessibilityLabel(model.isPlaying
-                                    ? LocalizedStringKey("暂停")
-                                    : LocalizedStringKey("开始播放"))
+                                    ? Text("暂停")
+                                    : scope?.switchTitle(for: .performance).map { Text(verbatim: $0) } ?? Text("开始播放"))
                 // Starting needs a script and audio; connectivity never
                 // gates this. Pausing an already-running performance must
                 // always be reachable, connected or not.

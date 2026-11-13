@@ -19,6 +19,7 @@ final class ControlTargetWiringTests: XCTestCase {
         let selection: BoardSelectionStore
         let connector: GroupAutoConnector
         let cycle: SyncedAutoCycle
+        let editor = ControlViewModel()
         let group: BoardGroup
         let member: BoardSession
         let outsider: BoardSession
@@ -78,7 +79,8 @@ final class ControlTargetWiringTests: XCTestCase {
             let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
             let window = UIWindow(windowScene: scene)
             window.rootViewController = UIHostingController(rootView: Color.clear.modifier(ControlTargetWiring(
-                selection: selection, sessions: sessions, groups: groups, autoConnector: connector, autoCycle: cycle
+                selection: selection, sessions: sessions, groups: groups, autoConnector: connector, autoCycle: cycle,
+                editor: editor
             )))
             window.isHidden = false
             self.window = window

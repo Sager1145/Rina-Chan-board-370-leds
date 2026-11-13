@@ -1,0 +1,249 @@
+import XCTest
+import RinaCore
+@testable import RinaBoard
+
+/// Step 6a of the global multi-board design: a page looking at a board in
+/// another mode shows that, and its explicit action reaches the board only
+/// after the mode-switch confirmation (table 3.4 rows 26, 27 and 29).
+///
+/// This is the scenario of the step's UI test, run against fake boards so
+/// that "nothing was written" is read off the wire: the text page switched
+/// to a board that is showing a face.
+@MainActor
+final class ModeSwitchConfirmationTests: XCTestCase {
+    private var rig: PageRig!
+
+    override func tearDown() async throws {
+        rig?.unmount()
+        rig = nil
+    }
+
+    /// Boards showing a face this app sent them, the first one current.
+    private func makeRig(_ ids: [String]) async throws -> PageRig {
+        let rig = PageRig(defaults: makeIsolatedDefaults())
+        self.rig = rig
+        for id in ids {
+            await rig.boards.connect(id)
+            try await rig.boards.connection(id).sendManualFrame(ledFrame(3), reason: "test")
+        }
+        rig.look(at: ids[0])
+        rig.text.text = "Rina"
+        return rig
+    }
+
+    /// What the text page's send button and its state card's button run.
+    private func sendText(_ rig: PageRig, onSent: @escaping @MainActor () -> Void = {}) {
+        let connection = rig.current
+        rig.confirmations.perform(.text, on: .text, canLimit: false) {
+            Task {
+                await rig.text.send(connection: connection)
+                onSent()
+            }
+        }
+    }
+
+    // MARK: Row 26
+
+    func testTextPageOnABoardShowingAFaceSendsOnlyAfterTheConfirmation() async throws {
+        let rig = try await makeRig(["AAAA", "BBBB"])
+        // Text scrolls on A; the pages then switch to B, which shows a face.
+        try await rig.scrollText(on: "AAAA")
+        rig.look(at: "BBBB")
+        await rig.settle()
+        let before = ["AAAA", "BBBB"].map(rig.writes)
+
+        // The state card is up: B is in another mode, and the button says so.
+        let relation = rig.scope.relation(for: .text)
+        XCTAssertEqual(relation.boards.map(\.relation), [.other(.manualFace)])
+        XCTAssertEqual(rig.scope.switchTitle(for: .text), ModeSwitchText.switchTitle(.text, asks: true))
+        XCTAssertTrue(rig.scope.switchTitle(for: .text)?.hasSuffix("…") == true, "a confirmation follows")
+        XCTAssertEqual(["AAAA", "BBBB"].map(rig.writes), before, "looking at B wrote nothing")
+
+        // Tapping asks, and still writes nothing.
+        var sent = false
+        sendText(rig) { sent = true }
+        let pending = try XCTUnwrap(rig.confirmations.pending)
+        XCTAssertTrue(pending.title.contains("BBBB"), pending.title)
+        XCTAssertTrue(pending.message.contains(ModeSwitchText.activity(.manualFace)), pending.message)
+        XCTAssertNil(pending.onlyOthersTitle)
+        await rig.settle()
+        XCTAssertEqual(["AAAA", "BBBB"].map(rig.writes), before)
+
+        // Cancelled: nothing is written.
+        rig.confirmations.cancel()
+        await rig.settle()
+        XCTAssertNil(rig.confirmations.pending)
+        XCTAssertFalse(sent)
+        XCTAssertEqual(["AAAA", "BBBB"].map(rig.writes), before)
+        XCTAssertEqual(rig.boards.connection("BBBB").output.source, .manual, "B still shows its face")
+
+        // Confirmed: B scrolls the text; A's scroll is not touched.
+        sendText(rig) { sent = true }
+        rig.confirmations.confirm(.proceed)
+        await waitUntilTrue("the confirmed send never finished") { sent }
+        XCTAssertEqual(rig.boards.connection("BBBB").output.source, .text)
+        XCTAssertGreaterThan(rig.boards.transport("BBBB").blobBeginCount, 0, "the text was uploaded to B")
+        XCTAssertEqual(rig.writes("AAAA"), before[0])
+        XCTAssertEqual(rig.boards.connection("AAAA").output.source, .text)
+    }
+
+    func testWithOneKnownBoardTheLabelledButtonIsTheConfirmation() async throws {
+        let rig = try await makeRig(["AAAA"])
+        XCTAssertEqual(rig.scope.relation(for: .text).boards.map(\.relation), [.other(.manualFace)])
+        XCTAssertEqual(rig.scope.switchTitle(for: .text), ModeSwitchText.switchTitle(.text, asks: false),
+                       "the state card and the labelled switch are still shown")
+        XCTAssertFalse(rig.scope.switchTitle(for: .text)?.hasSuffix("…") == true, "no dialog follows")
+
+        var sent = false
+        sendText(rig) { sent = true }
+        XCTAssertNil(rig.confirmations.pending, "one known board: no dialog")
+        await waitUntilTrue("the send never finished") { sent }
+        XCTAssertEqual(rig.current.output.source, .text)
+    }
+
+    func testBoardAlreadyInThePagesModeIsSentToAtOnce() async throws {
+        let rig = try await makeRig(["AAAA", "BBBB"])
+        try await rig.scrollText(on: "AAAA")
+        XCTAssertEqual(rig.scope.relation(for: .text).summary, .allOwn)
+        XCTAssertNil(rig.scope.switchTitle(for: .text))
+
+        var sent = false
+        sendText(rig) { sent = true }
+        XCTAssertNil(rig.confirmations.pending)
+        await waitUntilTrue("the resend never finished") { sent }
+
+        // Within the face group nothing is asked either: a face over a face.
+        rig.look(at: "BBBB")
+        var shown = false
+        rig.confirmations.perform(.face, on: .control) { shown = true }
+        XCTAssertTrue(shown)
+        XCTAssertNil(rig.confirmations.pending)
+    }
+
+    // MARK: Row 27
+
+    func testMixedScopeCanSendOnlyToTheBoardsAlreadyInTheMode() async throws {
+        let rig = try await makeRig(["AAAA", "BBBB", "CCCC"])
+        // B scrolls text; A and C show faces. All three are in scope.
+        try await rig.scrollText(on: "BBBB")
+        try rig.boards.target(["AAAA", "BBBB", "CCCC"], mode: .mirror)
+        rig.scope.refresh()
+        XCTAssertEqual(rig.scope.relation(for: .control).summary, .mixed)
+        let before = ["AAAA", "BBBB", "CCCC"].map { rig.boards.frames($0).count }
+
+        func showFace() {
+            let connection = rig.current
+            rig.confirmations.perform(.face, on: .control) {
+                Task { try? await connection.sendFaceInScope(ledFrame(9), reason: "test") }
+            }
+        }
+        showFace()
+        let pending = try XCTUnwrap(rig.confirmations.pending)
+        XCTAssertTrue(pending.title.contains("BBBB"), "only B would leave its mode: \(pending.title)")
+        XCTAssertNotNil(pending.onlyOthersTitle)
+
+        // Only the boards already showing faces: B keeps scrolling.
+        rig.confirmations.confirm(.onlyOtherBoards)
+        await waitUntilTrue("the face never reached A and C") {
+            rig.boards.frames("AAAA").count == before[0] + 1 && rig.boards.frames("CCCC").count == before[2] + 1
+        }
+        await rig.settle()
+        XCTAssertEqual(rig.boards.frames("BBBB").count, before[1])
+        XCTAssertEqual(rig.boards.connection("BBBB").output.source, .text)
+
+        // All of them: B is switched too.
+        showFace()
+        rig.confirmations.confirm(.proceed)
+        await waitUntilTrue("the face never reached B") { rig.boards.frames("BBBB").count == before[1] + 1 }
+        XCTAssertEqual(rig.boards.connection("BBBB").output.source, .manual)
+    }
+
+    // MARK: The confirmation's lifetime
+
+    func testOnlyOneConfirmationIsPendingAndALateAnswerIsDecidedAgain() async throws {
+        let rig = try await makeRig(["AAAA", "BBBB"])
+        var sent = 0
+        sendText(rig) { sent += 1 }
+        let first = try XCTUnwrap(rig.confirmations.pending)
+
+        // A second request that would ask too is dropped while the first waits.
+        var second = false
+        rig.confirmations.perform(.lipSync, on: .lipSync) { second = true }
+        XCTAssertEqual(rig.confirmations.pending?.id, first.id)
+        XCTAssertFalse(second)
+
+        // The pages moved to another board before the answer: nothing is
+        // carried out, and the person is told to try again.
+        let before = ["AAAA", "BBBB"].map(rig.writes)
+        rig.look(at: "BBBB")
+        rig.confirmations.confirm(.proceed)
+        await rig.settle()
+        XCTAssertNil(rig.confirmations.pending)
+        XCTAssertNotNil(rig.confirmations.notice)
+        XCTAssertEqual(sent, 0)
+        XCTAssertEqual(["AAAA", "BBBB"].map(rig.writes), before)
+    }
+
+    func testConflictThatWentAwayBeforeTheAnswerIsSimplyCarriedOut() async throws {
+        let rig = try await makeRig(["AAAA", "BBBB"])
+        var sent = false
+        sendText(rig) { sent = true }
+        XCTAssertNotNil(rig.confirmations.pending)
+        // Meanwhile the board started scrolling by other means.
+        try await rig.scrollText(on: "AAAA")
+
+        rig.confirmations.confirm(.proceed)
+        await waitUntilTrue("the send was not carried out") { sent }
+        XCTAssertNil(rig.confirmations.notice)
+    }
+
+    // MARK: Row 29 and the other pages
+
+    /// Every page's explicit action over a board in another mode asks, and
+    /// declining leaves the board alone: no microphone, no playback, no frame.
+    func testEveryPagesActionAsksBeforeSwitchingABoardsMode() async throws {
+        let rig = try await makeRig(["AAAA", "BBBB"])
+        // A scrolls text, so it is in no other page's mode.
+        try await rig.scrollText(on: "AAAA")
+        let before = ["AAAA", "BBBB"].map(rig.writes)
+        let lease = rig.current.output.session
+
+        let actions: [(ContentPage, OutputArbitration.Content)] = [
+            (.control, .face), (.control, .liveStream), (.control, .auto), (.control, .faceStep),
+            (.lipSync, .lipSync), (.performance, .performance), (.video, .video),
+        ]
+        for (page, content) in actions {
+            XCTAssertNotNil(rig.scope.switchTitle(for: page), "\(page)")
+            var ran = false
+            rig.confirmations.perform(content, on: page) { ran = true }
+            XCTAssertNotNil(rig.confirmations.pending, "\(content) on \(page) must ask")
+            rig.confirmations.cancel()
+            XCTAssertFalse(ran, "\(content) on \(page)")
+        }
+        await rig.settle()
+        XCTAssertEqual(["AAAA", "BBBB"].map(rig.writes), before)
+        XCTAssertEqual(rig.current.output.session, lease)
+        XCTAssertFalse(rig.lipSync.isRunning)
+    }
+
+    func testLipSyncStartsOnABoardInAnotherModeOnlyAfterTheConfirmation() async throws {
+        let rig = try await makeRig(["AAAA", "BBBB"])
+        let connection = rig.current
+        func start() {
+            rig.confirmations.perform(.lipSync, on: .lipSync) {
+                Task { await rig.lipSync.start(connection: connection) }
+            }
+        }
+        start()
+        XCTAssertNotNil(rig.confirmations.pending)
+        await rig.settle()
+        XCTAssertFalse(rig.lipSync.isRunning, "the microphone stays closed while the question is open")
+        XCTAssertEqual(connection.output.source, .manual)
+
+        rig.confirmations.confirm(.proceed)
+        await waitUntilTrue("lip sync never started") { rig.lipSync.isRunning }
+        XCTAssertEqual(connection.output.source, .lipSync)
+        XCTAssertNil(rig.boards.connection("BBBB").output.source.flatMap { $0 == .lipSync ? $0 : nil },
+                     "the board out of scope is not touched")
+    }
+}

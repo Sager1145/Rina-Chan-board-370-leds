@@ -68,6 +68,8 @@ struct BoardControlCenterView: View {
     @Environment(BoardGroupCoordinator.self) private var groupCoordinator
     @Environment(SyncedAutoCycle.self) private var groupAutoCycler
     @Environment(PeerSettingsDispatcher.self) private var peerSettings
+    /// Optional, like every object a preview or a test host may leave out.
+    @Environment(ConfirmationPresenter.self) private var confirmations: ConfirmationPresenter?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var boardSwitcher: ConnectionViewModel?
 
@@ -136,14 +138,22 @@ struct BoardControlCenterView: View {
     /// controlled, instead of sending each `set_mode auto` and leaving them
     /// on their own independent, unsynced firmware auto timers. Falls back
     /// to the ordinary single-board path otherwise (H1).
+    ///
+    /// The mode control is an explicit output action on every page: over
+    /// boards that are not showing faces it asks before switching them.
     private func toggleAutoMode() async {
-        await model.toggleAutoMode(connection: connection, groupSynced: groupControlSynced, cycler: groupAutoCycler)
+        confirmations.perform(.auto, on: .control) {
+            Task { await model.toggleAutoMode(connection: connection, groupSynced: groupControlSynced, cycler: groupAutoCycler) }
+        }
     }
 
     /// Routes prev/next to the synced cycle's own index while several
     /// boards are controlled, so every one receives the identical frame. Falls back to the ordinary single-board path otherwise (H1).
+    /// Like the mode control, it asks before taking boards out of another mode.
     private func stepFace(direction: Int) async {
-        await model.step(face: direction, connection: connection, groupSynced: groupControlSynced, cycler: groupAutoCycler)
+        confirmations.perform(.faceStep, on: .control) {
+            Task { await model.step(face: direction, connection: connection, groupSynced: groupControlSynced, cycler: groupAutoCycler) }
+        }
     }
 
     private var canDisconnect: Bool {

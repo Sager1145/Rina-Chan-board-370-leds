@@ -34,6 +34,12 @@ final class PeerOutputRig {
         return session
     }
 
+    /// Records a board the test connected itself, with a transport it set
+    /// up before the handshake.
+    func adopt(_ transport: GroupControlFakeTransport, as id: String) {
+        transports[id] = transport
+    }
+
     /// Takes the board's link down.
     func drop(_ id: String) {
         connection(id).disconnect()

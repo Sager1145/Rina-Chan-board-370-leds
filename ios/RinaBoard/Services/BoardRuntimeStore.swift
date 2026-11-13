@@ -15,7 +15,7 @@ struct BoardRuntime: Equatable, Sendable {
 ///
 /// Nothing is stored: each read derives the mode from the board's output
 /// lease and its reported status, so a row can never show a mode that has
-/// drifted from them. Read-only; no caller acts on the answer yet.
+/// drifted from them.
 @Observable
 @MainActor
 final class BoardRuntimeStore {
@@ -43,7 +43,15 @@ final class BoardRuntimeStore {
     }
 
     func runtime(for physicalBoardID: String) -> BoardRuntime {
-        let connection = sessions.session(matchingGroupMember: physicalBoardID)?.connection
+        runtime(for: physicalBoardID, on: sessions.session(matchingGroupMember: physicalBoardID)?.connection)
+    }
+
+    /// The board on `connection`, which may not have said who it is yet.
+    func runtime(on connection: BoardConnection) -> BoardRuntime {
+        runtime(for: connection.boardIdentity ?? connection.lastKnownBoardIdentity ?? "", on: connection)
+    }
+
+    private func runtime(for physicalBoardID: String, on connection: BoardConnection?) -> BoardRuntime {
         let lease = connection?.output.source
         let playback = lease == .group ? groupPlayback(of: physicalBoardID) : nil
         let mode = Self.mode(
@@ -97,6 +105,21 @@ final class BoardRuntimeStore {
                                  isStitched: group.mode == .stitched, phase: phase)
         }
         return nil
+    }
+
+    /// Whether every connected board an output asked of `connection` would
+    /// go to shows a plain face: nothing runs on it that a frame would stop.
+    static func showsPlainFaces(around connection: BoardConnection) -> Bool {
+        let boards = connection.arbiter.members(around: connection).compactMap { $0.connection() }
+            .filter { $0.connectionState == .connected }
+        return !boards.isEmpty && boards.allSatisfy { board in
+            // Without the stores, the lease stands for what they would say:
+            // a group lease is a scroll, an automatic one the synced cycle.
+            let mode = mode(isConnected: true, lease: board.output.source, status: board.status,
+                            preview: board.preview, groupPlayback: nil, sharesScrollTimeline: false,
+                            syncedAutoRunning: true)
+            return board.output.source != .group && (mode == .idle || mode == .manualFace)
+        }
     }
 
     /// Lease source + reported status → mode.

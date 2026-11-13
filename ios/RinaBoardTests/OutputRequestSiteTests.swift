@@ -109,10 +109,15 @@ final class OutputRequestSiteTests: XCTestCase {
         await waitUntil { wire.receivedFrameBytes.last == editor.draftFrame.bytes }
         XCTAssertEqual(wire.receivedFrameBytes.last, editor.draftFrame.bytes)
 
-        // An edit made while another feature holds the board takes it back.
+        // An edit made while another feature holds the board is dropped
+        // (global multi-board step 6a; before it, the edit took the board
+        // back). Turning live preview on by hand is what takes it.
         await DebugViewModel().sendPattern(.checker, connection: board)
         XCTAssertEqual(board.output.source, .debug)
         editor.toggle(led: 5, connection: board)
+        XCTAssertEqual(board.output.source, .debug)
+        XCTAssertFalse(editor.isLivePreviewOn(connection: board))
+        editor.setLivePreview(true, connection: board)
         assertOutputGranted(.manual, by: .user, on: board)
         XCTAssertNotEqual(board.arbiter.activity(on: board), preview)
         await waitUntil { wire.receivedFrameBytes.last == editor.draftFrame.bytes }

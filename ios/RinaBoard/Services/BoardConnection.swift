@@ -62,8 +62,12 @@ public final class BoardConnection {
     public private(set) var connectionState: BoardConnectionState = .disconnected {
         didSet {
             if connectionState != .connected && oldValue == .connected {
-                arbiter.release(on: self)
+                arbiter.linkDropped(on: self)
                 connectionGeneration = UUID()
+            } else if connectionState == .connected && oldValue != .connected {
+                // The handshake's status arrived before the link counted
+                // as connected.
+                arbiter.boardReported(self)
             }
         }
     }
@@ -887,6 +891,7 @@ public final class BoardConnection {
         if let value = decoded.power { power = value }
         if let value = decoded.wifi { wifi = value }
         emit(.status(merged))
+        arbiter.boardReported(self)
         checkHotspotIdentityWhileConnected()
     }
 

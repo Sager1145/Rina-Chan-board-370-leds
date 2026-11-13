@@ -116,4 +116,7 @@ public final class BoardPlaybackCoordinator {
 
 enum BoardOutputContext {
     @TaskLocal static var session: UUID?
+    /// The boards in scope an explicit action was narrowed to when the
+    /// person chose not to switch the others' mode. Nil is the whole scope.
+    @TaskLocal static var memberLimit: Set<String>?
 }

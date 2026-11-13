@@ -123,6 +123,9 @@ struct RootTabView: View {
                 }
                 .onChange(of: connection.status) { _, status in
                     controlCenter.sync(from: status)
+                    // Here, not on the text page: a scroll the board runs is
+                    // bound whether or not that page has ever appeared.
+                    textModel.observe(status: status, connection: connection)
                 }
                 // The other selected boards' reports move the shared
                 // settings too, not only the current board's.
@@ -137,7 +140,7 @@ struct RootTabView: View {
                     await syncCoordinator.synchronize(
                         connection: connection,
                         deps: BoardSyncCoordinator.Dependencies(
-                            sessions: sessions, router: router, boardStore: boardStore,
+                            router: router, boardStore: boardStore,
                             editor: editor, textModel: textModel, lipSyncModel: lipSyncModel,
                             controlCenter: controlCenter, faceLibrary: faceLibrary,
                             performance: performance, video: video,
@@ -174,6 +177,7 @@ struct RootTabView: View {
             faceLibrary.consumePendingEditRequest(id: request.id)
         }
         .errorAlert($reconnectModel.lastErrorMessage)
+        .confirmationHost()
         .onChange(of: scenePhase, initial: true) { _, phase in
             liveScenePhase = phase
         }

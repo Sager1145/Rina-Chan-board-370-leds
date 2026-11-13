@@ -29,6 +29,9 @@ struct TextPlaybackControls: View {
     var onStepBackward: () -> Void
     var onStepForward: () -> Void
     var canStop: Bool? = nil
+    /// What the send pill is called while sending would take a board out of
+    /// another mode; nil for the ordinary "发送并播放".
+    var sendTitle: String? = nil
 
     /// Stepping, pausing and stopping act on the board's scroll session, so
     /// they only need one to exist there, not a timeline bound in the app.
@@ -121,8 +124,9 @@ struct TextPlaybackControls: View {
         }
         .buttonStyle(PillButtonStyle(onPressChanged: pressChanged))
         .accessibilityLabel(hasBoardScroll
-                            ? (isPaused ? LocalizedStringKey("继续") : LocalizedStringKey("暂停"))
-                            : (isGeneratingFont ? LocalizedStringKey("加载字体…") : LocalizedStringKey("发送并播放")))
+                            ? Text(isPaused ? LocalizedStringKey("继续") : LocalizedStringKey("暂停"))
+                            : isGeneratingFont ? Text("加载字体…")
+                            : sendTitle.map { Text(verbatim: $0) } ?? Text("发送并播放"))
         .disabled(hasBoardScroll ? !transportEnabled : (!isConnected || isUploading || !canSend))
     }
 

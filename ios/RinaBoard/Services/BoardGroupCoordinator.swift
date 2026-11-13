@@ -463,7 +463,8 @@ public final class BoardGroupCoordinator {
     /// Returns whether it adopted; a no-op while this coordinator already
     /// drives or is starting anything.
     @discardableResult
-    public func adoptRunningScroll(group: BoardGroup, loop: Bool) async -> Bool {
+    func adoptRunningScroll(group: BoardGroup, loop: Bool,
+                            by initiator: OutputArbitration.Initiator = .user) async -> Bool {
         guard !isStarting, !(isPlaying || isPaused),
               group.members.count >= BoardGroup.minMembersToPlay else { return false }
         let intent = preparationID
@@ -509,7 +510,8 @@ public final class BoardGroupCoordinator {
                 group: live, text: text, fps: fps, loop: loop, startFrame: 0,
                 adoption: Adoption(timelineId: timelineId, frameCount: frameCount,
                                    frameIndex: first.frameIndex ?? 0, readAtPhoneUs: wasPaused ? .max : readAt,
-                                   reupload: !playedLayoutMatches(live, timelineId: timelineId))
+                                   reupload: !playedLayoutMatches(live, timelineId: timelineId),
+                                   initiator: initiator)
             )
         } catch {
             return false
@@ -553,7 +555,8 @@ public final class BoardGroupCoordinator {
     /// re-requesting adoption can't hammer disagreeing/offline boards with
     /// `GET_SCROLL_META` on every restart.
     @discardableResult
-    public func adoptRunningScrollIfNeeded(group: BoardGroup, loop: Bool) async -> Bool {
+    func adoptRunningScrollIfNeeded(group: BoardGroup, loop: Bool,
+                                    by initiator: OutputArbitration.Initiator = .user) async -> Bool {
         if let adoptTask, adoptTask.groupID == group.id, adoptTask.loop == loop {
             return await adoptTask.task.value
         }
@@ -569,7 +572,7 @@ public final class BoardGroupCoordinator {
         adoptTask?.task.cancel()
         preparationID = UUID()
         let attemptID = UUID()
-        let task = Task { await self.adoptRunningScroll(group: group, loop: loop) }
+        let task = Task { await self.adoptRunningScroll(group: group, loop: loop, by: initiator) }
         adoptTask = (groupID: groupID, loop: loop, attemptID: attemptID, task: task)
         let result = await task.value
         guard adoptTask?.attemptID == attemptID else { return false }
@@ -597,6 +600,40 @@ public final class BoardGroupCoordinator {
         /// layout: keep the projected position, but upload the bitmap again
         /// (as a new timeline) instead of trusting what they hold.
         let reupload: Bool
+        /// A person's transport tap, or the app following a board's report.
+        let initiator: OutputArbitration.Initiator
+    }
+
+    /// Called with the group's rate once a scroll is taken over by itself.
+    @ObservationIgnored var onScrollAdopted: ((Int) -> Void)?
+
+    /// A board reported its state. When every board of a group it belongs
+    /// to still scrolls an upload this app made with the group's current
+    /// layout, the scroll is taken over again, so its transport works
+    /// without a tap first. Nothing is uploaded and no board changes what
+    /// it shows; a scroll this app has no matching record of is left alone.
+    /// This follows the boards, not the pages: it does not matter which
+    /// page is showing or what is in scope.
+    func boardReported(_ connection: BoardConnection) {
+        guard isAppActive, !isStarting, connection.connectionState == .connected,
+              let boardID = connection.boardIdentity,
+              let renderer = connection.status?.renderer,
+              let timelineId = renderer.scrollTimelineId, !timelineId.isEmpty else { return }
+        for group in store.groups where group.members.contains(where: { $0.physicalBoardID == boardID }) {
+            guard hasOrphanedScroll(group: group), playedLayoutMatches(group, timelineId: timelineId),
+                  group.members.allSatisfy({ member in
+                      guard let other = session(for: member)?.connection,
+                            other.connectionState == .connected else { return false }
+                      return Self.isScrolling(other) && other.status?.renderer?.scrollTimelineId == timelineId
+                  }) else { continue }
+            let loop = renderer.scrollLoop ?? true
+            Task {
+                guard await adoptRunningScrollIfNeeded(group: group, loop: loop, by: .automatic),
+                      let fps = activeFps else { return }
+                onScrollAdopted?(fps)
+            }
+            return
+        }
     }
 
     private func startGroup(
@@ -728,7 +765,7 @@ public final class BoardGroupCoordinator {
         // the takeover.
         var tokens: [String: UUID] = [:]
         playbackActivity = UUID()
-        playbackInitiator = .user
+        playbackInitiator = adoption?.initiator ?? .user
         for captured in online {
             let connection = captured.session.connection
             tokens[captured.member.physicalBoardID] = connection.arbiter.request(

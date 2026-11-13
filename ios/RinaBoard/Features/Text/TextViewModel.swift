@@ -113,8 +113,9 @@ final class TextViewModel {
         }
     }
 
-    /// The board whose scroll this model's playback state describes.
-    @ObservationIgnored private weak var outputConnection: BoardConnection?
+    /// The board whose scroll this model's playback state describes. The
+    /// speed and loop controls retune a scroll on this board only.
+    @ObservationIgnored weak var outputConnection: BoardConnection?
     /// Passed with every request for a board: other output taking that
     /// board releases these controls. Ignored for a board the model has
     /// moved on from, whose scroll is no longer what the controls show.
@@ -617,11 +618,19 @@ final class TextViewModel {
         }
     }
 
-    /// Stored locally even while disconnected. Deliberately sent without an
-    /// output claim: a preference change must not stop another tab's output.
+    /// Whether a scroll this page started or took over runs on the board:
+    /// the one thing its speed and loop controls may retune. Without it
+    /// they change the draft only, and apply to the next send.
+    func controlsScroll(on connection: BoardConnection) -> Bool {
+        boundTimelineId != nil && outputConnection === connection
+    }
+
+    /// Stored locally even while disconnected. Sent, without an output
+    /// claim, only to the scroll this page controls: a board showing
+    /// anything else is not told how to loop.
     func setLoopPlayback(_ loop: Bool, connection: BoardConnection) async {
         loopPlayback = loop
-        guard connection.connectionState == .connected else { return }
+        guard connection.connectionState == .connected, controlsScroll(on: connection) else { return }
         await sendWithoutClaim(.setScrollLoop(loop: loop), connection: connection)
     }
 
@@ -656,8 +665,9 @@ final class TextViewModel {
                           max(Double(RinaLinkConstants.scrollFpsMin), fps))
         speedEdits += 1
         requestedFps = clamped
-        // Live retune only while a session with the same timeline is running.
-        guard let timelineId = boundTimelineId else { return }
+        // Live retune only while a session with the same timeline is running
+        // on this board.
+        guard let timelineId = boundTimelineId, controlsScroll(on: connection) else { return }
         activeConnection = connection
         fpsDestination = (connection, timelineId)
         pendingFps = PendingFps(fps: clampFps(clamped), until: Date().addingTimeInterval(5))

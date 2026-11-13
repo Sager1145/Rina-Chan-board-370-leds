@@ -12,6 +12,8 @@ struct BoardControlCenterAccessory: View {
     @Environment(BoardGroupCoordinator.self) private var groupCoordinator
     @Environment(SyncedAutoCycle.self) private var groupAutoCycler
     @Environment(PeerSettingsDispatcher.self) private var peerSettings
+    /// Optional, like every object a preview or a test host may leave out.
+    @Environment(ConfirmationPresenter.self) private var confirmations: ConfirmationPresenter?
     @Environment(\.tabViewBottomAccessoryPlacement) private var placement
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -467,15 +469,23 @@ struct BoardControlCenterAccessory: View {
 
     /// Routes the mode toggle to the synced cycle while several boards are
     /// controlled, instead of sending each of them `set_mode auto`.
+    ///
+    /// The mode control is an explicit output action on every page: over
+    /// boards that are not showing faces it asks before switching them.
     private func toggleAutoMode() async {
-        await model.toggleAutoMode(connection: connection, groupSynced: groupControlSynced, cycler: groupAutoCycler)
+        confirmations.perform(.auto, on: .control) {
+            Task { await model.toggleAutoMode(connection: connection, groupSynced: groupControlSynced, cycler: groupAutoCycler) }
+        }
     }
 
     /// Routes prev/next to the group cycler's own index while a group is
     /// targeted and synced, so every member receives the identical resulting
     /// frame. Falls back to the ordinary single-board path otherwise (H1).
+    /// Like the mode control, it asks before taking boards out of another mode.
     private func stepFace(direction: Int) async {
-        await model.step(face: direction, connection: connection, groupSynced: groupControlSynced, cycler: groupAutoCycler)
+        confirmations.perform(.faceStep, on: .control) {
+            Task { await model.step(face: direction, connection: connection, groupSynced: groupControlSynced, cycler: groupAutoCycler) }
+        }
     }
 
     /// The board colour as a solid dot inside the row's ring. Tapping it opens

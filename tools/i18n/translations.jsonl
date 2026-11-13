@@ -1331,3 +1331,58 @@
 {"k": "数据无法解析：字段 %@ 的类型不符", "en": "The data could not be parsed: field %@ has the wrong type", "hant": "無法解析資料：欄位 %@ 的類型不符", "ja": "データを解析できません：フィールド %@ の型が一致しません"}
 {"k": "数据无法解析：字段 %@ 的内容无效", "en": "The data could not be parsed: field %@ has invalid content", "hant": "無法解析資料：欄位 %@ 的內容無效", "ja": "データを解析できません：フィールド %@ の内容が無効です"}
 {"k": "数据无法解析：格式不正确", "en": "The data could not be parsed: incorrect format", "hant": "無法解析資料：格式不正確", "ja": "データを解析できません：形式が正しくありません"}
+{"k": "%@ %@", "en": "%1$@ %2$@", "hant": "%1$@ %2$@", "ja": "%1$@は%2$@"}
+{"k": "%@ 的板上画面", "en": "What %@ is showing", "hant": "%@ 的板上畫面", "ja": "%@ の表示内容"}
+{"k": "%@。", "en": "%@.", "hant": "%@。", "ja": "%@。"}
+{"k": "%@。继续后它们会改为%@。", "en": "%1$@. If you continue, they will %2$@ instead.", "hant": "%1$@。繼續後它們會改為%2$@。", "ja": "%1$@。続行すると、%2$@に切り替わります。"}
+{"k": "%lld 块面板不在%@：%@。", "en": "%1$lld board(s) not in %2$@: %3$@.", "hant": "%1$lld 塊面板不在%2$@：%3$@。", "ja": "%1$lld 台のボードが%2$@ではありません：%3$@。"}
+{"k": "下次发送时生效", "en": "Applies the next time you send", "hant": "下次傳送時生效", "ja": "次回の送信から適用されます"}
+{"k": "切换全部并发送", "en": "Switch All and Send", "hant": "全部切換並傳送", "ja": "すべて切り替えて送信"}
+{"k": "切换全部并开始", "en": "Switch All and Start", "hant": "全部切換並開始", "ja": "すべて切り替えて開始"}
+{"k": "切换全部并播放", "en": "Switch All and Play", "hant": "全部切換並播放", "ja": "すべて切り替えて再生"}
+{"k": "切换全部并显示", "en": "Switch All and Show", "hant": "全部切換並顯示", "ja": "すべて切り替えて表示"}
+{"k": "切换到口型同步并开始", "en": "Switch to Lip Sync and Start", "hant": "切換到嘴型同步並開始", "ja": "リップシンクに切り替えて開始"}
+{"k": "切换到文字滚动并发送", "en": "Switch to Text and Send", "hant": "切換到文字滾動並傳送", "ja": "文字スクロールに切り替えて送信"}
+{"k": "切换到演出并播放", "en": "Switch to Live and Play", "hant": "切換到演出並播放", "ja": "ライブに切り替えて再生"}
+{"k": "切换到表情并显示", "en": "Switch to Faces and Show", "hant": "切換到表情並顯示", "ja": "表情に切り替えて表示"}
+{"k": "切换到视频并播放", "en": "Switch to Video and Play", "hant": "切換到影片並播放", "ja": "ビデオに切り替えて再生"}
+{"k": "切换并发送", "en": "Switch and Send", "hant": "切換並傳送", "ja": "切り替えて送信"}
+{"k": "切换并开始", "en": "Switch and Start", "hant": "切換並開始", "ja": "切り替えて開始"}
+{"k": "切换并播放", "en": "Switch and Play", "hant": "切換並播放", "ja": "切り替えて再生"}
+{"k": "切换并显示", "en": "Switch and Show", "hant": "切換並顯示", "ja": "切り替えて表示"}
+{"k": "前往“%@”", "en": "Go to “%@”", "hant": "前往「%@」", "ja": "「%@」へ移動"}
+{"k": "口型同步模式", "en": "Lip Sync mode", "hant": "嘴型同步模式", "ja": "リップシンクモード"}
+{"k": "文字滚动模式", "en": "Text mode", "hant": "文字滾動模式", "ja": "文字スクロールモード"}
+{"k": "演出模式", "en": "Live mode", "hant": "演出模式", "ja": "ライブモード"}
+{"k": "表情模式", "en": "Faces mode", "hant": "表情模式", "ja": "表情モード"}
+{"k": "视频模式", "en": "Video mode", "hant": "影片模式", "ja": "ビデオモード"}
+{"k": "只发送到已在文字滚动模式的 %lld 块", "en": "Send Only to the %lld Already in Text Mode", "hant": "只傳送到已在文字滾動模式的 %lld 塊", "ja": "文字スクロールモードの %lld 台にのみ送信"}
+{"k": "只在已在口型同步模式的 %lld 块上开始", "en": "Start Only on the %lld Already in Lip Sync Mode", "hant": "只在已在嘴型同步模式的 %lld 塊上開始", "ja": "リップシンクモードの %lld 台でのみ開始"}
+{"k": "只在已在演出模式的 %lld 块上播放", "en": "Play Only on the %lld Already in Live Mode", "hant": "只在已在演出模式的 %lld 塊上播放", "ja": "ライブモードの %lld 台でのみ再生"}
+{"k": "只在已在视频模式的 %lld 块上播放", "en": "Play Only on the %lld Already in Video Mode", "hant": "只在已在影片模式的 %lld 塊上播放", "ja": "ビデオモードの %lld 台でのみ再生"}
+{"k": "只显示到已在表情模式的 %lld 块", "en": "Show Only on the %lld Already in Faces Mode", "hant": "只顯示到已在表情模式的 %lld 塊", "ja": "表情モードの %lld 台にのみ表示"}
+{"k": "它%@。继续后会改为%@，原来的内容会停止。其他面板不受影响。", "en": "It %1$@. If you continue, it will %2$@ instead and what it is doing now will stop. Other boards are not affected.", "hant": "它%1$@。繼續後會改為%2$@，原來的內容會停止。其他面板不受影響。", "ja": "現在%1$@。続行すると%2$@に切り替わり、今の内容は停止します。ほかのボードには影響しません。"}
+{"k": "把 %lld 块面板切换到%@？", "en": "Switch %1$lld Boards to %2$@?", "hant": "把 %1$lld 塊面板切換到%2$@？", "ja": "%1$lld 台のボードを%2$@に切り替えますか？"}
+{"k": "把“%@”切换到%@？", "en": "Switch “%1$@” to %2$@?", "hant": "把「%1$@」切換到%2$@？", "ja": "「%1$@」を%2$@に切り替えますか？"}
+{"k": "播放本页的演出", "en": "play this page's performance", "hant": "播放本頁的演出", "ja": "このページのライブの再生"}
+{"k": "播放本页的视频", "en": "play this page's video", "hant": "播放本頁的影片", "ja": "このページのビデオの再生"}
+{"k": "显示表情", "en": "show a face", "hant": "顯示表情", "ja": "表情の表示"}
+{"k": "滚动本页的文字", "en": "scroll this page's text", "hant": "滾動本頁的文字", "ja": "このページの文字のスクロール"}
+{"k": "进行口型同步", "en": "run lip sync", "hant": "進行嘴型同步", "ja": "リップシンク"}
+{"k": "本页的内容还没有发送到它。", "en": "Nothing from this page has been sent to it yet.", "hant": "本頁的內容還沒有傳送到它。", "ja": "このページの内容はまだ送信されていません。"}
+{"k": "本页的内容还没有发送到它们。", "en": "Nothing from this page has been sent to them yet.", "hant": "本頁的內容還沒有傳送到它們。", "ja": "このページの内容はまだこれらに送信されていません。"}
+{"k": "板上", "en": "On Board", "hant": "板上", "ja": "ボード"}
+{"k": "草稿", "en": "Draft", "hant": "草稿", "ja": "下書き"}
+{"k": "预览内容", "en": "Preview source", "hant": "預覽內容", "ja": "プレビューの内容"}
+{"k": "正在口型同步", "en": "is running lip sync", "hant": "正在嘴型同步", "ja": "リップシンク中です"}
+{"k": "正在拼接播放", "en": "is playing a stitched scroll", "hant": "正在拼接播放", "ja": "連結再生中です"}
+{"k": "正在播放视频", "en": "is playing a video", "hant": "正在播放影片", "ja": "ビデオを再生中です"}
+{"k": "正在显示编辑器的实时预览", "en": "is showing the editor's live preview", "hant": "正在顯示編輯器的即時預覽", "ja": "エディタのライブプレビューを表示中です"}
+{"k": "正在显示表情", "en": "is showing a face", "hant": "正在顯示表情", "ja": "表情を表示中です"}
+{"k": "正在滚动文字", "en": "is scrolling text", "hant": "正在滾動文字", "ja": "文字をスクロール中です"}
+{"k": "正在演出", "en": "is playing a performance", "hant": "正在演出", "ja": "ライブを再生中です"}
+{"k": "正在自动轮播表情", "en": "is cycling faces automatically", "hant": "正在自動輪播表情", "ja": "表情を自動で切り替え中です"}
+{"k": "正在调试输出", "en": "is showing debug output", "hant": "正在除錯輸出", "ja": "デバッグ出力中です"}
+{"k": "正在读取 %@ 的状态…", "en": "Reading the state of %@…", "hant": "正在讀取 %@ 的狀態…", "ja": "%@ の状態を読み込み中…"}
+{"k": "状态已变化，请重试", "en": "The state has changed. Please try again.", "hant": "狀態已變化，請重試", "ja": "状態が変わりました。もう一度お試しください。"}
+{"k": "，", "en": ", ", "hant": "，", "ja": "、"}

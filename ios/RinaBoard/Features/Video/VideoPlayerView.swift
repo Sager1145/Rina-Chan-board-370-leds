@@ -17,6 +17,9 @@ struct VideoPlayerView: View {
 
     @Environment(BoardConnection.self) private var connection
     @Environment(VideoPlayerModel.self) private var model
+    /// Optional, like every object a preview or a test host may leave out.
+    @Environment(PageScope.self) private var scope: PageScope?
+    @Environment(ConfirmationPresenter.self) private var confirmations: ConfirmationPresenter?
 
     @State private var isImportingFile = false
     @State private var isPickingPhoto = false
@@ -87,18 +90,28 @@ struct VideoPlayerView: View {
 
     @ViewBuilder
     private var previewBoard: some View {
-        #if DEBUG
-        BoardPreviewRow(
-            frame: model.previewFrame,
-            accessibilityDescription: previewAccessibilityDescription,
-            probeLabel: "video"
-        )
-        #else
-        BoardPreviewRow(
-            frame: model.previewFrame,
-            accessibilityDescription: previewAccessibilityDescription
-        )
-        #endif
+        BoardPagePreview(page: .video) {
+            #if DEBUG
+            BoardPreviewRow(
+                frame: model.previewFrame,
+                accessibilityDescription: previewAccessibilityDescription,
+                probeLabel: "video"
+            )
+            #else
+            BoardPreviewRow(
+                frame: model.previewFrame,
+                accessibilityDescription: previewAccessibilityDescription
+            )
+            #endif
+        }
+    }
+
+    /// Playing is the page's explicit output. Over boards in another mode
+    /// it asks first.
+    private func requestPlay() {
+        confirmations.perform(.video, on: .video) {
+            model.play(connection: connection)
+        }
     }
 
     @ViewBuilder
@@ -143,21 +156,23 @@ struct VideoPlayerView: View {
     /// section with ordinary rows left it sitting on top of a broken card.
     @ViewBuilder
     private var playbackSection: some View {
+        BoardStateCard(page: .video, isEnabled: !model.isPlaying && model.hasVideo && !model.isLoading,
+                       action: requestPlay)
         Section {
             HStack(spacing: 8) {
                 Button {
                     if model.isPlaying {
                         model.pause()
                     } else {
-                        model.play(connection: connection)
+                        requestPlay()
                     }
                 } label: {
                     SwapSymbol(systemName: model.isPlaying ? "pause.fill" : "play.fill")
                         .frame(maxWidth: .infinity)
                 }
                 .accessibilityLabel(model.isPlaying
-                                    ? LocalizedStringKey("暂停")
-                                    : LocalizedStringKey("开始播放"))
+                                    ? Text("暂停")
+                                    : scope?.switchTitle(for: .video).map { Text(verbatim: $0) } ?? Text("开始播放"))
                 .disabled(!model.isPlaying && (!model.hasVideo || model.isLoading))
 
                 Button {
@@ -200,7 +215,9 @@ struct VideoPlayerView: View {
 
             if model.needsBoardResume && isConnected {
                 Button {
-                    model.resumeBoardOutput(connection: connection)
+                    confirmations.perform(.video, on: .video) {
+                        model.resumeBoardOutput(connection: connection)
+                    }
                 } label: {
                     Label("继续输出到面板", systemImage: "dot.radiowaves.left.and.right")
                 }

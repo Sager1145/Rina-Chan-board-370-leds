@@ -13,6 +13,9 @@ struct ControlView: View {
     @Environment(BoardControlCenterModel.self) private var controlCenter
     @Environment(FaceLibraryModel.self) private var faceLibrary
     @Environment(BootLoaderModel.self) private var bootLoader
+    /// Optional, like every object a preview or a test host may leave out.
+    @Environment(PageScope.self) private var scope: PageScope?
+    @Environment(ConfirmationPresenter.self) private var confirmations: ConfirmationPresenter?
 
     @AppStorage(AppSettingsKey.hapticsEnabled) private var hapticsEnabled = true
 
@@ -71,6 +74,7 @@ struct ControlView: View {
             } status: {
                 previewStatus
             } controls: {
+                BoardStateCard(page: .control, isEnabled: isConnected && !model.isSending, action: requestSend)
                 commandSection
                 partsSection
             }
@@ -189,6 +193,11 @@ struct ControlView: View {
     /// in one stroke; the brush toggle has no say over taps.
     @ViewBuilder
     private var previewBoard: some View {
+        BoardPagePreview(page: .control) { editorBoard }
+            .bootReveal(index: 0)
+    }
+
+    private var editorBoard: some View {
         BoardPreviewRow(
             frame: model.draftFrame,
             interaction: .editable(
@@ -212,7 +221,14 @@ struct ControlView: View {
             zoom: .pinchable(isTouching: $isTouchingBoard),
             accessibilityDescription: previewAccessibilityDescription
         )
-        .bootReveal(index: 0)
+    }
+
+    /// Sending the draft is the page's explicit output. Over boards in
+    /// another mode it asks first, under the labelled "switch" title.
+    private func requestSend() {
+        confirmations.perform(.face, on: .control) {
+            Task { await model.send(connection: connection) }
+        }
     }
 
     /// Draft state is never shown as board-confirmed state (§37), so an
@@ -274,12 +290,13 @@ struct ControlView: View {
     private var fileCommandSection: some View {
         Section {
             HStack(spacing: 8) {
-                Button {
-                    Task { await model.send(connection: connection) }
-                } label: {
+                Button(action: requestSend) {
                     CommandChip("发送", systemImage: "paperplane.fill")
                 }
-                .disabled(!isConnected || model.isSending)
+                .disabled(!isConnected || model.isSending || scope?.isReading(for: .control) == true)
+                // The chip has no room for the long title; the state card
+                // above carries the same action under it in full.
+                .accessibilityLabel(scope?.switchTitle(for: .control).map { Text(verbatim: $0) } ?? Text("发送"))
 
                 if isConnected {
                     Button { isShowingSavedFaces = true } label: {
@@ -327,10 +344,7 @@ struct ControlView: View {
     private var partCommandSection: some View {
         Section {
             HStack(spacing: 8) {
-                Toggle(isOn: Bindable(model).livePreview) {
-                    CommandChip("实时预览", systemImage: "livephoto")
-                }
-                .toggleStyle(.pill)
+                LivePreviewToggle()
 
                 Button {
                     model.randomizeParts(connection: connection)
@@ -401,6 +415,31 @@ struct ControlView: View {
         }
     }
 
+    /// The 实时预览 switch. Its own view: whether it shows on depends on what
+    /// the boards report, and only this pill should be redrawn for that.
+    private struct LivePreviewToggle: View {
+        @Environment(BoardConnection.self) private var connection
+        @Environment(ControlViewModel.self) private var model
+        @Environment(ConfirmationPresenter.self) private var confirmations: ConfirmationPresenter?
+
+        var body: some View {
+            Toggle(isOn: Binding(
+                get: { model.isLivePreviewOn(connection: connection) },
+                set: { enabled in
+                    guard enabled else { return model.setLivePreview(false, connection: connection) }
+                    // Turning it on is the explicit action that takes the
+                    // boards; out of another mode it asks first.
+                    confirmations.perform(.liveStream, on: .control) {
+                        model.setLivePreview(true, connection: connection)
+                    }
+                }
+            )) {
+                CommandChip("实时预览", systemImage: "livephoto")
+            }
+            .toggleStyle(.pill)
+        }
+    }
+
     // MARK: §11 Saved faces
 
     /// The full saved-face list with its edit tools (reorder, rename, delete,
@@ -416,6 +455,8 @@ struct ControlView: View {
                 }
         }
         .presentationDetents([.medium, .rinaTall])
+        // Tapping a face here can ask before switching a board's mode.
+        .confirmationHost(overSheet: true)
         .task {
             if faceLibrary.faceDocument.faces.isEmpty {
                 await faceLibrary.reload(connection: connection)

@@ -28,12 +28,16 @@ struct RinaBoardApp: App {
     @State private var groupAutoCycle: SyncedAutoCycle
     @State private var boardRuntimes: BoardRuntimeStore
     @State private var peerSettings: PeerSettingsDispatcher
+    /// What the boards in scope are doing, for the pages that show them.
+    @State private var pageScope: PageScope
+    /// The app's one pending confirmation; `RootTabView` presents it.
+    @State private var confirmations: ConfirmationPresenter
     @State private var bootLoader = RinaPerf.measure("ModelInit.bootLoader") { BootLoaderModel() }
     @State private var controlCenter: BoardControlCenterModel
     @State private var settingsWorkspace = SettingsWorkspace()
     @State private var faceLibrary: FaceLibraryModel
     @State private var editor = RinaPerf.measure("ModelInit.editor") { ControlViewModel() }
-    @State private var textModel = RinaPerf.measure("ModelInit.textModel") { TextViewModel() }
+    @State private var textModel: TextViewModel
     @State private var lipSyncModel = RinaPerf.measure("ModelInit.lipSyncModel") { LipSyncModel() }
     @State private var presetLiveModel = RinaPerf.measure("ModelInit.presetLiveModel") { PresetLiveModel() }
     @State private var videoModel = RinaPerf.measure("ModelInit.videoModel") { VideoPlayerModel() }
@@ -78,10 +82,11 @@ struct RinaBoardApp: App {
             intervalProvider: { [controlCenter] in controlCenter.autoIntervalDraft }
         )
         _groupAutoCycle = State(initialValue: groupAutoCycle)
-        _boardRuntimes = State(initialValue: BoardRuntimeStore(
+        let boardRuntimes = BoardRuntimeStore(
             sessions: sessions, groups: boardGroupStore, coordinator: coordinator,
             isSyncedAutoRunning: { [groupAutoCycle] in groupAutoCycle.isRunning }
-        ))
+        )
+        _boardRuntimes = State(initialValue: boardRuntimes)
         // Before any service acts on the target: this is where the previous
         // version's target is read once and carried over.
         let selectionStore = BoardSelectionStore(
@@ -97,13 +102,27 @@ struct RinaBoardApp: App {
         )
         controlCenter.peerSettings = peerSettings
         _peerSettings = State(initialValue: peerSettings)
+        let pageScope = PageScope(selection: selectionStore, sessions: sessions,
+                                  runtimes: boardRuntimes, knownBoards: boardStore)
+        _pageScope = State(initialValue: pageScope)
+        let confirmations = ConfirmationPresenter(scope: pageScope)
+        _confirmations = State(initialValue: confirmations)
+        let textModel = RinaPerf.measure("ModelInit.textModel") { TextViewModel() }
+        _textModel = State(initialValue: textModel)
+        // A group scroll left running is taken over when its boards report
+        // it, whatever page is showing; the speed control then shows its rate.
+        sessions.arbiter.onBoardReported = { [coordinator] in coordinator.boardReported($0) }
+        coordinator.onScrollAdopted = { [textModel] in textModel.adoptGroupFps($0) }
         #if DEBUG
         Self.seedDemoGroupIfNeeded(store: boardGroupStore, selection: selectionStore)
         #if targetEnvironment(simulator)
         if SimulatorBoardGroupFixtures.requested {
             SimulatorBoardGroupFixtures.seed(in: boardGroupStore)
             let name = SimulatorBoardGroupFixtures.argument("testGroupName") ?? "Test · 3 boards"
-            if let group = boardGroupStore.groups.first(where: { $0.name == name }) {
+            // `-testControlTarget single` leaves the first test board as
+            // the one board in scope.
+            if SimulatorBoardGroupFixtures.argument("testControlTarget") != "single",
+               let group = boardGroupStore.groups.first(where: { $0.name == name }) {
                 selectionStore.target = .group(group.id)
             }
         }
@@ -161,6 +180,8 @@ struct RinaBoardApp: App {
                 .environment(groupAutoCycle)
                 .environment(boardRuntimes)
                 .environment(peerSettings)
+                .environment(pageScope)
+                .environment(confirmations)
                 .environment(bootLoader)
                 .environment(controlCenter)
                 .environment(settingsWorkspace)
@@ -192,11 +213,13 @@ struct RinaBoardApp: App {
                         groupAutoConnector.setTarget(selectionStore.target, isExplicit: false)
                     } else if newPhase == .background {
                         groupAutoCycle.suspendForBackground()
+                        // Nobody is there to answer; nothing is carried out.
+                        confirmations.cancel()
                     }
                 }
                 .modifier(ControlTargetWiring(
                     selection: selectionStore, sessions: sessions, groups: boardGroupStore,
-                    autoConnector: groupAutoConnector, autoCycle: groupAutoCycle
+                    autoConnector: groupAutoConnector, autoCycle: groupAutoCycle, editor: editor
                 ))
                 .task {
                     // Wired once; both models are app-scoped for the app's

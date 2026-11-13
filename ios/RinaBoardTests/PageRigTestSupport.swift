@@ -1,0 +1,145 @@
+import SwiftUI
+import XCTest
+import RinaCore
+@testable import RinaBoard
+
+/// The services and page models of one app launch over fake boards, wired
+/// the way `RinaBoardApp` wires them, so a test can look at boards from the
+/// real pages and see exactly what each board was sent.
+@MainActor
+final class PageRig {
+    let boards: PeerOutputRig
+    let knownBoards: BoardStore
+    let cycle: SyncedAutoCycle
+    let runtimes: BoardRuntimeStore
+    let scope: PageScope
+    let confirmations: ConfirmationPresenter
+    let router = AppRouter()
+    let controlCenter = BoardControlCenterModel()
+    let faceLibrary = FaceLibraryModel()
+    let editor = ControlViewModel()
+    let text = TextViewModel()
+    let lipSync: LipSyncModel
+    let performance = PresetLiveModel()
+    let video = VideoPlayerModel()
+    let connector: GroupAutoConnector
+    let peerSettings: PeerSettingsDispatcher
+    private var window: UIWindow?
+
+    init(defaults: UserDefaults) {
+        boards = PeerOutputRig(defaults: defaults)
+        knownBoards = BoardStore(defaults: defaults)
+        cycle = SyncedAutoCycle(faceLibrary: faceLibrary, intervalProvider: { 60 })
+        runtimes = BoardRuntimeStore(
+            sessions: boards.sessions, groups: boards.groups, coordinator: boards.coordinator,
+            isSyncedAutoRunning: { [cycle] in cycle.isRunning }
+        )
+        scope = PageScope(selection: boards.selection, sessions: boards.sessions,
+                          runtimes: runtimes, knownBoards: knownBoards)
+        confirmations = ConfirmationPresenter(scope: scope)
+        lipSync = LipSyncModel(defaults: defaults, capture: RigSilentCapture(), permissionRequest: { .granted })
+        // Never dials: the boards here are connected by the test.
+        connector = GroupAutoConnector(sessions: boards.sessions, groupStore: boards.groups,
+                                       boardStore: knownBoards) { _, _ in }
+        peerSettings = PeerSettingsDispatcher(groups: boards.groups, selection: boards.selection, defaults: defaults)
+    }
+
+    /// The board the pages show.
+    var current: BoardConnection { boards.sessions.active.connection }
+
+    /// Makes board `id` the one the pages show, as picking it in the
+    /// "控制对象" menu does.
+    func look(at id: String) {
+        boards.sessions.select(boards.session(id))
+        scope.refresh()
+    }
+
+    /// Scrolls the text page's draft on board `id`, and has the board
+    /// report the scroll as the firmware does once one starts.
+    func scrollText(on id: String) async throws {
+        await text.send(connection: boards.connection(id))
+        boards.transport(id).rendererFields = ["firmwareScrollActive": true]
+        _ = try await boards.connection(id).getStatus()
+        scope.refresh()
+    }
+
+    /// Everything board `id` was sent on its current link that could change
+    /// what it shows or what it is doing: frames, uploads, and every command
+    /// that is not a read.
+    func writes(_ id: String) -> [String] {
+        let wire = boards.transport(id)
+        let commands = wire.receivedCmdNames.filter { !$0.hasPrefix("get_") && $0 != "clock_sample" }
+        return commands
+            + Array(repeating: "SET_FRAME", count: wire.receivedFrameBytes.count)
+            + Array(repeating: "BLOB_BEGIN", count: wire.blobBeginCount)
+    }
+
+    /// The lease each board holds, to tell that none was taken or given up.
+    func leases(_ ids: [String]) -> [UUID?] {
+        ids.map { boards.connection($0).output.session }
+    }
+
+    /// Puts `view` on screen with everything the app's pages read from the
+    /// environment, wrapped in the app's own scope wiring.
+    func mount(_ view: some View) throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let window = UIWindow(windowScene: scene)
+        let root = view
+            .modifier(ControlTargetWiring(selection: boards.selection, sessions: boards.sessions,
+                                          groups: boards.groups, autoConnector: connector,
+                                          autoCycle: cycle, editor: editor))
+            .environment(boards.sessions)
+            .environment(current)
+            .environment(router)
+            .environment(knownBoards)
+            .environment(boards.groups)
+            .environment(boards.coordinator)
+            .environment(boards.selection)
+            .environment(connector)
+            .environment(cycle)
+            .environment(runtimes)
+            .environment(peerSettings)
+            .environment(scope)
+            .environment(confirmations)
+            .environment(BootLoaderModel())
+            .environment(controlCenter)
+            .environment(SettingsWorkspace())
+            .environment(faceLibrary)
+            .environment(editor)
+            .environment(text)
+            .environment(lipSync)
+            .environment(performance)
+            .environment(video)
+        window.rootViewController = UIHostingController(rootView: root)
+        window.isHidden = false
+        window.rootViewController?.view.layoutIfNeeded()
+        self.window = window
+    }
+
+    func unmount() {
+        window?.isHidden = true
+        window = nil
+        lipSync.stop()
+        performance.stop()
+        video.stop()
+        for session in boards.sessions.sessions { session.connection.disconnect() }
+    }
+
+    /// Lets appear handlers, `.task`s and change handlers run. This is a
+    /// settle window before asserting that nothing happened, so it cannot be
+    /// a wait on a condition.
+    func settle() async {
+        try? await Task.sleep(for: .milliseconds(300))
+    }
+}
+
+/// A microphone that hears nothing, so starting lip sync opens no audio.
+private final class RigSilentCapture: LipSyncCapturing {
+    private(set) var isRunning = false
+    var currentSampleRate: Double { 16_000 }
+    @MainActor func start() async throws { isRunning = true }
+    func stop() { isRunning = false }
+    func latestWindow(count: Int) -> (samples: [Float], sampleRate: Double) {
+        (Array(repeating: 0, count: count), currentSampleRate)
+    }
+}

@@ -151,7 +151,11 @@ final class TextTransportTests: XCTestCase {
         XCTAssertNil(model.scrubIndex)
     }
 
-    func testLoopToggleSendsPreferenceWithoutTakingOutput() async throws {
+    /// The loop toggle retunes the scroll this page controls, without an
+    /// output claim. Over a board that is doing something else it changes
+    /// the draft only (global multi-board step 6a; before it, the
+    /// preference was sent to whatever board was current).
+    func testLoopToggleRetunesOnlyThePagesOwnScrollAndNeverTakesOutput() async throws {
         let key = TextViewModel.loopPlaybackKey
         let saved = UserDefaults.standard.object(forKey: key)
         defer {
@@ -162,13 +166,16 @@ final class TextTransportTests: XCTestCase {
         let model = TextViewModel()
 
         await model.setLoopPlayback(false, connection: connection)
-        XCTAssertEqual(transport.scrollCommands.last?.name, "set_scroll_loop")
-        XCTAssertEqual(transport.scrollCommands.last?.fields["loop"] as? Bool, false)
-        XCTAssertFalse(model.loopPlayback)
-        XCTAssertTrue(connection.output.isCurrent(owner), "A preference change must not stop another tab's output")
+        XCTAssertTrue(transport.scrollCommands.isEmpty, "a board playing something else is not told how to loop")
+        XCTAssertFalse(model.loopPlayback, "the draft keeps the choice for the next send")
+        XCTAssertTrue(connection.output.isCurrent(owner))
 
+        model.boundTimelineId = "t"
+        model.outputConnection = connection
         await model.setLoopPlayback(true, connection: connection)
+        XCTAssertEqual(transport.scrollCommands.last?.name, "set_scroll_loop")
         XCTAssertEqual(transport.scrollCommands.last?.fields["loop"] as? Bool, true)
+        XCTAssertTrue(connection.output.isCurrent(owner), "A preference change must not stop another tab's output")
         XCTAssertNil(model.errorMessage)
     }
 
@@ -194,6 +201,7 @@ final class TextTransportTests: XCTestCase {
         let owner = connection.output.begin(.performance)
         let model = TextViewModel()
         model.boundTimelineId = "t"
+        model.outputConnection = connection
 
         model.setRequestedFps(20, connection: connection)
         let deadline = Date().addingTimeInterval(2)
@@ -242,6 +250,7 @@ final class TextTransportTests: XCTestCase {
         let timeline = try makeTimeline()
         model.timeline = timeline
         model.boundTimelineId = timeline.timelineId
+        model.outputConnection = connection
         func status(intervalMs: Int, fps: Int) -> DeviceStatus {
             DeviceStatus(renderer: RendererStatus(
                 firmwareScrollActive: true, firmwareScrollPaused: false,
@@ -266,6 +275,7 @@ final class TextTransportTests: XCTestCase {
         let timeline = try makeTimeline()
         model.timeline = timeline
         model.boundTimelineId = timeline.timelineId
+        model.outputConnection = connection
         func status(intervalMs: Int, fps: Int) -> DeviceStatus {
             DeviceStatus(renderer: RendererStatus(
                 firmwareScrollActive: true, firmwareScrollPaused: false,
@@ -318,6 +328,7 @@ final class TextTransportTests: XCTestCase {
         let timeline = try makeTimeline()
         model.timeline = timeline
         model.boundTimelineId = timeline.timelineId
+        model.outputConnection = connection
         model.observe(status: DeviceStatus(renderer: RendererStatus(
             firmwareScrollActive: true, firmwareScrollPaused: false,
             scrollFrameCount: timeline.frameCount, scrollIntervalMs: 50, uiFps: 20,

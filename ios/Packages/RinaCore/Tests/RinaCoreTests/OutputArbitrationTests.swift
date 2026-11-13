@@ -57,7 +57,7 @@ final class OutputArbitrationTests: XCTestCase {
 
     func testRow02FaceReachesEveryRequestedBoardAndEndsOldActivityOnlyThere() {
         for content in [A.Content.face, .faceStep] {
-            for mode in freeModes {
+            for mode in [A.BoardMode.idle, .manualFace, .auto, .liveStream] {
                 let ctx = context(.standby, d: mode, e: .video)
                 let busy = mode == .idle || mode == .manualFace ? [] : ["D"]
                 // E's video is not named, so it is not touched.
@@ -68,7 +68,7 @@ final class OutputArbitrationTests: XCTestCase {
     }
 
     func testRow03AutoStartsWithoutAskingOnOneOrSeveralBoards() {
-        let ctx = context(.standby, d: .textScroll, e: .manualFace)
+        let ctx = context(.standby, d: .liveStream, e: .manualFace)
         XCTAssertEqual(A.decide(.content(.auto, boards: ["D"]), by: .user, in: ctx),
                        .proceed(A.Plan(boards: ["D"], interrupted: ["D"])))
         XCTAssertEqual(A.decide(.content(.auto, boards: ["D", "E"]), by: .user, in: ctx),
@@ -76,8 +76,13 @@ final class OutputArbitrationTests: XCTestCase {
     }
 
     func testRow04NewActivityBindsToItsBoardsOnly() {
-        for content in [A.Content.text, .lipSync, .performance, .video, .liveStream] {
-            let ctx = context(.playing, d: .auto, e: .video)
+        // Each board is already in the mode group of what it is sent.
+        let sameGroup: [(A.Content, A.BoardMode)] = [
+            (.text, .textScroll), (.text, .syncedText), (.lipSync, .lipSync), (.performance, .performance),
+            (.video, .video), (.liveStream, .auto),
+        ]
+        for (content, mode) in sameGroup {
+            let ctx = context(.playing, d: mode, e: .video)
             // The playing stitch and E's video are outside the request.
             XCTAssertEqual(A.decide(.content(content, boards: ["D"]), by: .user, in: ctx),
                            .proceed(A.Plan(boards: ["D"], interrupted: ["D"])), "\(content)")
@@ -95,10 +100,22 @@ final class OutputArbitrationTests: XCTestCase {
     }
 
     func testRow06ContentToAnIdleStitchGoesToAllMembersAndKeepsItEngaged() {
+        let whole = A.Plan(boards: ["A", "B", "C"])
         for phase in [A.StitchPhase.standby, .ended] {
             for content in otherContent + [.text] {
-                XCTAssertEqual(A.decide(.content(content, boards: ["A", "B", "C"]), by: .user, in: context(phase)),
-                               .proceed(A.Plan(boards: ["A", "B", "C"])), "\(content) in \(phase)")
+                let request = A.Request.content(content, boards: ["A", "B", "C"])
+                let decision = A.decide(request, by: .user, in: context(phase))
+                if content.modeGroup == .face {
+                    XCTAssertEqual(decision, .proceed(whole), "\(content) in \(phase)")
+                    continue
+                }
+                // Never asked because of the stitch, which shows a face
+                // while it is not scrolling; asked once for the mode switch.
+                XCTAssertEqual(conflict(decision), A.Conflict(
+                    reason: .modeSwitch, stitches: [], protectedBoards: ["A", "B", "C"],
+                    switchingBoards: ["A", "B", "C"], otherBoards: [], options: [.proceed]
+                ), "\(content) in \(phase)")
+                XCTAssertEqual(confirmed(request, choosing: .proceed, in: context(phase)), whole)
             }
         }
     }
@@ -144,7 +161,7 @@ final class OutputArbitrationTests: XCTestCase {
             let asked = conflict(A.decide(request, by: .user, in: ctx))
             XCTAssertEqual(asked, A.Conflict(
                 reason: .stitchPlaying, stitches: [stage.id], protectedBoards: ["A", "B", "C"],
-                otherBoards: ["D", "E"], options: [.proceed, .onlyOtherBoards]
+                switchingBoards: ["D"], otherBoards: ["D", "E"], options: [.proceed, .onlyOtherBoards]
             ))
             XCTAssertEqual(confirmed(request, choosing: .proceed, in: ctx), A.Plan(
                 boards: ["A", "B", "C", "D", "E"], interrupted: ["D"], stopsPlayback: [stage.id]
@@ -337,6 +354,102 @@ final class OutputArbitrationTests: XCTestCase {
         }
     }
 
+    func testRow26ContentAcrossModeGroupsAsksOnceAndTouchesOnlyTheBoardsNamed() {
+        // Every content kind against a board in each other mode group.
+        let modes: [A.BoardMode] = [.idle, .manualFace, .auto, .liveStream, .textScroll, .syncedText,
+                                    .performance, .video, .lipSync, .debug]
+        for content in otherContent + [.text] {
+            for mode in modes where mode.modeGroup != content.modeGroup {
+                let ctx = context(.playing, d: mode, e: .video)
+                let request = A.Request.content(content, boards: ["D"])
+                XCTAssertEqual(conflict(A.decide(request, by: .user, in: ctx)), A.Conflict(
+                    reason: .modeSwitch, stitches: [], protectedBoards: ["D"], switchingBoards: ["D"],
+                    otherBoards: [], options: [.proceed]
+                ), "\(content) over \(mode)")
+                // The playing stitch and E's video are not named, so they go on.
+                XCTAssertEqual(confirmed(request, choosing: .proceed, in: ctx),
+                               A.Plan(boards: ["D"], interrupted: ctx.mode(of: "D").tier == .t0 ? [] : ["D"]))
+            }
+        }
+    }
+
+    func testRow26OneKnownBoardSwitchesModeWithoutAsking() {
+        for content in otherContent + [.text] {
+            let mode: A.BoardMode = content.modeGroup == .video ? .textScroll : .video
+            XCTAssertEqual(A.decide(.content(content, boards: ["D"]), by: .user, in: A.Context(modes: ["D": mode])),
+                           .proceed(A.Plan(boards: ["D"], interrupted: ["D"])), "\(content)")
+            // A second known board, even one out of scope, brings the question back.
+            let two = A.Context(modes: ["D": mode], knownBoardCount: 2)
+            XCTAssertNotNil(conflict(A.decide(.content(content, boards: ["D"]), by: .user, in: two)))
+        }
+    }
+
+    func testRow27MixedScopeOffersAllOrOnlyTheBoardsAlreadyInTheMode() {
+        let ctx = A.Context(modes: ["B": .manualFace, "D": .lipSync, "E": .textScroll, "F": .offline])
+        let request = A.Request.content(.text, boards: ["B", "D", "E", "F"])
+        XCTAssertEqual(conflict(A.decide(request, by: .user, in: ctx)), A.Conflict(
+            reason: .modeSwitch, stitches: [], protectedBoards: ["B", "D"], switchingBoards: ["B", "D"],
+            otherBoards: ["E", "F"], options: [.proceed, .onlyOtherBoards]
+        ))
+        XCTAssertEqual(confirmed(request, choosing: .proceed, in: ctx),
+                       A.Plan(boards: ["B", "D", "E", "F"], interrupted: ["D", "E"]))
+        XCTAssertEqual(confirmed(request, choosing: .onlyOtherBoards, in: ctx),
+                       A.Plan(boards: ["E", "F"], interrupted: ["E"]))
+        // No board is in the mode yet: there is nothing to send "only" to.
+        let none = A.Context(modes: ["B": .manualFace, "D": .lipSync, "F": .offline])
+        XCTAssertEqual(conflict(A.decide(.content(.text, boards: ["B", "D", "F"]), by: .user, in: none))?.options,
+                       [.proceed])
+    }
+
+    func testRow28PlayingStitchAndOtherModeBoardsMakeOneConfirmation() {
+        // The stitch's template wins; the mode switch is one more fact in it.
+        let ctx = context(.playing, d: .video, e: .manualFace)
+        let asked = conflict(A.decide(.content(.lipSync, boards: ["A", "B", "C", "D", "E"]), by: .user, in: ctx))
+        XCTAssertEqual(asked?.reason, .stitchPlaying)
+        XCTAssertEqual(asked?.protectedBoards, ["A", "B", "C"])
+        XCTAssertEqual(asked?.switchingBoards, ["D", "E"])
+    }
+
+    func testRow29ImplicitSourcesNeverTakeABoardIntoAnotherModeGroup() {
+        let ctx = A.Context(modes: ["B": .manualFace, "D": .textScroll, "E": .idle])
+        // Live preview frames, a restore on appear, a resume after connect.
+        XCTAssertEqual(A.decide(.content(.text, boards: ["B", "E"]), by: .automatic, in: ctx),
+                       .refuse([A.Refusal(reason: .otherMode, boards: ["B", "E"])]))
+        XCTAssertEqual(A.decide(.content(.video, boards: ["E"]), by: .automatic, in: ctx),
+                       .refuse([A.Refusal(reason: .otherMode, boards: ["E"])]))
+        // The board already in the mode is not held back by the others.
+        XCTAssertEqual(A.decide(.content(.face, boards: ["B", "D", "E"]), by: .automatic, in: ctx),
+                       .proceed(A.Plan(boards: ["B", "E"], skipped: [A.Refusal(reason: .outranked, boards: ["D"])])))
+    }
+
+    func testRow32WatchFaceCommandAcrossModeGroupsIsAskedOnTheWatch() {
+        let ctx = context(.standby, d: .textScroll)
+        for content in [A.Content.face, .faceStep, .auto] {
+            XCTAssertEqual(conflict(A.decide(.content(content, boards: ["D"]), by: .watch, in: ctx))?.reason,
+                           .modeSwitch, "\(content)")
+        }
+    }
+
+    func testModeSwitchConfirmedLateDoesNoMoreThanWasAsked() {
+        let request = A.Request.content(.text, boards: ["B", "D", "E"])
+        let asked = A.Context(modes: ["B": .manualFace, "D": .lipSync, "E": .textScroll])
+        // B started scrolling meanwhile: the rest is carried out on the new facts.
+        let fewer = A.Context(modes: ["B": .textScroll, "D": .lipSync, "E": .textScroll])
+        XCTAssertEqual(confirmed(request, choosing: .proceed, in: fewer, askedIn: asked),
+                       A.Plan(boards: ["B", "D", "E"], interrupted: ["B", "D", "E"]))
+        // Nothing left to switch: it simply goes ahead.
+        let none = A.Context(modes: ["B": .textScroll, "D": .textScroll, "E": .textScroll])
+        XCTAssertEqual(confirmed(request, choosing: .proceed, in: none, askedIn: asked),
+                       A.Plan(boards: ["B", "D", "E"], interrupted: ["B", "D", "E"]))
+        // E left the mode it was said to be in: the person was not asked about it.
+        let more = A.Context(modes: ["B": .manualFace, "D": .lipSync, "E": .video])
+        XCTAssertNil(confirmed(request, choosing: .proceed, in: more, askedIn: asked))
+        XCTAssertNil(confirmed(request, choosing: .onlyOtherBoards, in: more, askedIn: asked))
+        // "Only the boards already scrolling" stays that, whatever B and D do now.
+        XCTAssertEqual(confirmed(request, choosing: .onlyOtherBoards, in: none, askedIn: asked),
+                       A.Plan(boards: ["E"], interrupted: ["E"]))
+    }
+
     // MARK: - Rules behind the table
 
     func testAutomaticRequestNeverTakesOverTheSameOrAHigherTier() {
@@ -347,8 +460,9 @@ final class OutputArbitrationTests: XCTestCase {
                        .refuse([A.Refusal(reason: .outranked, boards: ["D"])]))
         XCTAssertEqual(A.decide(.content(.face, boards: ["E", "F"]), by: .automatic, in: ctx),
                        .proceed(A.Plan(boards: ["F"], skipped: [A.Refusal(reason: .outranked, boards: ["E"])])))
-        // A higher tier, or a board with nothing running, is fine.
-        XCTAssertEqual(A.decide(.content(.video, boards: ["E"]), by: .automatic, in: ctx),
+        // A higher tier in the board's own mode group, or a board with
+        // nothing running, is fine.
+        XCTAssertEqual(A.decide(.content(.liveStream, boards: ["E"]), by: .automatic, in: ctx),
                        .proceed(A.Plan(boards: ["E"], interrupted: ["E"])))
         XCTAssertEqual(A.decide(.content(.face, boards: ["F"]), by: .automatic, in: ctx),
                        .proceed(A.Plan(boards: ["F"])))
@@ -423,7 +537,7 @@ final class OutputArbitrationTests: XCTestCase {
         let text = A.Request.content(.text, boards: ["A", "B", "C"])
         XCTAssertEqual(conflict(A.decide(text, by: .user, in: ctx)), A.Conflict(
             reason: .observedTimeline, stitches: [], protectedBoards: ["B"], observedBoards: ["B"],
-            otherBoards: ["A", "C"], options: [.proceed, .onlyOtherBoards]
+            switchingBoards: ["A", "C"], otherBoards: ["A", "C"], options: [.proceed, .onlyOtherBoards]
         ))
         XCTAssertEqual(confirmed(text, choosing: .proceed, in: ctx), A.Plan(boards: ["A", "B", "C"]))
 
