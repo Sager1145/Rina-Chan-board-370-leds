@@ -400,6 +400,6 @@ private extension Array {
     .environment(sessions)
     .environment(BoardRuntimeStore(sessions: sessions, groups: store, coordinator: coordinator,
                                    isSyncedAutoRunning: { false }))
-    .environment(BoardSelectionStore(groups: store, sessions: sessions, lastBoardID: nil))
+    .environment(BoardSelectionStore(groups: store, sessions: sessions, boards: BoardStore(), lastBoardID: nil))
     .environment(AppRouter())
 }

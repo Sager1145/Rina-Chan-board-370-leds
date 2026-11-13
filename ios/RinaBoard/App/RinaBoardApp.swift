@@ -5,15 +5,9 @@ import RinaCore
 struct RinaBoardApp: App {
     @UIApplicationDelegateAdaptor(RinaOrientationDelegate.self) private var orientationDelegate
     @Environment(\.scenePhase) private var scenePhase
-    /// Board-group control fan-out addendum: the same persisted "控制对象"
-    /// selection `Settings`/`BoardControlCenterView`/etc. read, watched here
-    /// so `groupControlFanOut` can track it without those views needing a
-    /// hard dependency on this type.
+    /// The persisted "控制对象" selection `Settings`/`BoardControlCenterView`/
+    /// etc. read; `ControlTargetWiring` feeds it to the group services.
     @State private var selectionStore: BoardSelectionStore
-    /// Distinguishes the launch-time restore of `selectionStore.target`
-    /// (its `onChange(initial: true)` first call) from every later, genuine
-    /// change — see that `onChange` handler and `GroupControlFanOut.setTarget`.
-    @State private var hasRestoredControlTarget = false
     // Each board retains its own connection; tabs control the selected session.
     // Draft models remain app-scoped so switching tabs preserves unsent work.
     @State private var router: AppRouter
@@ -100,7 +94,7 @@ struct RinaBoardApp: App {
         // Before any service acts on the target: this is where the previous
         // version's target is read once and carried over.
         let selectionStore = BoardSelectionStore(
-            groups: boardGroupStore, sessions: sessions,
+            groups: boardGroupStore, sessions: sessions, boards: boardStore,
             lastBoardID: boardStore.boards
                 .max { ($0.lastSeen ?? .distantPast) < ($1.lastSeen ?? .distantPast) }?.physicalBoardID
         )
@@ -203,31 +197,10 @@ struct RinaBoardApp: App {
                         groupAutoCycler.suspendForBackground()
                     }
                 }
-                .onChange(of: selectionStore.target, initial: true) { oldTarget, newTarget in
-                    // The very first call (`initial: true`) is a launch-time
-                    // restore of the persisted target, not a user choice —
-                    // `isExplicit: false` so it never force-selects a primary
-                    // the user didn't pick (F6: only explicit choices switch
-                    // control). Every later call is a real change to the
-                    // stored value, i.e. an explicit selection.
-                    let isExplicitChange = hasRestoredControlTarget
-                    groupAutoCycler.controlTargetDidChange(from: oldTarget, to: newTarget)
-                    groupControlFanOut.setTarget(newTarget, isExplicit: isExplicitChange)
-                    hasRestoredControlTarget = true
-                    // Auto-connect every member of a freshly-targeted group —
-                    // both an explicit "控制对象" choice and this launch-time
-                    // restore (requirement: "切换到多板组时自动连接多个板子" and "on
-                    // app launch/foreground when the persisted target is a
-                    // group"). Only an explicit change clears user-
-                    // disconnect blocks and retry caps.
-                    if !MacHardwareTestLaunch.isActive {
-                        groupAutoConnector.setTarget(newTarget, isExplicit: isExplicitChange)
-                    }
-                    // "target → single" stop condition: leaving group control
-                    // must not leave the cycler still sending to the old
-                    // primary underneath the now-single-board UI.
-                    if newTarget == .single { groupAutoCycler.stop() }
-                }
+                .modifier(ControlTargetWiring(
+                    selection: selectionStore, fanOut: groupControlFanOut,
+                    autoConnector: groupAutoConnector, autoCycler: groupAutoCycler
+                ))
                 .task {
                     // Wired once; both models are app-scoped for the app's
                     // lifetime, so there's no teardown to mirror.

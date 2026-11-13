@@ -11,26 +11,41 @@ final class BoardSelectionStore {
     /// The previous version's key. It is still written, so that version
     /// lands on a sensible target after a downgrade.
     static let legacyTargetKey = "controlTarget.groupID"
+    /// The targeted group's id, empty for a single board. The units cannot
+    /// name a group on their own: two mirror groups may hold the same
+    /// boards, and a group of one board looks like that board. Goes away
+    /// with the "控制对象" menu.
+    static let targetGroupKey = "boardSelection.targetGroup"
 
     /// The chosen target as stored: a group that was deleted since still
     /// reads as `.group` here until `validate()` runs.
     var target: ControlTarget {
-        didSet { if target != oldValue { refresh(targetChanged: true) } }
+        didSet {
+            guard target != oldValue else { return }
+            persistTarget()
+            refresh(targetChanged: true)
+        }
     }
     /// `target` as units, the form that is persisted.
     private(set) var selection: BoardSelection
 
     @ObservationIgnored private let groups: BoardGroupStore
     @ObservationIgnored private let sessions: BoardSessionStore
+    @ObservationIgnored private let boards: BoardStore
     @ObservationIgnored private let defaults: UserDefaults
+    /// The session the recorded single board belongs to; nil until the
+    /// first refresh, when the restored record counts for whichever session
+    /// is active at launch.
+    @ObservationIgnored private var recordedSessionID: BoardSession.ID?
 
     /// - Parameter lastBoardID: the `physicalBoardID` of the board the
     ///   previous version would reconnect to, for the first launch after an
     ///   update.
-    init(groups: BoardGroupStore, sessions: BoardSessionStore, defaults: UserDefaults = .standard,
-         lastBoardID: String?) {
+    init(groups: BoardGroupStore, sessions: BoardSessionStore, boards: BoardStore,
+         defaults: UserDefaults = .standard, lastBoardID: String?) {
         self.groups = groups
         self.sessions = sessions
+        self.boards = boards
         self.defaults = defaults
         let legacy = defaults.string(forKey: Self.legacyTargetKey) ?? ""
         let stored = defaults.data(forKey: Self.selectionKey)
@@ -39,9 +54,12 @@ final class BoardSelectionStore {
         // the selection means the previous version ran since and changed
         // the target, so its choice is the newer one.
         let restored: BoardSelection
+        let targetGroup: String
         if let stored, SelectionMigration.legacyTarget(for: stored) == legacy {
             restored = stored
+            targetGroup = defaults.string(forKey: Self.targetGroupKey) ?? ""
         } else {
+            targetGroup = legacy
             restored = SelectionMigration.migrate(
                 legacyTarget: legacy,
                 groups: groups.groups.map {
@@ -51,8 +69,13 @@ final class BoardSelectionStore {
             ).selection
         }
         selection = restored
-        target = Self.target(for: restored, groups: groups.groups)
+        if let id = UUID(uuidString: targetGroup), groups.groups.contains(where: { $0.id == id }) {
+            target = .group(id)
+        } else {
+            target = .single
+        }
         persist()
+        persistTarget()
         track()
     }
 
@@ -88,22 +111,8 @@ final class BoardSelectionStore {
         return previous
     }
 
-    /// The target a stored selection stands for: one stitch is that group,
-    /// several boards are the mirror group with exactly those members, and
-    /// anything else is a single board.
-    static func target(for selection: BoardSelection, groups: [BoardGroup]) -> ControlTarget {
-        if selection.units.count == 1, case .stitch(let id) = selection.units[0] {
-            return groups.contains { $0.id == id } ? .group(id) : .single
-        }
-        guard selection.units.count >= 2 else { return .single }
-        let match = groups.first { group in
-            group.mode == .mirror && group.members.map { SelectionUnit.board($0.physicalBoardID) } == selection.units
-        }
-        return match.map { .group($0.id) } ?? .single
-    }
-
-    /// Follows group edits and the active board, which change the units of
-    /// an unchanged target.
+    /// Follows group edits, the active board and its saved record, which
+    /// change the units of an unchanged target.
     private func track() {
         withObservationTracking {
             refresh(targetChanged: false)
@@ -113,23 +122,34 @@ final class BoardSelectionStore {
     }
 
     private func refresh(targetChanged: Bool) {
-        let active = sessions.active.connection
+        let active = sessions.active
         // A board that has not answered yet has no identity: the board
         // recorded before stands in for it, unless that record belongs to
-        // the target just left.
+        // the target just left or to another session.
         let keptBoard: BoardSelection
-        if !targetChanged, selection.units.count == 1, case .board = selection.units[0] {
+        if !targetChanged, recordedSessionID == nil || recordedSessionID == active.id,
+           selection.units.count == 1, case .board = selection.units[0] {
             keptBoard = selection
         } else {
             keptBoard = .empty
         }
+        recordedSessionID = active.id
         let derived = Self.selection(
             for: target, groups: groups.groups,
-            activeBoardID: active.boardIdentity ?? active.lastKnownBoardIdentity, previous: keptBoard
+            activeBoardID: active.connection.boardIdentity ?? active.connection.lastKnownBoardIdentity
+                ?? savedIdentity(of: active),
+            previous: keptBoard
         )
         guard derived != selection else { return }
         selection = derived
         persist()
+    }
+
+    /// The identity saved with the board `session` was opened for, which is
+    /// known before that board answers.
+    private func savedIdentity(of session: BoardSession) -> String? {
+        let ids = Set(session.knownIdentifiers)
+        return boards.boards.lazy.filter { ids.contains($0.id) }.compactMap(\.physicalBoardID).first
     }
 
     private func persist() {
@@ -142,6 +162,14 @@ final class BoardSelectionStore {
         let legacy = SelectionMigration.legacyTarget(for: selection)
         if defaults.string(forKey: Self.legacyTargetKey) ?? "" != legacy {
             defaults.set(legacy, forKey: Self.legacyTargetKey)
+        }
+    }
+
+    private func persistTarget() {
+        let stored: String
+        if case .group(let id) = target { stored = id.uuidString } else { stored = "" }
+        if defaults.string(forKey: Self.targetGroupKey) ?? "" != stored {
+            defaults.set(stored, forKey: Self.targetGroupKey)
         }
     }
 }

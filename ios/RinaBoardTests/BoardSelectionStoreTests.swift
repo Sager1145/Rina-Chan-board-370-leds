@@ -17,15 +17,19 @@ final class BoardSelectionStoreTests: XCTestCase {
     private final class Install {
         let defaults: UserDefaults
         let groups: BoardGroupStore
+        let boards: BoardStore
         let sessions = BoardSessionStore()
 
         init(defaults: UserDefaults) {
             self.defaults = defaults
             groups = BoardGroupStore(defaults: defaults)
+            boards = BoardStore(defaults: defaults)
         }
 
         func launch(lastBoardID: String? = nil) -> BoardSelectionStore {
-            BoardSelectionStore(groups: groups, sessions: sessions, defaults: defaults, lastBoardID: lastBoardID)
+            BoardSelectionStore(
+                groups: groups, sessions: sessions, boards: boards, defaults: defaults, lastBoardID: lastBoardID
+            )
         }
 
         /// The same preferences read by a new process.
@@ -38,6 +42,16 @@ final class BoardSelectionStoreTests: XCTestCase {
                 try groups.addMember(groupID: group.id, member: .init(physicalBoardID: id, displayName: id))
             }
             return groups.groups.first { $0.id == group.id }!
+        }
+
+        /// Picks a saved board that does not answer, the way "控制对象" does
+        /// before it dials: the board's session becomes the active one.
+        @discardableResult
+        func pickSavedBoard(_ knownID: String, identity: String?) -> BoardSession {
+            boards.upsert(KnownBoard(id: knownID, name: knownID, physicalBoardID: identity))
+            let session = sessions.session(for: knownID, name: knownID)
+            sessions.select(session)
+            return session
         }
 
         @discardableResult
@@ -153,6 +167,40 @@ final class BoardSelectionStoreTests: XCTestCase {
         XCTAssertEqual(app.relaunched().launch().target, .group(mirror.id))
     }
 
+    /// Two mirror groups may hold the same boards in the same order; the
+    /// units cannot tell them apart.
+    func testRelaunchRestoresTheChosenOneOfTwoMirrorGroupsWithTheSameBoards() throws {
+        let app = install()
+        let first = try app.group(["AAAA", "BBBB"], mode: .mirror)
+        let second = try app.group(["AAAA", "BBBB"], mode: .mirror)
+        let store = app.launch()
+
+        store.target = .group(first.id)
+        store.target = .group(second.id)
+        XCTAssertEqual(app.relaunched().launch().target, .group(second.id))
+
+        app.relaunched().launch().target = .group(first.id)
+        XCTAssertEqual(app.relaunched().launch().target, .group(first.id))
+    }
+
+    /// A group being built, or cut down, has fewer than two boards and is
+    /// still the target after a relaunch.
+    func testRelaunchRestoresAGroupWithFewerThanTwoBoards() throws {
+        let app = install()
+        let empty = try app.group([], mode: .mirror)
+        let one = try app.group(["AAAA"], mode: .mirror)
+        let cutDown = try app.group(["AAAA", "BBBB"], mode: .stitched)
+        app.groups.removeMember(groupID: cutDown.id, physicalBoardID: "BBBB")
+
+        for group in [empty, one, cutDown] {
+            app.relaunched().launch().target = .group(group.id)
+
+            let restored = app.relaunched().launch()
+            XCTAssertEqual(restored.target, .group(group.id))
+            XCTAssertEqual(restored.resolvedTarget, .group(group.id))
+        }
+    }
+
     func testRelaunchRestoresTheSingleBoardAfterAGroup() throws {
         let app = install()
         let group = try app.group(["AAAA", "BBBB"], mode: .stitched)
@@ -218,6 +266,53 @@ final class BoardSelectionStoreTests: XCTestCase {
 
         XCTAssertEqual(restored.selection.units, boards("AAAA"))
         XCTAssertEqual(next.storedSelection?.units, boards("AAAA"))
+    }
+
+    /// "控制对象" → a saved board that is offline: the choice is that board,
+    /// not the one that was active while the group was targeted.
+    func testPickingASavedBoardThatNeverAnswersRecordsThatBoard() async throws {
+        let app = install()
+        let group = try app.group(["AAAA", "CCCC"], mode: .mirror)
+        let store = app.launch()
+        await app.connect("AAAA")
+        store.target = .group(group.id)
+
+        store.target = .single
+        XCTAssertEqual(store.selection.units, boards("AAAA"))
+        app.pickSavedBoard("known-B", identity: "BBBB")
+
+        await waitUntilTrue { store.selection.units == [.board("BBBB")] }
+        XCTAssertEqual(app.storedSelection?.units, boards("BBBB"))
+    }
+
+    /// A picked board with no identity on record is not the board that was
+    /// active before it.
+    func testPickingABoardWithNoKnownIdentityDropsThePreviousBoard() async {
+        let app = install()
+        let store = app.launch()
+        let first = await app.connect("AAAA")
+        await waitUntilTrue { store.selection.units == [.board("AAAA")] }
+
+        app.pickSavedBoard("known-B", identity: nil)
+        await waitUntilTrue { store.selection.units == [] }
+        XCTAssertEqual(app.storedSelection?.units, [])
+
+        app.sessions.select(first)
+        await waitUntilTrue { store.selection.units == [.board("AAAA")] }
+    }
+
+    /// Leaving a group before the current board has answered: its saved
+    /// record says which board it is.
+    func testLeavingAGroupBeforeTheSavedBoardAnswersSelectsThatBoard() throws {
+        let app = install()
+        let group = try app.group(["CCCC", "DDDD"], mode: .mirror)
+        let store = app.launch()
+        app.pickSavedBoard("known-A", identity: "AAAA")
+        store.target = .group(group.id)
+
+        store.target = .single
+
+        XCTAssertEqual(store.selection.units, boards("AAAA"))
     }
 
     func testLeavingAGroupWithNoKnownBoardSelectsNothing() throws {

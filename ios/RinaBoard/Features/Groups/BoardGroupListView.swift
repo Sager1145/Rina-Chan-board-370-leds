@@ -202,6 +202,6 @@ private struct GroupEditorNavigation: ViewModifier {
     }
     .environment(store)
     .environment(BoardGroupCoordinator(store: store, sessions: sessions))
-    .environment(BoardSelectionStore(groups: store, sessions: sessions, lastBoardID: nil))
+    .environment(BoardSelectionStore(groups: store, sessions: sessions, boards: BoardStore(), lastBoardID: nil))
     .environment(AppRouter())
 }

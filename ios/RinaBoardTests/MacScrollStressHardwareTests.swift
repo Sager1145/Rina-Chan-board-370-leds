@@ -68,7 +68,10 @@ final class MacScrollStressHardwareTests: XCTestCase {
         let coordinator = BoardGroupCoordinator(store: store, sessions: sessions)
         sessions.isGroupOwned = { coordinator.isGroupOwned($0) }
         let fanOut = GroupControlFanOut(sessions: sessions, groups: store, coordinator: coordinator)
-        let selection = BoardSelectionStore(groups: store, sessions: sessions, defaults: defaults, lastBoardID: nil)
+        let selection = BoardSelectionStore(
+            groups: store, sessions: sessions, boards: BoardStore(defaults: defaults),
+            defaults: defaults, lastBoardID: nil
+        )
         var testError: Error?
         var activeGroup: BoardGroup?
         do {

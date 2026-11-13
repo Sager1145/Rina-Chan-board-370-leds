@@ -96,7 +96,10 @@ final class MacFeatureHardwareTests: XCTestCase {
         let coordinator = BoardGroupCoordinator(store: groupStore, sessions: sessions)
         sessions.isGroupOwned = { coordinator.isGroupOwned($0) }
         let fanOut = GroupControlFanOut(sessions: sessions, groups: groupStore, coordinator: coordinator)
-        let selection = BoardSelectionStore(groups: groupStore, sessions: sessions, defaults: defaults, lastBoardID: nil)
+        let selection = BoardSelectionStore(
+            groups: groupStore, sessions: sessions, boards: BoardStore(defaults: defaults),
+            defaults: defaults, lastBoardID: nil
+        )
         let transportModel = ConnectionViewModel(startBonjourBrowsing: false)
         let transportBoards = BoardStore(defaults: defaults)
         var activeGroup: BoardGroup?
