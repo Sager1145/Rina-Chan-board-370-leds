@@ -85,6 +85,33 @@ final class WatchLinkTests: XCTestCase {
         XCTAssertEqual(h.transports["A"]!.lastCmdField("set_brightness", "raw") as? Int, 60)
     }
 
+    func testSettingsGoToTheBoardTheWatchShowsNotThePhonesSelectedGroup() async throws {
+        // The phone has a group selected, but the board on its screen (and
+        // on the watch) is not one of its members.
+        let h = await harness(["A", "B"], activeOutsideGroup: "X")
+        XCTAssertEqual(h.service.snapshot().targets[0].name, "X")
+
+        await h.service.handle(.setBrightness(raw: 77))
+        await h.service.handle(.setColor(hex: "#abcdef"))
+        await h.service.handle(.setAutoInterval(seconds: 1.5))
+        XCTAssertEqual(h.transports["X"]!.lastCmdField("set_brightness", "raw") as? Int, 77)
+        XCTAssertEqual(h.transports["X"]!.lastCmdField("set_color", "hex") as? String, "#abcdef")
+        XCTAssertEqual(h.transports["X"]!.lastCmdField("set_auto_interval", "ms") as? Int, 1500)
+
+        // The same when the watch names that board itself.
+        await h.service.handle(.selectTarget(id: "board:\(h.session("X").id.uuidString)"))
+        await h.service.handle(.setBrightness(raw: 55))
+        XCTAssertEqual(h.transports["X"]!.lastCmdField("set_brightness", "raw") as? Int, 55)
+
+        // Long enough for a write to the group to have gone out.
+        try await Task.sleep(for: .milliseconds(400))
+        for id in ["A", "B"] {
+            XCTAssertTrue(
+                Set(h.transports[id]!.receivedCmdNames).isDisjoint(with: ["set_brightness", "set_color", "set_auto_interval"]),
+                "\(id) is in the phone's group, which the watch is not showing")
+        }
+    }
+
     func testUnknownTargetFallsBackToThePhone() async throws {
         let h = await harness(["A"])
         await h.service.handle(.selectTarget(id: "board:\(UUID().uuidString)"))
@@ -264,7 +291,12 @@ final class WatchLinkTests: XCTestCase {
         }
     }
 
-    private func harness(_ memberIDs: [String], phoneTargetsGroup: Bool = false) async -> Harness {
+    /// - Parameter activeOutsideGroup: a board that is the phone's active one
+    ///   while the phone's selection is the group, which it is not part of.
+    ///   Settings then go through the peer dispatcher, as in the app.
+    private func harness(
+        _ memberIDs: [String], phoneTargetsGroup: Bool = false, activeOutsideGroup: String? = nil
+    ) async -> Harness {
         let sessions = BoardSessionStore()
         let store = BoardGroupStore(defaults: makeIsolatedDefaults())
         let coordinator = BoardGroupCoordinator(store: store, sessions: sessions)
@@ -276,7 +308,7 @@ final class WatchLinkTests: XCTestCase {
         let lipSync = LipSyncModel(defaults: makeIsolatedDefaults(), capture: WatchLinkTestCapture(), permissionRequest: { .granted })
         var transports: [String: WatchLinkFakeTransport] = [:]
         var first: BoardSession?
-        for id in memberIDs {
+        for id in [activeOutsideGroup].compactMap({ $0 }) + memberIDs {
             let transport = WatchLinkFakeTransport()
             transport.wifiBoardId = id
             transport.name = id
@@ -293,6 +325,18 @@ final class WatchLinkTests: XCTestCase {
         // The phone's Control Center draft mirrors its own board's status.
         controlCenter.sync(from: sessions.active.connection.status)
         if phoneTargetsGroup { fanOut.setTarget(.group(group.id)) }
+        if activeOutsideGroup != nil {
+            let defaults = makeIsolatedDefaults()
+            let selection = BoardSelectionStore(
+                groups: store, sessions: sessions, boards: BoardStore(defaults: defaults),
+                defaults: defaults, lastBoardID: nil
+            )
+            selection.target = .group(group.id)
+            controlCenter.peerSettings = PeerSettingsDispatcher(
+                sessions: sessions, groups: store, selection: selection, defaults: defaults
+            )
+        }
+        let phoneTargetsGroup = phoneTargetsGroup || activeOutsideGroup != nil
         let text = TextViewModel()
         let service = WatchLinkService(deps: .init(
             sessions: sessions, controlCenter: controlCenter, lipSync: lipSync, text: text,

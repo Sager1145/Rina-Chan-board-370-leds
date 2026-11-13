@@ -50,7 +50,11 @@ final class PeerSettingsDispatcher {
         var inFlight: PeerSettings.Field?
         /// Settings changed while the board was away.
         var pending: Set<PeerSettings.Field> = []
+        /// The unit `pending` was asked of.
+        var unitKey: String
         var worker: Task<Void, Never>?
+
+        init(unitKey: String) { self.unitKey = unitKey }
 
         func isWriting(_ field: PeerSettings.Field) -> Bool {
             wanted[field] != nil || inFlight == field || pending.contains(field)
@@ -197,7 +201,7 @@ final class PeerSettingsDispatcher {
 
     private func link(for member: Member) -> Link {
         if let link = links[member.boardID] { return link }
-        let link = Link()
+        let link = Link(unitKey: member.unitKey)
         links[member.boardID] = link
         return link
     }
@@ -253,6 +257,8 @@ final class PeerSettingsDispatcher {
 
     /// One write, tried again a few times while the link stays up and no
     /// newer value has replaced it. Returns the last error, nil on success.
+    /// A board that left the scope has its worker cancelled, and a
+    /// cancelled task's command is never sent.
     private func write(_ value: PeerSettings.Value, to connection: BoardConnection, link: Link) async -> Error? {
         let generation = connection.connectionGeneration
         var lastError: Error?
@@ -306,6 +312,13 @@ final class PeerSettingsDispatcher {
         var intentsChanged = false
         var linksChanged = false
         for member in members {
+            if let link = links[member.boardID], link.unitKey != member.unitKey {
+                // What waited for the board was asked of another unit; this
+                // one's intent is not written just because it is selected.
+                if !link.pending.isEmpty { linksChanged = true }
+                link.pending = []
+                link.unitKey = member.unitKey
+            }
             guard let connection = connection(for: member) else { continue }
             let generation = connection.connectionGeneration
             let report = PeerSettings.Values(reported: connection.status?.renderer)

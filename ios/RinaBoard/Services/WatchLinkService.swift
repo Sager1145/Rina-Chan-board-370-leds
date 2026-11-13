@@ -212,6 +212,16 @@ final class WatchLinkService {
         }
     }
 
+    /// Where brightness, colour and auto interval go. The Control Center
+    /// model gives them to the boards the phone has selected, so it is only
+    /// the path while the watch is showing those: with a group selected on
+    /// the phone and the watch on one board, that board is written itself.
+    private func settingsRoute(_ route: Route) -> Route {
+        guard case .phoneActive(let connection, groupSynced: false) = route,
+              case .group = phoneControlTarget else { return route }
+        return .direct([connection], group: nil)
+    }
+
     /// The phone's synced group, when that is what the route drives.
     private var phoneSyncedGroup: BoardGroup? {
         guard phoneGroupSynced, case .group(let id) = phoneControlTarget else { return nil }
@@ -364,7 +374,7 @@ final class WatchLinkService {
         case .requestState, .selectTarget:
             return
         case .setBrightness(let raw):
-            await forEach(route,
+            await forEach(settingsRoute(route),
                           phone: { model, c, _ in model.setBrightness(raw, connection: c) },
                           direct: { c in _ = try await c.command(.setBrightness(raw: Self.clamp(raw, RinaLinkConstants.brightnessMin, RinaLinkConstants.brightnessMax))) })
         case .stepFace(let direction):
@@ -388,7 +398,7 @@ final class WatchLinkService {
                           },
                           direct: { c in try await self.setAutoMode(enabled, on: c) })
         case .setAutoInterval(let seconds):
-            await forEach(route,
+            await forEach(settingsRoute(route),
                           phone: { model, c, _ in model.setAutoInterval(seconds, connection: c) },
                           direct: { c in
                               let ms = Self.clamp(Int((seconds * 1000).rounded()),
@@ -398,7 +408,7 @@ final class WatchLinkService {
         case .setColor(let hex):
             guard let (r, g, b) = RGBHex.parseHex(hex) else { return }
             let normalized = RGBHex.formatHex(r: r, g: g, b: b)
-            await forEach(route,
+            await forEach(settingsRoute(route),
                           phone: { model, c, _ in await model.setColor(hex: normalized, connection: c) },
                           direct: { c in
                               try await self.overriding(c, { $0.colorHex = normalized }) {

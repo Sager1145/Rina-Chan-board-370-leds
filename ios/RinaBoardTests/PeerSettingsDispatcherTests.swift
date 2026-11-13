@@ -336,6 +336,60 @@ final class PeerSettingsDispatcherTests: XCTestCase {
                      "a board that is no longer selected is not written when it comes back")
     }
 
+    func testFailedWriteIsNotTriedAgainOnceTheBoardLeavesTheSelection() async throws {
+        let r = rig()
+        let a = await r.connect("AAAA", brightness: 30)
+        await r.connect("BBBB", brightness: 30)
+        r.sessions.select(a)
+        try r.target(["AAAA", "BBBB"], mode: .mirror)
+        r.transports["BBBB"]!.holdCmds.insert("set_brightness")
+        r.transports["BBBB"]!.failCmds.insert("set_brightness")
+        var reported: [String] = []
+        r.settings.onFailure = { reported.append($0) }
+
+        r.settings.set(.brightness(50))
+        await waitUntilTrue("the write is on its way") { r.transports["BBBB"]!.heldCount("set_brightness") == 1 }
+        r.selection.target = .single
+        await settle()
+        // The board refuses the write that was already out; another try
+        // would now go straight through.
+        r.transports["BBBB"]!.holdCmds.remove("set_brightness")
+        r.transports["BBBB"]!.releaseHeld("set_brightness")
+        // Longer than both waits between tries.
+        await settle()
+        await settle()
+
+        XCTAssertEqual(r.settingWrites("BBBB"), ["set_brightness"],
+                       "a board that left the selection is not written again")
+        XCTAssertNil(r.settings.failures["BBBB"])
+        XCTAssertTrue(reported.isEmpty, "its outcome is no one's")
+    }
+
+    func testReturningBoardIsNotGivenAnotherUnitsIntentAfterASelectionChange() async throws {
+        let r = rig()
+        for id in ["AAAA", "BBBB", "CCCC"] { await r.connect(id, brightness: 30) }
+        // The board is in a stitch whose brightness was set earlier.
+        let stitch = try r.target(["AAAA", "CCCC"], mode: .stitched)
+        r.settings.set(.brightness(20))
+        await waitUntilTrue("the stitch gets it") { r.brightness("AAAA") == 20 && r.brightness("CCCC") == 20 }
+
+        // It is also in a mirror group, where a change waits for it.
+        try r.target(["AAAA", "BBBB"], mode: .mirror)
+        r.connection("AAAA").disconnect()
+        await waitUntilTrue("the board is away") { r.connection("AAAA").connectionState != .connected }
+        r.settings.set(.brightness(80))
+        await waitUntilTrue("the connected board gets it") { r.brightness("BBBB") == 80 }
+
+        r.selection.target = .group(stitch.id)
+        await settle()
+        let replacement = await r.reconnect("AAAA")
+        await settle()
+
+        XCTAssertNil(replacement.lastCmdField("set_brightness", "raw"),
+                     "nobody touched a control while the stitch was selected")
+        XCTAssertEqual(r.settingWrites("CCCC").count, 1)
+    }
+
     // MARK: - Differences
 
     func testValueChangedOnABoardOfItsOwnBecomesItsValue() async throws {
