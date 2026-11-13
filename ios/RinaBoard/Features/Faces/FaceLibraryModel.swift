@@ -438,7 +438,7 @@ final class FaceLibraryModel {
                     errorMessage = NSLocalizedString("此表情的帧数据无效", comment: "saved face frame invalid")
                     return false
                 }
-                let session = connection.output.begin(.manual)
+                let session = connection.arbiter.request(.manual, on: connection, by: .user).token
                 _ = try await connection.withOutput(session) {
                     try await connection.setFrame(frame, playback: .idle,
                                                   reason: "local_saved_face",
@@ -454,7 +454,7 @@ final class FaceLibraryModel {
                     errorMessage = NSLocalizedString("表情已不存在，请刷新列表", comment: "saved face no longer exists")
                     return false
                 }
-                let session = connection.output.begin(.manual)
+                let session = connection.arbiter.request(.manual, on: connection, by: .user).token
                 _ = try await connection.withOutput(session) {
                     try await connection.applySavedFace(index: index, id: face.id)
                 }

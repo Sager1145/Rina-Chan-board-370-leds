@@ -669,7 +669,7 @@ final class ControlViewModel {
         defer { isSending = false }
         let frame = draftFrame
         let owner = draftBoardID
-        let token = connection.output.begin(.manual)
+        let token = connection.arbiter.request(.manual, on: connection, by: .user).token
         do {
             _ = try await connection.setFrame(frame, playback: .idle, reason: "custom_face_send", outputSession: token)
             // A board switch during the send discarded this draft.
@@ -712,7 +712,7 @@ final class ControlViewModel {
               draftBelongs(to: connection) else { return }
         let frame = draftFrame
         let owner = draftBoardID
-        let token = connection.output.claim(.manual)
+        let token = connection.arbiter.request(.manual, on: connection, by: .user, continuing: true).token
         liveSender?.submit(LiveFrameSubmission(frame: frame, owner: owner, token: token,
                                                generation: connection.connectionGeneration,
                                                connection: connection))

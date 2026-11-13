@@ -286,7 +286,7 @@ final class PresetLiveModel {
                   generation == connection.connectionGeneration,
                   previousOutputSession == connection.output.session,
                   await shouldResume() else { return }
-            resumeBoardOutput(connection: connection)
+            resumeBoardOutput(connection: connection, by: .automatic)
             return
         }
 
@@ -600,10 +600,10 @@ final class PresetLiveModel {
     /// Explicitly starts a fresh board-output lease while local audio keeps
     /// running. It never treats cancellation of an old lease as permission to
     /// restore that lease.
-    func resumeBoardOutput(connection: BoardConnection) {
+    func resumeBoardOutput(connection: BoardConnection, by initiator: OutputArbitration.Initiator = .user) {
         guard isPlaying, connection.connectionState == .connected,
               outputSession == nil else { return }
-        let token = connection.output.begin(.performance)
+        let token = connection.arbiter.request(.performance, on: connection, by: initiator).token
         outputSession = token
         lastConnection = connection
         let currentPosition = player.map { Int($0.currentTime * 1000) } ?? positionMs
@@ -656,7 +656,8 @@ final class PresetLiveModel {
         }
         if connection.connectionState == .connected {
             isAcquiringOutput = true
-            outputSession = connection.output.begin(.performance)
+            outputSession = connection.arbiter.request(
+                .performance, on: connection, by: validateRestore ? .automatic : .user).token
             isAcquiringOutput = false
         } else {
             outputSession = nil

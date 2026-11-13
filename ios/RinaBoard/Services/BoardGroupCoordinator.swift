@@ -184,6 +184,9 @@ public final class BoardGroupCoordinator {
     /// refuses to act (and its re-anchor loop refuses to run) once it no
     /// longer matches.
     private var playEpoch = 0
+    /// The output activity of the current `play()`: every member's lease,
+    /// and a member rejoining later, is granted as part of it.
+    @ObservationIgnored private var playbackActivity = UUID()
     /// Bumped synchronously (before any await) by `pause()`, `resume()`,
     /// `step()`, and `stop()` — separate from `playEpoch` (which changes
     /// only on `play()`/`stop()`/`markSupersededByControl()`, and which
@@ -737,8 +740,11 @@ public final class BoardGroupCoordinator {
         // `play()` would instead silently take the board back and paper over
         // the takeover.
         var tokens: [String: UUID] = [:]
+        playbackActivity = UUID()
         for captured in online {
-            tokens[captured.member.physicalBoardID] = captured.session.connection.output.claim(.group)
+            let connection = captured.session.connection
+            tokens[captured.member.physicalBoardID] = connection.arbiter.request(
+                .group, on: connection, by: .user, continuing: true, activity: playbackActivity).token
         }
         claimedBoardIDs = Set(tokens.keys)
 
@@ -1002,7 +1008,7 @@ public final class BoardGroupCoordinator {
             // reused this exact board (source unchanged, so its own claim
             // returned the same token) must never have its lease invalidated
             // out from under it by this stale abort.
-            captured.session.connection.output.invalidate(ifCurrent: token)
+            captured.session.connection.arbiter.release(token, on: captured.session.connection)
             memberStatus.removeValue(forKey: id)
         }
         guard playEpoch == epoch else { return }
@@ -1038,12 +1044,13 @@ public final class BoardGroupCoordinator {
             guard !claimedBoardIDs.contains(id) else { continue }
             guard let session = sessions.session(matchingGroupMember: id),
                   session.connection.output.source == .group else { continue }
-            let token = session.connection.output.claim(.group)
+            let token = session.connection.arbiter.request(
+                .group, on: session.connection, by: .user, continuing: true).token
             _ = try? await session.connection.withOutput(token) {
                 _ = try? await session.connection.requestReliable(.stopScroll(restoreAuto: nil, clear: nil))
             }
             guard !claimedBoardIDs.contains(id) else { continue }
-            session.connection.output.invalidate(ifCurrent: token)
+            session.connection.arbiter.release(token, on: session.connection)
             memberStatus.removeValue(forKey: id)
         }
     }
@@ -1303,7 +1310,8 @@ public final class BoardGroupCoordinator {
         // path below runs — `source` is already known to be `nil` or
         // `.group` above, so this can never steal a board another feature
         // owns.
-        let token = session.connection.output.claim(.group)
+        let token = session.connection.arbiter.request(
+            .group, on: session.connection, by: .automatic, continuing: true, activity: playbackActivity).token
 
         // R6b: a board that still holds this exact group content (same
         // bootId/timeline/viewport, confirmed live via `GET_SCROLL_META`)
@@ -2341,7 +2349,8 @@ public final class BoardGroupCoordinator {
                       session.connection.output.source == .group
                           || (session.connection.output.source == nil && Self.isScrolling(session.connection))
                 else { continue }
-                let token = session.connection.output.claim(.group)
+                let token = session.connection.arbiter.request(
+                    .group, on: session.connection, by: .user, continuing: true).token
                 var stopError: Error?
                 do {
                     try await session.connection.withOutput(token) {
@@ -2352,7 +2361,7 @@ public final class BoardGroupCoordinator {
                 // the stop reply was in flight. Its lease and status win.
                 guard participants[id] == nil, !claimedBoardIDs.contains(id),
                       session.connection.output.isCurrent(token) else { continue }
-                session.connection.output.invalidate(ifCurrent: token)
+                session.connection.arbiter.release(token, on: session.connection)
                 if let stopError {
                     memberStatus[id] = .error(RinaErrorText.message(for: stopError))
                 } else {
@@ -2412,7 +2421,8 @@ public final class BoardGroupCoordinator {
                   session.connection.output.source == .group
                       || (session.connection.output.source == nil && Self.isScrolling(session.connection))
             else { continue }
-            let token = session.connection.output.claim(.group)
+            let token = session.connection.arbiter.request(
+                .group, on: session.connection, by: .user, continuing: true).token
             var stopError: Error?
             do {
                 try await session.connection.withOutput(token) {
@@ -2421,7 +2431,7 @@ public final class BoardGroupCoordinator {
             } catch { stopError = error }
             if playEpoch != epoch, claimedBoardIDs.contains(id) { continue }
             guard session.connection.output.isCurrent(token) else { continue }
-            session.connection.output.invalidate(ifCurrent: token)
+            session.connection.arbiter.release(token, on: session.connection)
             if let stopError {
                 memberStatus[id] = .error(RinaErrorText.message(for: stopError))
             } else {

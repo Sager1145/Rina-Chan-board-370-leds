@@ -1672,7 +1672,7 @@ final class MacExtraStressHardwareTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(250))
             let frame = try XCTUnwrap(PackedFrame(hex94: original.frameHex))
             if try await connection.getFrame() != frame {
-                _ = try await connection.setFrame(frame, playback: .idle, reason: renderer.lastReason ?? "extra_stress_restore")
+                _ = try await connection.sendManualFrame(frame, reason: renderer.lastReason ?? "extra_stress_restore")
             }
             try await waitFrame(rig, equals: frame, "original displayed frame")
         }

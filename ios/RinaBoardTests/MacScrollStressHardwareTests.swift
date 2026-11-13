@@ -499,7 +499,7 @@ final class MacScrollStressHardwareTests: XCTestCase {
             // stop_scroll's delayed face restoration must settle first.
             try await Task.sleep(for: .milliseconds(200))
             let frame = try XCTUnwrap(PackedFrame(hex94: original.frameHex))
-            _ = try await connection.setFrame(frame, playback: .idle, reason: renderer.lastReason ?? "scroll_stress_restore")
+            _ = try await connection.sendManualFrame(frame, reason: renderer.lastReason ?? "scroll_stress_restore")
             try require(try await connection.getFrame() == frame, "Original displayed frame differs")
         }
         await attempt("settings/name/faces readback") {

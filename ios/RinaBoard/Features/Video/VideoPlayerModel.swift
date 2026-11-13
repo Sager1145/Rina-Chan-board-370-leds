@@ -270,7 +270,7 @@ final class VideoPlayerModel {
                   generation == connection.connectionGeneration,
                   previousOutputSession == connection.output.session,
                   await shouldResume() else { return }
-            resumeBoardOutput(connection: connection)
+            resumeBoardOutput(connection: connection, by: .automatic)
             return
         }
 
@@ -571,7 +571,7 @@ final class VideoPlayerModel {
             }
         }
         if connection.connectionState == .connected {
-            acquireOutput(connection: connection)
+            acquireOutput(connection: connection, by: validateRestore ? .automatic : .user)
         } else {
             outputSession = nil
         }
@@ -700,17 +700,17 @@ final class VideoPlayerModel {
 
     /// Explicitly takes a fresh lease for a video that kept playing locally
     /// after the board connection dropped.
-    func resumeBoardOutput(connection: BoardConnection) {
+    func resumeBoardOutput(connection: BoardConnection, by initiator: OutputArbitration.Initiator = .user) {
         guard isPlaying, connection.connectionState == .connected, outputSession == nil else { return }
         lastConnection = connection
-        acquireOutput(connection: connection)
+        acquireOutput(connection: connection, by: initiator)
         refreshCurrentFrame()
     }
 
-    private func acquireOutput(connection: BoardConnection) {
+    private func acquireOutput(connection: BoardConnection, by initiator: OutputArbitration.Initiator) {
         isAcquiringOutput = true
         defer { isAcquiringOutput = false }
-        outputSession = connection.output.begin(.video)
+        outputSession = connection.arbiter.request(.video, on: connection, by: initiator).token
         lastSubmitted = nil
         lastSubmittedPositionMs = nil
     }
@@ -778,7 +778,7 @@ final class VideoPlayerModel {
     /// racing real frame-decode timing. Compiled out of release builds.
     func beginBoardOutputForTesting(connection: BoardConnection) {
         lastConnection = connection
-        acquireOutput(connection: connection)
+        acquireOutput(connection: connection, by: .user)
         preparePlaybackStream(restoring: false)
     }
 

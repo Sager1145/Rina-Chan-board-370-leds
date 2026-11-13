@@ -115,7 +115,7 @@ final class MultiBoardCharacterizationTests: XCTestCase {
         let startsB = h.transports["BBBB"]!.sentGroupStartAtUs.count
         let framesB = h.transports["BBBB"]!.receivedFrameBytes.count
 
-        _ = try await h.connection("AAAA").setFrame(frame(7), playback: .idle, reason: "single")
+        _ = try await h.connection("AAAA").sendManualFrame(frame(7), reason: "single")
         await settle()
 
         XCTAssertEqual(h.transports["AAAA"]!.receivedFrameBytes.last, frame(7).bytes)
@@ -147,7 +147,7 @@ final class MultiBoardCharacterizationTests: XCTestCase {
         XCTAssertTrue(h.coordinator.isPlaying)
 
         // What is sent to the viewed board stays on it.
-        _ = try await h.connection("OUTSIDER").setFrame(frame(9), playback: .idle, reason: "outsider")
+        _ = try await h.connection("OUTSIDER").sendManualFrame(frame(9), reason: "outsider")
         _ = try await h.connection("OUTSIDER").command(.setBrightness(raw: 33))
         await settle()
         XCTAssertEqual(outsider.receivedFrameBytes.last, frame(9).bytes)
@@ -199,7 +199,7 @@ final class MultiBoardCharacterizationTests: XCTestCase {
         XCTAssertEqual(h.coordinator.activeGroupID, h.group.id)
         XCTAssertEqual(h.connection("BBBB").output.source, .group)
 
-        _ = try await h.connection("AAAA").setFrame(frame(11), playback: .idle, reason: "other_group")
+        _ = try await h.connection("AAAA").sendManualFrame(frame(11), reason: "other_group")
         await waitUntilTrue("the frame is mirrored to the other member") {
             h.transports["BBBB"]!.receivedFrameBytes.last == self.frame(11).bytes
         }
@@ -223,7 +223,7 @@ final class MultiBoardCharacterizationTests: XCTestCase {
     func testSinkDropAndReturnDoesNotDisturbTheOtherMembers() async throws {
         var h = try await harness(["AAAA", "BBBB", "CCCC"], mode: .mirror)
         h.fanOut.setTarget(.group(h.group.id))
-        _ = try await h.connection("AAAA").setFrame(frame(1), playback: .idle, reason: "before")
+        _ = try await h.connection("AAAA").sendManualFrame(frame(1), reason: "before")
         await waitUntilTrue("both sinks show the first frame") {
             h.transports["BBBB"]!.receivedFrameBytes.last == self.frame(1).bytes
                 && h.transports["CCCC"]!.receivedFrameBytes.last == self.frame(1).bytes
@@ -235,7 +235,7 @@ final class MultiBoardCharacterizationTests: XCTestCase {
         XCTAssertEqual(h.fanOut.primaryID, "AAAA")
 
         // While it is away the rest keep working and it is not reported as failing.
-        _ = try await h.connection("AAAA").setFrame(frame(2), playback: .idle, reason: "during")
+        _ = try await h.connection("AAAA").sendManualFrame(frame(2), reason: "during")
         _ = try await h.connection("AAAA").command(.setBrightness(raw: 70))
         h.transports["AAAA"]!.rendererBrightness = 70
         _ = try await h.connection("AAAA").getStatus()
@@ -269,7 +269,7 @@ final class MultiBoardCharacterizationTests: XCTestCase {
         XCTAssertEqual(h.fanOut.primaryID, "AAAA")
         XCTAssertEqual(dropped.connection.output.source, .groupControl)
 
-        _ = try await h.connection("AAAA").setFrame(frame(3), playback: .idle, reason: "after")
+        _ = try await h.connection("AAAA").sendManualFrame(frame(3), reason: "after")
         await waitUntilTrue("every sink follows again") {
             replacement.receivedFrameBytes.last == self.frame(3).bytes
                 && h.transports["CCCC"]!.receivedFrameBytes.last == self.frame(3).bytes
@@ -279,7 +279,7 @@ final class MultiBoardCharacterizationTests: XCTestCase {
     func testPrimaryDropPromotesAMemberAndTheOldPrimaryReturnsAsASink() async throws {
         var h = try await harness(["AAAA", "BBBB", "CCCC"], mode: .mirror)
         h.fanOut.setTarget(.group(h.group.id))
-        _ = try await h.connection("AAAA").setFrame(frame(1), playback: .idle, reason: "before")
+        _ = try await h.connection("AAAA").sendManualFrame(frame(1), reason: "before")
         await waitUntilTrue("both sinks show the first frame") {
             h.transports["BBBB"]!.receivedFrameBytes.last == self.frame(1).bytes
                 && h.transports["CCCC"]!.receivedFrameBytes.last == self.frame(1).bytes
@@ -290,7 +290,7 @@ final class MultiBoardCharacterizationTests: XCTestCase {
         await waitUntilTrue("the next online member is promoted") { h.fanOut.primaryID == "BBBB" }
         XCTAssertTrue(h.sessions.active === h.session("BBBB"), "promotion also switches the viewed board")
 
-        _ = try await h.connection("BBBB").setFrame(frame(2), playback: .idle, reason: "promoted")
+        _ = try await h.connection("BBBB").sendManualFrame(frame(2), reason: "promoted")
         await waitUntilTrue("the remaining sink follows the new primary") {
             h.transports["CCCC"]!.receivedFrameBytes.last == self.frame(2).bytes
         }
@@ -374,7 +374,7 @@ final class MultiBoardCharacterizationTests: XCTestCase {
         _ = try await primary.command(.setMode(mode: "manual"))
         await mirrored("mode") { $0.receivedCmdNames.contains("set_mode") }
 
-        _ = try await primary.setFrame(frame(3), playback: .idle, reason: "editor")
+        _ = try await primary.sendManualFrame(frame(3), reason: "editor")
         await mirrored("a frame") { $0.receivedFrameBytes.last == self.frame(3).bytes }
 
         // A saved face reaches the sinks as the primary's resulting bitmap.

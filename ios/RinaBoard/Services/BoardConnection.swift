@@ -73,6 +73,9 @@ public final class BoardConnection {
     // MARK: Published state
 
     public let output = BoardPlaybackCoordinator()
+    /// Grants this board's output lease. A session store's boards share one;
+    /// a connection made on its own gets its own.
+    let arbiter: BoardOutputArbiter
     /// Installed on a group's control primary only. `command(_:)` and
     /// `setFrame(_:playback:reason:outputSession:)` call it inside their pumps
     /// and do not await it. Nil on every sink. Not called from
@@ -84,7 +87,7 @@ public final class BoardConnection {
     public private(set) var connectionState: BoardConnectionState = .disconnected {
         didSet {
             if connectionState != .connected && oldValue == .connected {
-                output.invalidate()
+                arbiter.release(on: self)
                 connectionGeneration = UUID()
             }
         }
@@ -284,12 +287,16 @@ public final class BoardConnection {
         }
     }
 
-    public init() {
+    /// The arbiter default is resolved in the body: a default argument is
+    /// evaluated in a nonisolated context and the arbiter is main-actor bound.
+    init(arbiter: BoardOutputArbiter? = nil) {
+        self.arbiter = arbiter ?? BoardOutputArbiter()
         installBrokerHooks()
     }
 
     init(reconnectDelay: @escaping (Int) -> TimeInterval, handshakeTimeout: TimeInterval = 5,
          pingInterval: TimeInterval = 5) {
+        self.arbiter = BoardOutputArbiter()
         self.reconnectDelay = reconnectDelay
         self.handshakeTimeout = handshakeTimeout
         self.pingInterval = pingInterval
@@ -333,7 +340,7 @@ public final class BoardConnection {
         // An explicit connection starts a new carrier epoch. Callbacks from the
         // old incoming stream are session-gated, so its retired IDs can go.
         broker.resetQuarantine()
-        output.invalidate()
+        arbiter.release(on: self)
         connectionGeneration = UUID()
         clearBoardSnapshot()
         lastError = nil
@@ -1295,7 +1302,9 @@ public final class BoardConnection {
 
     @discardableResult
     public func setFrame(_ packed: PackedFrame, playback: Playback, reason: String, outputSession: UUID? = nil) async throws -> CommandReply {
-        let token = outputSession ?? BoardOutputContext.session ?? output.claim(.manual)
+        // A frame is sent under a lease the arbiter granted; it never takes
+        // one by itself.
+        guard let token = outputSession ?? BoardOutputContext.session else { throw OutputNotGrantedError() }
         let reply = try await framePump.run { @MainActor in
             try self.output.check(token)
             // Primary-only mirror hook. Not awaited. The hook skips debug

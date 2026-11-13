@@ -34,7 +34,7 @@ final class TextTransportTests: XCTestCase {
         XCTAssertEqual(transport.scrollCommands[1].fields["direction"] as? Int, -1)
         XCTAssertEqual(transport.scrollCommands[4].fields["frameIndex"] as? Int, 2)
         XCTAssertNil(model.errorMessage)
-        XCTAssertEqual(connection.output.source, .text)
+        assertOutputGranted(.text, by: .user, on: connection)
         XCTAssertNil(model.boundTimelineId, "Stop unbinds, which greys out the bar and buttons")
         XCTAssertEqual(model.frameCount, 0)
     }
@@ -213,6 +213,7 @@ final class TextTransportTests: XCTestCase {
 
         await model.send(connection: connection)
         model.suspendPreviewLoop()
+        assertOutputGranted(.text, by: .user, on: connection)
 
         // The recorder's bare `ok` fails the bitmap check, so both upload paths run.
         let begins = transport.blobBegins.filter { ($0["kind"] as? String)?.hasPrefix("scroll") == true }
@@ -592,7 +593,8 @@ final class TextTransportTests: XCTestCase {
                        "The post-build preview cursor must replace the stale metadata cursor")
         XCTAssertEqual(model.previewFrame, expected.frame(at: freshIndex))
         XCTAssertEqual(transport.restoreRequests, [.getScrollMeta, .getPreviewSync])
-        XCTAssertEqual(connection.output.source, .text)
+        // Adopting a scroll the board already runs is not a user action.
+        assertOutputGranted(.text, by: .automatic, on: connection)
     }
 
     func testPausedReconnectDoesNotAdvanceAndRestoresBoardLoopSetting() async throws {

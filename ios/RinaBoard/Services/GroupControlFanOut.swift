@@ -96,6 +96,9 @@ public final class GroupControlFanOut {
     /// that loop.
     @ObservationIgnored private var primaryHook: BoardOutboundHook?
     private var dispatchSeq = 0
+    /// The mirror onto the sinks is one output activity, whichever boards
+    /// are sinks at the time.
+    @ObservationIgnored private let mirrorActivity = UUID()
     private var channels: [String: SinkChannel] = [:]
     private var lastDispatchedFrame: (packed: PackedFrame, playback: Playback, reason: String)?
 
@@ -384,7 +387,8 @@ public final class GroupControlFanOut {
               let connection = channel.connection,
               connection.output.source == nil || connection.output.source == .groupControl else { return }
         let lease = LeaseSnapshot(
-            token: connection.output.claim(.groupControl),
+            token: connection.arbiter.request(.groupControl, on: connection, by: .automatic,
+                                              continuing: true, activity: mirrorActivity).token,
             dispatchRevision: dispatchSeq,
             connectionGeneration: connection.connectionGeneration
         )
@@ -452,7 +456,7 @@ public final class GroupControlFanOut {
         channel.wake?.resume()
         channel.wake = nil
         if let connection = channel.connection, connection.output.source == .groupControl {
-            connection.output.invalidate()
+            connection.arbiter.release(on: connection)
         }
         memberErrors.removeValue(forKey: id)
     }
@@ -518,7 +522,8 @@ public final class GroupControlFanOut {
                 continue
             }
             channel.currentLease = LeaseSnapshot(
-                token: connection.output.claim(.groupControl),
+                token: connection.arbiter.request(.groupControl, on: connection, by: .automatic,
+                                                  continuing: true, activity: mirrorActivity).token,
                 dispatchRevision: dispatchSeq,
                 connectionGeneration: connection.connectionGeneration
             )

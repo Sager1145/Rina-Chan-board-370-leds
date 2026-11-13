@@ -864,7 +864,7 @@ final class MacFeatureHardwareTests: XCTestCase {
         let promotedPrimary = try XCTUnwrap(fanOut.primaryConnection)
         var probe = PackedFrame()
         probe.set(42); probe.set(242)
-        _ = try await promotedPrimary.setFrame(probe, playback: .idle, reason: "group_recovery_target_probe")
+        _ = try await promotedPrimary.sendManualFrame(probe, reason: "group_recovery_target_probe")
         for rig in rigs { try await wait("\(rig.id) original group control target retained") { try await rig.connection.getFrame() == probe } }
         try require(fanOut.memberErrors.isEmpty, "Recovered group target has sink errors")
         print("[MacFeatureHardwareTests] bothBoards activeGroupMemberDisconnectReconnectNaturalRejoinPrimaryPromotionTargetRetained=true")
@@ -1014,7 +1014,7 @@ final class MacFeatureHardwareTests: XCTestCase {
         await attempt("original frame") {
             let originalFrame = try XCTUnwrap(PackedFrame(hex94: original.frameHex))
             if try await connection.getFrame() != originalFrame {
-                _ = try await connection.setFrame(originalFrame, playback: .idle, reason: renderer.lastReason ?? "hardware_restore")
+                _ = try await connection.sendManualFrame(originalFrame, reason: renderer.lastReason ?? "hardware_restore")
             }
             try require(try await connection.getFrame() == originalFrame, "Original displayed frame not restored")
         }

@@ -344,16 +344,15 @@ final class LipSyncModel {
         if resumingStreamID == nil { streamID = UUID().uuidString }
         defaults.set(streamID, forKey: Key.streamID)
         isAcquiringOutput = true
-        outputSession = connection.output.begin(.lipSync)
+        outputSession = connection.arbiter.request(
+            .lipSync, on: connection, by: resumingStreamID == nil ? .user : .automatic).token
         outputConnection = connection
         isAcquiringOutput = false
         do {
             try await capture.start()
         } catch {
             guard startGeneration == attempt else { return }
-            if let token = outputSession, connection.output.isCurrent(token) {
-                connection.output.invalidate()
-            }
+            if let token = outputSession { connection.arbiter.release(token, on: connection) }
             outputSession = nil
             outputConnection = nil
             errorMessage = error.rinaUserMessage
@@ -405,9 +404,7 @@ final class LipSyncModel {
         guard isRunning else {
             let token = outputSession
             outputSession = nil
-            if let board, let token, board.output.isCurrent(token) {
-                board.output.invalidate()
-            }
+            if let board, let token { board.arbiter.release(token, on: board) }
             return
         }
         loopTask?.cancel()

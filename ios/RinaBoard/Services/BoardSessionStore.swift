@@ -184,8 +184,8 @@ public final class BoardSessionStore {
     /// board's link.
     @ObservationIgnored private let makeBLETransport: @MainActor () -> any BLEConnecting
     /// Tests inject a `BoardConnection` with short reconnect delays so the
-    /// real connect/reconnect path runs in milliseconds. Production uses the
-    /// default `BoardConnection()`.
+    /// real connect/reconnect path runs in milliseconds. Production
+    /// connections share one output arbiter.
     @ObservationIgnored private let makeConnection: @MainActor () -> BoardConnection
 
     /// The defaults are resolved in the body rather than as default arguments,
@@ -197,7 +197,8 @@ public final class BoardSessionStore {
         makeConnection: (@MainActor () -> BoardConnection)? = nil
     ) {
         let make: @MainActor () -> any BLEConnecting = makeBLETransport ?? { BLETransport() }
-        let makeConn: @MainActor () -> BoardConnection = makeConnection ?? { BoardConnection() }
+        let arbiter = BoardOutputArbiter()
+        let makeConn: @MainActor () -> BoardConnection = makeConnection ?? { BoardConnection(arbiter: arbiter) }
         self.makeBLETransport = make
         self.makeConnection = makeConn
         self.scanner = scanner ?? BLETransport()
@@ -316,7 +317,7 @@ public final class BoardSessionStore {
     public func select(_ session: BoardSession) {
         guard active !== session else { return }
         if isGroupOwned?(active) != true {
-            active.connection.output.invalidate()
+            active.connection.arbiter.release(on: active.connection)
         }
         active = session
     }

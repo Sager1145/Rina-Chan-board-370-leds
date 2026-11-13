@@ -267,7 +267,7 @@ final class AcceptancePerformanceTests: XCTestCase {
 
         await model.play(connection: connection).value
         XCTAssertTrue(model.isPlaying)
-        XCTAssertEqual(connection.output.source, .performance)
+        assertOutputGranted(.performance, by: .user, on: connection)
         let streamID = try XCTUnwrap(
             context.defaults.string(forKey: "presetLivePlaybackStreamID")
         )
@@ -283,7 +283,8 @@ final class AcceptancePerformanceTests: XCTestCase {
 
         XCTAssertTrue(model.isPlaying)
         XCTAssertFalse(model.needsBoardResume)
-        XCTAssertEqual(connection.output.source, .performance)
+        // Picking the performance up again after a reconnect is not a user action.
+        assertOutputGranted(.performance, by: .automatic, on: connection)
     }
 
     func testBoardRestoreAbortsWhenTakeoverCheckChangesDuringRestore() async throws {

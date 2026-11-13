@@ -349,7 +349,7 @@ final class MacBoardStressHardwareTests: XCTestCase {
         }
         await attempt("original frame") {
             let frame = try XCTUnwrap(PackedFrame(hex94: original.frameHex))
-            if try await connection.getFrame() != frame { _ = try await connection.setFrame(frame, playback: .idle, reason: renderer.lastReason ?? "stress_restore") }
+            if try await connection.getFrame() != frame { _ = try await connection.sendManualFrame(frame, reason: renderer.lastReason ?? "stress_restore") }
             try require(try await connection.getFrame() == frame, "Original held output readback failed")
         }
         await attempt("original mode/pause") {

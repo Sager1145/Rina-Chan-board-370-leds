@@ -80,7 +80,7 @@ final class GroupAutoCycler {
     /// to ordinary single-board auto in that case.
     @discardableResult
     func start() -> Bool {
-        let began = beginIfPossible()
+        let began = beginIfPossible(by: .user)
         if began { wantsRunning = true }
         return began
     }
@@ -151,16 +151,17 @@ final class GroupAutoCycler {
             // L3: not running — this is an ordinary manual face send, not an
             // auto-cycle tick, so it must not claim the `.automatic` output
             // source (which would misreport the mode row as "auto" and could
-            // fight a real auto-cycle start racing in). Goes through the
-            // primary's own normal manual send path, which self-claims
-            // `.manual` and still mirrors to every sink via
+            // fight a real auto-cycle start racing in). Sent as a `.manual`
+            // frame on the primary, which still mirrors to every sink via
             // `GroupControlFanOut.dispatchFrame`.
             let candidate = steppedIndex(in: faces, direction: direction)
             let face = faces[candidate]
             guard let frame = face.packedFrame else { return }
             let generation = connection.connectionGeneration
             do {
-                _ = try await connection.setFrame(frame, playback: .idle, reason: "group_auto_cycle")
+                let grant = connection.arbiter.request(.manual, on: connection, by: .user, continuing: true)
+                _ = try await connection.setFrame(frame, playback: .idle, reason: "group_auto_cycle",
+                                                  outputSession: grant.token)
                 guard fanOut.primaryConnection === connection,
                       connection.connectionGeneration == generation else { return }
                 confirmDisplayed(face, at: candidate)
@@ -182,7 +183,7 @@ final class GroupAutoCycler {
     /// intent is still on.
     func resumeForForeground() {
         guard wantsRunning, !isRunning else { return }
-        _ = beginIfPossible()
+        _ = beginIfPossible(by: .automatic)
     }
 
     // MARK: - Primary tracking (M1)
@@ -220,7 +221,7 @@ final class GroupAutoCycler {
         let newConnection = fanOut.primaryConnection
         guard newConnection !== observedConnection else { return }
         if isRunning { endLoop(clearWantsRunning: false) }
-        if wantsRunning { _ = beginIfPossible() }
+        if wantsRunning { _ = beginIfPossible(by: .automatic) }
     }
 
     // MARK: - Interval tracking
@@ -254,7 +255,7 @@ final class GroupAutoCycler {
     // MARK: - Loop
 
     @discardableResult
-    private func beginIfPossible() -> Bool {
+    private func beginIfPossible(by initiator: OutputArbitration.Initiator) -> Bool {
         guard !isRunning, let connection = fanOut.primaryConnection else { return false }
         isRunning = true
         ownershipRunID += 1
@@ -274,7 +275,7 @@ final class GroupAutoCycler {
             let lostLink = connection?.connectionState != .connected
             self.endLoop(clearWantsRunning: !lostLink, callerAlreadySuperseded: true)
         }
-        let session = connection.output.claim(.automatic)
+        let session = connection.arbiter.request(.automatic, on: connection, by: initiator, continuing: true).token
         outputSession = session
         task = Task { [weak self] in
             await self?.run(runID: runID, timerRevision: revision, session: session, connection: connection)
@@ -318,7 +319,7 @@ final class GroupAutoCycler {
         isRunning = false
         if clearWantsRunning { wantsRunning = false }
         if !callerAlreadySuperseded, let connection = observedConnection, connection.output.source == .automatic {
-            connection.output.invalidate()
+            connection.arbiter.release(on: connection)
         }
         clearStopHandler(on: observedConnection)
         observedConnection = nil

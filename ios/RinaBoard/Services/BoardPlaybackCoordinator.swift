@@ -29,8 +29,13 @@ public enum BoardOutputSource: String, Sendable {
     }
 }
 
+/// A frame was sent with no output lease: its caller did not ask the
+/// arbiter for the board first.
+struct OutputNotGrantedError: Error {}
+
 /// A lease is invalidated synchronously before old producers are stopped.
 /// Wire operations also check it after waiting in the shared output queue.
+/// Only `BoardOutputArbiter` takes or gives up a lease.
 @Observable @MainActor
 public final class BoardPlaybackCoordinator {
     public private(set) var source: BoardOutputSource?

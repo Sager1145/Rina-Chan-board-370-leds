@@ -552,14 +552,14 @@ final class WatchLinkService {
         let mode = enabled ? "auto" : "manual"
         let current = directOverride(for: connection)?.mode ?? connection.status?.renderer?.mode
         guard (current == "auto") != enabled else { return }
-        let token = connection.output.begin(enabled ? .automatic : .manual)
+        let token = connection.arbiter.request(enabled ? .automatic : .manual, on: connection, by: .watch).token
         try await overriding(connection, { $0.mode = mode }) {
             try await connection.withOutput(token) { _ = try await connection.command(.setMode(mode: mode)) }
         }
     }
 
     private func step(direction: Int, on connection: BoardConnection) async throws {
-        let token = connection.output.begin(.manual)
+        let token = connection.arbiter.request(.manual, on: connection, by: .watch).token
         if connection.status?.renderer?.firmwareScrollActive == true {
             try await connection.withOutput(token) {
                 _ = try await connection.command(.stopScroll(restoreAuto: false, clear: false))

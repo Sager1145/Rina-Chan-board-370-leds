@@ -919,7 +919,7 @@ final class MacErrorPathHardwareTests: XCTestCase {
                 let frame = try XCTUnwrap(PackedFrame(hex94: original.frameHex))
                 if try await connection.getFrame() != frame {
                     try await Task.sleep(for: .milliseconds(200))
-                    _ = try await connection.setFrame(frame, playback: .idle, reason: renderer.lastReason ?? "error_path_restore")
+                    _ = try await connection.sendManualFrame(frame, reason: renderer.lastReason ?? "error_path_restore")
                     try self.require(try await connection.getFrame() == frame, "Original displayed frame differs")
                 }
             }

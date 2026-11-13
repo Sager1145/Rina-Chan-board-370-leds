@@ -239,7 +239,7 @@ final class BoardRuntimeStoreTests: XCTestCase {
         XCTAssertEqual(h.mode("AAAA"), .idle)
         XCTAssertEqual(h.mode("BBBB"), .auto)
 
-        _ = try await h.connection("AAAA").setFrame(frame(3), playback: .idle, reason: "manual")
+        _ = try await h.connection("AAAA").sendManualFrame(frame(3), reason: "manual")
         XCTAssertEqual(h.connection("AAAA").output.source, .manual)
         XCTAssertEqual(h.mode("AAAA"), .manualFace)
         XCTAssertEqual(h.mode("BBBB"), .auto)
@@ -352,7 +352,7 @@ final class BoardRuntimeStoreTests: XCTestCase {
         XCTAssertEqual(h.mode("BBBB"), .stitched(slot: 1, phase: .paused))
 
         // Today a frame on a member takes that member out of the scroll.
-        _ = try await h.connection("BBBB").setFrame(frame(5), playback: .idle, reason: "manual")
+        _ = try await h.connection("BBBB").sendManualFrame(frame(5), reason: "manual")
         XCTAssertEqual(h.mode("BBBB"), .manualFace)
     }
 
@@ -374,7 +374,7 @@ final class BoardRuntimeStoreTests: XCTestCase {
         h.sessions.select(h.sessions.session(matchingGroupMember: "AAAA")!)
         h.fanOut.setTarget(.group(group.id))
 
-        _ = try await h.connection("AAAA").setFrame(frame(7), playback: .idle, reason: "manual")
+        _ = try await h.connection("AAAA").sendManualFrame(frame(7), reason: "manual")
         await waitUntilTrue { h.connection("BBBB").output.source == .groupControl }
         XCTAssertEqual(h.mode("AAAA"), .manualFace)
         XCTAssertEqual(h.mode("BBBB"), .manualFace)

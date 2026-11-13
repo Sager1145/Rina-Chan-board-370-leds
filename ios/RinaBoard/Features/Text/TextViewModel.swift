@@ -393,7 +393,7 @@ final class TextViewModel {
             return
         }
         guard connection.connectionState == .connected else { errorMessage = TextError.notConnected.errorDescription; return }
-        let token = connection.output.begin(.text)
+        let token = connection.arbiter.request(.text, on: connection, by: .user).token
         // Claim the busy flag synchronously at admission. It used to be set
         // inside `sendDraft`, i.e. after a suspension, so the guard above could
         // admit a second upload while the first was still starting.
@@ -751,7 +751,7 @@ final class TextViewModel {
             boundTimelineId = meta.scrollTimelineId
             // Record ownership of what is already on the board, so another
             // tab starting output releases these controls via the stop handler.
-            _ = connection.output.claim(.text)
+            connection.arbiter.request(.text, on: connection, by: .automatic, continuing: true)
             // The speed is board state, not part of the draft: the controls
             // now retune this running scroll, so they must show its rate.
             pendingFps = nil
@@ -1037,7 +1037,7 @@ final class TextViewModel {
             // A transport button is an explicit request to drive the scroll,
             // so it takes the output over; bailing out when another source
             // owned it made the buttons silently do nothing.
-            let token = connection.output.claim(.text)
+            let token = connection.arbiter.request(.text, on: connection, by: .user, continuing: true).token
             try await connection.withOutput(token) { try await body(connection) }
             errorMessage = nil
             return true

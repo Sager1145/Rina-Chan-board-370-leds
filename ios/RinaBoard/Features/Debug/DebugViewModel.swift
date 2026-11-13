@@ -793,7 +793,7 @@ final class DebugViewModel {
     @discardableResult
     func runCommand(_ cmd: RinaCommand, connection: BoardConnection, note: String? = nil) async -> Bool {
         commandAttempts += 1
-        let outputSession = connection.output.begin(.debug)
+        let outputSession = connection.arbiter.request(.debug, on: connection, by: .user).token
         do {
             let reply = try await connection.withOutput(outputSession) {
                 try await connection.command(cmd)
@@ -826,7 +826,7 @@ final class DebugViewModel {
     func sendPattern(_ pattern: DebugPattern, connection: BoardConnection) async {
         let frame = pattern.frame(savedFrame: connection.currentFrame)
         frameAttempts += 1
-        let outputSession = connection.output.begin(.debug)
+        let outputSession = connection.arbiter.request(.debug, on: connection, by: .user).token
         do {
             let reply = try await connection.withOutput(outputSession) {
                 try await connection.setFrame(frame,
@@ -892,7 +892,7 @@ final class DebugViewModel {
     func sendPackedLab(connection: BoardConnection) async {
         guard let frame = packedLabValid else { return }
         frameAttempts += 1
-        let outputSession = connection.output.begin(.debug)
+        let outputSession = connection.arbiter.request(.debug, on: connection, by: .user).token
         do {
             let reply = try await connection.withOutput(outputSession) {
                 try await connection.setFrame(frame,
@@ -960,7 +960,7 @@ final class DebugViewModel {
             let reply: RinaLinkFrame
             if request.type == .cmd,
                request.commandName.map(DebugCommandCatalog.takesOutputOwnership(commandName:)) == true {
-                let session = connection.output.begin(.debug)
+                let session = connection.arbiter.request(.debug, on: connection, by: .user).token
                 reply = try await connection.withOutput(session) {
                     try await connection.send(type: request.type, payload: request.payload)
                 }
@@ -983,7 +983,7 @@ final class DebugViewModel {
 
     func clearUserFaces(connection: BoardConnection) async {
         commandAttempts += 1
-        let outputSession = connection.output.begin(.debug)
+        let outputSession = connection.arbiter.request(.debug, on: connection, by: .user).token
         do {
             let reply = try await connection.withOutput(outputSession) {
                 try await connection.facesClearUser()

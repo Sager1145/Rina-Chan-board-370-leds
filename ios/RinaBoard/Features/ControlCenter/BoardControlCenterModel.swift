@@ -230,7 +230,8 @@ final class BoardControlCenterModel {
         let targetMode = current == "auto" ? "manual" : "auto"
         modeOverride = targetMode
         modeOverrideUntil = Date().addingTimeInterval(2)
-        let token = connection.output.begin(modeOverride == "auto" ? .automatic : .manual)
+        let token = connection.arbiter.request(modeOverride == "auto" ? .automatic : .manual,
+                                               on: connection, by: .user).token
         await run(connection, expectedConnectionEpoch: epoch,
                   reconcile: { $0.modeOverrideUntil = .distantPast }) { conn in
             try await conn.withOutput(token) { _ = try await conn.command(.setMode(mode: targetMode)) }
@@ -243,7 +244,7 @@ final class BoardControlCenterModel {
     /// fight the scroll renderer.
     func step(face direction: Int, connection: BoardConnection) async {
         let epoch = connectionEpoch
-        let token = connection.output.begin(.manual)
+        let token = connection.arbiter.request(.manual, on: connection, by: .user).token
         let button = direction > 0 ? "B1" : "B2"
         if connection.status?.renderer?.firmwareScrollActive == true {
             await run(connection, expectedConnectionEpoch: epoch) { conn in try await conn.withOutput(token) { _ = try await conn.command(.stopScroll(restoreAuto: false, clear: false)) } }

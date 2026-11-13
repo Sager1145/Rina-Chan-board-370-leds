@@ -147,7 +147,7 @@ final class GroupControlFanOutTests: XCTestCase {
             var frame = PackedFrame()
             frame.set(i % PackedFrame.ledCount)
             lastBytes = frame.bytes
-            _ = try await primary.connection.setFrame(frame, playback: .idle, reason: "t")
+            _ = try await primary.connection.sendManualFrame(frame, reason: "t")
         }
         // The primary's own 50 sends must not have waited on the 2s-slow sink.
         XCTAssertLessThan(Date().timeIntervalSince(start), 5)
@@ -166,7 +166,7 @@ final class GroupControlFanOutTests: XCTestCase {
 
         var frame = PackedFrame()
         frame.set(17)
-        _ = try await primary.connection.setFrame(frame, playback: .idle, reason: "reattach_alignment")
+        _ = try await primary.connection.sendManualFrame(frame, reason: "reattach_alignment")
 
         let replacement = GroupControlFakeTransport()
         replacement.wifiBoardId = "BBBB"
@@ -185,7 +185,7 @@ final class GroupControlFanOutTests: XCTestCase {
             let sink = session(h, "BBBB")
             var frame = PackedFrame()
             frame.set(17)
-            _ = try await primary.connection.setFrame(frame, playback: .idle, reason: "ownership_alignment")
+            _ = try await primary.connection.sendManualFrame(frame, reason: "ownership_alignment")
             await waitUntil { h.transports["BBBB"]?.receivedFrameBytes.last == frame.bytes }
 
             h.store.removeMember(groupID: h.group.id, physicalBoardID: "BBBB")
@@ -210,7 +210,7 @@ final class GroupControlFanOutTests: XCTestCase {
         let primary = session(h, "AAAA")
         var frame = PackedFrame()
         frame.set(19)
-        _ = try await primary.connection.setFrame(frame, playback: .idle, reason: "before_group_scroll")
+        _ = try await primary.connection.sendManualFrame(frame, reason: "before_group_scroll")
         await waitUntil { h.transports["BBBB"]?.receivedFrameBytes.last == frame.bytes }
         let frameCount = h.transports["BBBB"]?.receivedFrameBytes.count
 
@@ -449,7 +449,7 @@ final class GroupControlFanOutTests: XCTestCase {
         // must supersede the paused group.
         var frame = PackedFrame()
         frame.set(7)
-        _ = try await primary.connection.setFrame(frame, playback: .idle, reason: "t")
+        _ = try await primary.connection.sendManualFrame(frame, reason: "t")
         await waitUntil { !h.coordinator.isPaused }
         // N2: the control dispatch must have superseded the paused group —
         // clearing isPaused/pausedFrame, not just isPlaying.
