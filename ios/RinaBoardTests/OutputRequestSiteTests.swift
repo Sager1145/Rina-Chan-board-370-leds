@@ -221,6 +221,28 @@ final class OutputRequestSiteTests: XCTestCase {
         XCTAssertEqual(wire.receivedCmdNames.last, "start_scroll")
     }
 
+    /// Clearing the config board's user faces is a new manual activity of the
+    /// user's on that board, even over another feature's hold, and a board
+    /// the settings page did not pick keeps what it was doing.
+    func testClearingUserFacesTakesTheConfigBoardOnly() async throws {
+        let h = try await harness(["AAAA", "BBBB"])
+        let config = h.connection("BBBB")
+        let other = h.connection("AAAA")
+        let workspace = SettingsWorkspace(initialSelection: .board)
+        _ = try await config.sendManualFrame(PackedFrame(), reason: "before_clear")
+        _ = try await other.sendManualFrame(PackedFrame(), reason: "before_clear")
+        let held = config.arbiter.activity(on: config)
+        let othersActivity = other.arbiter.activity(on: other)
+
+        await workspace.clearBoardUserFaces(connection: config, boardName: "B")
+
+        assertOutputGranted(.manual, by: .user, on: config)
+        XCTAssertNotEqual(config.arbiter.activity(on: config), held, "a new activity, not the one another feature held")
+        XCTAssertEqual(other.arbiter.activity(on: other), othersActivity, "a board outside the pick is untouched")
+        XCTAssertEqual(h.transports["BBBB"]!.receivedCmdNames.last, "faces_clear_user")
+        XCTAssertFalse(h.transports["AAAA"]!.receivedCmdNames.contains("faces_clear_user"))
+    }
+
     // MARK: - Watch
 
     func testWatchCommandsOnABoardTheWatchPicked() async throws {

@@ -49,6 +49,8 @@ struct DebugSerialMonitor: View {
     /// The board the terminal talks to: the Settings config board.
     let connection: BoardConnection
     @Environment(SettingsWorkspace.self) private var workspace
+    @Environment(SettingsBoardStore.self) private var settingsBoard
+    @Environment(BoardRuntimeStore.self) private var runtimes
     @State private var showCommands = false
     @State private var commandSearch = ""
 
@@ -60,6 +62,12 @@ struct DebugSerialMonitor: View {
 
     private var inputIsDestructive: Bool {
         (try? DebugMonitorRequest.parse(vm.monitorInput))?.isDestructive ?? false
+    }
+
+    /// A command that takes the board's output, as `sendMonitorCommand` does.
+    private var inputTakesOutput: Bool {
+        guard let request = try? DebugMonitorRequest.parse(vm.monitorInput), request.type == .cmd else { return false }
+        return request.commandName.map(DebugCommandCatalog.takesOutputOwnership(commandName:)) == true
     }
 
     var body: some View {
@@ -77,6 +85,10 @@ struct DebugSerialMonitor: View {
                 // the dialog `SettingsView` attaches with the others.
                 if inputIsDestructive {
                     workspace.confirmDebugMonitorSend = true
+                } else if inputTakesOutput {
+                    workspace.takeOutput(of: settingsBoard, runtimes: runtimes) { connection in
+                        Task { await vm.sendMonitorCommand(connection: connection) }
+                    }
                 } else {
                     Task { await vm.sendMonitorCommand(connection: connection) }
                 }

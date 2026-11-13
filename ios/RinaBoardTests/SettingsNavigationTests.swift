@@ -338,6 +338,42 @@ final class SettingsNavigationTests: XCTestCase {
         }
     }
 
+    // The config board is independent of the scope, so it can be a member of
+    // the stitched group that is scrolling. A settings action that takes its
+    // output waits for a confirmation that names what it will stop.
+    func testTakingABusyConfigBoardsOutputAsksFirst() {
+        let workspace = SettingsWorkspace(initialSelection: .debug)
+        var ran = 0
+        let busy: [OutputArbitration.BoardMode] = [
+            .stitched(slot: 0, phase: .playing), .textScroll, .syncedText, .observedTimeline,
+            .auto, .liveStream, .lipSync, .performance, .video,
+        ]
+        for mode in busy {
+            workspace.takeOutput(boardName: "B", mode: mode) { ran += 1 }
+            XCTAssertEqual(ran, 0, "\(mode) must wait")
+            XCTAssertEqual(workspace.pendingTakeover?.boardName, "B")
+            XCTAssertEqual(workspace.pendingTakeover?.activity, ModeSwitchText.activity(mode))
+            workspace.cancelTakeover()
+            XCTAssertNil(workspace.pendingTakeover)
+            XCTAssertEqual(ran, 0, "cancel leaves the board alone")
+        }
+
+        workspace.takeOutput(boardName: "B", mode: .stitched(slot: 1, phase: .playing)) { ran += 1 }
+        workspace.confirmTakeover()
+        XCTAssertEqual(ran, 1)
+        XCTAssertNil(workspace.pendingTakeover)
+    }
+
+    func testTakingAnIdleConfigBoardsOutputDoesNotAsk() {
+        let workspace = SettingsWorkspace(initialSelection: .debug)
+        var ran = 0
+        for mode: OutputArbitration.BoardMode in [.idle, .manualFace, .debug, .unknown, .offline] {
+            workspace.takeOutput(boardName: "B", mode: mode) { ran += 1 }
+            XCTAssertNil(workspace.pendingTakeover)
+        }
+        XCTAssertEqual(ran, 5)
+    }
+
     // The counters on 调试工具 say they only count what that page started.
     func testClearingUserFacesIsNotCountedAsADebugCommand() async {
         let workspace = SettingsWorkspace(initialSelection: .board)

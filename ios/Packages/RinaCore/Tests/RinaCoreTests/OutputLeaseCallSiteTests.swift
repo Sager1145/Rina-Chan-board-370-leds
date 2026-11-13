@@ -29,7 +29,7 @@ final class OutputLeaseCallSiteTests: XCTestCase {
             ".debug by .user",                                     // packed lab
             ".debug by .user",                                     // monitor
         ],
-        "Features/Settings/SettingsView.swift": [
+        "Features/Settings/SettingsWorkspace.swift": [
             ".manual by .user",                                    // clear the config board's user faces
         ],
         "Features/Faces/FaceLibraryModel.swift": [

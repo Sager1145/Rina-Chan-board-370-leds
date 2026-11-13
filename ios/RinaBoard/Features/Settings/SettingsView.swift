@@ -458,6 +458,7 @@ private struct BarlessTopMargin: ViewModifier {
 /// confirmation dialog whose title names the board it reaches.
 private struct SettingsDialogs: ViewModifier {
     @Environment(SettingsWorkspace.self) private var workspace
+    @Environment(BoardRuntimeStore.self) private var runtimes
     @Environment(SettingsBoardStore.self) private var settingsBoard
     @Environment(BoardStore.self) private var boardStore
     @Environment(BoardGroupStore.self) private var groupStore
@@ -477,6 +478,19 @@ private struct SettingsDialogs: ViewModifier {
             .sheet(item: $workspace.networkForPassword) { network in
                 ConnectionPasswordSheet(network: network, workspace: workspace, connection: connection)
             }
+            // Any page: an action that takes the config board's output while
+            // it is busy says what it will stop.
+            .confirmationDialog(title(NSLocalizedString("接管「%@」的输出？", comment: "take over a busy board's output confirmation, board name")),
+                                isPresented: Binding(get: { workspace.pendingTakeover != nil },
+                                                     set: { if !$0 { workspace.cancelTakeover() } }),
+                                titleVisibility: .visible) {
+                Button("继续", role: .destructive) { workspace.confirmTakeover() }
+                Button("取消", role: .cancel) { workspace.cancelTakeover() }
+            } message: {
+                if let pending = workspace.pendingTakeover {
+                    Text("它\(pending.activity)。继续后会打断它，原来的内容会停止。其他面板不受影响。")
+                }
+            }
             // Board page.
             .confirmationDialog(title(NSLocalizedString("重启「%@」？", comment: "reboot confirmation, board name")),
                                 isPresented: $workspace.confirmBoardReboot, titleVisibility: .visible) {
@@ -491,7 +505,7 @@ private struct SettingsDialogs: ViewModifier {
                 Button("清空用户表情", role: .destructive) { clearBoardFaces() }
                 Button("取消", role: .cancel) {}
             } message: {
-                Text("这块璃奈板上所有非默认表情都会被删除，且不可撤销。")
+                Text("这块璃奈板上所有非默认表情都会被删除，且不可撤销。") + takeoverNote
             }
             .confirmationDialog(title(NSLocalizedString("恢复「%@」的默认名称？", comment: "restore default name confirmation, board name")),
                                 isPresented: $workspace.confirmBoardRestoreName, titleVisibility: .visible) {
@@ -514,7 +528,7 @@ private struct SettingsDialogs: ViewModifier {
                 }
                 Button("取消", role: .cancel) {}
             } message: {
-                Text("全亮会点亮全部 370 颗 LED，估算功耗可能超过 40 W。")
+                Text("全亮会点亮全部 370 颗 LED，估算功耗可能超过 40 W。") + takeoverNote
             }
             .confirmationDialog(title(NSLocalizedString("重置「%@」的最低电压？", comment: "reset minimum battery voltage confirmation, board name")),
                                 isPresented: $workspace.confirmDebugResetMin, titleVisibility: .visible) {
@@ -522,6 +536,8 @@ private struct SettingsDialogs: ViewModifier {
                     Task { await debug.runCommand(.resetBatteryMin, connection: connection) }
                 }
                 Button("取消", role: .cancel) {}
+            } message: {
+                takeoverNote
             }
             .confirmationDialog(title(NSLocalizedString("重置「%@」的最高电压？", comment: "reset maximum battery voltage confirmation, board name")),
                                 isPresented: $workspace.confirmDebugResetMax, titleVisibility: .visible) {
@@ -529,6 +545,8 @@ private struct SettingsDialogs: ViewModifier {
                     Task { await debug.runCommand(.resetBatteryMax, connection: connection) }
                 }
                 Button("取消", role: .cancel) {}
+            } message: {
+                takeoverNote
             }
             .confirmationDialog(title(NSLocalizedString("向「%@」发送此指令？", comment: "destructive terminal command confirmation, board name")),
                                 isPresented: $workspace.confirmDebugMonitorSend, titleVisibility: .visible) {
@@ -540,7 +558,7 @@ private struct SettingsDialogs: ViewModifier {
                 }
                 Button("取消", role: .cancel) {}
             } message: {
-                Text(verbatim: debug.monitorInput.trimmingCharacters(in: .whitespacesAndNewlines))
+                Text(verbatim: debug.monitorInput.trimmingCharacters(in: .whitespacesAndNewlines)) + takeoverNote
             }
     }
 
@@ -550,22 +568,22 @@ private struct SettingsDialogs: ViewModifier {
         String(format: format, boardName)
     }
 
+    /// What these confirmed actions would stop, when the config board is
+    /// busy. The config board is picked apart from the scope, so it may be
+    /// playing a stitched scroll; the user confirms with that in view.
+    private var takeoverNote: Text {
+        let mode = runtimes.runtime(on: connection).mode
+        guard SettingsWorkspace.stopsActivity(mode) else { return Text(verbatim: "") }
+        return Text(verbatim: "\n") + Text("这块璃奈板\(ModeSwitchText.activity(mode))，继续会打断它。")
+    }
+
     private var boardName: String { settingsBoard.current?.name ?? String(localized: "此璃奈板") }
 
     private func clearBoardFaces() {
         // Captured now: the config board can change while the command is out.
         let connection = connection
         let boardName = boardName
-        Task {
-            await workspace.clearBoardUserFaces(boardName: boardName) {
-                // Deleting faces changes what the board shows, so it takes
-                // the output the way the face library's own edits do.
-                let session = connection.arbiter.request(.manual, on: connection, by: .user).token
-                return try await connection.withOutput(session) {
-                    try await connection.facesClearUser()
-                }
-            }
-        }
+        Task { await workspace.clearBoardUserFaces(connection: connection, boardName: boardName) }
     }
 
     private func restoreBoardName() {

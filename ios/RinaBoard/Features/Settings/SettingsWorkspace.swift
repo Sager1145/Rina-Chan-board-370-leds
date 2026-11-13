@@ -81,6 +81,9 @@ final class SettingsWorkspace {
 
     var confirmBoardReboot = false
     var confirmBoardClearFaces = false
+    /// A settings action waiting for the user to accept that it stops what
+    /// the config board is doing.
+    private(set) var pendingTakeover: PendingTakeover?
     var confirmBoardRestoreName = false
     /// A maintenance action that failed. The page has no log, so every
     /// failure is an alert.
@@ -231,6 +234,7 @@ final class SettingsWorkspace {
         confirmDebugResetMax = false
         confirmDebugAllOn = false
         confirmDebugMonitorSend = false
+        pendingTakeover = nil
     }
 
     // MARK: Board name
@@ -247,6 +251,68 @@ final class SettingsWorkspace {
     }
 
     // MARK: Board maintenance
+
+    /// What a settings action would stop on the config board.
+    struct PendingTakeover {
+        let boardName: String
+        let activity: String
+        fileprivate let run: @MainActor () -> Void
+    }
+
+    /// Runs `run`, which takes the config board's output, after the user
+    /// accepts what it stops. The config board is picked apart from the
+    /// scope, so it may be playing a stitched scroll that these maintenance
+    /// and debug actions would break; an idle board is taken without asking.
+    func takeOutput(boardName: String, mode: OutputArbitration.BoardMode,
+                    then run: @escaping @MainActor () -> Void) {
+        if Self.stopsActivity(mode) {
+            pendingTakeover = PendingTakeover(boardName: boardName, activity: ModeSwitchText.activity(mode), run: run)
+        } else {
+            run()
+        }
+    }
+
+    /// Whether taking a board's output in `mode` ends something the user
+    /// started there. A board showing a face, or already in the debug
+    /// output, loses nothing; one whose mode is not known is not asked about.
+    static func stopsActivity(_ mode: OutputArbitration.BoardMode) -> Bool {
+        switch mode {
+        case .idle, .manualFace, .debug, .unknown, .offline: return false
+        default: return true
+        }
+    }
+
+    /// `takeOutput` for the config board as it is now: `run` gets the
+    /// connection captured at this call, because the config board can change
+    /// while the dialog is up.
+    func takeOutput(of settingsBoard: SettingsBoardStore, runtimes: BoardRuntimeStore,
+                    then run: @escaping @MainActor (BoardConnection) -> Void) {
+        let connection = settingsBoard.connection
+        takeOutput(boardName: settingsBoard.current?.name ?? String(localized: "此璃奈板"),
+                   mode: runtimes.runtime(on: connection).mode) { run(connection) }
+    }
+
+    func confirmTakeover() {
+        let pending = pendingTakeover
+        pendingTakeover = nil
+        pending?.run()
+    }
+
+    func cancelTakeover() {
+        pendingTakeover = nil
+    }
+
+    /// Clears `connection`'s user faces: deleting faces changes what the
+    /// board shows, so it takes the output the way the face library's own
+    /// edits do. `connection` is the caller's capture of the config board.
+    func clearBoardUserFaces(connection: BoardConnection, boardName: String) async {
+        await clearBoardUserFaces(boardName: boardName) {
+            let session = connection.arbiter.request(.manual, on: connection, by: .user).token
+            return try await connection.withOutput(session) {
+                try await connection.facesClearUser()
+            }
+        }
+    }
 
     /// Runs the confirmed clear and reports how it ended. `boardName` and
     /// `send` are captured when the user confirms: the config board can

@@ -7,6 +7,7 @@ import RinaCore
 /// app are under 通用, and the board's maintenance actions under 璃奈板信息.
 struct DebugView: View {
     @Environment(SettingsBoardStore.self) private var settingsBoard
+    @Environment(BoardRuntimeStore.self) private var runtimes
     /// The model, the selected workspace and the open confirmations live in
     /// the app-scoped Settings workspace: a resize that swaps the Settings
     /// layout rebuilds this page, and must not drop the terminal, the log or
@@ -253,7 +254,9 @@ struct DebugView: View {
                 if pattern == .allOn {
                     settings.confirmDebugAllOn = true
                 } else {
-                    Task { await vm.sendPattern(pattern, connection: connection) }
+                    settings.takeOutput(of: settingsBoard, runtimes: runtimes) { connection in
+                        Task { await vm.sendPattern(pattern, connection: connection) }
+                    }
                 }
             }
             .buttonStyle(.pill)
@@ -283,7 +286,11 @@ struct DebugView: View {
     }
 
     private func simButton(_ title: LocalizedStringKey, _ command: RinaCommand) -> some View {
-        Button(title) { Task { await vm.runCommand(command, connection: connection) } }
+        Button(title) {
+            settings.takeOutput(of: settingsBoard, runtimes: runtimes) { connection in
+                Task { await vm.runCommand(command, connection: connection) }
+            }
+        }
             .buttonStyle(.pill)
             .disabled(!isConnected)
     }
@@ -314,7 +321,12 @@ struct DebugView: View {
             HStack {
                 Button("校验") { vm.parsePackedLab() }
                 Button("预览") { vm.parsePackedLab(); vm.applyPackedLabToPreview() }
-                Button("发送") { vm.parsePackedLab(); Task { await vm.sendPackedLab(connection: connection) } }
+                Button("发送") {
+                    vm.parsePackedLab()
+                    settings.takeOutput(of: settingsBoard, runtimes: runtimes) { connection in
+                        Task { await vm.sendPackedLab(connection: connection) }
+                    }
+                }
                     .disabled(!isConnected)
             }
             .buttonStyle(.pill)
