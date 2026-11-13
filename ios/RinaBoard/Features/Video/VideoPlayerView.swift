@@ -173,7 +173,8 @@ struct VideoPlayerView: View {
                 .accessibilityLabel(model.isPlaying
                                     ? Text("暂停")
                                     : scope?.switchTitle(for: .video).map { Text(verbatim: $0) } ?? Text("开始播放"))
-                .disabled(!model.isPlaying && (!model.hasVideo || model.isLoading))
+                .disabled(!model.isPlaying
+                          && (!model.hasVideo || model.isLoading || scope?.isReading(for: .video) == true))
 
                 Button {
                     model.stop()

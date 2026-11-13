@@ -130,7 +130,7 @@ struct PresetLiveView: View {
                 // Starting needs a script and audio; connectivity never
                 // gates this. Pausing an already-running performance must
                 // always be reachable, connected or not.
-                .disabled(!model.isPlaying && !model.canPlay)
+                .disabled(!model.isPlaying && (!model.canPlay || scope?.isReading(for: .performance) == true))
 
                 Button {
                     model.stop()

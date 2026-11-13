@@ -46,6 +46,9 @@ final class ConfirmationPresenter {
     func perform(_ content: OutputArbitration.Content, on page: ContentPage, canLimit: Bool = true,
                  action: @escaping @MainActor () -> Void) {
         scope.refresh()
+        // A connected board that has not said what it is doing cannot be
+        // asked about; the page's action waits for it (3.10, "读取中").
+        guard !scope.isReading(for: page) else { return }
         let request = self.request(content, on: page)
         switch OutputArbitration.decide(request, by: .user, in: context(for: page)) {
         case .confirm(let conflict):

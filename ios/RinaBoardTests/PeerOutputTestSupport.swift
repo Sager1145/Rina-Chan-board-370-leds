@@ -46,15 +46,18 @@ final class PeerOutputRig {
     }
 
     /// Brings a dropped board back on a new link, and returns that link.
+    /// `configure` sets the new link up before its handshake.
     @discardableResult
-    func bringBack(_ id: String) async -> GroupControlFakeTransport {
-        await link(id, on: session(id))
+    func bringBack(_ id: String, configure: (GroupControlFakeTransport) -> Void = { _ in }) async -> GroupControlFakeTransport {
+        await link(id, on: session(id), configure: configure)
         return transports[id]!
     }
 
-    private func link(_ id: String, on session: BoardSession) async {
+    private func link(_ id: String, on session: BoardSession,
+                      configure: (GroupControlFakeTransport) -> Void = { _ in }) async {
         let transport = GroupControlFakeTransport()
         transport.wifiBoardId = id
+        configure(transport)
         _ = await session.connection.connect(using: transport)
         transports[id] = transport
     }

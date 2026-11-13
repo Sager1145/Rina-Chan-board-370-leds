@@ -583,6 +583,9 @@ final class GroupControlFakeTransport: RinaTransport {
     /// Commands this board's firmware predates: answered with the ERR frame
     /// real firmware sends for a command it does not know.
     var unknownCmds: Set<String> = []
+    /// While set, every status read is answered with an error: a board whose
+    /// setup read failed, so the app does not know what it is doing.
+    var failsStatusRead = false
     private var heldRequests: [String: [RinaLinkFrame]] = [:]
     /// While set, an upload's blob begin gets no reply until
     /// `releaseBlobBegin()`: an upload that stays in flight.
@@ -669,7 +672,8 @@ final class GroupControlFakeTransport: RinaTransport {
     }
 
     private func emitReply(_ request: RinaLinkFrame, payload: Data) {
-        let isUnknown = cmdName(of: request).map(unknownCmds.contains) ?? false
+        let isUnknown = (cmdName(of: request).map(unknownCmds.contains) ?? false)
+            || (failsStatusRead && request.type == RinaLinkMessageType.getStatus.rawValue)
         incomingContinuation?.yield(try! RinaLinkEncoder.encode(
             RinaLinkFrame(type: isUnknown ? RinaLinkMessageType.error.rawValue : request.type | 0x80,
                           seq: request.seq, flags: 0, payload: payload)

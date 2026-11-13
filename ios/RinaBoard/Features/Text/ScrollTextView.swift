@@ -230,7 +230,7 @@ struct ScrollTextView: View {
                 isUploading: starting,
                 uploadProgress: starting ? groupCoordinator.uploadProgress(for: group) : nil,
                 isGeneratingFont: false,
-                canSend: !model.exceedsByteLimit && !model.text.isEmpty,
+                canSend: !model.exceedsByteLimit && !model.text.isEmpty && scope?.isReading(for: .text) != true,
                 loopPlayback: Binding(
                     get: { model.loopPlayback },
                     set: { loop in
@@ -314,7 +314,7 @@ struct ScrollTextView: View {
                 isUploading: model.isUploading,
                 uploadProgress: model.isUploading ? model.uploadProgress : nil,
                 isGeneratingFont: model.isGeneratingFont,
-                canSend: !model.exceedsByteLimit,
+                canSend: !model.exceedsByteLimit && scope?.isReading(for: .text) != true,
                 loopPlayback: Binding(
                     get: { model.loopPlayback },
                     set: { loop in
@@ -362,6 +362,7 @@ struct ScrollTextView: View {
 
     private var canSend: Bool {
         !model.exceedsByteLimit && !model.text.isEmpty && !model.isUploading
+            && scope?.isReading(for: .text) != true
     }
 
     /// The page's one explicit output action. Over boards in another mode
