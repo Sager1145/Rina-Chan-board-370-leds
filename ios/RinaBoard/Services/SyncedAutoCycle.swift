@@ -80,10 +80,11 @@ final class SyncedAutoCycle {
     @discardableResult
     func start(by initiator: OutputArbitration.Initiator, around connection: BoardConnection) -> Bool {
         if isRunning {
-            // Already cycling on this scope. A cycle on other boards is not
-            // what was asked for: starting here is an explicit start, which
-            // replaces it (one cycle runs at a time).
             if output?.contains(connection) == true { return true }
+            // A cycle on boards beyond the ones asked about is not ended by
+            // this request: nobody asked about those boards. The ones asked
+            // about may take it over, one cycle runs at a time.
+            guard cyclingBeyond(around: connection).isEmpty else { return false }
             stop()
         }
         let faces = faceLibrary.faces(in: .board).compactMap { face in
@@ -110,6 +111,38 @@ final class SyncedAutoCycle {
         isRunning = true
         restartLoop()
         return true
+    }
+
+    /// The boards the running cycle holds that are not in the scope around
+    /// `connection`: what an explicit start or stop there must leave alone.
+    func cyclingBeyond(around connection: BoardConnection) -> [BoardConnection] {
+        guard isRunning, let output else { return [] }
+        let scope = connection.arbiter.members(around: connection).compactMap { $0.connection() }
+        return connection.arbiter.members(of: output.activityID).filter { held in
+            !scope.contains { $0 === held }
+        }
+    }
+
+    /// Auto turned off by an explicit action on the boards in scope around
+    /// `connection`.
+    func stop(around connection: BoardConnection) {
+        stop(on: connection.arbiter.members(around: connection))
+    }
+
+    /// Auto turned off by an explicit action on `boards`: those boards leave
+    /// the cycle and keep the face they show; it goes on for every board
+    /// outside them and ends when none is left (table 3.4 row 30).
+    func stop(on boards: [OutputGroup.Member]) {
+        guard isRunning, let output else { return }
+        if output.playingMemberIDs?.isSubset(of: Set(boards.map(\.id))) ?? true {
+            stop()
+            return
+        }
+        for member in boards {
+            guard let board = member.connection(), output.contains(board) else { continue }
+            // Giving up the board's lease takes it out of the cycle alone.
+            board.arbiter.release(on: board)
+        }
     }
 
     /// Turns the synced cycle off and gives its boards up. They keep the

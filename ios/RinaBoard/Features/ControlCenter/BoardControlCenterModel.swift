@@ -286,12 +286,24 @@ final class BoardControlCenterModel {
     /// mode captured before the await.
     func toggleAutoMode(connection: BoardConnection, groupSynced: Bool, cycler: SyncedAutoCycle) async {
         if cycler.isCycling(connection) {
-            cycler.stop()
+            cycler.stop(around: connection)
         } else if groupSynced {
-            cycler.start(by: .user, around: connection)
+            startCycle(around: connection, by: .user, cycler: cycler)
         } else {
             await toggleAutoMode(connection: connection)
         }
+    }
+
+    /// Starts the synced cycle, or says why it was left alone: a cycle on
+    /// boards beyond this scope is not ended by a start that is not about them.
+    private func startCycle(around connection: BoardConnection, by initiator: OutputArbitration.Initiator,
+                            cycler: SyncedAutoCycle) {
+        let beyond = cycler.cyclingBeyond(around: connection)
+        guard beyond.isEmpty else {
+            errorMessage = String(localized: "其他面板上的自动轮播仍在运行。请先在那些面板上关闭自动，再在这里开启。")
+            return
+        }
+        cycler.start(by: initiator, around: connection)
     }
 
     func step(face direction: Int, connection: BoardConnection, groupSynced: Bool, cycler: SyncedAutoCycle) async {
@@ -302,13 +314,13 @@ final class BoardControlCenterModel {
         }
     }
 
-    /// Absolute auto on/off. Boards the cycle runs on stop it; several boards
+    /// Absolute auto on/off. Boards the cycle runs on leave it (it goes on for others); several boards
     /// start it; a single board toggles only when its effective mode differs.
     func applyAutoMode(_ enabled: Bool, connection: BoardConnection, groupSynced: Bool, cycler: SyncedAutoCycle) async {
         if cycler.isCycling(connection) {
-            if !enabled { cycler.stop() }
+            if !enabled { cycler.stop(around: connection) }
         } else if groupSynced {
-            if enabled { cycler.start(by: .user, around: connection) }
+            if enabled { startCycle(around: connection, by: .user, cycler: cycler) }
         } else if isAutoMode(status: connection.status) != enabled {
             await toggleAutoMode(connection: connection)
         }

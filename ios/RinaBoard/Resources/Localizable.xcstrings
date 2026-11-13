@@ -31073,6 +31073,50 @@
         }
       }
     },
+    "其他面板上的自动轮播仍在运行。请先在那些面板上关闭自动，再在这里开启。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auto cycling is still running on other boards. Turn auto off there first, then turn it on here."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "他のボードで自動切り替えが動作中です。先にそちらで自動をオフにしてから、ここでオンにしてください。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其他面板上的自動輪播仍在執行。請先在那些面板上關閉自動，再在這裡開啟。"
+          }
+        }
+      }
+    },
+    "口型同步正在运行。请先停止口型同步，再开始播放。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lip sync is running. Stop lip sync first, then start playback."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "リップシンクが動作中です。先にリップシンクを停止してから再生を開始してください。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "口型同步正在執行。請先停止口型同步，再開始播放。"
+          }
+        }
+      }
+    },
     "标签" : {
       "localizations" : {
         "en" : {

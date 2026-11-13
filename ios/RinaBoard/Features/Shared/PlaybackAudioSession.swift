@@ -15,8 +15,26 @@ enum PlaybackAudioSession {
 
     nonisolated(unsafe) private static var holders = Set<Holder>()
 
+    /// Lip sync owns the microphone, and so the record category: switching
+    /// to playback would stop its capture and end its output on boards the
+    /// person is not looking at. Playback does not start over it.
+    struct LipSyncRunning: LocalizedError {
+        var errorDescription: String? {
+            String(localized: "口型同步正在运行。请先停止口型同步，再开始播放。")
+        }
+    }
+
+    @MainActor private static var microphoneUsers = Set<ObjectIdentifier>()
+    @MainActor static var microphoneInUse: Bool { !microphoneUsers.isEmpty }
+
+    @MainActor
+    static func setMicrophone(_ user: AnyObject, inUse: Bool) {
+        if inUse { microphoneUsers.insert(ObjectIdentifier(user)) } else { microphoneUsers.remove(ObjectIdentifier(user)) }
+    }
+
     @MainActor
     static func acquire(_ holder: Holder) async throws {
+        guard !microphoneInUse else { throw LipSyncRunning() }
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             AudioSessionWork.queue.async {
                 do {

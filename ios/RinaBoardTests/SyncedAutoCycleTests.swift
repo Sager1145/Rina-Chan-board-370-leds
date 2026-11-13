@@ -162,13 +162,53 @@ final class SyncedAutoCycleTests: XCTestCase {
         XCTAssertFalse(h.cycle.isRunning)
         XCTAssertNil(a.output.source)
 
-        // Starting for a scope while the cycle runs elsewhere is an
-        // explicit start: it never reports a cycle that is not on this scope.
-        let c = h.rig.connection("CCCC")
+        h.cycle.stop()
+    }
+
+    /// Auto turned off with fewer boards in scope than the cycle runs on
+    /// takes only those boards out of it (table 3.4 row 30): the others keep
+    /// cycling and keep their lease.
+    func testAutoOffForOneBoardLeavesTheCycleOnTheOthers() async throws {
+        let h = try await harness(["AAAA", "BBBB"])
+        let a = h.rig.connection("AAAA"), b = h.rig.connection("BBBB")
+        let model = BoardControlCenterModel()
         XCTAssertTrue(h.cycle.start(by: .user, around: a))
         h.rig.selection.target = .single
-        XCTAssertTrue(h.cycle.start(by: .user, around: c))
-        XCTAssertTrue(h.cycle.isCycling(c), "the cycle runs where it was asked to start")
+        XCTAssertFalse(h.cycle.isSynced(around: a))
+
+        await model.applyAutoMode(false, connection: a, groupSynced: false, cycler: h.cycle)
+
+        XCTAssertTrue(h.cycle.isRunning, "B is still cycling")
+        XCTAssertTrue(h.cycle.isCycling(b))
+        XCTAssertEqual(b.output.source, .automatic)
+        XCTAssertFalse(h.cycle.isCycling(a))
+        XCTAssertNotEqual(a.output.source, .automatic)
+
+        // The tap on the control, with the rest in scope again, ends it.
+        await model.toggleAutoMode(connection: b, groupSynced: false, cycler: h.cycle)
+        XCTAssertFalse(h.cycle.isRunning, "the last board left")
+        XCTAssertNotEqual(b.output.source, .automatic)
+    }
+
+    /// An explicit start over boards that include none of the ones cycling
+    /// elsewhere would end that cycle on boards nobody asked about: refused.
+    func testStartingOverOtherBoardsDoesNotEndTheCycleElsewhere() async throws {
+        let h = try await harness(["AAAA", "BBBB"])
+        let a = h.rig.connection("AAAA"), b = h.rig.connection("BBBB")
+        let c = await h.rig.connect("CCCC").connection
+        let model = BoardControlCenterModel()
+        XCTAssertTrue(h.cycle.start(by: .user, around: a))
+
+        XCTAssertFalse(h.cycle.start(by: .user, around: c), "refused")
+        XCTAssertTrue(h.cycle.isCycling(a))
+        XCTAssertTrue(h.cycle.isCycling(b))
+        XCTAssertFalse(h.cycle.isCycling(c))
+        XCTAssertNil(c.output.source)
+        XCTAssertEqual(a.output.source, .automatic)
+
+        await model.toggleAutoMode(connection: c, groupSynced: true, cycler: h.cycle)
+        XCTAssertNotNil(model.errorMessage, "the person is told why nothing started")
+        XCTAssertTrue(h.cycle.isCycling(a))
         h.cycle.stop()
     }
 

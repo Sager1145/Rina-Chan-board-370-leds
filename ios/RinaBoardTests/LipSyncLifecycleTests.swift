@@ -31,6 +31,34 @@ final class LipSyncLifecycleTests: XCTestCase {
         XCTAssertEqual(defaults.string(forKey: "lipSyncStreamID"), streamID)
     }
 
+    /// Lip sync keeps running when the person moves to another tab. Starting
+    /// video or a performance (which switch the audio session to playback and
+    /// would silence the microphone, ending lip sync on its boards) is
+    /// refused while it runs; the person stops lip sync first.
+    func testPlaybackIsRefusedWhileLipSyncHoldsTheMicrophone() async throws {
+        let connection = BoardConnection()
+        _ = await connection.connect(using: FakeRinaTransport())
+        defer { connection.disconnect() }
+        let model = LipSyncModel(capture: TestMicrophone(), permissionRequest: { .granted })
+        await model.start(connection: connection)
+        XCTAssertTrue(model.isRunning)
+
+        for holder in [PlaybackAudioSession.Holder.video, .performance] {
+            do {
+                try await PlaybackAudioSession.acquire(holder)
+                XCTFail("\(holder) took the audio session from lip sync")
+            } catch {
+                XCTAssertTrue(error is PlaybackAudioSession.LipSyncRunning)
+                XCTAssertFalse(error.rinaUserMessage.isEmpty)
+            }
+        }
+        XCTAssertTrue(model.isRunning, "lip sync was not touched")
+        XCTAssertEqual(connection.output.source, .lipSync)
+
+        model.stop()
+        XCTAssertFalse(PlaybackAudioSession.microphoneInUse, "stopping releases the claim")
+    }
+
     func testForeignLipSyncStreamDoesNotStartTheMicrophone() async {
         let connection = BoardConnection()
         _ = await connection.connect(using: FakeRinaTransport())

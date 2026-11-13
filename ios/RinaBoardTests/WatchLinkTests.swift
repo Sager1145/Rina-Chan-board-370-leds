@@ -256,6 +256,27 @@ final class WatchLinkTests: XCTestCase {
                        "never retunes one board alone: that would tear the stitch apart")
     }
 
+    /// A board picked directly while it is still in the synced cycle: the
+    /// watch shows auto on, and turning it off takes that board out of the
+    /// cycle (it keeps the face); the board it shares the cycle with goes on.
+    func testAutoOffOnABoardPickedDirectlyLeavesTheCycleForThatBoardOnly() async throws {
+        let h = await harness(["A", "B"], phoneTargetsGroup: true)
+        await h.service.handle(.setAutoMode(enabled: true))
+        XCTAssertTrue(h.cycler.isRunning)
+        let b = h.session("B"), a = h.session("A")
+
+        await h.service.handle(.selectTarget(id: "board:\(b.id.uuidString)"))
+        XCTAssertTrue(h.service.snapshot().controls.isAutoMode, "B is in the cycle")
+
+        await h.service.handle(.setAutoMode(enabled: false))
+
+        XCTAssertFalse(h.cycler.isCycling(b.connection), "B left the cycle")
+        XCTAssertTrue(h.cycler.isRunning, "the cycle goes on for A")
+        XCTAssertTrue(h.cycler.isCycling(a.connection))
+        XCTAssertEqual(a.connection.output.source, .automatic)
+        XCTAssertFalse(h.transports["B"]!.receivedCmdNames.contains("set_mode"), "no firmware auto is involved")
+    }
+
     func testDirectGroupScrollSpeedUsesTheActiveCoordinatorPlayback() async throws {
         let h = await harness(["A", "B"])
         try await h.coordinator.play(group: h.group, text: "A", fps: 10, loop: true)

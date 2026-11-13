@@ -370,6 +370,7 @@ final class LipSyncModel {
         }
         lastSentFrame = nil
         isRunning = true
+        PlaybackAudioSession.setMicrophone(self, inUse: true)
         awaitingAudioSince = ContinuousClock.now
         errorMessage = nil
         lastDiagnosticsPublish = nil
@@ -413,6 +414,7 @@ final class LipSyncModel {
         loopTask = nil
         capture.stop()
         isRunning = false
+        PlaybackAudioSession.setMicrophone(self, inUse: false)
         lastDiagnosticsPublish = nil
 
         vowel = nil

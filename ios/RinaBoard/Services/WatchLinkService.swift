@@ -561,6 +561,12 @@ final class WatchLinkService {
     }
 
     private func setAutoMode(_ enabled: Bool, on connection: BoardConnection) async throws {
+        // A board in the synced cycle is not in firmware auto: turning auto
+        // off takes it out of the cycle, which goes on for the others.
+        if deps.groupAutoCycle.isCycling(connection) {
+            if !enabled { deps.groupAutoCycle.stop(on: [OutputGroup.Member(connection)]) }
+            return
+        }
         let mode = enabled ? "auto" : "manual"
         let current = directOverride(for: connection)?.mode ?? connection.status?.renderer?.mode
         guard (current == "auto") != enabled else { return }
