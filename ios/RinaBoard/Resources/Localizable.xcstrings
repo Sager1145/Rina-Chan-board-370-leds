@@ -1711,28 +1711,6 @@
         }
       }
     },
-    "Wi-Fi 与热点" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wi-Fi & Hotspot"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wi-Fiとホットスポット"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wi-Fi 與熱點"
-          }
-        }
-      }
-    },
     "Wi-Fi 名称只在你点按读取时请求。读取不到名称不代表 iPhone 已断开网络。" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -22178,29 +22156,6 @@
         }
       }
     },
-    "请先在 Wi-Fi 与热点中选择扫描到的网络，让板子加入 Wi-Fi" : {
-      "comment" : "selected board missing Wi-Fi address",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "First choose a scanned network in Wi-Fi & Hotspot to connect the board to Wi-Fi."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "まず「Wi-Fi とホットスポット」でスキャンしたネットワークを選択し、ボードを Wi-Fi に接続してください。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "請先在 Wi-Fi 與熱點中選擇掃描到的網路，讓板子加入 Wi-Fi"
-          }
-        }
-      }
-    },
     "请先在添加璃奈板中扫描并连接这块板的蓝牙" : {
       "comment" : "selected board missing BLE address",
       "localizations" : {
@@ -22775,28 +22730,6 @@
         }
       }
     },
-    "调试" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Debug"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "デバッグ"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "除錯"
-          }
-        }
-      }
-    },
     "调试工作区" : {
       "localizations" : {
         "en" : {
@@ -22820,12 +22753,11 @@
       }
     },
     "调试工具" : {
-      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Debug tools"
+            "value" : "Debug Tools"
           }
         },
         "ja" : {
@@ -25537,28 +25469,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "靜音"
-          }
-        }
-      }
-    },
-    "面板" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Board"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ボード"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "面板"
           }
         }
       }
@@ -30309,6 +30219,95 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "一般"
+          }
+        }
+      }
+    },
+    "璃奈板信息" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Board Info"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "璃奈ボードの情報"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "璃奈板資訊"
+          }
+        }
+      }
+    },
+    "连接方式与网络" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connection & Network"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "接続方法とネットワーク"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "連線方式與網路"
+          }
+        }
+      }
+    },
+    "此璃奈板" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This Board"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この璃奈ボード"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此璃奈板"
+          }
+        }
+      }
+    },
+    "请先在「连接方式与网络」中选择扫描到的网络，让璃奈板加入 Wi-Fi" : {
+      "comment" : "selected board missing Wi-Fi address",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "First choose a scanned network in Connection & Network so the board joins Wi-Fi."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "まず「接続方法とネットワーク」でスキャンしたネットワークを選択し、璃奈ボードを Wi-Fi に接続してください。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請先在「連線方式與網路」中選擇掃描到的網路，讓璃奈板加入 Wi-Fi"
           }
         }
       }

@@ -155,7 +155,7 @@ struct ConnectionView: View {
                 .accessibilityIdentifier("connection.transport")
                 if viewModel.isSwitchingTransport { ProgressView() }
                 if !viewModel.canSelectTransport(.wifi, session: sessions.active, boardStore: boardStore) {
-                    Button("Wi-Fi 与热点") { workspace.selection = .network }
+                    Button(SettingsCategory.network.title) { workspace.selection = .network }
                 }
             }
 

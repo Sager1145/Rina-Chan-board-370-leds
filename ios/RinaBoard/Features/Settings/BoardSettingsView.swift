@@ -1,7 +1,7 @@
 import SwiftUI
 import RinaCore
 
-/// "面板" category (design guide §33, §35): the selected board's name, what
+/// "璃奈板信息" category (design guide §33, §35): the selected board's name, what
 /// it reports (device, firmware, protocol), and reboot. Brightness, color
 /// and interval stay in the Control Center: its drafts are not board facts.
 struct BoardSettingsView: View {
@@ -91,7 +91,7 @@ struct BoardSettingsView: View {
         }
         .listSectionSpacing(.compact)
         .rinaScrollBackground()
-        .navigationTitle("面板")
+        .navigationTitle(SettingsCategory.board.title)
         // Keyed on the board session, and the model remembers which session
         // it last loaded, so the page being rebuilt by a resize neither wipes
         // a half-typed name nor reloads what it already has.

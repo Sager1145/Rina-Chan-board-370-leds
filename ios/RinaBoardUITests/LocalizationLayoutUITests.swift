@@ -36,7 +36,7 @@ final class LocalizationLayoutUITests: XCTestCase {
             }
         }
         // Both stack and expanded sidebar layouts use these stable routes.
-        for category in ["connection", "addBoard", "groups", "board", "network", "application", "debug", "about"] {
+        for category in ["connection", "addBoard", "groups", "board", "network", "debug", "application", "about"] {
             let row = app.buttons["settings.category.\(category)"].firstMatch
             for _ in 0..<5 {
                 if row.exists && row.isHittable { break }

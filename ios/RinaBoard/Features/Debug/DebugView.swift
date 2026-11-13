@@ -50,7 +50,7 @@ struct DebugView: View {
         }
         .listSectionSpacing(.compact)
         .rinaScrollBackground()
-        .navigationTitle("调试")
+        .navigationTitle(SettingsCategory.debug.title)
         .navigationBarTitleDisplayMode(.inline)
         .errorAlert($vm.lastLocalError)
         .safeAreaInset(edge: .top, spacing: 0) {

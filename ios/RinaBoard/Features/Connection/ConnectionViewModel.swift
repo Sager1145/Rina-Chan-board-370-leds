@@ -587,7 +587,7 @@ public final class ConnectionViewModel {
             transport = target.bleTransport
         case .wifi:
             guard let host else {
-                lastErrorMessage = NSLocalizedString("请先在 Wi-Fi 与热点中选择扫描到的网络，让板子加入 Wi-Fi", comment: "selected board missing Wi-Fi address")
+                lastErrorMessage = NSLocalizedString("请先在「连接方式与网络」中选择扫描到的网络，让璃奈板加入 Wi-Fi", comment: "selected board missing Wi-Fi address")
                 return
             }
             transport = TCPTransport(host: host)

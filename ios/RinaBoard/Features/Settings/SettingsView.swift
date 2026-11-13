@@ -291,7 +291,7 @@ private struct SettingsCategoryRows: View {
     }
 
     /// The selected board's name while it is online, so the list itself says
-    /// which board the "当前璃奈板" pages act on; otherwise the link state.
+    /// which board the "此璃奈板" pages act on; otherwise the link state.
     private var connectionSummary: String {
         if connection.connectionState == .connected, let name = connection.deviceName { return name }
         return stateText

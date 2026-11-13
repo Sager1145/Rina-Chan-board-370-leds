@@ -80,6 +80,36 @@ final class SettingsNavigationTests: XCTestCase {
         XCTAssertNil(SettingsCategory(launchArgument: nil))
     }
 
+    func testLaunchArgumentsKeepTheirPagesUnderTheNewGrouping() {
+        // The arguments are older than the grouping: `debug` still opens the
+        // debug tools, now one of the pages about a single board.
+        XCTAssertEqual(SettingsCategory(launchArgument: "debug")?.section, .thisBoard)
+        XCTAssertEqual(SettingsCategory(launchArgument: "connect")?.section, .boards)
+        XCTAssertEqual(SettingsCategory(launchArgument: "add-board")?.section, .boards)
+    }
+
+    func testCategoriesAreListedByWhatTheyActOn() {
+        // All boards, then the pages about one board, then the app's own.
+        let listed = SettingsWorkspace(initialSelection: nil).categories(controlCenterInSettings: false)
+        XCTAssertEqual(listed, [.connection, .addBoard, .groups, .board, .network, .debug, .application, .about])
+        let grouped = Dictionary(grouping: listed, by: \.section)
+        XCTAssertEqual(grouped[.boards], [.connection, .addBoard, .groups])
+        XCTAssertEqual(grouped[.thisBoard], [.board, .network, .debug])
+        XCTAssertEqual(grouped[.app], [.application, .about])
+        // Each group's rows are adjacent, in the order of the groups.
+        XCTAssertEqual(listed.map(\.section).reduce(into: [SettingsCategorySection]()) {
+            if $0.last != $1 { $0.append($1) }
+        }, [.boards, .thisBoard, .app])
+    }
+
+    func testRoutesKeepTheirRawValues() {
+        // The raw value is the route and the accessibility identifier; a
+        // renamed page keeps both.
+        XCTAssertEqual(SettingsCategory.board.rawValue, "board")
+        XCTAssertEqual(SettingsCategory.network.rawValue, "network")
+        XCTAssertEqual(SettingsCategory.debug.rawValue, "debug")
+    }
+
     func testReturningToTheListKeepsTheLastVisitedPage() {
         let workspace = SettingsWorkspace(initialSelection: nil)
         workspace.selection = .debug
@@ -198,6 +228,27 @@ final class SettingsNavigationTests: XCTestCase {
             let path = try XCTUnwrap(Bundle.main.path(forResource: language, ofType: "lproj"), language)
             let bundle = try XCTUnwrap(Bundle(path: path))
             XCTAssertEqual(bundle.localizedString(forKey: key, value: nil, table: nil), heading, language)
+        }
+    }
+
+    func testRenamedPagesAndTheirGroupAreTranslatedInEveryLanguage() throws {
+        XCTAssertEqual(SettingsCategorySection.thisBoard.title, LocalizedStringKey("此璃奈板"))
+        XCTAssertEqual(SettingsCategory.board.title, LocalizedStringKey("璃奈板信息"))
+        XCTAssertEqual(SettingsCategory.network.title, LocalizedStringKey("连接方式与网络"))
+        XCTAssertEqual(SettingsCategory.debug.title, LocalizedStringKey("调试工具"))
+        // An untranslated key would show in Simplified Chinese.
+        let expected = [
+            "此璃奈板": ["en": "This Board", "ja": "この璃奈ボード", "zh-Hant": "此璃奈板"],
+            "璃奈板信息": ["en": "Board Info", "ja": "璃奈ボードの情報", "zh-Hant": "璃奈板資訊"],
+            "连接方式与网络": ["en": "Connection & Network", "ja": "接続方法とネットワーク", "zh-Hant": "連線方式與網路"],
+            "调试工具": ["en": "Debug Tools", "ja": "デバッグツール", "zh-Hant": "除錯工具"],
+        ]
+        for (key, translations) in expected {
+            for (language, title) in translations {
+                let path = try XCTUnwrap(Bundle.main.path(forResource: language, ofType: "lproj"), language)
+                let bundle = try XCTUnwrap(Bundle(path: path))
+                XCTAssertEqual(bundle.localizedString(forKey: key, value: nil, table: nil), title, "\(key) \(language)")
+            }
         }
     }
 }

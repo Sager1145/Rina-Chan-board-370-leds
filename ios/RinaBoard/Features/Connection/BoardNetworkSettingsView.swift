@@ -1,7 +1,7 @@
 import SwiftUI
 import RinaCore
 
-/// "Wi-Fi 与热点" category: the selected board's own network settings
+/// "连接方式与网络" category: the selected board's own network settings
 /// (`wifi_*` over the active transport, RINALINK_PROTOCOL_V1 §8) — which
 /// network it joins and its own SoftAP.
 struct BoardNetworkSettingsView: View {
@@ -32,7 +32,7 @@ struct BoardNetworkSettingsView: View {
         }
         .listSectionSpacing(.compact)
         .rinaScrollBackground()
-        .navigationTitle("Wi-Fi 与热点")
+        .navigationTitle(SettingsCategory.network.title)
         .task(id: connection.connectionGeneration) {
             guard isConnected, connection.wifi == nil else { return }
             _ = try? await connection.refreshWifiStatus()

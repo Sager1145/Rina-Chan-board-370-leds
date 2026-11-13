@@ -11,8 +11,8 @@ enum SettingsCategory: String, CaseIterable, Codable, Hashable, Identifiable {
     case groups
     case board
     case network
-    case application
     case debug
+    case application
     case about
 
     var id: String { rawValue }
@@ -23,10 +23,10 @@ enum SettingsCategory: String, CaseIterable, Codable, Hashable, Identifiable {
         case .connection: "连接"
         case .addBoard: "添加璃奈板"
         case .groups: "多板组"
-        case .board: "面板"
-        case .network: "Wi-Fi 与热点"
+        case .board: "璃奈板信息"
+        case .network: "连接方式与网络"
+        case .debug: "调试工具"
         case .application: "通用"
-        case .debug: "调试"
         case .about: "关于"
         }
     }
@@ -39,8 +39,8 @@ enum SettingsCategory: String, CaseIterable, Codable, Hashable, Identifiable {
         case .groups: "rectangle.split.3x1"
         case .board: "rectangle.grid.3x2"
         case .network: "wifi"
-        case .application: "gearshape"
         case .debug: "ladybug"
+        case .application: "gearshape"
         case .about: "info.circle"
         }
     }
@@ -50,14 +50,15 @@ enum SettingsCategory: String, CaseIterable, Codable, Hashable, Identifiable {
         switch self {
         case .controlCenter: .controlCenter
         case .connection, .addBoard, .groups: .boards
-        case .board, .network: .currentBoard
-        case .application, .debug, .about: .app
+        case .board, .network, .debug: .thisBoard
+        case .application, .about: .app
         }
     }
 
     /// `-initialTab debug` / `-initialTab connect` / `-initialTab add-board` land on that page, the
     /// automated-simulator-run affordance `AppTab(launchArgument:)` maps onto
-    /// the Settings tab.
+    /// the Settings tab. The arguments are older than the pages' current
+    /// names and places in the list, and keep meaning the same pages.
     init?(launchArgument raw: String?) {
         switch raw {
         case "debug": self = .debug
@@ -68,19 +69,20 @@ enum SettingsCategory: String, CaseIterable, Codable, Hashable, Identifiable {
     }
 }
 
-/// The groups of the category list, in order. Everything under
-/// `.currentBoard` acts on the board picked on the Connection page.
+/// The groups of the category list, in order. Everything under `.thisBoard`
+/// acts on one board, the one picked on the Connection page; the other
+/// groups are not tied to a board.
 enum SettingsCategorySection: CaseIterable, Hashable {
     case controlCenter
     case boards
-    case currentBoard
+    case thisBoard
     case app
 
     var title: LocalizedStringKey? {
         switch self {
         case .controlCenter: nil
         case .boards: "璃奈板"
-        case .currentBoard: "当前璃奈板"
+        case .thisBoard: "此璃奈板"
         // Its own catalog entry: "应用" is the debug log's source tag.
         case .app: "settingsSection.app"
         }
