@@ -279,6 +279,50 @@ final class ViewingDoesNotClaimTests: XCTestCase {
         XCTAssertEqual(b.output.session, lease, "and B is not taken again")
     }
 
+    /// The person stopped lip sync while A was away: A has nothing to come
+    /// back to, so looking at it must not reopen the microphone.
+    func testABoardThatDroppedIsNotRestoredAfterTheStreamWasStopped() async throws {
+        let rig = try await makeRig()
+        let a = rig.boards.connection("AAAA")
+        try rig.boards.target(["AAAA", "BBBB"], mode: .mirror)
+        rig.scope.refresh()
+        rig.router.selectedTab = .lipSync
+        await rig.lipSync.start(connection: a)
+        let streamID = try XCTUnwrap(rig.defaults.string(forKey: "lipSyncStreamID"))
+
+        rig.boards.drop("AAAA")
+        rig.lipSync.stop()
+        XCTAssertFalse(rig.lipSync.isRunning)
+        let wire = await rig.boards.bringBack("AAAA")
+        wire.rendererFields = ["outputMode": "lipsync", "outputStreamID": streamID, "playback": "idle"]
+        await rig.synchronize(a)
+
+        XCTAssertFalse(rig.lipSync.isRunning, "stopped by the person, so not started again")
+    }
+
+    /// Text sent to B took the lip sync's last board while A was away: A is
+    /// not restored into a stream that no longer exists.
+    func testABoardThatDroppedIsNotRestoredAfterOtherOutputTookTheStream() async throws {
+        let rig = try await makeRig()
+        let a = rig.boards.connection("AAAA"), b = rig.boards.connection("BBBB")
+        try rig.boards.target(["AAAA", "BBBB"], mode: .mirror)
+        rig.scope.refresh()
+        rig.router.selectedTab = .lipSync
+        await rig.lipSync.start(connection: a)
+        let streamID = try XCTUnwrap(rig.defaults.string(forKey: "lipSyncStreamID"))
+
+        rig.boards.drop("AAAA")
+        rig.text.text = "Rina"
+        await BoardOutputContext.$memberLimit.withValue(["BBBB"]) { await rig.text.send(connection: b) }
+        XCTAssertFalse(rig.lipSync.isRunning)
+        let wire = await rig.boards.bringBack("AAAA")
+        wire.rendererFields = ["outputMode": "lipsync", "outputStreamID": streamID, "playback": "idle"]
+        await rig.synchronize(a)
+
+        XCTAssertFalse(rig.lipSync.isRunning, "taken by text, so not started again")
+        XCTAssertEqual(b.output.source, .text)
+    }
+
     // MARK: Looking at another board while an upload runs
 
     func testLookingAtAnotherBoardKeepsAnUploadToThisOneGoing() async throws {

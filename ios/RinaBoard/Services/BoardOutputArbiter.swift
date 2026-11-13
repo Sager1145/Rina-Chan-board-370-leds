@@ -41,8 +41,8 @@ final class BoardOutputArbiter {
         let source: BoardOutputSource
         let activityID: UUID
         /// The scope ids of the boards the activity was playing on, which is
-        /// where it restarts. Nil when they cannot be told apart.
-        let members: Set<String>?
+        /// where it restarts. Empty when none of them is in the scope.
+        let members: Set<String>
     }
 
     @ObservationIgnored private var interrupted: [ObjectIdentifier: Interruption] = [:]
@@ -120,11 +120,11 @@ final class BoardOutputArbiter {
         let key = ObjectIdentifier(connection)
         if let activity = activity(on: connection) {
             let inScope = scope?() ?? []
-            let ids = Set(members(of: activity.id).compactMap { member in
+            var ids = Set(members(of: activity.id).compactMap { member in
                 inScope.first { $0.connection() === member }?.id
             })
-            interrupted[key] = Interruption(source: activity.source, activityID: activity.id,
-                                            members: ids.isEmpty ? nil : ids)
+            if ids.isEmpty, let own = inScope.first(where: { $0.connection() === connection }) { ids = [own.id] }
+            interrupted[key] = Interruption(source: activity.source, activityID: activity.id, members: ids)
         } else {
             interrupted[key] = nil
         }

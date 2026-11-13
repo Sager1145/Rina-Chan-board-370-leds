@@ -265,6 +265,35 @@ final class OutputGroupTests: XCTestCase {
         XCTAssertNil(part.playingMemberIDs, "an ended activity plays on nothing")
     }
 
+    /// A member waiting to rejoin is still a board the activity plays on: a
+    /// restart (an unmute) must not leave it behind.
+    func testARestartKeepsAMemberThatIsWaitingToRejoin() async throws {
+        let rig = await rig(["AAAA", "BBBB"])
+        try rig.target(["AAAA", "BBBB"])
+        let a = rig.connection("AAAA")
+
+        let group = a.arbiter.begin(.video, by: .user, around: a)
+        rig.drop("BBBB")
+        await settle()
+
+        XCTAssertEqual(group.playingMemberIDs, ["AAAA", "BBBB"], "B is away, not gone")
+    }
+
+    /// An activity none of whose boards is in the scope still restarts on
+    /// the board whose link dropped, never on the whole scope.
+    func testADropRecordNamesTheDroppingBoardWhenNoScopeIdMatches() async throws {
+        let rig = await rig(["AAAA", "BBBB", "CCCC"])
+        try rig.target(["AAAA", "BBBB"])
+        let outsider = rig.connection("CCCC")
+        let group = outsider.arbiter.begin(.video, by: .user, around: outsider)
+        defer { group.end() }
+
+        rig.drop("CCCC")
+        let record = try XCTUnwrap(outsider.arbiter.takeInterrupted(on: outsider))
+
+        XCTAssertEqual(record.members, [], "no scope board is named, so none is asked to join")
+    }
+
     /// An id command names a face in one board's own library: it is for
     /// that board only, whatever the scope was narrowed to.
     func testAFaceIdIsOnlyForTheBoardWhoseLibraryItNames() async throws {

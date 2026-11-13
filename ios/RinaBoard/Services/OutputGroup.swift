@@ -164,12 +164,13 @@ final class OutputGroup {
         }
     }
 
-    /// The ids of the boards playing the activity now, which is where a
-    /// restart of it goes: not to whatever the scope has become. Nil when
-    /// no board plays it.
+    /// The ids of the boards the activity plays on, which is where a restart
+    /// of it goes: not to whatever the scope has become. A member whose link
+    /// dropped and waits to rejoin is still one. Nil once the activity is
+    /// over.
     var playingMemberIDs: Set<String>? {
-        guard isCurrent else { return nil }
-        return Set(channels.filter(\.isCurrent).map(\.memberID))
+        guard !isFinished else { return nil }
+        return Set(members.map(\.id))
     }
 
     /// Whether `connection` is one of the boards playing the activity.
@@ -218,10 +219,7 @@ final class OutputGroup {
         let held = channels.compactMap { channel in channel.connection.map { ($0, channel.token) } }
         // Ended by its owner, not while answering the end report: boards
         // that dropped from it have nothing to come back to.
-        if !isReportingEnd {
-            let arbiter = held.first?.0.arbiter ?? started.lazy.compactMap { $0.connection() }.first?.arbiter
-            arbiter?.forgetInterruptions(of: activityID)
-        }
+        if !isReportingEnd { forgetInterruptions(via: held.first?.0) }
         for channel in channels { shut(channel) }
         channels.removeAll()
         for (connection, token) in held { connection.arbiter.release(token, on: connection) }
@@ -231,6 +229,9 @@ final class OutputGroup {
     /// shows, lease included. What is already queued still reaches a board
     /// that had no time for it yet. `onEnded` is not called.
     func detach() {
+        // Stopped or paused by its owner: the same as `end()` for the boards
+        // that dropped from it, unless this answers the end report.
+        if !isReportingEnd { forgetInterruptions(via: channels.lazy.compactMap(\.connection).first) }
         isFinished = true
         watchEpoch += 1
         for channel in channels {
@@ -238,6 +239,11 @@ final class OutputGroup {
             channel.wake?.resume()
             channel.wake = nil
         }
+    }
+
+    private func forgetInterruptions(via connection: BoardConnection?) {
+        let arbiter = connection?.arbiter ?? started.lazy.compactMap { $0.connection() }.first?.arbiter
+        arbiter?.forgetInterruptions(of: activityID)
     }
 
     // MARK: Members
@@ -267,6 +273,9 @@ final class OutputGroup {
         }
         guard !isFinished, !channels.contains(where: \.isCurrent) else { return }
         if !(rejoins && lostLink) { isFinished = true }
+        // Other output took the last board: boards that dropped from the
+        // activity have nothing to come back to. A lost link keeps them.
+        if !lostLink { forgetInterruptions(via: connection) }
         isReportingEnd = true
         defer { isReportingEnd = false }
         onEnded(lostLink ? .linkLost : .taken)

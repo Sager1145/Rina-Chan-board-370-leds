@@ -824,7 +824,7 @@ final class PresetLiveModel {
                 return
             }
             // Back on the boards it plays on, not on whatever the scope is now.
-            _ = BoardOutputContext.$memberLimit.withValue(output?.playingMemberIDs) { play(connection: connection) }
+            _ = BoardOutputContext.$memberLimit.withValue(output?.playingMemberIDs ?? []) { play(connection: connection) }
         @unknown default:
             break
         }
