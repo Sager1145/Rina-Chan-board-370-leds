@@ -222,6 +222,17 @@ public final class ConnectionViewModel {
         }
     }
 
+    /// The page is on screen without having been opened (the detail column of
+    /// a split view): what its fields hold must be about the board it shows
+    /// now. Clears them, locally and without asking any board, unless they
+    /// already are about `key`.
+    public func clearBoardDetails(unlessFor key: BoardDetailsKey?) {
+        guard clearedBoardDetailsKey != .some(key), loadedBoardDetailsKey != .some(key) else { return }
+        resetBoardDetails()
+        clearedBoardDetailsKey = .some(key)
+        loadedBoardDetailsKey = nil
+    }
+
     public func refreshBoardName(connection: BoardConnection) async {
         if let info = connection.handshakeDeviceInfo,
            info.generation == connection.connectionGeneration {

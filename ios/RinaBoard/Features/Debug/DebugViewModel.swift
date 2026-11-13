@@ -251,6 +251,19 @@ final class DebugViewModel {
         await refreshOverview(connection: connection)
     }
 
+    /// The page is on screen without having been opened: its snapshots must
+    /// not be those of the board it showed before. Cleared locally, nothing
+    /// is asked of any board; opening the page loads this board's own.
+    func pageShownPassively(sessionKey: String) {
+        guard sessionKey != lastSessionKey else { return }
+        lastSessionKey = sessionKey
+        snapshotConnection = nil
+        snapshotEpoch = UUID()
+        overviewRefreshID = nil
+        isRefreshingOverview = false
+        clearSnapshots()
+    }
+
     private func clearSnapshots() {
         statusRows = []
         powerRows = []

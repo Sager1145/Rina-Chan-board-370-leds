@@ -92,7 +92,10 @@ struct BoardSettingsView: View {
         // it last loaded, so the page being rebuilt by a resize neither wipes
         // a half-typed name nor reloads what it already has.
         .task(id: PageTaskID(board: boardDetailsKey, isPassive: isPassive)) {
-            guard !isPassive else { return }
+            guard !isPassive else {
+                viewModel.clearBoardDetails(unlessFor: boardDetailsKey)
+                return
+            }
             await viewModel.loadBoardDetails(for: boardDetailsKey, connection: connection)
         }
         .errorAlert(workspace.connectionError(for: .board))

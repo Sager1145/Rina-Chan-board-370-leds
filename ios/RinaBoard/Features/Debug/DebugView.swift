@@ -79,7 +79,10 @@ struct DebugView: View {
         // layout change is not a new session and does not reload what is
         // already fresh.
         .task(id: "\(sessionKey)-\(isPassive)") {
-            guard !isPassive else { return }
+            guard !isPassive else {
+                vm.pageShownPassively(sessionKey: sessionKey)
+                return
+            }
             await vm.pageAppeared(sessionKey: sessionKey, connection: connection)
         }
         .refreshable { await vm.refreshOverview(connection: connection) }
