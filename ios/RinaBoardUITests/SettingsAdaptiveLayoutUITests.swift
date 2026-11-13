@@ -90,8 +90,8 @@ final class SettingsAdaptiveLayoutUITests: XCTestCase {
 
         for orientation in [UIDeviceOrientation.landscapeLeft, .portrait] {
             rotate(orientation)
-            // The split layout shows its pages without a navigation bar.
-            XCTAssertTrue(app.descendants(matching: .any)["settings.detail.addBoard"].waitForExistence(timeout: 3),
+            // The add-board sheet is attached above the layout switch.
+            XCTAssertTrue(app.descendants(matching: .any)["settings.addBoard"].waitForExistence(timeout: 3),
                           "left Add Board after rotating to \(orientation.rawValue)")
             XCTAssertEqual(filter.value as? String, "rina-draft", "Bluetooth filter lost after rotating")
         }

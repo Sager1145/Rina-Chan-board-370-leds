@@ -73,27 +73,67 @@ final class SettingsNavigationTests: XCTestCase {
     }
 
     func testLaunchArgumentRoutes() {
-        XCTAssertEqual(SettingsCategory(launchArgument: "debug"), .debug)
-        XCTAssertEqual(SettingsCategory(launchArgument: "connect"), .connection)
-        XCTAssertEqual(SettingsCategory(launchArgument: "add-board"), .addBoard)
-        XCTAssertNil(SettingsCategory(launchArgument: "settings"))
-        XCTAssertNil(SettingsCategory(launchArgument: nil))
+        XCTAssertEqual(SettingsRoute(launchArgument: "debug"), SettingsRoute(category: .debug))
+        XCTAssertEqual(SettingsRoute(launchArgument: "connect"), SettingsRoute(category: .connection))
+        // Adding a board is an action of 连接 now: its argument opens that
+        // page with the add-board sheet up.
+        XCTAssertEqual(SettingsRoute(launchArgument: "add-board"),
+                       SettingsRoute(category: .connection, addsBoard: true))
+        XCTAssertNil(SettingsRoute(launchArgument: "settings"))
+        XCTAssertNil(SettingsRoute(launchArgument: nil))
+    }
+
+    func testAddBoardLaunchArgumentOpensConnectionWithTheAddSheet() {
+        let workspace = SettingsWorkspace(route: SettingsRoute(launchArgument: "add-board"))
+        XCTAssertEqual(workspace.selection, .connection)
+        XCTAssertTrue(workspace.isAddingBoard)
+        XCTAssertFalse(SettingsWorkspace(route: SettingsRoute(launchArgument: "connect")).isAddingBoard)
+        XCTAssertFalse(SettingsWorkspace(route: nil).isAddingBoard)
+    }
+
+    func testSavedAddBoardRouteLandsOnConnection() throws {
+        // `addBoard` was a category; a route saved then still means adding
+        // a board.
+        XCTAssertNil(SettingsCategory(rawValue: "addBoard"))
+        XCTAssertEqual(SettingsRoute(rawValue: "addBoard"),
+                       SettingsRoute(category: .connection, addsBoard: true))
+        XCTAssertEqual(SettingsRoute(rawValue: "network"), SettingsRoute(category: .network))
+        XCTAssertNil(SettingsRoute(rawValue: "nowhere"))
+
+        let saved = try JSONDecoder().decode([SettingsCategory].self,
+                                             from: Data(#"["addBoard","debug"]"#.utf8))
+        XCTAssertEqual(saved, [.connection, .debug])
+        XCTAssertThrowsError(try JSONDecoder().decode([SettingsCategory].self,
+                                                      from: Data(#"["nowhere"]"#.utf8)))
+        // Today's routes are written as before.
+        XCTAssertEqual(String(decoding: try JSONEncoder().encode([SettingsCategory.connection]),
+                              as: UTF8.self), #"["connection"]"#)
+    }
+
+    func testLayoutChangeLeavesTheAddBoardSheetUp() {
+        let workspace = SettingsWorkspace(initialSelection: .connection)
+        workspace.isAddingBoard = true
+        workspace.bluetoothFilter = "rina"
+        workspace.layoutMode = .split
+        workspace.layoutMode = .compact
+        XCTAssertTrue(workspace.isAddingBoard)
+        XCTAssertEqual(workspace.bluetoothFilter, "rina")
     }
 
     func testLaunchArgumentsKeepTheirPagesUnderTheNewGrouping() {
         // The arguments are older than the grouping: `debug` still opens the
         // debug tools, now one of the pages about a single board.
-        XCTAssertEqual(SettingsCategory(launchArgument: "debug")?.section, .thisBoard)
-        XCTAssertEqual(SettingsCategory(launchArgument: "connect")?.section, .boards)
-        XCTAssertEqual(SettingsCategory(launchArgument: "add-board")?.section, .boards)
+        XCTAssertEqual(SettingsRoute(launchArgument: "debug")?.category.section, .thisBoard)
+        XCTAssertEqual(SettingsRoute(launchArgument: "connect")?.category.section, .boards)
+        XCTAssertEqual(SettingsRoute(launchArgument: "add-board")?.category.section, .boards)
     }
 
     func testCategoriesAreListedByWhatTheyActOn() {
         // All boards, then the pages about one board, then the app's own.
         let listed = SettingsWorkspace(initialSelection: nil).categories(controlCenterInSettings: false)
-        XCTAssertEqual(listed, [.connection, .addBoard, .groups, .board, .network, .debug, .application, .about])
+        XCTAssertEqual(listed, [.connection, .groups, .board, .network, .debug, .application, .about])
         let grouped = Dictionary(grouping: listed, by: \.section)
-        XCTAssertEqual(grouped[.boards], [.connection, .addBoard, .groups])
+        XCTAssertEqual(grouped[.boards], [.connection, .groups])
         XCTAssertEqual(grouped[.thisBoard], [.board, .network, .debug])
         XCTAssertEqual(grouped[.app], [.application, .about])
         // Each group's rows are adjacent, in the order of the groups.
@@ -194,11 +234,33 @@ final class SettingsNavigationTests: XCTestCase {
         XCTAssertEqual(workspace.connectionError(for: .connection).wrappedValue, "boom")
         XCTAssertNil(workspace.connectionError(for: .network).wrappedValue)
 
-        workspace.markConnectionAction(from: .addBoard)
-        XCTAssertEqual(workspace.connectionError(for: .addBoard).wrappedValue, "boom")
+        workspace.markConnectionAction(from: .network)
+        XCTAssertEqual(workspace.connectionError(for: .network).wrappedValue, "boom")
         XCTAssertNil(workspace.connectionError(for: .connection).wrappedValue)
 
-        workspace.connectionError(for: .addBoard).wrappedValue = nil
+        workspace.connectionError(for: .network).wrappedValue = nil
+        XCTAssertNil(workspace.connection.lastErrorMessage)
+    }
+
+    func testAddBoardSheetShowsConnectionErrorsWhileItIsUp() {
+        // A page under a sheet cannot alert, so the sheet takes every error;
+        // once it has closed, its own belong to 连接.
+        let workspace = SettingsWorkspace(initialSelection: .network)
+        XCTAssertNil(workspace.addBoardConnectionError.wrappedValue)
+        workspace.isAddingBoard = true
+        workspace.markConnectionAction(from: .connection)
+        workspace.connection.lastErrorMessage = "boom"
+        XCTAssertEqual(workspace.addBoardConnectionError.wrappedValue, "boom")
+        XCTAssertNil(workspace.connectionError(for: .connection).wrappedValue)
+        XCTAssertNil(workspace.connectionError(for: .network).wrappedValue)
+
+        workspace.isAddingBoard = false
+        XCTAssertNil(workspace.addBoardConnectionError.wrappedValue)
+        XCTAssertEqual(workspace.connectionError(for: .connection).wrappedValue, "boom")
+        XCTAssertNil(workspace.connectionError(for: .network).wrappedValue)
+
+        workspace.isAddingBoard = true
+        workspace.addBoardConnectionError.wrappedValue = nil
         XCTAssertNil(workspace.connection.lastErrorMessage)
     }
 

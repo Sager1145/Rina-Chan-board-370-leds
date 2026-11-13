@@ -1,9 +1,10 @@
 import SwiftUI
 import RinaCore
 
-/// "连接方式与网络" category: the config board's own network settings
-/// (`wifi_*` over its transport, RINALINK_PROTOCOL_V1 §8) — which
-/// network it joins and its own SoftAP.
+/// "连接方式与网络" category: the config board's link — connecting it,
+/// dropping it and which carrier it uses (`BoardLinkSection`) — and its own
+/// network settings (`wifi_*` over its transport, RINALINK_PROTOCOL_V1 §8):
+/// which network it joins and its own SoftAP.
 struct BoardNetworkSettingsView: View {
     @Environment(SettingsBoardStore.self) private var settingsBoard
     @Environment(BoardStore.self) private var boardStore
@@ -26,6 +27,7 @@ struct BoardNetworkSettingsView: View {
         Form {
             Group {
                 SettingsBoardHeaderSection(page: .network)
+                BoardLinkSection()
                 statusSection
                 joinNetworkSection
                 boardHotspotSection
@@ -42,6 +44,11 @@ struct BoardNetworkSettingsView: View {
                                                       generation: connection.connectionGeneration)) {
             guard isConnected, connection.wifi == nil else { return }
             _ = try? await connection.refreshWifiStatus()
+        }
+        .task {
+            // A saved hotspot board reconnects through the phone's current
+            // join; refresh that cache whenever the page (re)appears.
+            await HotspotJoiner.revalidateLastJoinedSSID()
         }
         .confirmationDialog("更改 Wi-Fi 模式？", isPresented: Binding(
             get: { pendingMode != nil },
@@ -278,10 +285,9 @@ struct BoardNetworkSettingsView: View {
             if workspace.apIPSaveID != nil { ProgressView() }
 
             if isConnected && connection.transportKind != .bluetooth {
-                Text("请先在连接页面切换到蓝牙，再保存热点 IP；修改地址会断开热点连接。")
+                Text("请先在上方把连接方式切换到蓝牙，再保存热点 IP；修改地址会断开热点连接。")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
-                Button("打开连接设置") { workspace.selection = .connection }
             }
         } header: {
             Text("热点 IP").smallSectionHeading()

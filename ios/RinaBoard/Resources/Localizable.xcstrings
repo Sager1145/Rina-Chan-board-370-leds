@@ -12227,28 +12227,6 @@
         }
       }
     },
-    "打开连接设置" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Open Connection Settings"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "接続設定を開く"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "開啟連線設定"
-          }
-        }
-      }
-    },
     "打开面板控制中心" : {
       "localizations" : {
         "en" : {
@@ -22135,28 +22113,6 @@
         }
       }
     },
-    "请先在连接页面切换到蓝牙，再保存热点 IP；修改地址会断开热点连接。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Switch to Bluetooth on the Connection page before saving the hotspot IP. Changing the address disconnects the hotspot connection."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "接続画面で Bluetooth に切り替えてから、ホットスポット IP を保存してください。アドレスを変更するとホットスポット接続が切断されます。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "請先在連線頁面切換至藍牙，再儲存熱點 IP；變更位址會中斷熱點連線。"
-          }
-        }
-      }
-    },
     "请先导入视频" : {
       "comment" : "play pressed with no video",
       "localizations" : {
@@ -24167,28 +24123,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "選擇腳本…"
-          }
-        }
-      }
-    },
-    "选择连接方式" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Choose a connection method"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "接続方法を選択"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "選擇連線方式"
           }
         }
       }
@@ -30442,6 +30376,50 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "可連線多塊璃奈板。點一塊板可查看並修改它的設定，不會改變其他頁面控制的對象。多板 Wi-Fi 連線需位於同一網路；熱點直連僅適用於目前加入的熱點。"
+          }
+        }
+      }
+    },
+    "连接方式" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connection Method"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "接続方法"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "連線方式"
+          }
+        }
+      }
+    },
+    "请先在上方把连接方式切换到蓝牙，再保存热点 IP；修改地址会断开热点连接。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Switch the connection method above to Bluetooth before saving the hotspot IP. Changing the address disconnects the hotspot connection."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上の接続方法を Bluetooth に切り替えてから、ホットスポット IP を保存してください。アドレスを変更するとホットスポット接続が切断されます。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請先在上方將連線方式切換至藍牙，再儲存熱點 IP；變更位址會中斷熱點連線。"
           }
         }
       }

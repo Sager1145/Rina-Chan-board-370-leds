@@ -1339,3 +1339,5 @@
 {"en": "%lld online", "hant": "%lld 塊在線", "ja": "%lld 台オンライン", "k": "%lld 块在线"}
 {"en": "Controlling", "hant": "控制中", "ja": "操作中", "k": "控制中"}
 {"en": "You can connect several Rina-chan Boards. Tap a board to see and change its settings; this doesn’t change what the other pages control. Boards on Wi-Fi must be on the same network; a direct hotspot connection only works for the hotspot you’ve joined.", "hant": "可連線多塊璃奈板。點一塊板可查看並修改它的設定，不會改變其他頁面控制的對象。多板 Wi-Fi 連線需位於同一網路；熱點直連僅適用於目前加入的熱點。", "ja": "複数の璃奈ちゃんボードに接続できます。ボードをタップすると、そのボードの設定を表示・変更できます。ほかの画面の操作対象は変わりません。複数ボードを Wi-Fi で使うには同じネットワークに接続している必要があります。ボードの Wi-Fi への直接接続は、いま接続している Wi-Fi のボードにだけ使えます。", "k": "可连接多块璃奈板。点一块板查看并修改它的设置，不改变其他页面控制的对象。多板 Wi-Fi 连接需处于同一网络；热点直连仅适用于当前加入的热点。"}
+{"en": "Connection Method", "hant": "連線方式", "ja": "接続方法", "k": "连接方式"}
+{"en": "Switch the connection method above to Bluetooth before saving the hotspot IP. Changing the address disconnects the hotspot connection.", "hant": "請先在上方將連線方式切換至藍牙，再儲存熱點 IP；變更位址會中斷熱點連線。", "ja": "上の接続方法を Bluetooth に切り替えてから、ホットスポット IP を保存してください。アドレスを変更するとホットスポット接続が切断されます。", "k": "请先在上方把连接方式切换到蓝牙，再保存热点 IP；修改地址会断开热点连接。"}

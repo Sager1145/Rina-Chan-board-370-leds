@@ -270,10 +270,22 @@ final class DualBoardStressUITests: XCTestCase {
         openSettingsCategory("connection", title: "连接")
     }
 
-    /// 设定 → 添加璃奈板 (SettingsView category list → AddBoardView).
+    /// 设定 → 连接 → 添加璃奈板… (ConnectionView's last row → AddBoardView
+    /// in a sheet).
     @discardableResult
     private func openAddBoardScreen() -> Bool {
-        openSettingsCategory("addBoard", title: "添加璃奈板")
+        guard openConnectionScreen() else { return false }
+        let add = app.buttons["connection.addBoard"]
+        guard add.waitForExistence(timeout: 5), scrollToElement(add) else { return false }
+        add.tap()
+        return app.descendants(matching: .any)["settings.addBoard"].waitForExistence(timeout: 5)
+    }
+
+    /// The add-board sheet covers the tab bar until it is closed.
+    private func closeAddBoardScreen() {
+        let done = app.buttons["settings.addBoard.done"]
+        if done.exists { done.tap() }
+        _ = app.descendants(matching: .any)["settings.addBoard"].waitForNonExistence(timeout: 5)
     }
 
     private func openSettingsCategory(_ rawValue: String, title: String) -> Bool {
@@ -368,6 +380,7 @@ final class DualBoardStressUITests: XCTestCase {
 
         let discoveredCount = scanResultRows().count
         guard discoveredCount >= minBoards else {
+            closeAddBoardScreen()
             throw XCTSkip("Only \(discoveredCount) board(s) discovered; need >= \(minBoards)")
         }
 
@@ -388,6 +401,7 @@ final class DualBoardStressUITests: XCTestCase {
             }
         }
 
+        closeAddBoardScreen()
         XCTAssertTrue(openConnectionScreen(), "Could not reach the connection screen")
         let online = onlineBoards()
         XCTAssertEqual(online.count, discoveredCount,

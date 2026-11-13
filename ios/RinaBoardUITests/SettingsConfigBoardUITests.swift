@@ -44,8 +44,51 @@ final class SettingsConfigBoardUITests: XCTestCase {
         XCTAssertTrue(add.waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["这里只决定设置页显示哪一块璃奈板的设置，不改变其他页面控制的对象。"].exists)
 
+        // Adding a board is a sheet over Settings, not a page of its own.
         add.tap()
-        XCTAssertTrue(app.descendants(matching: .any)["settings.detail.addBoard"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["settings.addBoard"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.textFields["bluetooth.deviceFilter"].exists)
+        app.buttons["settings.addBoard.done"].tap()
+        XCTAssertTrue(picker.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["settings.category.addBoard"].exists)
+    }
+
+    func testConnectionPageListsBoardsAndAddsOneFromItsLastRow() {
+        launch(initialTab: "connect")
+        let page = app.descendants(matching: .any)["settings.detail.connection"]
+        XCTAssertTrue(page.waitForExistence(timeout: 10))
+        // The carrier choice and the one board's link moved to 连接方式与网络.
+        XCTAssertFalse(page.descendants(matching: .any)["connection.transport"].exists)
+        XCTAssertFalse(page.descendants(matching: .any)["connection.currentBoard"].exists)
+
+        let add = app.buttons["connection.addBoard"]
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        add.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["settings.addBoard"].waitForExistence(timeout: 5))
+        app.buttons["settings.addBoard.done"].tap()
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        XCTAssertTrue(page.exists)
+    }
+
+    func testAddBoardLaunchArgumentOpensConnectionWithTheAddSheet() {
+        launch(initialTab: "add-board")
+        XCTAssertTrue(app.descendants(matching: .any)["settings.addBoard"].waitForExistence(timeout: 10))
+        app.buttons["settings.addBoard.done"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["settings.detail.connection"].waitForExistence(timeout: 5))
+    }
+
+    func testNetworkPageHoldsTheBoardLink() {
+        launch(initialTab: "settings")
+        let row = app.buttons["settings.category.network"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        scrollTo(row)
+        row.tap()
+        let page = app.descendants(matching: .any)["settings.detail.network"]
+        XCTAssertTrue(page.waitForExistence(timeout: 5))
+        // The link's state, above the board's Wi-Fi settings.
+        let link = page.descendants(matching: .any)["connection.currentBoard"]
+        XCTAssertTrue(link.waitForExistence(timeout: 5))
+        XCTAssertLessThan(link.frame.minY, app.descendants(matching: .any)["network.mode"].frame.minY)
     }
 
     func testPerBoardPagesCarryThePickerAndNoControlCenterControl() {

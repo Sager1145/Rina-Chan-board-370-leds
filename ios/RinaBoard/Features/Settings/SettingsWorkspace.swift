@@ -36,6 +36,10 @@ final class SettingsWorkspace {
     /// second-level page, kept here so crossing between the layouts, which
     /// rebuilds the stack, reopens it.
     var editingGroupID: UUID?
+    /// The add-board sheet, an action of 连接 that the config board picker
+    /// offers too. Kept here, and presented above the layout switch, so a
+    /// resize leaves it and its Bluetooth filter up.
+    var isAddingBoard = false
     var newGroupName = ""
     var isPresentingCreateGroup = false
     /// Duo uses the same in-place routes on both displays; a temporary
@@ -85,11 +89,16 @@ final class SettingsWorkspace {
     @ObservationIgnored private var boardKey: ObjectIdentifier?
     @ObservationIgnored private var connectionPageVisits = 0
 
-    init(initialSelection: SettingsCategory? = SettingsCategory(
+    init(route: SettingsRoute? = SettingsRoute(
         launchArgument: UserDefaults.standard.string(forKey: "initialTab"))
     ) {
-        selection = initialSelection
-        lastVisited = initialSelection ?? .connection
+        selection = route?.category
+        lastVisited = route?.category ?? .connection
+        isAddingBoard = route?.addsBoard ?? false
+    }
+
+    convenience init(initialSelection: SettingsCategory?) {
+        self.init(route: initialSelection.map { SettingsRoute(category: $0) })
     }
 
     /// The categories the list shows, in order. The Control Center entry only
@@ -117,10 +126,11 @@ final class SettingsWorkspace {
 
     // MARK: Connection errors
 
-    /// The page whose action last went through `connection`. Four pages
+    /// The page whose action last went through `connection`. The pages
     /// share that model's `lastErrorMessage`; only this one alerts it, so an
     /// error from a connect that outlives its page does not pop up on
-    /// whichever page opens next. Errors from no page belong to 连接.
+    /// whichever page opens next. Errors from no page belong to 连接, and so
+    /// do the add-board sheet's once it has closed.
     private(set) var connectionErrorPage: SettingsCategory?
 
     func markConnectionAction(from page: SettingsCategory) {
@@ -146,8 +156,18 @@ final class SettingsWorkspace {
     func connectionError(for page: SettingsCategory) -> Binding<String?> {
         Binding(
             get: { [self] in
-                (connectionErrorPage ?? .connection) == page ? connection.lastErrorMessage : nil
+                !isAddingBoard && (connectionErrorPage ?? .connection) == page
+                    ? connection.lastErrorMessage : nil
             },
+            set: { [self] in if $0 == nil { connection.lastErrorMessage = nil } }
+        )
+    }
+
+    /// The add-board sheet covers every page, and a page under a sheet
+    /// cannot alert: while the sheet is up it shows every connection error.
+    var addBoardConnectionError: Binding<String?> {
+        Binding(
+            get: { [self] in isAddingBoard ? connection.lastErrorMessage : nil },
             set: { [self] in if $0 == nil { connection.lastErrorMessage = nil } }
         )
     }

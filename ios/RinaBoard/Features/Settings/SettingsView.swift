@@ -349,7 +349,6 @@ private struct SettingsDetail: View {
             switch category {
             case .controlCenter: BoardControlCenterView()
             case .connection: ConnectionView(workspace: workspace, isPassive: isPassive)
-            case .addBoard: AddBoardView(workspace: workspace, isPassive: isPassive)
             case .groups:
                 if let id = workspace.editingGroupID, workspace.usesDuoMenuRouting || duoWorkspace || foldedDuo {
                     BoardGroupEditorView(groupID: id, onReturn: { workspace.editingGroupID = nil })
@@ -435,6 +434,9 @@ private struct SettingsDialogs: ViewModifier {
         @Bindable var workspace = workspace
         let debug = workspace.debug
         content
+            .sheet(isPresented: $workspace.isAddingBoard) {
+                AddBoardSheet(workspace: workspace)
+            }
             .sheet(item: $workspace.networkForPassword) { network in
                 ConnectionPasswordSheet(network: network, workspace: workspace, connection: connection)
             }

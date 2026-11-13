@@ -7,7 +7,6 @@ enum SettingsCategory: String, CaseIterable, Codable, Hashable, Identifiable {
     /// iOS 17–25 single column only — see `ControlCenterPlacement.settingsLink`.
     case controlCenter
     case connection
-    case addBoard
     case groups
     case board
     case network
@@ -21,7 +20,6 @@ enum SettingsCategory: String, CaseIterable, Codable, Hashable, Identifiable {
         switch self {
         case .controlCenter: "面板控制中心"
         case .connection: "连接"
-        case .addBoard: "添加璃奈板"
         case .groups: "多板组"
         case .board: "璃奈板信息"
         case .network: "连接方式与网络"
@@ -35,7 +33,6 @@ enum SettingsCategory: String, CaseIterable, Codable, Hashable, Identifiable {
         switch self {
         case .controlCenter: "slider.horizontal.below.rectangle"
         case .connection: "antenna.radiowaves.left.and.right"
-        case .addBoard: "plus.circle"
         case .groups: "rectangle.split.3x1"
         case .board: "rectangle.grid.3x2"
         case .network: "wifi"
@@ -49,21 +46,57 @@ enum SettingsCategory: String, CaseIterable, Codable, Hashable, Identifiable {
     var section: SettingsCategorySection {
         switch self {
         case .controlCenter: .controlCenter
-        case .connection, .addBoard, .groups: .boards
+        case .connection, .groups: .boards
         case .board, .network, .debug: .thisBoard
         case .application, .about: .app
         }
     }
 
-    /// `-initialTab debug` / `-initialTab connect` / `-initialTab add-board` land on that page, the
-    /// automated-simulator-run affordance `AppTab(launchArgument:)` maps onto
-    /// the Settings tab. The arguments are older than the pages' current
-    /// names and places in the list, and keep meaning the same pages.
+    /// A route saved before a page was folded into another still decodes, to
+    /// the page that took it over.
+    init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        guard let route = SettingsRoute(rawValue: raw) else {
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath,
+                                                    debugDescription: "Unknown Settings route \(raw)"))
+        }
+        self = route.category
+    }
+}
+
+/// Where Settings opens: a page, and whether the add-board sheet is up over
+/// it. Adding a board used to be a page of its own (`addBoard`); it is now
+/// an action of 连接, so its old route and launch argument open 连接 with
+/// the sheet presented.
+struct SettingsRoute: Equatable {
+    var category: SettingsCategory
+    var addsBoard = false
+
+    init(category: SettingsCategory, addsBoard: Bool = false) {
+        self.category = category
+        self.addsBoard = addsBoard
+    }
+
+    /// A category's raw value, current or retired.
+    init?(rawValue: String) {
+        if rawValue == "addBoard" {
+            self.init(category: .connection, addsBoard: true)
+        } else if let category = SettingsCategory(rawValue: rawValue) {
+            self.init(category: category)
+        } else {
+            return nil
+        }
+    }
+
+    /// `-initialTab debug` / `-initialTab connect` / `-initialTab add-board`,
+    /// the automated-simulator-run affordance `AppTab(launchArgument:)` maps
+    /// onto the Settings tab. The arguments are older than the pages' current
+    /// names and places in the list, and keep meaning the same things.
     init?(launchArgument raw: String?) {
         switch raw {
-        case "debug": self = .debug
-        case "connect": self = .connection
-        case "add-board": self = .addBoard
+        case "debug": self.init(category: .debug)
+        case "connect": self.init(category: .connection)
+        case "add-board": self.init(category: .connection, addsBoard: true)
         default: return nil
         }
     }

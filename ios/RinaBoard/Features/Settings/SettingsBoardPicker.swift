@@ -68,7 +68,7 @@ private struct SettingsBoardPickerList: View {
             Section {
                 Button("添加璃奈板…", systemImage: "plus") {
                     dismiss()
-                    workspace.selection = .addBoard
+                    workspace.isAddingBoard = true
                 }
                 .accessibilityIdentifier("settings.configBoardPicker.add")
             } footer: {
@@ -108,13 +108,7 @@ private struct SettingsBoardPickerList: View {
         guard board.isConnected, let connection = board.session?.connection else {
             return String(localized: "未连接")
         }
-        var parts: [String] = []
-        switch connection.transportKind {
-        case .bluetooth: parts.append(String(localized: "蓝牙"))
-        case .wifi: parts.append(String(localized: "家庭 Wi-Fi"))
-        case .hotspot: parts.append(String(localized: "热点直连"))
-        case nil: parts.append(String(localized: "已连接"))
-        }
+        var parts = [connection.transportKind?.linkLabel ?? String(localized: "已连接")]
         if case .level(let percent) = connection.batteryReading { parts.append("\(percent)%") }
         return parts.joined(separator: " · ")
     }
@@ -160,47 +154,30 @@ struct TargetRow: View {
 }
 
 /// The top of every "此璃奈板" page: which board the page is about, with the
-/// picker to change it in place, and how to reach the board while it is
-/// offline.
+/// picker to change it in place. While the board is offline it says so and
+/// leads to 连接方式与网络, the one per-board page that connects it.
 struct SettingsBoardHeaderSection: View {
-    /// The page the section is on, so a failed connect alerts there.
+    /// The page the section is on.
     let page: SettingsCategory
 
     @Environment(SettingsBoardStore.self) private var settingsBoard
     @Environment(SettingsWorkspace.self) private var workspace
-    @Environment(BoardSessionStore.self) private var sessions
-    @Environment(BoardStore.self) private var boardStore
 
     var body: some View {
         Section {
             SettingsBoardPickerRow()
-            if let board = settingsBoard.current, !board.isConnected {
+            // 连接方式与网络 shows the link itself, right below.
+            if page != .network, let board = settingsBoard.current, !board.isConnected {
                 HStack {
                     Text("\(board.name) 未连接")
                         .foregroundStyle(.secondary)
                         .accessibilityIdentifier("settings.configBoard.offline")
                     Spacer()
-                    if isDialling(board) {
-                        ProgressView()
-                    } else if let saved = board.saved {
-                        Button("连接") {
-                            workspace.connect(saved, from: page, sessions: sessions, boardStore: boardStore)
-                        }
+                    Button(SettingsCategory.network.title) { workspace.selection = .network }
                         .buttonStyle(.borderless)
-                        .disabled(workspace.connection.connectingSavedBoardID != nil
-                                  || workspace.connection.isConnectingBLE)
-                        .accessibilityIdentifier("settings.configBoard.connect")
-                    }
+                        .accessibilityIdentifier("settings.configBoard.openLink")
                 }
             }
-        }
-    }
-
-    private func isDialling(_ board: SettingsBoard) -> Bool {
-        if let saved = board.saved, workspace.connection.connectingSavedBoardID == saved.id { return true }
-        switch board.session?.connection.connectionState {
-        case .connecting, .reconnecting: return true
-        case .connected, .disconnected, .failed, nil: return false
         }
     }
 }
