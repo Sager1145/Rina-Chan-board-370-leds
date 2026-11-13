@@ -245,6 +245,45 @@ final class OutputGroupTests: XCTestCase {
         XCTAssertEqual(rig.frames("AAAA"), [ledFrame(1).bytes])
     }
 
+    // MARK: - Which boards an activity restarts on
+
+    /// A restart (an unmute, an audio interruption) goes to the boards the
+    /// activity was playing on, not to the scope as it is now.
+    func testAnActivityKnowsTheBoardsItPlaysOn() async throws {
+        let rig = await rig(["AAAA", "BBBB", "CCCC"])
+        try rig.target(["AAAA", "BBBB", "CCCC"])
+        let a = rig.connection("AAAA")
+
+        let whole = a.arbiter.begin(.video, by: .user, around: a)
+        XCTAssertEqual(whole.playingMemberIDs, ["AAAA", "BBBB", "CCCC"])
+        whole.end()
+        let part = BoardOutputContext.$memberLimit.withValue(["AAAA", "CCCC"]) {
+            a.arbiter.begin(.video, by: .user, around: a)
+        }
+        XCTAssertEqual(part.playingMemberIDs, ["AAAA", "CCCC"])
+        part.end()
+        XCTAssertNil(part.playingMemberIDs, "an ended activity plays on nothing")
+    }
+
+    /// An id command names a face in one board's own library: it is for
+    /// that board only, whatever the scope was narrowed to.
+    func testAFaceIdIsOnlyForTheBoardWhoseLibraryItNames() async throws {
+        let rig = await rig(["AAAA", "BBBB", "CCCC"])
+        try rig.target(["AAAA", "BBBB", "CCCC"])
+        let a = rig.connection("AAAA")
+
+        XCTAssertFalse(a.arbiter.goesToThisBoardAlone(a), "the whole scope")
+        BoardOutputContext.$memberLimit.withValue(["BBBB"]) {
+            XCTAssertFalse(a.arbiter.goesToThisBoardAlone(a), "narrowed to B: not A's library")
+        }
+        BoardOutputContext.$memberLimit.withValue(["AAAA"]) {
+            XCTAssertTrue(a.arbiter.goesToThisBoardAlone(a), "narrowed to A")
+        }
+        let outsider = await self.rig(["DDDD"])
+        let d = outsider.connection("DDDD")
+        XCTAssertTrue(d.arbiter.goesToThisBoardAlone(d), "a board in no scope")
+    }
+
     // MARK: - A board that drops and returns
 
     func testABoardThatDropsAndReturnsDoesNotDisturbTheOthersAndIsGivenTheStreamAgain() async throws {
@@ -516,6 +555,11 @@ final class GroupControlFakeTransport: RinaTransport {
     /// real firmware sends for a command it does not know.
     var unknownCmds: Set<String> = []
     private var heldRequests: [String: [RinaLinkFrame]] = [:]
+    /// While set, an upload's blob begin gets no reply until
+    /// `releaseBlobBegin()`: an upload that stays in flight.
+    var holdsBlobBegin = false
+    private var heldBlobBegins: [RinaLinkFrame] = []
+    var blobBeginHeldCount: Int { heldBlobBegins.count }
     private(set) var sentGroupStartAtUs: [Int64] = []
     private(set) var receivedCmdNames: [String] = []
     private(set) var receivedFrameBytes: [[UInt8]] = []
@@ -538,6 +582,10 @@ final class GroupControlFakeTransport: RinaTransport {
 
     func send(_ data: Data) async throws {
         for request in decoder.feed(data) {
+            if holdsBlobBegin, request.type == RinaLinkMessageType.blobBegin.rawValue {
+                heldBlobBegins.append(request)
+                continue
+            }
             if let cmd = cmdName(of: request), holdCmds.contains(cmd) {
                 heldRequests[cmd, default: []].append(request)
                 continue
@@ -561,6 +609,13 @@ final class GroupControlFakeTransport: RinaTransport {
         for request in requests {
             emitReply(request, payload: replyPayload(for: request))
         }
+    }
+
+    func releaseBlobBegin() {
+        holdsBlobBegin = false
+        let requests = heldBlobBegins
+        heldBlobBegins = []
+        for request in requests { emitReply(request, payload: replyPayload(for: request)) }
     }
 
     func heldCount(_ cmd: String) -> Int {

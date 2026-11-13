@@ -624,6 +624,9 @@ public final class BoardGroupCoordinator {
                   group.members.allSatisfy({ member in
                       guard let other = session(for: member)?.connection,
                             other.connectionState == .connected else { return false }
+                      // A board holding other output (a face sent by hand)
+                      // is not taken back into a scroll it was taken out of.
+                      guard other.output.source == nil || other.output.source == .group else { return false }
                       return Self.isScrolling(other) && other.status?.renderer?.scrollTimelineId == timelineId
                   }) else { continue }
             let loop = renderer.scrollLoop ?? true

@@ -126,7 +126,10 @@ final class VideoPlayerModel {
             guard isMuted != oldValue else { return }
             defaults.set(isMuted, forKey: Self.mutedKey)
             player?.isMuted = isMuted
-            if isPlaying, !isMuted, let connection = lastConnection { play(connection: connection) }
+            if isPlaying, !isMuted, let connection = lastConnection {
+                // Back on the boards it plays on, not on whatever the scope is now.
+                BoardOutputContext.$memberLimit.withValue(output?.playingMemberIDs) { play(connection: connection) }
+            }
         }
     }
 

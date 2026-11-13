@@ -800,6 +800,45 @@ final class TextTransportTests: XCTestCase {
                       "board B received a speed change made for board A: \(leaked.map(\.fields))")
     }
 
+    /// Looking at another board must not cancel the upload to this one: the
+    /// other board's connection change and status are not this upload's.
+    func testAnotherBoardsConnectionChangeAndStatusDoNotCancelTheUpload() async throws {
+        let (boardA, transportA) = try await connectedBoard()
+        let (boardB, _) = try await connectedBoard()
+        let model = TextViewModel()
+        model.text = "Looked away"
+        transportA.shouldHold = { type, _ in type == .blobBegin }
+        let upload = Task { await model.send(connection: boardA) }
+        try await transportA.waitForHeld()
+
+        // The pages move to B and back; B reports.
+        model.connectionChanged()
+        model.observe(status: nil, connection: boardB)
+        model.observe(status: DeviceStatus(renderer: RendererStatus(firmwareScrollActive: false)), connection: boardB)
+        XCTAssertTrue(model.isUploading, "the upload to A goes on")
+
+        // A's own link resetting is another matter.
+        boardA.disconnect()
+        model.connectionChanged()
+        XCTAssertFalse(model.isUploading, "a reset of A's own link ends A's upload")
+        transportA.releaseHeld()
+        await upload.value
+    }
+
+    func testAnUploadsOwnBoardLeavingStillEndsIt() async throws {
+        let (boardA, transportA) = try await connectedBoard()
+        let model = TextViewModel()
+        model.text = "Board gone"
+        transportA.shouldHold = { type, _ in type == .blobBegin }
+        let upload = Task { await model.send(connection: boardA) }
+        try await transportA.waitForHeld()
+
+        model.observe(status: nil, connection: boardA)
+        XCTAssertFalse(model.isUploading)
+        transportA.releaseHeld()
+        await upload.value
+    }
+
     /// A superseded upload must not write over the upload that replaced it.
     ///
     /// The first upload is parked at its blob begin, then `releaseOutput()` (what

@@ -158,6 +158,29 @@ final class ModeSwitchConfirmationTests: XCTestCase {
         XCTAssertEqual(rig.boards.connection("BBBB").output.source, .manual)
     }
 
+    /// Turning 即时预览 on is one stream to every board of the scope: it
+    /// cannot go to part of it, so no narrowing is offered, and confirming
+    /// shows the draft on all of them.
+    func testTurningOnLivePreviewOverAMixedScopeOffersNoNarrowing() async throws {
+        let rig = try await makeRig(["AAAA", "BBBB"])
+        try await rig.scrollText(on: "BBBB")
+        try rig.boards.target(["AAAA", "BBBB"], mode: .mirror)
+        rig.scope.refresh()
+        let a = rig.current
+        rig.editor.livePreview = false
+        let before = ["AAAA", "BBBB"].map { rig.boards.frames($0).count }
+
+        rig.editor.requestLivePreview(true, connection: a, confirmations: rig.confirmations)
+        let pending = try XCTUnwrap(rig.confirmations.pending)
+        XCTAssertNil(pending.onlyOthersTitle, "a live stream cannot be limited to some of the boards")
+
+        rig.confirmations.confirm(.proceed)
+        await waitUntilTrue("the draft never reached both boards") {
+            rig.boards.frames("AAAA").count == before[0] + 1 && rig.boards.frames("BBBB").count == before[1] + 1
+        }
+        XCTAssertEqual(rig.boards.connection("BBBB").output.source, .manual)
+    }
+
     // MARK: The confirmation's lifetime
 
     func testOnlyOneConfirmationIsPendingAndALateAnswerIsDecidedAgain() async throws {

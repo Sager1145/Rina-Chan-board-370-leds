@@ -8,6 +8,7 @@ import RinaCore
 /// real pages and see exactly what each board was sent.
 @MainActor
 final class PageRig {
+    let defaults: UserDefaults
     let boards: PeerOutputRig
     let knownBoards: BoardStore
     let cycle: SyncedAutoCycle
@@ -24,9 +25,13 @@ final class PageRig {
     let video = VideoPlayerModel()
     let connector: GroupAutoConnector
     let peerSettings: PeerSettingsDispatcher
+    /// The app's own connection-lifecycle sync, which `RootTabView` runs for
+    /// whichever board the pages look at.
+    let sync = BoardSyncCoordinator()
     private var window: UIWindow?
 
     init(defaults: UserDefaults) {
+        self.defaults = defaults
         boards = PeerOutputRig(defaults: defaults)
         knownBoards = BoardStore(defaults: defaults)
         cycle = SyncedAutoCycle(faceLibrary: faceLibrary, intervalProvider: { 60 })
@@ -52,6 +57,29 @@ final class PageRig {
     func look(at id: String) {
         boards.sessions.select(boards.session(id))
         scope.refresh()
+    }
+
+    /// What the app does when the pages move to board `id`: the scope
+    /// changes, `RootTabView` hands the viewed board's status to the pages,
+    /// and the connection sync runs for that board's link. `look(at:)` alone
+    /// changes the scope and nothing else.
+    func lookAndSync(at id: String) async {
+        look(at: id)
+        let connection = current
+        controlCenter.sync(from: connection.status)
+        text.observe(status: connection.status, connection: connection)
+        await synchronize(connection)
+    }
+
+    /// Runs the connection sync for `connection`, as `RootTabView`'s task does.
+    func synchronize(_ connection: BoardConnection) async {
+        await sync.synchronize(
+            connection: connection,
+            deps: BoardSyncCoordinator.Dependencies(
+                router: router, boardStore: knownBoards, editor: editor, textModel: text,
+                lipSyncModel: lipSync, controlCenter: controlCenter, faceLibrary: faceLibrary,
+                performance: performance, video: video, scenePhase: { .active }),
+            draftsRestored: true, showControlCenter: .constant(false))
     }
 
     /// Scrolls the text page's draft on board `id`, and has the board

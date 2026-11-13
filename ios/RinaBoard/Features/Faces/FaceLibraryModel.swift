@@ -442,7 +442,7 @@ final class FaceLibraryModel {
                 }
                 // Several boards are sent the bitmap: an id means a face in
                 // one board's own library, and theirs are not kept alike.
-                let shared = connection.arbiter.members(around: connection).count > 1
+                let shared = !connection.arbiter.goesToThisBoardAlone(connection)
                 let frame = shared ? face.packedFrame : nil
                 if shared, frame == nil {
                     errorMessage = NSLocalizedString("此表情的帧数据无效", comment: "saved face frame invalid")

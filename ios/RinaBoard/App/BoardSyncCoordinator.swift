@@ -200,54 +200,59 @@ final class BoardSyncCoordinator {
             // found in a mode (after a cold start, when looked at for the
             // first time, driven by another device) is shown, never joined:
             // that takes the person's explicit start.
-            let interrupted = connection.arbiter.takeInterruptedActivity(on: connection)
-            switch mode {
-            case .control:
-                break
-            case .text:
-                // Reads the scroll the board runs so the page's transport
-                // shows it; nothing is uploaded or started.
-                await deps.textModel.restoreOnConnect(connection: connection)
-            case .lipSync:
-                guard interrupted == .lipSync else { break }
-                guard let streamID else {
-                    deps.lipSyncModel.errorMessage = String(localized: "面板未提供原同步记录，无法自动恢复嘴形同步。")
+            let interruption = connection.arbiter.takeInterrupted(on: connection)
+            let interrupted = interruption?.source
+            // It restarts on the boards it was playing on, not on whatever
+            // the scope has become while the link was down.
+            await BoardOutputContext.$memberLimit.withValue(interruption?.members) {
+                switch mode {
+                case .control:
                     break
-                }
-                await deps.lipSyncModel.start(connection: connection, resumingStreamID: streamID) { [weak self] in
-                    guard let self, deps.router.selectedTab == .lipSync else { return false }
-                    return await self.boardStillMatches(mode, streamID: streamID, generation: generation,
-                                                        session: session, connection: connection, deps: deps)
-                }
-            case .performance:
-                guard interrupted == .performance, reconcilesPerformance() else { break }
-                guard let streamID else {
-                    deps.performance.pause()
-                    deps.performance.errorMessage = String(localized: "面板未提供原播放记录，无法自动恢复演出。")
-                    break
-                }
-                await deps.performance.restorePlaybackFromBoard(connection: connection,
-                                                                 streamID: streamID, positionMs: stream.positionMs) { [weak self] in
-                    guard let self, deps.router.selectedTab == .presetLive
-                        && UserDefaults.standard.string(forKey: PerformanceTabMode.storageKey)
-                            == PerformanceTabMode.performance.rawValue else { return false }
-                    return await self.boardStillMatches(mode, streamID: streamID, generation: generation,
-                                                        session: session, connection: connection, deps: deps)
-                }
-            case .video:
-                guard interrupted == .video, reconcilesVideo() else { break }
-                guard let streamID else {
-                    deps.video.pause()
-                    deps.video.errorMessage = String(localized: "面板未提供原播放记录，无法自动恢复视频。")
-                    break
-                }
-                await deps.video.restorePlaybackFromBoard(connection: connection,
-                                                           streamID: streamID, positionMs: stream.positionMs) { [weak self] in
-                    guard let self, deps.router.selectedTab == .presetLive
-                        && UserDefaults.standard.string(forKey: PerformanceTabMode.storageKey)
-                            == PerformanceTabMode.video.rawValue else { return false }
-                    return await self.boardStillMatches(mode, streamID: streamID, generation: generation,
-                                                        session: session, connection: connection, deps: deps)
+                case .text:
+                    // Reads the scroll the board runs so the page's transport
+                    // shows it; nothing is uploaded or started.
+                    await deps.textModel.restoreOnConnect(connection: connection)
+                case .lipSync:
+                    guard interrupted == .lipSync else { break }
+                    guard let streamID else {
+                        deps.lipSyncModel.errorMessage = String(localized: "面板未提供原同步记录，无法自动恢复嘴形同步。")
+                        break
+                    }
+                    await deps.lipSyncModel.start(connection: connection, resumingStreamID: streamID) { [weak self] in
+                        guard let self, deps.router.selectedTab == .lipSync else { return false }
+                        return await self.boardStillMatches(mode, streamID: streamID, generation: generation,
+                                                            session: session, connection: connection, deps: deps)
+                    }
+                case .performance:
+                    guard interrupted == .performance, reconcilesPerformance() else { break }
+                    guard let streamID else {
+                        deps.performance.pause()
+                        deps.performance.errorMessage = String(localized: "面板未提供原播放记录，无法自动恢复演出。")
+                        break
+                    }
+                    await deps.performance.restorePlaybackFromBoard(connection: connection,
+                                                                     streamID: streamID, positionMs: stream.positionMs) { [weak self] in
+                        guard let self, deps.router.selectedTab == .presetLive
+                            && UserDefaults.standard.string(forKey: PerformanceTabMode.storageKey)
+                                == PerformanceTabMode.performance.rawValue else { return false }
+                        return await self.boardStillMatches(mode, streamID: streamID, generation: generation,
+                                                            session: session, connection: connection, deps: deps)
+                    }
+                case .video:
+                    guard interrupted == .video, reconcilesVideo() else { break }
+                    guard let streamID else {
+                        deps.video.pause()
+                        deps.video.errorMessage = String(localized: "面板未提供原播放记录，无法自动恢复视频。")
+                        break
+                    }
+                    await deps.video.restorePlaybackFromBoard(connection: connection,
+                                                               streamID: streamID, positionMs: stream.positionMs) { [weak self] in
+                        guard let self, deps.router.selectedTab == .presetLive
+                            && UserDefaults.standard.string(forKey: PerformanceTabMode.storageKey)
+                                == PerformanceTabMode.video.rawValue else { return false }
+                        return await self.boardStillMatches(mode, streamID: streamID, generation: generation,
+                                                            session: session, connection: connection, deps: deps)
+                    }
                 }
             }
         }

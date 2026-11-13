@@ -170,6 +170,43 @@ final class Fix44GroupTests: XCTestCase {
         await relaunched.stop(group: relaunchedStore.groups[0])
     }
 
+    /// A board that holds a lease from another output (a face sent by hand)
+    /// is not taken back into a scroll just because the firmware still
+    /// reports one.
+    func testAScrollIsNotTakenOverFromABoardHoldingOtherOutput() async throws {
+        let sessions = BoardSessionStore()
+        let defaults = makeIsolatedDefaults()
+        let store = BoardGroupStore(defaults: defaults)
+        let first = BoardGroupCoordinator(store: store, sessions: sessions)
+        let transports = ["A": Fix44GroupTransport(), "B": Fix44GroupTransport()]
+        let group = store.create(name: "有输出的接管组")
+        for id in ["A", "B"] {
+            _ = await connectedSession(sessions: sessions, identity: id, transport: transports[id]!)
+            try store.addMember(groupID: group.id, member: .init(physicalBoardID: id, displayName: id))
+        }
+        try await first.play(group: store.groups[0], text: Self.longScrollText, fps: 10, loop: true)
+        let frameCount = try XCTUnwrap(first.playbackSnapshot?.frameCount)
+        let timelineId = try XCTUnwrap(transports["A"]?.lastBlobBeginMeta?["timelineId"] as? String)
+        first.markSupersededByControl()
+        let b = try XCTUnwrap(sessions.session(matchingGroupMember: "B")).connection
+        b.arbiter.request(.manual, on: b, by: .user)
+
+        let relaunchedStore = BoardGroupStore(defaults: defaults)
+        let relaunched = BoardGroupCoordinator(store: relaunchedStore, sessions: sessions)
+        sessions.arbiter.onBoardReported = { relaunched.boardReported($0) }
+        for (id, transport) in transports {
+            transport.renderer = ["mode": "manual", "firmwareScrollActive": true, "scrollFrameCount": frameCount,
+                                  "scrollTimelineId": timelineId, "scrollLoop": true, "groupTimed": true]
+            transport.scrollMeta = runningMeta(timelineId: timelineId, text: Self.longScrollText,
+                                               frameCount: frameCount, frameIndex: 5, paused: false)
+            _ = try await XCTUnwrap(sessions.session(matchingGroupMember: id)).connection.getStatus()
+        }
+        try? await Task.sleep(for: .milliseconds(200))
+
+        XCTAssertFalse(relaunched.isPlaying, "B shows what the person sent it")
+        XCTAssertEqual(b.output.source, .manual)
+    }
+
     /// The record survives a relaunch: an unchanged layout is still adopted
     /// without re-uploading by a store freshly loaded from the same defaults.
     func testAdoptionWithUnchangedLayoutAfterRelaunchDoesNotReupload() async throws {

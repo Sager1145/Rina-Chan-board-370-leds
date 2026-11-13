@@ -95,14 +95,14 @@ final class ViewingDoesNotClaimTests: XCTestCase {
             rig.router.selectedTab = tab
             await rig.settle()
             // One board to another, then to a group of both, then back.
-            rig.look(at: "BBBB")
+            await rig.lookAndSync(at: "BBBB")
             await rig.settle()
             XCTAssertEqual(snapshot(rig), before, "\(tab): looked at B")
             try rig.boards.target(["AAAA", "BBBB"], mode: .mirror)
             await rig.settle()
             XCTAssertEqual(snapshot(rig), before, "\(tab): targeted the group")
             rig.boards.selection.target = .single
-            rig.look(at: "AAAA")
+            await rig.lookAndSync(at: "AAAA")
             await rig.settle()
             XCTAssertEqual(snapshot(rig), before, "\(tab): back to A")
         }
@@ -214,6 +214,106 @@ final class ViewingDoesNotClaimTests: XCTestCase {
         await rig.text.setLoopPlayback(false, connection: a)
         XCTAssertEqual(rig.boards.transport("AAAA").receivedCmdNames.last, "set_scroll_loop")
         XCTAssertEqual(rig.writes("BBBB"), before.writes[1])
+    }
+
+    // MARK: Coming back from a dropped link
+
+    /// Lip sync ran on A alone while B scrolled text, both in scope. When A
+    /// returns, only what A was playing comes back, and on A's boards: the
+    /// scope as it is now does not decide.
+    func testABoardComingBackRestoresItsActivityOnItsOwnBoardsOnly() async throws {
+        let rig = try await makeRig()
+        let a = rig.boards.connection("AAAA"), b = rig.boards.connection("BBBB")
+        try rig.boards.target(["AAAA", "BBBB"], mode: .mirror)
+        rig.scope.refresh()
+        rig.text.text = "Rina"
+        try await rig.scrollText(on: "BBBB")
+        rig.router.selectedTab = .lipSync
+        // The person chose "only the boards already in this mode".
+        await BoardOutputContext.$memberLimit.withValue(["AAAA"]) { await rig.lipSync.start(connection: a) }
+        XCTAssertTrue(rig.lipSync.isRunning)
+        XCTAssertEqual(b.output.source, .text)
+        let streamID = try XCTUnwrap(rig.defaults.string(forKey: "lipSyncStreamID"))
+        let scroll = b.output.session
+        let sentToB = rig.writes("BBBB")
+
+        rig.boards.drop("AAAA")
+        await waitUntilTrue("lip sync never ended with its only board") { !rig.lipSync.isRunning }
+        let wire = await rig.boards.bringBack("AAAA")
+        wire.rendererFields = ["outputMode": "lipsync", "outputStreamID": streamID, "playback": "idle"]
+        await rig.synchronize(a)
+
+        XCTAssertTrue(rig.lipSync.isRunning, "A got its lip sync back")
+        XCTAssertEqual(a.output.source, .lipSync)
+        XCTAssertEqual(b.output.source, .text, "B was not asked to join")
+        XCTAssertEqual(b.output.session, scroll, "B's scroll kept its lease")
+        XCTAssertEqual(rig.writes("BBBB"), sentToB)
+        rig.lipSync.stop()
+    }
+
+    /// A member that dropped and was given the stream again by its group is
+    /// no longer interrupted: once the stream has ended, looking at that
+    /// board must not start the microphone for it.
+    func testAMemberTheGroupGaveTheStreamBackIsNotRestoredAfterTheStreamEnds() async throws {
+        let rig = try await makeRig()
+        let b = rig.boards.connection("BBBB")
+        try rig.boards.target(["AAAA", "BBBB"], mode: .mirror)
+        rig.scope.refresh()
+        rig.router.selectedTab = .lipSync
+        await rig.lipSync.start(connection: rig.current)
+        XCTAssertEqual(b.output.source, .lipSync)
+        let streamID = try XCTUnwrap(rig.defaults.string(forKey: "lipSyncStreamID"))
+
+        rig.boards.drop("BBBB")
+        let wire = await rig.boards.bringBack("BBBB")
+        await waitUntilTrue("the group never gave B the stream again") { b.output.source == .lipSync }
+        rig.lipSync.stop()
+        XCTAssertFalse(rig.lipSync.isRunning)
+        let lease = b.output.session
+
+        // The board still reports lip sync: stopping leaves it showing its last frame.
+        wire.rendererFields = ["outputMode": "lipsync", "outputStreamID": streamID, "playback": "idle"]
+        await rig.lookAndSync(at: "BBBB")
+
+        XCTAssertFalse(rig.lipSync.isRunning, "no microphone for a board that is not interrupted")
+        XCTAssertEqual(b.output.session, lease, "and B is not taken again")
+    }
+
+    // MARK: Looking at another board while an upload runs
+
+    func testLookingAtAnotherBoardKeepsAnUploadToThisOneGoing() async throws {
+        let rig = try await makeRig()
+        let a = rig.boards.connection("AAAA")
+        rig.boards.transport("AAAA").holdsBlobBegin = true
+        rig.text.text = "Rina"
+        let upload = Task { await rig.text.send(connection: a) }
+        await waitUntilTrue("the upload never reached A") { rig.boards.transport("AAAA").blobBeginHeldCount == 1 }
+        XCTAssertTrue(rig.text.isUploading)
+
+        await rig.lookAndSync(at: "BBBB")
+        await rig.lookAndSync(at: "AAAA")
+        await rig.lookAndSync(at: "BBBB")
+        await rig.settle()
+        XCTAssertTrue(rig.text.isUploading, "looking at B did not cancel the upload to A")
+
+        rig.boards.transport("AAAA").releaseBlobBegin()
+        await upload.value
+        rig.text.suspendPreviewLoop()
+        XCTAssertNotNil(rig.text.boundTimelineId, "the upload to A finished and is bound")
+        XCTAssertEqual(a.output.source, .text)
+    }
+
+    // MARK: The scope is read whole
+
+    func testTheScopeKeepsEveryBoardWhenReadInsideANarrowedAction() async throws {
+        let rig = try await makeRig()
+        try rig.boards.target(["AAAA", "BBBB"], mode: .mirror)
+        rig.scope.refresh()
+        XCTAssertEqual(rig.scope.boards.count, 2)
+
+        BoardOutputContext.$memberLimit.withValue(["AAAA"]) { rig.scope.refresh() }
+
+        XCTAssertEqual(rig.scope.boards.count, 2, "what the pages show is not narrowed by an action in progress")
     }
 
     func testPageRelationFollowsTheBoardsNotThePagesModels() async throws {

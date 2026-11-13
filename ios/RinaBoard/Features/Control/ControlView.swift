@@ -426,12 +426,7 @@ struct ControlView: View {
             Toggle(isOn: Binding(
                 get: { model.isLivePreviewOn(connection: connection) },
                 set: { enabled in
-                    guard enabled else { return model.setLivePreview(false, connection: connection) }
-                    // Turning it on is the explicit action that takes the
-                    // boards; out of another mode it asks first.
-                    confirmations.perform(.liveStream, on: .control) {
-                        model.setLivePreview(true, connection: connection)
-                    }
+                    model.requestLivePreview(enabled, connection: connection, confirmations: confirmations)
                 }
             )) {
                 CommandChip("实时预览", systemImage: "livephoto")

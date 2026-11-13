@@ -146,8 +146,24 @@ final class TextViewModel {
     /// A connection generation or selected-board change invalidates every
     /// board-relative value. Keep the editable draft and its requested speed,
     /// but never carry a timeline cursor over to a different board session.
+    ///
+    /// The pages moving to another board is such a change, but not for an
+    /// upload in flight: it is the link of the board it goes to that
+    /// matters, and while that is the one it started on, nothing is released.
     func connectionChanged() {
+        guard !uploadIsIntact else { return }
         releaseOutput()
+    }
+
+    /// The link the upload in flight started on. Nil when none runs.
+    private var uploadGeneration: UUID?
+
+    /// The upload in flight still has the link it started on: its board is
+    /// connected and has not reset. What other boards report or do is not a
+    /// reason to end it.
+    private var uploadIsIntact: Bool {
+        guard isUploading, let bound = outputConnection, bound.connectionState == .connected else { return false }
+        return bound.connectionGeneration == uploadGeneration
     }
 
     // MARK: Transport
@@ -407,6 +423,7 @@ final class TextViewModel {
         guard connection.connectionState == .connected else { errorMessage = TextError.notConnected.errorDescription; return }
         let token = connection.arbiter.request(.text, on: connection, by: .user, onLeave: outputLeft).token
         outputConnection = connection
+        uploadGeneration = connection.connectionGeneration
         // Claim the busy flag synchronously at admission. It used to be set
         // inside `sendDraft`, i.e. after a suspension, so the guard above could
         // admit a second upload while the first was still starting.
@@ -900,6 +917,8 @@ final class TextViewModel {
     /// per connection generation — instead of waiting for the next connection
     /// change to notice.
     func observe(status: DeviceStatus?, connection: BoardConnection? = nil) {
+        // Another board's report says nothing about the upload in flight.
+        if let connection, connection !== outputConnection, uploadIsIntact { return }
         guard let status else {
             releaseOutput()
             return

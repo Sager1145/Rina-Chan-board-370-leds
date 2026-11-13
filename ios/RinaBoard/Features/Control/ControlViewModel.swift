@@ -339,6 +339,15 @@ final class ControlViewModel {
         return liveOutput?.isCurrent == true || BoardRuntimeStore.showsPlainFaces(around: connection)
     }
 
+    /// The person flipped the 即时预览 switch, on or off.
+    func requestLivePreview(_ enabled: Bool, connection: BoardConnection, confirmations: ConfirmationPresenter?) {
+        guard enabled else { return setLivePreview(false, connection: connection) }
+        // One stream to every board of the scope: it cannot be narrowed.
+        confirmations.perform(.liveStream, on: .control, canLimit: false) { [self] in
+            setLivePreview(true, connection: connection)
+        }
+    }
+
     /// The person flipped the 即时预览 switch. Turning it on over boards
     /// that do something else takes them now and shows them the draft;
     /// over plain faces it waits for the first edit, as it always has.

@@ -62,7 +62,7 @@ final class PageScope {
     /// decision that must not be a moment late asks here.
     func refresh() {
         let active = sessions.active
-        let members = sessions.arbiter.members(around: active.connection)
+        let members = sessions.arbiter.members(around: active.connection, limited: false)
         let group = selection.targetedGroup
         let current = members.map { member -> Board in
             let connection = member.connection()

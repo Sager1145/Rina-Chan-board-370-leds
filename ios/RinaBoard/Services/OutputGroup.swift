@@ -122,6 +122,9 @@ final class OutputGroup {
     /// face sent by hand) is not replayed, so it keeps none.
     private var lastFrame: Payload?
     private var isFinished = false
+    /// `onEnded` is running: the owner's `end()` from it is a reaction to a
+    /// link that dropped, not a decision to stop.
+    private var isReportingEnd = false
     private var watchEpoch = 0
 
     /// A stream on several boards keeps a place for a member whose link
@@ -159,6 +162,14 @@ final class OutputGroup {
             guard let connection = member.connection(), connection.connectionState == .connected else { return true }
             return contains(connection)
         }
+    }
+
+    /// The ids of the boards playing the activity now, which is where a
+    /// restart of it goes: not to whatever the scope has become. Nil when
+    /// no board plays it.
+    var playingMemberIDs: Set<String>? {
+        guard isCurrent else { return nil }
+        return Set(channels.filter(\.isCurrent).map(\.memberID))
     }
 
     /// Whether `connection` is one of the boards playing the activity.
@@ -205,6 +216,12 @@ final class OutputGroup {
         isFinished = true
         watchEpoch += 1
         let held = channels.compactMap { channel in channel.connection.map { ($0, channel.token) } }
+        // Ended by its owner, not while answering the end report: boards
+        // that dropped from it have nothing to come back to.
+        if !isReportingEnd {
+            let arbiter = held.first?.0.arbiter ?? started.lazy.compactMap { $0.connection() }.first?.arbiter
+            arbiter?.forgetInterruptions(of: activityID)
+        }
         for channel in channels { shut(channel) }
         channels.removeAll()
         for (connection, token) in held { connection.arbiter.release(token, on: connection) }
@@ -250,6 +267,8 @@ final class OutputGroup {
         }
         guard !isFinished, !channels.contains(where: \.isCurrent) else { return }
         if !(rejoins && lostLink) { isFinished = true }
+        isReportingEnd = true
+        defer { isReportingEnd = false }
         onEnded(lostLink ? .linkLost : .taken)
     }
 

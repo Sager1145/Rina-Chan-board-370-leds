@@ -36,7 +36,16 @@ final class BoardOutputArbiter {
     @ObservationIgnored private var holdings: [ObjectIdentifier: Holding] = [:]
     @ObservationIgnored private var running: [UUID: OutputActivity] = [:]
 
-    @ObservationIgnored private var interrupted: [ObjectIdentifier: BoardOutputSource] = [:]
+    /// What this app was playing on a board when its link dropped.
+    struct Interruption: Equatable, Sendable {
+        let source: BoardOutputSource
+        let activityID: UUID
+        /// The scope ids of the boards the activity was playing on, which is
+        /// where it restarts. Nil when they cannot be told apart.
+        let members: Set<String>?
+    }
+
+    @ObservationIgnored private var interrupted: [ObjectIdentifier: Interruption] = [:]
     @ObservationIgnored var onBoardReported: ((BoardConnection) -> Void)?
 
     /// The boards in scope right now. Set by the app; without it every
@@ -68,6 +77,8 @@ final class BoardOutputArbiter {
         // What a person asks of the board now replaces what was on it when
         // its link dropped.
         if initiator != .automatic { interrupted[key] = nil }
+        // A board its group gave the stream back is no longer interrupted.
+        if let activity, interrupted[key]?.activityID == activity { interrupted[key] = nil }
         // A continued lease keeps the callbacks of the requests it already
         // served: they all send under it.
         var callbacks = holdings[key].flatMap { $0.connection === connection && $0.grant.token == token ? $0.onLeave : nil } ?? []
@@ -107,8 +118,13 @@ final class BoardOutputArbiter {
     /// on record, so that only that is restored when the board returns.
     func linkDropped(on connection: BoardConnection) {
         let key = ObjectIdentifier(connection)
-        if let source = activity(on: connection)?.source {
-            interrupted[key] = source
+        if let activity = activity(on: connection) {
+            let inScope = scope?() ?? []
+            let ids = Set(members(of: activity.id).compactMap { member in
+                inScope.first { $0.connection() === member }?.id
+            })
+            interrupted[key] = Interruption(source: activity.source, activityID: activity.id,
+                                            members: ids.isEmpty ? nil : ids)
         } else {
             interrupted[key] = nil
         }
@@ -118,8 +134,14 @@ final class BoardOutputArbiter {
     /// What this app was playing on the board when its link last dropped,
     /// handed out once. Nil for a board the app was not playing on: a
     /// reconnect never takes a board into a mode it was not in for us.
-    func takeInterruptedActivity(on connection: BoardConnection) -> BoardOutputSource? {
+    func takeInterrupted(on connection: BoardConnection) -> Interruption? {
         interrupted.removeValue(forKey: ObjectIdentifier(connection))
+    }
+
+    /// The owner ended the activity itself: the boards that dropped from it
+    /// have nothing to come back to.
+    func forgetInterruptions(of activityID: UUID) {
+        interrupted = interrupted.filter { $0.value.activityID != activityID }
     }
 
     /// The board reported its state. Told to whoever follows boards on
@@ -159,13 +181,24 @@ final class BoardOutputArbiter {
     /// scope when `connection` is one of them, and that board alone when it
     /// is not (a board the watch picked, a board outside the selected group).
     /// None of them is special: each gets the output over its own link.
-    func members(around connection: BoardConnection) -> [OutputGroup.Member] {
+    ///
+    /// - Parameter limited: Whether an action narrowed to some of the boards
+    ///   (`BoardOutputContext.memberLimit`) gets only those. What the pages
+    ///   show reads the whole scope.
+    func members(around connection: BoardConnection, limited: Bool = true) -> [OutputGroup.Member] {
         let inScope = scope?() ?? []
         guard inScope.contains(where: { $0.connection() === connection }) else {
             return [OutputGroup.Member(connection)]
         }
-        guard let limit = BoardOutputContext.memberLimit else { return inScope }
+        guard limited, let limit = BoardOutputContext.memberLimit else { return inScope }
         return inScope.filter { limit.contains($0.id) }
+    }
+
+    /// Whether the output asked of `connection` goes to that board and no
+    /// other. An id into a board's own library means nothing to any other.
+    func goesToThisBoardAlone(_ connection: BoardConnection) -> Bool {
+        let targets = members(around: connection)
+        return targets.count == 1 && targets[0].connection() === connection
     }
 
     /// The other connected boards a setting asked of `connection` also goes
