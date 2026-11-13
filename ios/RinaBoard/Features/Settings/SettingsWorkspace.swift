@@ -216,7 +216,7 @@ final class SettingsWorkspace {
         let key = ObjectIdentifier(connection)
         defer { boardKey = key }
         guard let boardKey, boardKey != key else { return }
-        self.connection.wifiNetworks = []
+        self.connection.boardScopeChanged()
         boardMaintenanceError = nil
         boardMaintenanceStatus = nil
         apSSID = ""

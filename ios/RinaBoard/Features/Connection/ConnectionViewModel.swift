@@ -165,6 +165,20 @@ public final class ConnectionViewModel {
 
     // MARK: Board name
 
+    /// Changes whenever the config board does. A reply that was asked of the
+    /// board before is written into the page only while this is the same.
+    @ObservationIgnored private var boardEpoch = UUID()
+
+    /// The config board is another one now: the work in flight for the old
+    /// board no longer belongs to this page, and its late replies are dropped.
+    public func boardScopeChanged() {
+        boardEpoch = UUID()
+        isRenamingBoard = false
+        isScanningNetworks = false
+        homeProvisionStage = .idle
+        wifiNetworks = []
+    }
+
     /// Seeds the rename field from the connected board. Silent on failure: an
     /// older firmware simply has no name to report and the field stays empty.
     public func resetBoardDetails() {
@@ -276,23 +290,28 @@ public final class ConnectionViewModel {
 
         isRenamingBoard = true
         boardNameStatus = nil
-        defer { isRenamingBoard = false }
+        let epoch = boardEpoch
+        defer { if epoch == boardEpoch { isRenamingBoard = false } }
 
         do {
             // `command` throws on an `ok:false` reply; the catch below reports it.
             let reply = try await connection.command(.setDeviceName(name: requested))
             let effective = reply.name ?? requested
-            boardNameInput = effective
-            boardHasCustomName = reply.customName ?? !requested.isEmpty
-            if reply.persisted == false {
-                // The name is live over BLE but did not reach flash, so it will
-                // not survive a reboot. Say so rather than reporting success.
-                boardNameStatus = NSLocalizedString("已生效，但未能写入板子存储（重启后会丢失）", comment: "board rename not persisted")
-            } else {
-                let format = boardHasCustomName
-                    ? NSLocalizedString("已重命名为“%@”", comment: "board renamed confirmation")
-                    : NSLocalizedString("已恢复默认名称“%@”", comment: "board default name restored")
-                boardNameStatus = String(format: format, effective)
+            // The page shows the outcome only while it is still about this
+            // board; the saved-board records below follow the rename anyway.
+            if epoch == boardEpoch {
+                boardNameInput = effective
+                boardHasCustomName = reply.customName ?? !requested.isEmpty
+                if reply.persisted == false {
+                    // The name is live over BLE but did not reach flash, so it will
+                    // not survive a reboot. Say so rather than reporting success.
+                    boardNameStatus = NSLocalizedString("已生效，但未能写入板子存储（重启后会丢失）", comment: "board rename not persisted")
+                } else {
+                    let format = boardHasCustomName
+                        ? NSLocalizedString("已重命名为“%@”", comment: "board renamed confirmation")
+                        : NSLocalizedString("已恢复默认名称“%@”", comment: "board default name restored")
+                    boardNameStatus = String(format: format, effective)
+                }
             }
             // Keep the saved-board list in step so the name shown before
             // connecting matches what the board now advertises.
@@ -331,10 +350,12 @@ public final class ConnectionViewModel {
                 ble.updateConnectedPeripheralName(effective)
             }
         } catch {
-            lastErrorMessage = String(
-                format: NSLocalizedString("重命名失败：%@", comment: "board rename error"),
-                RinaErrorText.message(for: error)
-            )
+            if epoch == boardEpoch {
+                lastErrorMessage = String(
+                    format: NSLocalizedString("重命名失败：%@", comment: "board rename error"),
+                    RinaErrorText.message(for: error)
+                )
+            }
         }
     }
 
@@ -996,11 +1017,14 @@ public final class ConnectionViewModel {
 
     public func scanNetworks(connection: BoardConnection) async {
         isScanningNetworks = true
-        defer { isScanningNetworks = false }
+        let epoch = boardEpoch
+        defer { if epoch == boardEpoch { isScanningNetworks = false } }
         do {
             let reply = try await connection.wifiScan()
+            guard epoch == boardEpoch else { return }
             wifiNetworks = reply.networks ?? []
         } catch {
+            guard epoch == boardEpoch else { return }
             lastErrorMessage = RinaErrorText.message(for: error)
         }
     }
@@ -1011,16 +1035,19 @@ public final class ConnectionViewModel {
             return
         }
         homeProvisionStage = .sendingCredentials
+        let epoch = boardEpoch
         let (subID, stream) = connection.subscribeToEvents()
         defer { connection.unsubscribe(subID) }
         do {
             _ = try await connection.command(.wifiSetCredentials(ssid: ssid, password: password))
             _ = try await connection.command(.wifiSetMode(mode: "sta_or_ap"))
             _ = try await connection.command(.wifiConnect)
+            guard epoch == boardEpoch else { return }
             homeProvisionStage = .waitingForBoard
 
             let associated = await waitForAssociation(
                 in: stream, profile: "home", expectedSSID: ssid) != nil
+            guard epoch == boardEpoch else { return }
             if associated {
                 homeProvisionStage = .boardJoined
             } else {
@@ -1030,6 +1057,7 @@ public final class ConnectionViewModel {
                 ))
             }
         } catch {
+            guard epoch == boardEpoch else { return }
             homeProvisionStage = .failed(RinaErrorText.message(for: error))
         }
     }
