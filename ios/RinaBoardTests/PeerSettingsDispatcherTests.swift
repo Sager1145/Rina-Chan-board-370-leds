@@ -29,14 +29,14 @@ final class PeerSettingsDispatcherTests: XCTestCase {
                 groups: groups, sessions: sessions, boards: boards, defaults: defaults, lastBoardID: nil
             )
             settings = PeerSettingsDispatcher(
-                sessions: sessions, groups: groups, selection: selection, defaults: defaults
+                groups: groups, selection: selection, defaults: defaults
             )
         }
 
         /// The dispatcher a new launch builds over the same preferences.
         func relaunchSettings() {
             settings = PeerSettingsDispatcher(
-                sessions: sessions, groups: groups, selection: selection, defaults: defaults
+                groups: groups, selection: selection, defaults: defaults
             )
         }
 

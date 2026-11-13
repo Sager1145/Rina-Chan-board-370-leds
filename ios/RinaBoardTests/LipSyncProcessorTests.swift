@@ -136,7 +136,7 @@ final class LipSyncProcessorStopWhileRunningTests: XCTestCase {
         XCTAssertNotNil(model.vowel)
 
         let sentBeforeStop = transport.sentCount(type: .setFrame)
-        model.stop(connection: connection)
+        model.stop()
 
         // Wait for the closing frame itself rather than a fixed delay: under
         // load the sender task can take well over 150 ms to reach the wire.

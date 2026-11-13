@@ -319,9 +319,9 @@ struct ConnectionView: View {
                 Menu {
                     if let session = row.session, session.connection.canRetry {
                         Button("立即重试", systemImage: "arrow.clockwise") {
-                            // Group-primary promotion may change the visible
-                            // board while this member recovers. Keep this
-                            // operation on the row's own connection throughout.
+                            // The visible board may change while this one
+                            // recovers. Keep this operation on the row's own
+                            // connection throughout.
                             let target = session.connection
                             workspace.run(from: .connection) {
                                 _ = await target.retryNow()

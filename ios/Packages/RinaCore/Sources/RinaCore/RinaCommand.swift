@@ -228,57 +228,40 @@ public enum RinaCommand: Sendable {
         try JSONSerialization.data(withJSONObject: jsonObject, options: [.sortedKeys])
     }
 
-    /// How this command should fan out to the other boards in a board group
-    /// when it's sent to the group's primary board (`BOARD_GROUP_SPEC.md`
-    /// control-fan-out addendum). `resolveFace` commands are re-resolved to
-    /// the primary's actual resulting frame rather than replayed verbatim,
-    /// since face libraries aren't synced across members. Everything not
-    /// explicitly listed defaults to `.deny` so new commands are safe by
-    /// default.
-    public var groupFanOutPolicy: GroupFanOutPolicy {
+    /// What a command is to a set of selected boards. An exhaustive switch,
+    /// so a new command cannot be sent to several boards before this is
+    /// decided for it.
+    public var syncClass: SyncClass {
         switch self {
-        // Peer settings: the app sends these to each selected board itself.
-        case .setColor, .setBrightness, .setAutoInterval: return .deny
-        case .setHintLED: return .verbatim(coalesceKey: "set_hint_led")
-        case .setMode: return .verbatim(coalesceKey: nil)
-        case .pause: return .verbatim(coalesceKey: nil)
-        case .resume: return .verbatim(coalesceKey: nil)
-        case .terminateOtherActivities: return .verbatim(coalesceKey: nil)
-        case .batteryOverlay: return .verbatim(coalesceKey: nil)
-        case .button(let button):
-            return (button == "B1" || button == "B2") ? .resolveFace : .verbatim(coalesceKey: nil)
-        case .applySavedFace: return .resolveFace
-        case .setScrollInterval, .startScroll, .scrollStep, .scrollSeek, .setScrollLoop,
-             .pauseScroll, .resumeScroll, .stopScroll:
-            return .deny
-        case .identify, .clockSample, .groupStart, .getInfo, .subscribe, .logSubscribe:
-            return .deny
-        case .reboot, .resetBatteryMin, .resetBatteryMax:
-            return .deny
-        case .setDeviceName:
-            return .deny
-        case .wifiStatus, .wifiScan, .wifiScanResult, .wifiSetCredentials, .wifiClearCredentials,
+        case .setColor, .setBrightness, .setAutoInterval, .setHintLED, .identify, .batteryOverlay:
+            return .setting
+        case .setMode, .pause, .resume, .terminateOtherActivities, .button, .applySavedFace,
+             .setScrollInterval, .startScroll, .scrollStep, .scrollSeek, .setScrollLoop,
+             .pauseScroll, .resumeScroll, .stopScroll, .groupStart:
+            return .content
+        case .faceUpsert, .faceDelete, .faceReorder, .faceRename, .facesClearUser, .setDeviceName:
+            return .perBoardOnly
+        case .clockSample, .getInfo, .subscribe, .logSubscribe, .reboot, .resetBatteryMin, .resetBatteryMax,
+             .wifiStatus, .wifiScan, .wifiScanResult, .wifiSetCredentials, .wifiClearCredentials,
              .wifiSetMode, .wifiConnect, .wifiSetAp, .wifiSetHotspotCredentials, .wifiClearHotspotCredentials:
-            return .deny
-        case .faceUpsert, .faceDelete, .faceReorder, .faceRename, .facesClearUser:
-            return .deny
+            return .maintenance
         }
     }
 }
 
-/// Fan-out behavior of a `RinaCommand` when it's dispatched from a board
-/// group's primary connection to the group's other (sink) members. See
-/// `RinaCommand.groupFanOutPolicy`.
-public enum GroupFanOutPolicy: Equatable, Sendable {
-    /// Replay the same command on every sink. `coalesceKey` non-nil means
-    /// only the latest queued command with that key is kept per sink
-    /// (latest-wins); nil means every call is queued and sent in order.
-    case verbatim(coalesceKey: String?)
-    /// Don't replay the command as-is; instead resolve it to the primary's
-    /// resulting frame and `SET_FRAME` that to every sink.
-    case resolveFace
-    /// Never fan out; only the primary receives this command.
-    case deny
+/// How a `RinaCommand` relates to several selected boards. See
+/// `RinaCommand.syncClass`.
+public enum SyncClass: Equatable, Sendable {
+    /// Changes how a board shows things, not what it shows: needs no output
+    /// grant and goes to every selected board.
+    case setting
+    /// Changes what a board shows: sent under an output grant.
+    case content
+    /// About one board's own data (its face library, its name): never sent
+    /// to several boards at once.
+    case perBoardOnly
+    /// Link upkeep and diagnostics for one board.
+    case maintenance
 }
 
 /// A snapshot of a face's content used as an edit baseline / optimistic-lock

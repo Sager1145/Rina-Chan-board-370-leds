@@ -12,8 +12,7 @@ final class AuditBehaviorRepairTests: XCTestCase {
         XCTAssertTrue(connected1)
         defer { connection.disconnect() }
         var stopped = 0
-        connection.output.register(.lipSync) { stopped += 1 }
-        let token = connection.output.begin(.lipSync)
+        let token = connection.arbiter.request(.lipSync, on: connection, by: .user) { _ in stopped += 1 }.token
         let model = DebugViewModel()
         for input in ["get_info", #"{"cmd":"get_info"}"#, "wifi_status", #"{"cmd":"set_brightness","raw":67}"#, #"{"cmd":"log_subscribe","on":true}"#] {
             model.monitorInput = input

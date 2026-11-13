@@ -226,10 +226,6 @@ public final class BoardGroupCoordinator {
     /// overwritten wholesale by the next `play()`'s own claim.
     private var claimedBoardIDs: Set<String> = []
 
-    /// Lets the selected group's control fan-out discard its pre-scroll face
-    /// when stitched playback takes ownership of the same boards.
-    var groupScrollStartedHook: ((UUID) -> Void)?
-
     public init(
         store: BoardGroupStore,
         sessions: BoardSessionStore,
@@ -266,10 +262,8 @@ public final class BoardGroupCoordinator {
     /// (falling back, including once cleared by a disconnect) the last
     /// identity that connection ever reported — never BLE UUID, host, name,
     /// or `boardID`. Resolves offline-but-known sessions too (for
-    /// status/promotion); callers that need "and currently online" must check
-    /// `connection.connectionState` themselves. `GroupControlFanOut` uses the
-    /// same helper, so the two callers can never disagree about which
-    /// session a member resolves to.
+    /// status); callers that need "and currently online" must check
+    /// `connection.connectionState` themselves.
     public func session(for member: BoardGroup.Member) -> BoardSession? {
         sessions.session(matchingGroupMember: member.physicalBoardID)
     }
@@ -336,17 +330,6 @@ public final class BoardGroupCoordinator {
 
     private func hasAllCaps(_ connection: BoardConnection) -> Bool {
         Self.requiredCaps.allSatisfy(connection.supports)
-    }
-
-    /// `true` iff `session`'s output lease is currently held by a group
-    /// (BOARD_GROUP_SPEC §3): `BoardSessionStore.select(_:)` must not
-    /// invalidate it. Reads `BoardPlaybackCoordinator.source` directly —
-    /// the single source of truth — rather than a separately tracked set, so
-    /// any single-board action that claims a different output source on this
-    /// board (which changes `source` itself) automatically ends group
-    /// ownership without the coordinator having to notice.
-    public func isGroupOwned(_ session: BoardSession) -> Bool {
-        session.connection.output.source == .group
     }
 
     // MARK: - Identify
@@ -749,7 +732,8 @@ public final class BoardGroupCoordinator {
         for captured in online {
             let connection = captured.session.connection
             tokens[captured.member.physicalBoardID] = connection.arbiter.request(
-                .group, on: connection, by: playbackInitiator, continuing: true, activity: playbackActivity).token
+                .group, on: connection, by: playbackInitiator, continuing: true, activity: playbackActivity,
+                onLeave: { [weak self] in self?.leaseEnded(on: $0) }).token
         }
         claimedBoardIDs = Set(tokens.keys)
 
@@ -947,9 +931,7 @@ public final class BoardGroupCoordinator {
                     member: captured.member, session: captured.session,
                     generation: captured.session.connection.connectionGeneration, bootId: bootId, token: token
                 )
-                registerTakeoverHandler(id: captured.member.physicalBoardID, connection: captured.session.connection)
             }
-            groupScrollStartedHook?(capturedGroupID)
             startReanchorLoop(groupID: capturedGroupID, revision: capturedRevision, epoch: capturedEpoch)
         } catch {
             if let pausedReorderPreviewID, pausedReorderPreview?.id == pausedReorderPreviewID {
@@ -1060,27 +1042,28 @@ public final class BoardGroupCoordinator {
         }
     }
 
-    /// R6e: called every time a board becomes a participant (`play()`'s own
-    /// join and `rejoin()`), so a takeover is recorded the instant it
-    /// happens rather than waiting for the next `reanchor`/`pruneParticipants`
-    /// pass to notice. `BoardPlaybackCoordinator.begin()` sets the new
-    /// `source` BEFORE calling the previous source's stop handler (and
-    /// `invalidate()` sets `source` nil first) — so by the time this handler
-    /// runs, `connection.output.source` already reflects what actually
-    /// happened: another feature's `.begin` (non-nil, non-`.group`) or a
-    /// plain disconnect/stop (`nil`, still rejoin-eligible). Without this, a
-    /// takeover followed by a disconnect before the next re-anchor pass
-    /// would be forgotten entirely, and a later rejoin would steal the board
-    /// back from whatever single-board action now owns it.
-    private func registerTakeoverHandler(id: String, connection: BoardConnection) {
-        connection.output.register(.group) { [weak self, weak connection] in
-            guard let self, let connection else { return }
-            guard let source = connection.output.source, source != .group else { return }
-            guard let match = self.participants.first(where: {
-                $0.value.session.connection === connection && $0.value.generation == connection.connectionGeneration
-            }) else { return }
-            self.evictedByOwnership.insert(match.key)
+    /// R6e: a board's `.group` lease ended, so a takeover is recorded the
+    /// instant it happens rather than waiting for the next
+    /// `reanchor`/`pruneParticipants` pass to notice. The board's new state
+    /// is already in place when this runs: another feature's output
+    /// (non-nil, non-`.group`) or a plain disconnect/stop (`nil`, still
+    /// rejoin-eligible). Without this, a takeover followed by a disconnect
+    /// before the next re-anchor pass would be forgotten entirely, and a
+    /// later rejoin would steal the board back from whatever now owns it.
+    private func leaseEnded(on connection: BoardConnection) {
+        guard let source = connection.output.source, source != .group else { return }
+        if let match = participants.first(where: {
+            $0.value.session.connection === connection && $0.value.generation == connection.connectionGeneration
+        }) {
+            evictedByOwnership.insert(match.key)
         }
+        // Other output on one board leaves the scroll to the rest. Once it
+        // has taken every board that held this scroll, the scroll is over:
+        // nothing may re-anchor it or report it as playing.
+        let boards = claimedBoardIDs.union(participants.keys)
+        guard let id = connection.boardIdentity, boards.contains(id) else { return }
+        let stillHeld = boards.contains { sessions.session(matchingGroupMember: $0)?.connection.output.source == .group }
+        if !stillHeld { markSupersededByControl() }
     }
 
     private func viewportX(for slot: Int, mode: BoardGroup.Mode, layout: StitchedScreenLayout) -> Int {
@@ -1316,7 +1299,8 @@ public final class BoardGroupCoordinator {
         // `.group` above, so this can never steal a board another feature
         // owns.
         let token = session.connection.arbiter.request(
-            .group, on: session.connection, by: playbackInitiator, continuing: true, activity: playbackActivity).token
+            .group, on: session.connection, by: playbackInitiator, continuing: true, activity: playbackActivity,
+            onLeave: { [weak self] in self?.leaseEnded(on: $0) }).token
 
         // R6b: a board that still holds this exact group content (same
         // bootId/timeline/viewport, confirmed live via `GET_SCROLL_META`)
@@ -1420,7 +1404,6 @@ public final class BoardGroupCoordinator {
                 member: member, session: session, generation: session.connection.connectionGeneration,
                 bootId: bootId, token: token
             )
-            registerTakeoverHandler(id: id, connection: session.connection)
         } catch {
             guard playEpoch == epoch, controlGeneration == gen else { return } // N3/B1
             memberStatus[id] = .error(RinaErrorText.message(for: error))
@@ -2284,15 +2267,12 @@ public final class BoardGroupCoordinator {
     var debugHasReanchorTask: Bool { reanchorTask != nil }
     #endif
 
-    /// Board-group control fan-out addendum: called by `GroupControlFanOut`
-    /// right before it claims a `.groupControl` lease on a board this
-    /// coordinator currently owns as a Text-tab participant (a face/button
-    /// applied while the group is playing supersedes its scroll). Unlike
-    /// `stop()`, sends nothing on the wire — the claim about to happen (and
-    /// `output.invalidate()` on takeover, or the next `SET_FRAME`/command)
-    /// is what actually stops the board; this only stops the coordinator
-    /// from fighting that with a re-anchor or treating the board as still
-    /// playing.
+    /// Other output (a face, a button, a stream sent to the group's boards)
+    /// has taken every board this coordinator held as a Text-tab
+    /// participant, which supersedes its scroll. Unlike `stop()`, sends
+    /// nothing on the wire — what took the boards is what actually stops
+    /// them; this only stops the coordinator from fighting that with a
+    /// re-anchor or treating the boards as still playing.
     public func markSupersededByControl() {
         pausedReorderPreview = nil
         preparationID = UUID()

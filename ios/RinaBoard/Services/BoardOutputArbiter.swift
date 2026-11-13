@@ -21,31 +21,53 @@ struct OutputGrant: Equatable, Sendable {
 /// each board is doing, and for which activity, is on record.
 ///
 /// The policy is still "the latest request wins": every request is granted
-/// and takes the board from whatever held it.
+/// and takes the board from whatever held it. Only that board leaves the
+/// activity it was in; the activity goes on with its other boards.
+@Observable
 @MainActor
 final class BoardOutputArbiter {
     private struct Holding {
         weak var connection: BoardConnection?
         let grant: OutputGrant
+        /// Called when this board's lease ends, one per request that asked.
+        var onLeave: [(BoardConnection) -> Void]
     }
 
-    private var holdings: [ObjectIdentifier: Holding] = [:]
-    private var running: [UUID: OutputActivity] = [:]
+    @ObservationIgnored private var holdings: [ObjectIdentifier: Holding] = [:]
+    @ObservationIgnored private var running: [UUID: OutputActivity] = [:]
+
+    /// The boards in scope right now. Set by the app; without it every
+    /// output goes to the one board it was asked of.
+    @ObservationIgnored var scope: (() -> [OutputGroup.Member])?
+
+    /// The last content send a board refused, by board. Cleared by that
+    /// board's next success.
+    private(set) var sendErrors: [ObjectIdentifier: String] = [:]
 
     /// - Parameters:
     ///   - continuing: Keep the lease the board already holds for `source`
     ///     (the next frame of a stream, a transport button, a member
-    ///     rejoining) instead of restarting it, which would stop the producer
-    ///     that holds it.
+    ///     rejoining) instead of restarting it, which would end the activity
+    ///     that holds it on this board.
     ///   - activity: The activity this board becomes a member of. An id not
     ///     seen before starts that activity. Nil stays in the activity whose
     ///     lease is continued, or starts a new one.
+    ///   - onLeave: Called once, with the board, when the lease granted here
+    ///     ends: another request took the board, it was released, or its
+    ///     link dropped. The board's new state is already in place.
     @discardableResult
     func request(_ source: BoardOutputSource, on connection: BoardConnection,
                  by initiator: OutputArbitration.Initiator,
-                 continuing: Bool = false, activity: UUID? = nil) -> OutputGrant {
+                 continuing: Bool = false, activity: UUID? = nil,
+                 onLeave: ((BoardConnection) -> Void)? = nil) -> OutputGrant {
         let token = continuing ? connection.output.claim(source) : connection.output.begin(source)
+        let key = ObjectIdentifier(connection)
+        // A continued lease keeps the callbacks of the requests it already
+        // served: they all send under it.
+        var callbacks = holdings[key].flatMap { $0.connection === connection && $0.grant.token == token ? $0.onLeave : nil } ?? []
+        if let onLeave { callbacks.append(onLeave) }
         if let held = grant(on: connection), held.token == token, activity == nil || activity == held.activityID {
+            holdings[key]?.onLeave = callbacks
             return held
         }
         let id = activity ?? UUID()
@@ -55,7 +77,9 @@ final class BoardOutputArbiter {
             running[id] = OutputActivity(id: id, source: source, initiator: initiator)
         }
         let grant = OutputGrant(activityID: id, token: token)
-        holdings[ObjectIdentifier(connection)] = Holding(connection: connection, grant: grant)
+        holdings[key] = Holding(connection: connection, grant: grant, onLeave: callbacks)
+        // What the board refused under its last lease says nothing about this one.
+        if callbacks.count == (onLeave == nil ? 0 : 1) { recordSend(nil, on: connection) }
         prune()
         return grant
     }
@@ -66,11 +90,21 @@ final class BoardOutputArbiter {
         release(on: connection)
     }
 
-    /// Ends whatever output the board holds: its link dropped, the user
-    /// stopped it, or the app moved to another board.
+    /// Ends whatever output the board holds: its link dropped or the user
+    /// stopped it.
     func release(on connection: BoardConnection) {
         connection.output.invalidate()
         prune()
+    }
+
+    /// The board's lease `token` is over. Tells the requests that sent under
+    /// it; the activity keeps its other boards. Called by the board itself.
+    func leaseEnded(_ token: UUID, on connection: BoardConnection) {
+        let key = ObjectIdentifier(connection)
+        guard let holding = holdings[key], holding.connection === connection, holding.grant.token == token else { return }
+        holdings[key] = nil
+        prune()
+        for callback in holding.onLeave { callback(connection) }
     }
 
     var activities: [OutputActivity] { Array(running.values) }
@@ -88,9 +122,47 @@ final class BoardOutputArbiter {
         }
     }
 
-    /// A grant counts only while its lease is the board's current one. A
-    /// producer's stop handler runs inside the lease change that ends it,
-    /// before the record here catches up, and must not read the old grant.
+    // MARK: Peer output
+
+    /// The boards an output asked of `connection` goes to: every board in
+    /// scope when `connection` is one of them, and that board alone when it
+    /// is not (a board the watch picked, a board outside the selected group).
+    /// None of them is special: each gets the output over its own link.
+    func members(around connection: BoardConnection) -> [OutputGroup.Member] {
+        let inScope = scope?() ?? []
+        if inScope.contains(where: { $0.connection() === connection }) { return inScope }
+        return [OutputGroup.Member(connection)]
+    }
+
+    /// The other connected boards a setting asked of `connection` also goes
+    /// to. A setting needs no grant.
+    func peers(of connection: BoardConnection) -> [BoardConnection] {
+        members(around: connection).compactMap { $0.connection() }
+            .filter { $0 !== connection && $0.connectionState == .connected }
+    }
+
+    /// Starts an activity on every board `members(around:)` names and
+    /// returns what its content is sent through.
+    ///
+    /// - Parameter onEnded: Called when no board is playing the activity any
+    ///   more, unless its owner ended it. See `OutputGroup.End`.
+    func begin(_ source: BoardOutputSource, by initiator: OutputArbitration.Initiator,
+               around connection: BoardConnection, continuing: Bool = false,
+               onEnded: @escaping (OutputGroup.End) -> Void = { _ in }) -> OutputGroup {
+        OutputGroup(source: source, initiator: initiator, continuing: continuing,
+                    members: members(around: connection), onEnded: onEnded)
+    }
+
+    func sendError(on connection: BoardConnection) -> String? {
+        sendErrors[ObjectIdentifier(connection)]
+    }
+
+    func recordSend(_ error: String?, on connection: BoardConnection) {
+        let key = ObjectIdentifier(connection)
+        if sendErrors[key] != error { sendErrors[key] = error }
+    }
+
+    /// A grant counts only while its lease is the board's current one.
     private func grant(on connection: BoardConnection) -> OutputGrant? {
         guard let holding = holdings[ObjectIdentifier(connection)], holding.connection === connection,
               connection.output.isCurrent(holding.grant.token) else { return nil }

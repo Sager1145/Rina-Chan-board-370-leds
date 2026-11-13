@@ -3,10 +3,12 @@ import XCTest
 
 @MainActor
 final class BoardPlaybackCoordinatorTests: XCTestCase {
-    func testBeginInvalidatesOldTokenBeforeStoppingPreviousSource() throws {
+    func testBeginInvalidatesOldTokenBeforeReportingItEnded() throws {
         let coordinator = BoardPlaybackCoordinator()
         var events: [String] = []
-        coordinator.register(.manual) {
+        var ended: [UUID] = []
+        coordinator.onLeaseEnded = { token in
+            ended.append(token)
             events.append("stop:\(coordinator.source?.rawValue ?? "none")")
         }
 
@@ -15,6 +17,7 @@ final class BoardPlaybackCoordinatorTests: XCTestCase {
         events.append("returned")
 
         XCTAssertEqual(events, ["stop:text", "returned"])
+        XCTAssertEqual(ended, [oldToken])
         XCTAssertFalse(coordinator.isCurrent(oldToken))
         XCTAssertTrue(coordinator.isCurrent(newToken))
         XCTAssertThrowsError(try coordinator.check(oldToken)) { error in
@@ -22,10 +25,10 @@ final class BoardPlaybackCoordinatorTests: XCTestCase {
         }
     }
 
-    func testClaimReusesCurrentSessionAndOnlyStopsWhenSourceChanges() {
+    func testClaimReusesCurrentSessionAndOnlyEndsItWhenSourceChanges() {
         let coordinator = BoardPlaybackCoordinator()
         var stopCount = 0
-        coordinator.register(.text) { stopCount += 1 }
+        coordinator.onLeaseEnded = { _ in stopCount += 1 }
 
         let first = coordinator.claim(.text)
         let reused = coordinator.claim(.text)
@@ -37,16 +40,19 @@ final class BoardPlaybackCoordinatorTests: XCTestCase {
         XCTAssertEqual(coordinator.source, .debug)
     }
 
-    func testInvalidateClearsSessionBeforeRunningStopHandler() throws {
+    func testInvalidateClearsSessionBeforeReportingItEnded() throws {
         let coordinator = BoardPlaybackCoordinator()
-        var sourceObservedByHandler: BoardOutputSource?
-        coordinator.register(.performance) {
+        var sourceObservedByHandler: BoardOutputSource? = .performance
+        var ended: [UUID] = []
+        coordinator.onLeaseEnded = { token in
+            ended.append(token)
             sourceObservedByHandler = coordinator.source
         }
         let token = coordinator.begin(.performance)
 
         coordinator.invalidate()
 
+        XCTAssertEqual(ended, [token])
         XCTAssertNil(sourceObservedByHandler)
         XCTAssertNil(coordinator.source)
         XCTAssertNil(coordinator.session)

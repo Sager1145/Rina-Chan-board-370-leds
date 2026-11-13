@@ -3,13 +3,13 @@ import RinaCore
 
 /// Auto-connects every member of a targeted board group in the background
 /// (user requirement: "切换到多板组时自动连接多个板子"). Root cause of "多板组同步
-/// 功能没有生效": `GroupControlFanOut` only mirrors to members that are
-/// *already* connected — nothing ever dialed the others, so a 2-board group
-/// silently ran as if it were one board.
+/// 功能没有生效": output only reaches members that are *already* connected
+/// — nothing ever dialed the others, so a 2-board group silently ran as if
+/// it were one board.
 ///
 /// Connects each offline member's own `BoardSession` directly (never
-/// `sessions.select(_:)`/`sessions.active`): the primary stays whatever board
-/// the user is actually looking at. Never runs while the control target is
+/// `sessions.select(_:)`/`sessions.active`): the pages keep showing whatever
+/// board the user is actually looking at. Never runs while the control target is
 /// `.single`.
 ///
 /// Per-member state machine (`phases`; absent = idle):
@@ -179,7 +179,7 @@ public final class GroupAutoConnector {
     // MARK: Reconcile
 
     /// Re-derives what each member needs from live state and re-arms itself
-    /// via `withObservationTracking`, like `GroupControlFanOut.reconcile()`.
+    /// via `withObservationTracking`.
     /// Side-effect free apart from scheduling/cancelling this connector's own
     /// attempts, resetting a connected member's count and refreshing its
     /// durable `knownBoardIDs`: it never creates, renames or selects a session.

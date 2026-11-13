@@ -560,8 +560,9 @@ final class BoardSessionStoreTests: XCTestCase {
         let lease = session.connection.output.begin(.manual)
         store.select(session)
         XCTAssertTrue(session.connection.output.isCurrent(lease))
+        // Showing another board ends nothing on the one left behind.
         store.select(other)
-        XCTAssertNil(session.connection.output.session)
+        XCTAssertTrue(session.connection.output.isCurrent(lease))
         XCTAssertEqual(transport.disconnectCount, 0)
     }
 

@@ -54,13 +54,10 @@ public final class BoardSession: Identifiable {
         return self.boardID == boardID || aliases.contains(boardID)
     }
 
-    /// Shared board-group member-resolution rule for `GroupControlFanOut`
-    /// and `BoardGroupCoordinator.session(for:)`: a member's
-    /// `physicalBoardID` is `BoardConnection.boardIdentity` (or, once this
-    /// connection has disconnected and cleared it, the last identity it ever
-    /// reported), never `boardID` (the session's own persistent slot id) —
-    /// the two callers must agree, or a just-disconnected primary/sink would
-    /// resolve differently in each.
+    /// The board-group member-resolution rule: a member's `physicalBoardID`
+    /// is `BoardConnection.boardIdentity` (or, once this connection has
+    /// disconnected and cleared it, the last identity it ever reported),
+    /// never `boardID` (the session's own persistent slot id).
     public func matchesGroupMember(physicalBoardID: String) -> Bool {
         (connection.boardIdentity ?? connection.lastKnownBoardIdentity) == physicalBoardID
     }
@@ -173,13 +170,9 @@ public final class BoardSessionStore {
     public private(set) var sessions: [BoardSession] = []
     public private(set) var active: BoardSession
     public let scanner: any BoardScanning
-    /// Lets `BoardGroupCoordinator` (BOARD_GROUP_SPEC §3) claim that a session
-    /// is currently group-owned, so `select(_:)` leaves its output lease
-    /// alone instead of invalidating a running group upload/playback just
-    /// because a person tapped that board's tab. Kept as an injected closure
-    /// rather than a hard dependency on the coordinator type, so this store
-    /// stays usable (and testable) without board groups at all.
-    public var isGroupOwned: ((BoardSession) -> Bool)?
+    /// The output arbiter the boards of this store share, unless a caller
+    /// supplies its own connections.
+    let arbiter = BoardOutputArbiter()
     /// One carrier per session, so connecting one board never replaces another
     /// board's link.
     @ObservationIgnored private let makeBLETransport: @MainActor () -> any BLEConnecting
@@ -197,8 +190,7 @@ public final class BoardSessionStore {
         makeConnection: (@MainActor () -> BoardConnection)? = nil
     ) {
         let make: @MainActor () -> any BLEConnecting = makeBLETransport ?? { BLETransport() }
-        let arbiter = BoardOutputArbiter()
-        let makeConn: @MainActor () -> BoardConnection = makeConnection ?? { BoardConnection(arbiter: arbiter) }
+        let makeConn: @MainActor () -> BoardConnection = makeConnection ?? { [arbiter] in BoardConnection(arbiter: arbiter) }
         self.makeBLETransport = make
         self.makeConnection = makeConn
         self.scanner = scanner ?? BLETransport()
@@ -292,13 +284,13 @@ public final class BoardSessionStore {
         return sessions.filter { session in ids.contains { session.matches($0) } }
     }
 
-    /// Shared board-group member-resolution rule (M3): `GroupControlFanOut`
-    /// and `BoardGroupCoordinator.session(for:)` both call this instead of
-    /// picking `sessions.first(where: matchesGroupMember:)` on their own, so
+    /// Shared board-group member-resolution rule (M3): every caller uses
+    /// this instead of picking `sessions.first(where: matchesGroupMember:)`
+    /// on its own, so
     /// two sessions that both resolve to the same `physicalBoardID` (e.g. a
     /// stale, disconnected session still holding the identity in
     /// `lastKnownBoardIdentity`, alongside a freshly (re)connected one)
-    /// always resolve to the same session in both callers. Prefers a
+    /// always resolve to the same session everywhere. Prefers a
     /// currently CONNECTED session whose live `boardIdentity` matches;
     /// falls back to `BoardSession.matchesGroupMember(physicalBoardID:)`
     /// (which also accepts `lastKnownBoardIdentity`) only when no session is
@@ -312,13 +304,10 @@ public final class BoardSessionStore {
         return sessions.first { $0.matchesGroupMember(physicalBoardID: physicalBoardID) }
     }
 
-    /// Changes the visible board and stops its old producers, while leaving
-    /// both underlying connections intact.
+    /// Changes the board the pages show. Nothing is sent and no output
+    /// ends: what the board left behind is doing goes on.
     public func select(_ session: BoardSession) {
         guard active !== session else { return }
-        if isGroupOwned?(active) != true {
-            active.connection.arbiter.release(on: active.connection)
-        }
         active = session
     }
 
@@ -349,10 +338,7 @@ public final class BoardSessionStore {
         if let retained = sessions.first {
             select(retained)
         } else {
-            let placeholder = BoardSession(makeBLETransport: makeBLETransport, makeConnection: makeConnection)
-            // `select` deliberately invalidates the removed output again; it
-            // is harmless and keeps the selection transition consistent.
-            select(placeholder)
+            select(BoardSession(makeBLETransport: makeBLETransport, makeConnection: makeConnection))
         }
     }
 }

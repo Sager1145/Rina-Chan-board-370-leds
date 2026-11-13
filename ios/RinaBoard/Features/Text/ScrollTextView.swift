@@ -577,8 +577,8 @@ struct ScrollTextView: View {
     /// on release (`onEditingChanged(false)`) this fires once for the final
     /// value instead of once per drag tick, and a keyboard/VoiceOver adjust
     /// (no drag) still settles quickly. Runs exactly the commit logic the
-    /// slider's `Binding` used to run inline: group mode never touches the
-    /// primary connection's own scroll timing directly (that would drop it
+    /// slider's `Binding` used to run inline: group mode never touches one
+    /// board's own scroll timing directly (that would drop it
     /// out of group-timed playback) — only `updatePlayback` may retune a
     /// live/paused group, forwarded here with no extra debounce
     /// (`delayNanoseconds: 0`) since this commit is already the debounced,

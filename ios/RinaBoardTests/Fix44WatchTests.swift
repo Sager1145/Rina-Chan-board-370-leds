@@ -81,7 +81,7 @@ final class Fix44WatchTests: XCTestCase {
         let sentToB = h.wireB.sentCount(type: .setFrame)
 
         // The phone leaves the foreground holding its own active board.
-        h.lipSync.scenePhaseChanged(.background, connection: h.a.connection)
+        h.lipSync.scenePhaseChanged(.background)
         XCTAssertFalse(h.lipSync.isRunning)
         try await h.wireB.waitForSent(type: .setFrame, count: sentToB + 1)
         XCTAssertEqual(h.wireA.sentCount(type: .setFrame), 0)
@@ -117,10 +117,9 @@ final class Fix44WatchTests: XCTestCase {
         let sessions = BoardSessionStore()
         let store = BoardGroupStore(defaults: makeIsolatedDefaults())
         let coordinator = BoardGroupCoordinator(store: store, sessions: sessions)
-        let fanOut = GroupControlFanOut(sessions: sessions, groups: store, coordinator: coordinator)
         let controlCenter = BoardControlCenterModel()
         controlCenter.loadDefaultsIfNeeded()
-        let cycler = GroupAutoCycler(fanOut: fanOut, faceLibrary: FaceLibraryModel(), intervalProvider: { 3 })
+        let cycler = SyncedAutoCycle(faceLibrary: FaceLibraryModel(), intervalProvider: { 3 })
         let lipSync = LipSyncModel(defaults: makeIsolatedDefaults(), capture: SilentMicrophone(),
                                    permissionRequest: { .granted })
         let a = sessions.session(for: "ble:\(UUID().uuidString)", name: "A")
@@ -132,7 +131,7 @@ final class Fix44WatchTests: XCTestCase {
         sessions.select(a)
         let service = WatchLinkService(deps: .init(
             sessions: sessions, controlCenter: controlCenter, lipSync: lipSync, text: TextViewModel(),
-            groupStore: store, fanOut: fanOut, groupAutoCycler: cycler, groupCoordinator: coordinator,
+            groupStore: store, groupAutoCycle: cycler, groupCoordinator: coordinator,
             controlTarget: { .single }
         ))
         return Harness(controlCenter: controlCenter, lipSync: lipSync, service: service,

@@ -2,427 +2,341 @@ import XCTest
 @testable import RinaBoard
 @testable import RinaCore
 
-/// Pins what today's primary-and-sinks multi-board code does at the three
-/// seams the global multi-board work replaces (design
-/// `docs/superpowers/specs/2026-11-12-global-multiboard-design.zh-CN.md`,
-/// step 0): changing the control target while a group scroll runs, a member
-/// dropping and returning under fan-out, and stitched and mirror groups
-/// fanning out everything but text the same way.
-///
-/// These describe current behaviour, not the intended end state. A later
-/// step that changes one of them on purpose updates the matching test.
+/// Pins what the multi-board code does at the three seams the global
+/// multi-board work changed in step 5 (design
+/// `docs/superpowers/specs/2026-11-12-global-multiboard-design.zh-CN.md`):
+/// changing the control target or the current board while output runs, a
+/// member dropping and returning, and stitched and mirror groups being given
+/// everything but text the same way. The boards are peers throughout: no
+/// test names a board the others follow.
 @MainActor
 final class MultiBoardCharacterizationTests: XCTestCase {
-    @MainActor private struct Harness {
-        let sessions: BoardSessionStore
-        let store: BoardGroupStore
-        let coordinator: BoardGroupCoordinator
-        let fanOut: GroupControlFanOut
-        var transports: [String: GroupControlFakeTransport]
-        let group: BoardGroup
-
-        func session(_ id: String) -> BoardSession {
-            sessions.sessions.first { $0.connection.boardIdentity == id }!
-        }
-
-        func connection(_ id: String) -> BoardConnection { session(id).connection }
+    private func rig(_ ids: [String]) async -> PeerOutputRig {
+        let rig = PeerOutputRig(defaults: makeIsolatedDefaults())
+        for id in ids { await rig.connect(id) }
+        return rig
     }
 
-    /// Wired the way `RinaBoardApp` wires the same four objects.
-    private func harness(_ memberIDs: [String], mode: BoardGroup.Mode = .stitched) async throws -> Harness {
-        let sessions = BoardSessionStore()
-        let store = BoardGroupStore(defaults: makeIsolatedDefaults())
-        let coordinator = BoardGroupCoordinator(store: store, sessions: sessions)
-        sessions.isGroupOwned = { [weak coordinator] session in coordinator?.isGroupOwned(session) ?? false }
-        let fanOut = GroupControlFanOut(sessions: sessions, groups: store, coordinator: coordinator)
-        var transports: [String: GroupControlFakeTransport] = [:]
-        for id in memberIDs {
-            transports[id] = await connect(id, in: sessions)
-        }
-        let group = store.create(name: "测试组")
-        store.setMode(id: group.id, mode: mode)
-        for id in memberIDs {
-            try store.addMember(groupID: group.id, member: .init(physicalBoardID: id, displayName: id))
-        }
-        return Harness(sessions: sessions, store: store, coordinator: coordinator, fanOut: fanOut,
-                       transports: transports, group: store.groups[0])
+    private func face(_ led: Int, id: String) -> SavedFace {
+        SavedFace(id: id, name: id, type: .custom, frameBytes: ledFrame(led).bytes.map(Int.init), order: led)
     }
 
-    /// The session key is a BLE-style id, never the firmware identity, as in
-    /// the real app.
-    private func connect(_ id: String, in sessions: BoardSessionStore) async -> GroupControlFakeTransport {
-        let transport = GroupControlFakeTransport()
-        transport.wifiBoardId = id
-        let session = sessions.session(for: "ble:\(UUID().uuidString)", name: id)
-        _ = await session.connection.connect(using: transport)
-        return transport
+    /// Lip sync over a microphone that hears silence: its one frame is the
+    /// closed mouth.
+    private func lipSync() -> LipSyncModel {
+        LipSyncModel(defaults: makeIsolatedDefaults(), capture: SilentCapture(), permissionRequest: { .granted })
     }
 
-    private func frame(_ led: Int) -> PackedFrame {
-        var frame = PackedFrame()
-        frame.set(led)
-        return frame
-    }
-
-    /// Long enough for a queued mirror to have reached a fake board if one
+    /// Long enough for a queued send to have reached a fake board if one
     /// was going to.
     private func settle() async {
         try? await Task.sleep(for: .milliseconds(200))
     }
 
-    // MARK: - Changing the target while a group scroll runs
+    // MARK: - Changing the target or the current board while output runs
 
-    func testSwitchingToSingleBoardLeavesTheGroupScrollRunningAndStopsMirroring() async throws {
-        let h = try await harness(["AAAA", "BBBB"])
-        h.fanOut.setTarget(.group(h.group.id))
-        try await h.coordinator.play(group: h.group, text: "AB", fps: 10, loop: true)
-        let startsA = h.transports["AAAA"]!.sentGroupStartAtUs.count
-        let startsB = h.transports["BBBB"]!.sentGroupStartAtUs.count
+    func testSwitchingToSingleBoardLeavesTheGroupScrollRunning() async throws {
+        let rig = await rig(["AAAA", "BBBB"])
+        let group = try rig.target(["AAAA", "BBBB"])
+        try await rig.coordinator.play(group: group, text: "AB", fps: 10, loop: true)
+        let startsA = rig.transport("AAAA").sentGroupStartAtUs.count
+        let startsB = rig.transport("BBBB").sentGroupStartAtUs.count
 
-        h.fanOut.setTarget(.single)
+        rig.selection.target = .single
 
-        XCTAssertNil(h.fanOut.primaryID)
-        XCTAssertNil(h.connection("AAAA").outboundHook)
-        XCTAssertTrue(h.coordinator.isPlaying)
-        XCTAssertEqual(h.coordinator.activeGroupID, h.group.id)
-        XCTAssertEqual(h.connection("AAAA").output.source, .group)
-        XCTAssertEqual(h.connection("BBBB").output.source, .group)
-
-        // Settings on the former primary no longer reach the other member.
-        _ = try await h.connection("AAAA").command(.setBrightness(raw: 61))
-        await settle()
-        XCTAssertNil(h.transports["BBBB"]!.lastCmdField("set_brightness", "raw"))
-
+        XCTAssertTrue(rig.coordinator.isPlaying)
+        XCTAssertEqual(rig.coordinator.activeGroupID, group.id)
+        XCTAssertEqual(rig.connection("AAAA").output.source, .group)
+        XCTAssertEqual(rig.connection("BBBB").output.source, .group)
         // Nothing was stopped or restarted on either board.
         for id in ["AAAA", "BBBB"] {
-            XCTAssertFalse(h.transports[id]!.receivedCmdNames.contains("stop_scroll"), id)
+            XCTAssertFalse(rig.transport(id).receivedCmdNames.contains("stop_scroll"), id)
         }
-        await h.coordinator.debugReanchorNow()
-        XCTAssertTrue(h.coordinator.isPlaying)
-        XCTAssertGreaterThan(h.transports["AAAA"]!.sentGroupStartAtUs.count, startsA)
-        XCTAssertGreaterThan(h.transports["BBBB"]!.sentGroupStartAtUs.count, startsB)
+        await rig.coordinator.debugReanchorNow()
+        XCTAssertTrue(rig.coordinator.isPlaying)
+        XCTAssertGreaterThan(rig.transport("AAAA").sentGroupStartAtUs.count, startsA)
+        XCTAssertGreaterThan(rig.transport("BBBB").sentGroupStartAtUs.count, startsB)
     }
 
-    /// With the group still the target, a frame on the primary ends the whole
-    /// scroll (`GroupControlFanOutTests` test 6). After switching to a single
-    /// board the same frame takes only that board out of it.
-    func testFrameAfterSwitchingToSingleBoardTakesOnlyThatBoardOutOfTheScroll() async throws {
-        let h = try await harness(["AAAA", "BBBB"])
-        h.fanOut.setTarget(.group(h.group.id))
-        try await h.coordinator.play(group: h.group, text: "AB", fps: 10, loop: true)
-        h.fanOut.setTarget(.single)
-        let startsA = h.transports["AAAA"]!.sentGroupStartAtUs.count
-        let startsB = h.transports["BBBB"]!.sentGroupStartAtUs.count
-        let framesB = h.transports["BBBB"]!.receivedFrameBytes.count
+    /// With the group still the target, a face ends the whole scroll
+    /// (`OutputGroupTests`). After switching to a single board the same face
+    /// takes only that board out of it.
+    func testFaceAfterSwitchingToSingleBoardTakesOnlyThatBoardOutOfTheScroll() async throws {
+        let rig = await rig(["AAAA", "BBBB"])
+        let group = try rig.target(["AAAA", "BBBB"])
+        try await rig.coordinator.play(group: group, text: "AB", fps: 10, loop: true)
+        rig.selection.target = .single
+        let a = rig.connection("AAAA")
+        let startsA = rig.transport("AAAA").sentGroupStartAtUs.count
+        let startsB = rig.transport("BBBB").sentGroupStartAtUs.count
 
-        _ = try await h.connection("AAAA").sendManualFrame(frame(7), reason: "single")
+        let applied = await FaceLibraryModel().apply(face(7, id: "f"), from: .local, connection: a)
         await settle()
 
-        XCTAssertEqual(h.transports["AAAA"]!.receivedFrameBytes.last, frame(7).bytes)
-        XCTAssertEqual(h.connection("AAAA").output.source, .manual)
-        XCTAssertEqual(h.transports["BBBB"]!.receivedFrameBytes.count, framesB, "the frame is not mirrored")
-        XCTAssertEqual(h.connection("BBBB").output.source, .group)
-        XCTAssertTrue(h.coordinator.isPlaying)
+        XCTAssertTrue(applied)
+        XCTAssertEqual(rig.frames("AAAA").last, ledFrame(7).bytes)
+        XCTAssertEqual(a.output.source, .manual)
+        XCTAssertTrue(rig.frames("BBBB").isEmpty, "the face goes to the one board in scope")
+        XCTAssertEqual(rig.connection("BBBB").output.source, .group)
+        XCTAssertTrue(rig.coordinator.isPlaying)
 
         // The re-anchor loop keeps the other member and never pulls this one back.
-        await h.coordinator.debugReanchorNow()
-        XCTAssertEqual(h.transports["AAAA"]!.sentGroupStartAtUs.count, startsA)
-        XCTAssertGreaterThan(h.transports["BBBB"]!.sentGroupStartAtUs.count, startsB)
-        XCTAssertEqual(h.connection("AAAA").output.source, .manual)
+        await rig.coordinator.debugReanchorNow()
+        XCTAssertEqual(rig.transport("AAAA").sentGroupStartAtUs.count, startsA)
+        XCTAssertGreaterThan(rig.transport("BBBB").sentGroupStartAtUs.count, startsB)
+        XCTAssertEqual(a.output.source, .manual)
     }
 
-    func testViewingABoardOutsideTheGroupKeepsTheScrollAndSuspendsMirroring() async throws {
-        let h = try await harness(["AAAA", "BBBB"])
-        let outsider = await connect("OUTSIDER", in: h.sessions)
-        h.fanOut.setTarget(.group(h.group.id))
-        XCTAssertEqual(h.fanOut.primaryID, "AAAA")
-        try await h.coordinator.play(group: h.group, text: "AB", fps: 10, loop: true)
+    func testAFaceToAnotherGroupOfTheSameBoardsEndsTheirScroll() async throws {
+        let rig = await rig(["AAAA", "BBBB"])
+        let stitched = try rig.target(["AAAA", "BBBB"])
+        try await rig.coordinator.play(group: stitched, text: "AB", fps: 10, loop: true)
+        try rig.target(["AAAA", "BBBB"], mode: .mirror)
+        XCTAssertTrue(rig.coordinator.isPlaying, "choosing another target stops nothing")
 
-        h.sessions.select(h.session("OUTSIDER"))
-        await waitUntilTrue("the primary is dropped once a non-member is viewed") { h.fanOut.primaryID == nil }
+        let applied = await FaceLibraryModel().apply(face(11, id: "f"), from: .local, connection: rig.connection("BBBB"))
+        await waitUntilTrue { rig.frames("AAAA").last == ledFrame(11).bytes && rig.frames("BBBB").last == ledFrame(11).bytes }
 
-        // The switch away does not invalidate a group-owned board.
-        XCTAssertEqual(h.connection("AAAA").output.source, .group)
-        XCTAssertEqual(h.connection("BBBB").output.source, .group)
-        XCTAssertTrue(h.coordinator.isPlaying)
+        XCTAssertTrue(applied)
+        XCTAssertEqual(rig.connection("AAAA").output.source, .manual)
+        XCTAssertEqual(rig.connection("BBBB").output.source, .manual)
+        // Every board of the scroll was taken, so nothing reports it as
+        // playing or re-anchors it.
+        XCTAssertFalse(rig.coordinator.isPlaying)
+        let starts = rig.transport("AAAA").sentGroupStartAtUs.count
+        await rig.coordinator.debugReanchorNow()
+        XCTAssertEqual(rig.transport("AAAA").sentGroupStartAtUs.count, starts)
+    }
 
-        // What is sent to the viewed board stays on it.
-        _ = try await h.connection("OUTSIDER").sendManualFrame(frame(9), reason: "outsider")
-        _ = try await h.connection("OUTSIDER").command(.setBrightness(raw: 33))
+    func testShowingABoardOutsideTheGroupKeepsTheScrollAndWhatIsSentToItStaysOnIt() async throws {
+        let rig = await rig(["AAAA", "BBBB"])
+        let outsider = await rig.connect("OUTSIDER")
+        let group = try rig.target(["AAAA", "BBBB"])
+        try await rig.coordinator.play(group: group, text: "AB", fps: 10, loop: true)
+
+        rig.sessions.select(outsider)
+
+        XCTAssertEqual(rig.connection("AAAA").output.source, .group)
+        XCTAssertEqual(rig.connection("BBBB").output.source, .group)
+        XCTAssertTrue(rig.coordinator.isPlaying)
+
+        let applied = await FaceLibraryModel().apply(face(9, id: "f"), from: .local, connection: outsider.connection)
         await settle()
-        XCTAssertEqual(outsider.receivedFrameBytes.last, frame(9).bytes)
+        XCTAssertTrue(applied)
+        XCTAssertEqual(rig.frames("OUTSIDER").last, ledFrame(9).bytes)
         for id in ["AAAA", "BBBB"] {
-            XCTAssertTrue(h.transports[id]!.receivedFrameBytes.isEmpty, id)
-            XCTAssertNil(h.transports[id]!.lastCmdField("set_brightness", "raw"), id)
+            XCTAssertTrue(rig.frames(id).isEmpty, id)
         }
-        XCTAssertTrue(h.coordinator.isPlaying)
-
-        // Viewing a member again makes it the primary; the scroll never stopped.
-        h.sessions.select(h.session("BBBB"))
-        await waitUntilTrue("the viewed member becomes the primary") { h.fanOut.primaryID == "BBBB" }
-        XCTAssertTrue(h.coordinator.isPlaying)
-        _ = try await h.connection("BBBB").command(.setHintLED(led: 4))
-        await waitUntilTrue("unleased controls mirror again") {
-            h.transports["AAAA"]!.lastCmdField("set_hint_led", "led") as? Int == 4
-        }
-        XCTAssertTrue(h.coordinator.isPlaying, "an unleased control never ends the scroll")
+        XCTAssertTrue(rig.coordinator.isPlaying)
     }
 
-    /// The viewed board loses its output when another board is viewed,
-    /// unless a group scroll owns it.
-    func testViewingAnotherBoardInvalidatesTheOldBoardsOwnOutput() async throws {
-        let h = try await harness(["AAAA", "BBBB"])
-        let active = h.sessions.active
-        let other = h.sessions.sessions.first { $0 !== active }!
-        let token = active.connection.output.begin(.video)
+    /// Showing another board ends nothing on the board left behind.
+    func testShowingAnotherBoardKeepsTheOldBoardsOutput() async throws {
+        let rig = await rig(["AAAA", "BBBB"])
+        let active = rig.sessions.active
+        let other = rig.sessions.sessions.first { $0 !== active }!
+        let grant = active.connection.arbiter.request(.video, on: active.connection, by: .user)
+        var left = 0
+        active.connection.arbiter.request(.video, on: active.connection, by: .user, continuing: true) { _ in left += 1 }
 
-        h.sessions.select(other)
+        rig.sessions.select(other)
 
-        XCTAssertFalse(active.connection.output.isCurrent(token))
-        XCTAssertNil(active.connection.output.source)
+        XCTAssertTrue(active.connection.output.isCurrent(grant.token))
+        XCTAssertEqual(active.connection.output.source, .video)
+        XCTAssertEqual(left, 0)
     }
 
-    func testFrameAfterSwitchingToAnotherGroupOfTheSameBoardsTakesBothBoardsOutOfTheScroll() async throws {
-        let h = try await harness(["AAAA", "BBBB"])
-        let mirror = h.store.create(name: "镜像组")
-        h.store.setMode(id: mirror.id, mode: .mirror)
-        for id in ["AAAA", "BBBB"] {
-            try h.store.addMember(groupID: mirror.id, member: .init(physicalBoardID: id, displayName: id))
-        }
-        h.fanOut.setTarget(.group(h.group.id))
-        try await h.coordinator.play(group: h.group, text: "AB", fps: 10, loop: true)
+    /// A scrolls, the pages move to B, a face is sent there: A keeps
+    /// scrolling.
+    func testAScrollOnOneBoardGoesOnWhileAFaceIsSentToAnother() async throws {
+        let rig = await rig(["AAAA", "BBBB"])
+        let a = rig.connection("AAAA"), b = rig.connection("BBBB")
+        XCTAssertTrue(rig.sessions.active === rig.session("AAAA"))
+        let text = TextViewModel()
+        await text.pause(connection: a)
+        assertOutputGranted(.text, by: .user, on: a)
+        let scroll = a.output.session
+        let sentToA = rig.transport("AAAA").receivedCmdNames
 
-        h.fanOut.setTarget(.group(mirror.id))
-
-        XCTAssertEqual(h.fanOut.primaryID, "AAAA")
-        XCTAssertTrue(h.coordinator.isPlaying)
-        XCTAssertEqual(h.coordinator.activeGroupID, h.group.id)
-        XCTAssertEqual(h.connection("BBBB").output.source, .group)
-
-        _ = try await h.connection("AAAA").sendManualFrame(frame(11), reason: "other_group")
-        await waitUntilTrue("the frame is mirrored to the other member") {
-            h.transports["BBBB"]!.receivedFrameBytes.last == self.frame(11).bytes
-        }
-        let startsA = h.transports["AAAA"]!.sentGroupStartAtUs.count
-        let startsB = h.transports["BBBB"]!.sentGroupStartAtUs.count
-        await h.coordinator.debugReanchorNow()
-
-        // Both boards have left the scroll and neither is pulled back or told
-        // to stop, yet the coordinator still reports the group as playing.
-        XCTAssertEqual(h.connection("AAAA").output.source, .manual)
-        XCTAssertEqual(h.connection("BBBB").output.source, .groupControl)
-        XCTAssertEqual(h.transports["AAAA"]!.sentGroupStartAtUs.count, startsA)
-        XCTAssertEqual(h.transports["BBBB"]!.sentGroupStartAtUs.count, startsB)
-        XCTAssertFalse(h.transports["BBBB"]!.receivedCmdNames.contains("stop_scroll"))
-        XCTAssertTrue(h.coordinator.isPlaying)
-        XCTAssertEqual(h.coordinator.activeGroupID, h.group.id)
-    }
-
-    // MARK: - A member dropping and returning under fan-out
-
-    func testSinkDropAndReturnDoesNotDisturbTheOtherMembers() async throws {
-        var h = try await harness(["AAAA", "BBBB", "CCCC"], mode: .mirror)
-        h.fanOut.setTarget(.group(h.group.id))
-        _ = try await h.connection("AAAA").sendManualFrame(frame(1), reason: "before")
-        await waitUntilTrue("both sinks show the first frame") {
-            h.transports["BBBB"]!.receivedFrameBytes.last == self.frame(1).bytes
-                && h.transports["CCCC"]!.receivedFrameBytes.last == self.frame(1).bytes
-        }
-
-        let dropped = h.session("BBBB")
-        dropped.connection.disconnect()
-        await waitUntilTrue("the sink is offline") { dropped.connection.connectionState != .connected }
-        XCTAssertEqual(h.fanOut.primaryID, "AAAA")
-
-        // While it is away the rest keep working and it is not reported as failing.
-        _ = try await h.connection("AAAA").sendManualFrame(frame(2), reason: "during")
-        await waitUntilTrue("the remaining sink follows") {
-            h.transports["CCCC"]!.receivedFrameBytes.last == self.frame(2).bytes
-        }
-        XCTAssertEqual(h.transports["BBBB"]!.receivedFrameBytes.count, 1)
-        XCTAssertNil(h.fanOut.memberErrors["BBBB"])
-        let framesC = h.transports["CCCC"]!.receivedFrameBytes.count
-        let commandsC = h.transports["CCCC"]!.receivedCmdNames
-        let framesA = h.transports["AAAA"]!.receivedFrameBytes.count
-
-        let replacement = GroupControlFakeTransport()
-        replacement.wifiBoardId = "BBBB"
-        _ = await dropped.connection.connect(using: replacement)
-        h.transports["BBBB"] = replacement
-
-        // It comes back as a sink and is sent nothing: it keeps what it
-        // shows and its own settings until the next mirrored action, and
-        // nothing is re-sent to the others.
-        let handshake = replacement.receivedCmdNames
+        rig.sessions.select(rig.session("BBBB"))
+        text.connectionChanged()
+        let applied = await FaceLibraryModel().apply(face(4, id: "f"), from: .local, connection: b)
         await settle()
-        XCTAssertTrue(replacement.receivedFrameBytes.isEmpty)
-        XCTAssertEqual(replacement.receivedCmdNames, handshake)
-        XCTAssertEqual(h.transports["CCCC"]!.receivedFrameBytes.count, framesC)
-        XCTAssertEqual(h.transports["CCCC"]!.receivedCmdNames, commandsC)
-        XCTAssertEqual(h.transports["AAAA"]!.receivedFrameBytes.count, framesA)
-        XCTAssertEqual(h.fanOut.primaryID, "AAAA")
-        XCTAssertNil(dropped.connection.output.source)
 
-        _ = try await h.connection("AAAA").sendManualFrame(frame(3), reason: "after")
-        await waitUntilTrue("every sink follows again") {
-            replacement.receivedFrameBytes.last == self.frame(3).bytes
-                && h.transports["CCCC"]!.receivedFrameBytes.last == self.frame(3).bytes
-        }
-        XCTAssertEqual(dropped.connection.output.source, .groupControl)
+        XCTAssertTrue(applied)
+        XCTAssertEqual(rig.frames("BBBB"), [ledFrame(4).bytes])
+        XCTAssertEqual(a.output.session, scroll, "the scroll's lease is untouched")
+        XCTAssertEqual(a.output.source, .text)
+        XCTAssertEqual(rig.transport("AAAA").receivedCmdNames, sentToA, "the scrolling board is sent nothing")
+        XCTAssertTrue(rig.frames("AAAA").isEmpty)
     }
 
-    func testPrimaryDropPromotesAMemberAndTheOldPrimaryReturnsAsASink() async throws {
-        var h = try await harness(["AAAA", "BBBB", "CCCC"], mode: .mirror)
-        h.fanOut.setTarget(.group(h.group.id))
-        _ = try await h.connection("AAAA").sendManualFrame(frame(1), reason: "before")
-        await waitUntilTrue("both sinks show the first frame") {
-            h.transports["BBBB"]!.receivedFrameBytes.last == self.frame(1).bytes
-                && h.transports["CCCC"]!.receivedFrameBytes.last == self.frame(1).bytes
-        }
+    // MARK: - A member dropping and returning
 
-        let old = h.session("AAAA")
-        old.connection.disconnect()
-        await waitUntilTrue("the next online member is promoted") { h.fanOut.primaryID == "BBBB" }
-        XCTAssertTrue(h.sessions.active === h.session("BBBB"), "promotion also switches the viewed board")
+    /// The board the pages show drops out of lip sync on three boards: the
+    /// other two go on and the microphone stays open, and the board is
+    /// given lip sync again when it returns.
+    func testTheShownBoardDroppingDoesNotStopLipSyncOnTheOthers() async throws {
+        let rig = await rig(["AAAA", "BBBB", "CCCC"])
+        try rig.target(["AAAA", "BBBB", "CCCC"], mode: .mirror)
+        let a = rig.connection("AAAA")
+        let lipSync = lipSync()
+        await lipSync.start(connection: a)
+        await waitUntilTrue { ["AAAA", "BBBB", "CCCC"].allSatisfy { rig.frames($0).last == lipSync.previewFrame.bytes } }
 
-        _ = try await h.connection("BBBB").sendManualFrame(frame(2), reason: "promoted")
-        await waitUntilTrue("the remaining sink follows the new primary") {
-            h.transports["CCCC"]!.receivedFrameBytes.last == self.frame(2).bytes
-        }
-
-        let replacement = GroupControlFakeTransport()
-        replacement.wifiBoardId = "AAAA"
-        _ = await old.connection.connect(using: replacement)
-        h.transports["AAAA"] = replacement
-
-        // The old primary returns as a sink: it is sent nothing until the
-        // new primary's next frame.
+        rig.drop("AAAA")
         await settle()
-        XCTAssertTrue(replacement.receivedFrameBytes.isEmpty)
-        _ = try await h.connection("BBBB").sendManualFrame(frame(3), reason: "after_return")
-        await waitUntilTrue("the old primary follows the new primary") {
-            replacement.receivedFrameBytes.last == self.frame(3).bytes
-        }
-        XCTAssertEqual(h.fanOut.primaryID, "BBBB", "the returning board does not take the primary back")
-        XCTAssertTrue(h.sessions.active === h.session("BBBB"))
-        XCTAssertEqual(old.connection.output.source, .groupControl)
+        XCTAssertTrue(lipSync.isRunning, "lip sync goes on, on the boards that stayed")
+        XCTAssertEqual(rig.connection("BBBB").output.source, .lipSync)
+        XCTAssertEqual(rig.connection("CCCC").output.source, .lipSync)
+
+        // It is shown what the others show, and they are sent nothing for it.
+        let stayed = [rig.frames("BBBB"), rig.frames("CCCC")]
+        let returned = await rig.bringBack("AAAA")
+        await waitUntilTrue { returned.receivedFrameBytes.last == lipSync.previewFrame.bytes }
+        XCTAssertEqual(a.output.source, .lipSync)
+        XCTAssertEqual([rig.frames("BBBB"), rig.frames("CCCC")], stayed)
+
+        // Stopping closes the mouth on all three.
+        lipSync.stop()
+        await waitUntilTrue { rig.frames("BBBB").count == stayed[0].count + 1 && returned.receivedFrameBytes.count == 2 }
+        XCTAssertFalse(lipSync.isRunning)
     }
 
     func testMemberDroppingOutOfAGroupScrollLeavesTheOthersPlayingAndRejoinsOnReturn() async throws {
-        var h = try await harness(["AAAA", "BBBB", "CCCC"])
-        h.fanOut.setTarget(.group(h.group.id))
-        try await h.coordinator.play(group: h.group, text: "ABC", fps: 10, loop: true)
+        let rig = await rig(["AAAA", "BBBB", "CCCC"])
+        let group = try rig.target(["AAAA", "BBBB", "CCCC"])
+        try await rig.coordinator.play(group: group, text: "ABC", fps: 10, loop: true)
 
-        let dropped = h.session("CCCC")
-        dropped.connection.disconnect()
-        await waitUntilTrue("the member is offline") { dropped.connection.connectionState != .connected }
-        await h.coordinator.debugReanchorNow()
+        rig.drop("CCCC")
+        await waitUntilTrue("the member is offline") { rig.connection("CCCC").connectionState != .connected }
+        await rig.coordinator.debugReanchorNow()
 
-        XCTAssertTrue(h.coordinator.isPlaying)
-        XCTAssertEqual(h.connection("AAAA").output.source, .group)
-        XCTAssertEqual(h.connection("BBBB").output.source, .group)
+        XCTAssertTrue(rig.coordinator.isPlaying)
+        XCTAssertEqual(rig.connection("AAAA").output.source, .group)
+        XCTAssertEqual(rig.connection("BBBB").output.source, .group)
         for id in ["AAAA", "BBBB"] {
-            XCTAssertFalse(h.transports[id]!.receivedCmdNames.contains("stop_scroll"), id)
+            XCTAssertFalse(rig.transport(id).receivedCmdNames.contains("stop_scroll"), id)
         }
 
-        let replacement = GroupControlFakeTransport()
-        replacement.wifiBoardId = "CCCC"
-        _ = await dropped.connection.connect(using: replacement)
-        h.transports["CCCC"] = replacement
-        await h.coordinator.debugReanchorNow()
+        let returned = await rig.bringBack("CCCC")
+        await rig.coordinator.debugReanchorNow()
 
         await waitUntilTrue("the returning member is started on the group timeline again") {
-            !replacement.sentGroupStartAtUs.isEmpty
+            !returned.sentGroupStartAtUs.isEmpty
         }
-        XCTAssertEqual(dropped.connection.output.source, .group)
-        XCTAssertTrue(h.coordinator.isPlaying)
-        XCTAssertTrue(replacement.receivedFrameBytes.isEmpty, "a scrolling group replays no mirrored frame")
+        XCTAssertEqual(rig.connection("CCCC").output.source, .group)
+        XCTAssertTrue(rig.coordinator.isPlaying)
+        XCTAssertTrue(returned.receivedFrameBytes.isEmpty, "a scrolling group replays no frame")
     }
 
-    // MARK: - Stitched and mirror groups fan out everything but text alike
+    // MARK: - Stitched and mirror groups are given everything but text alike
 
     /// What one board was sent, without the connection handshake.
     private struct Trace: Equatable {
         var commands: [String]
         var frames: [[UInt8]]
-        var brightness: Int?
-        var color: String?
-        var autoIntervalMs: Int?
         var hintLED: Int?
-        var mode: String?
     }
 
+    /// Drives every content entry point with a three-board group targeted,
+    /// asking different members.
     private func runNonTextControls(mode: BoardGroup.Mode) async throws -> [String: Trace] {
-        let h = try await harness(["AAAA", "BBBB", "CCCC"], mode: mode)
-        let handshake = h.transports.mapValues { $0.receivedCmdNames.count }
-        h.fanOut.setTarget(.group(h.group.id))
-        let primary = h.connection("AAAA")
-        let sinks = ["BBBB", "CCCC"].map { h.transports[$0]! }
-        // One step at a time, so each sink's order is the order sent.
-        func mirrored(_ what: String, _ reached: @escaping (GroupControlFakeTransport) -> Bool) async {
-            await waitUntilTrue("\(what) reaches every sink (\(mode))") { sinks.allSatisfy(reached) }
+        let rig = await rig(["AAAA", "BBBB", "CCCC"])
+        try rig.target(["AAAA", "BBBB", "CCCC"], mode: mode)
+        let ids = ["AAAA", "BBBB", "CCCC"]
+        let handshake = Dictionary(uniqueKeysWithValues: ids.map { ($0, rig.transport($0).receivedCmdNames.count) })
+        let a = rig.connection("AAAA"), b = rig.connection("BBBB"), c = rig.connection("CCCC")
+        // One step at a time, so each board's order is the order sent.
+        func everyBoard(_ what: String, shows frame: PackedFrame) async {
+            await waitUntilTrue("\(what) reaches every board (\(mode))") {
+                ids.allSatisfy { rig.frames($0).last == frame.bytes }
+            }
         }
 
-        // Peer settings are given to each selected board by
-        // `PeerSettingsDispatcher`; one sent to a board stays on that board.
-        _ = try await primary.command(.setBrightness(raw: 77))
-        _ = try await primary.command(.setColor(hex: "#12ab34"))
-        _ = try await primary.command(.setAutoInterval(ms: 4000))
-        _ = try await primary.command(.setHintLED(led: 5))
-        await mirrored("hint LED") { $0.receivedCmdNames.contains("set_hint_led") }
-        _ = try await primary.command(.setMode(mode: "manual"))
-        await mirrored("mode") { $0.receivedCmdNames.contains("set_mode") }
+        // The editor: Send, then 即时预览 following an edit.
+        let editor = ControlViewModel()
+        await editor.send(connection: a)
+        await everyBoard("the draft", shows: editor.draftFrame)
+        editor.toggle(led: 40, connection: a)
+        await everyBoard("a live edit", shows: editor.draftFrame)
 
-        _ = try await primary.sendManualFrame(frame(3), reason: "editor")
-        await mirrored("a frame") { $0.receivedFrameBytes.last == self.frame(3).bytes }
+        // The pencil hover is a setting: every board is given it.
+        editor.pencilHover(led: 5, connection: a)
+        await waitUntilTrue("the hint reaches every board (\(mode))") {
+            ids.allSatisfy { rig.transport($0).lastCmdField("set_hint_led", "led") as? Int == 5 }
+        }
 
-        // A saved face reaches the sinks as the primary's resulting bitmap.
-        h.transports["AAAA"]!.applySavedFaceFrameHex = frame(21).hex94
-        _ = try await primary.command(.applySavedFace(index: 2, id: nil, reason: nil, playback: nil))
-        await mirrored("a saved face") { $0.receivedFrameBytes.last == self.frame(21).bytes }
+        // A face of this device, and one of a board's own library: the
+        // boards' libraries differ, so both arrive as bitmaps.
+        let library = FaceLibraryModel()
+        let localApplied = await library.apply(face(21, id: "local"), from: .local, connection: c)
+        XCTAssertTrue(localApplied)
+        await everyBoard("a local face", shows: ledFrame(21))
+        let boardFaces = [face(30, id: "b0"), face(31, id: "b1")]
+        library.setBoardLibraryForTesting(FaceDocument(faces: boardFaces), connection: a)
+        let boardApplied = await library.apply(boardFaces[0], from: .board, connection: a)
+        XCTAssertTrue(boardApplied)
+        await everyBoard("a board face", shows: ledFrame(30))
 
-        // Previous/next is read back from the primary and sent as a bitmap.
-        h.transports["AAAA"]!.getFrameReply = frame(30)
-        _ = try await primary.command(.button(button: "B1"))
-        await mirrored("a face step") { $0.receivedFrameBytes.last == self.frame(30).bytes }
+        // Previous/next and auto in the Control Center.
+        let controls = BoardControlCenterModel()
+        controls.autoIntervalDraft = 60
+        let cycle = SyncedAutoCycle(faceLibrary: library, intervalProvider: { controls.autoIntervalDraft })
+        XCTAssertTrue(cycle.isSynced(around: b))
+        await controls.step(face: 1, connection: b, groupSynced: true, cycler: cycle)
+        await everyBoard("a face step", shows: ledFrame(31))
+        await controls.toggleAutoMode(connection: c, groupSynced: true, cycler: cycle)
+        await everyBoard("the synced cycle", shows: ledFrame(30))
+        await controls.toggleAutoMode(connection: a, groupSynced: true, cycler: cycle)
+        XCTAssertFalse(cycle.isRunning)
 
-        // Per-board commands stay on the board they were sent to.
-        _ = try await primary.command(.identify(number: 1, ttlMs: nil))
-        _ = try await primary.command(.setDeviceName(name: "只改这一块"))
+        // A stream.
+        let lipSync = lipSync()
+        await lipSync.start(connection: b)
+        await everyBoard("the closed mouth", shows: lipSync.previewFrame)
+        lipSync.stop()
         await settle()
 
-        return h.transports.mapValues { transport in
-            Trace(
-                commands: Array(transport.receivedCmdNames.dropFirst(handshake[transport.wifiBoardId!]!)),
+        return Dictionary(uniqueKeysWithValues: ids.map { id in
+            let transport = rig.transport(id)
+            return (id, Trace(
+                commands: Array(transport.receivedCmdNames.dropFirst(handshake[id]!)),
                 frames: transport.receivedFrameBytes,
-                brightness: transport.lastCmdField("set_brightness", "raw") as? Int,
-                color: transport.lastCmdField("set_color", "hex") as? String,
-                autoIntervalMs: transport.lastCmdField("set_auto_interval", "ms") as? Int,
-                hintLED: transport.lastCmdField("set_hint_led", "led") as? Int,
-                mode: transport.lastCmdField("set_mode", "mode") as? String
-            )
-        }
+                hintLED: transport.lastCmdField("set_hint_led", "led") as? Int
+            ))
+        })
     }
 
-    func testStitchedAndMirrorGroupsFanOutNonTextControlsIdentically() async throws {
+    func testStitchedAndMirrorGroupsAreGivenNonTextControlsIdentically() async throws {
         let stitched = try await runNonTextControls(mode: .stitched)
         let mirror = try await runNonTextControls(mode: .mirror)
         XCTAssertEqual(stitched, mirror)
 
-        // The hint LED and the mode are replayed as sent; brightness, colour
-        // and auto interval are not relayed through a board; faces arrive as
-        // bitmaps, never as the primary's face command; per-board commands
-        // are not mirrored.
-        let sink = Trace(
-            commands: ["set_hint_led", "set_mode"],
-            frames: [frame(3).bytes, frame(21).bytes, frame(30).bytes],
-            brightness: nil, color: nil, autoIntervalMs: nil, hintLED: 5, mode: "manual"
-        )
-        XCTAssertEqual(stitched["BBBB"], sink)
-        XCTAssertEqual(stitched["CCCC"], sink)
-        XCTAssertEqual(stitched["AAAA"]?.commands,
-                       ["set_brightness", "set_color", "set_auto_interval"] + sink.commands
-                           + ["apply_saved_face", "button", "identify", "set_device_name"])
-        XCTAssertEqual(stitched["AAAA"]?.frames, [frame(3).bytes])
+        // Every board was sent the same thing, whichever member each action
+        // was asked of: the hint as a command, everything else as bitmaps —
+        // never a face command or a button, which each board would resolve
+        // in its own library, and never `set_mode auto`, which would leave
+        // each on its own timer.
+        XCTAssertEqual(stitched["AAAA"], stitched["BBBB"])
+        XCTAssertEqual(stitched["AAAA"], stitched["CCCC"])
+        XCTAssertEqual(stitched["AAAA"]?.commands, ["set_hint_led"])
+        XCTAssertEqual(stitched["AAAA"]?.hintLED, 5)
+        // The editor's two frames; the local face, the board face, the
+        // step and the cycle's first entry; lip sync's mouth, and the mouth
+        // closed again when it stopped.
+        let frames = try XCTUnwrap(stitched["AAAA"]?.frames)
+        XCTAssertEqual(frames.count, 8)
+        XCTAssertEqual(Array(frames.dropFirst(2).prefix(4)), [21, 30, 31, 30].map { ledFrame($0).bytes })
+    }
+}
+
+private final class SilentCapture: LipSyncCapturing {
+    private(set) var isRunning = false
+    var currentSampleRate: Double { 16_000 }
+    @MainActor func start() async throws { isRunning = true }
+    func stop() { isRunning = false }
+    func latestWindow(count: Int) -> (samples: [Float], sampleRate: Double) {
+        (Array(repeating: 0, count: count), currentSampleRate)
     }
 }

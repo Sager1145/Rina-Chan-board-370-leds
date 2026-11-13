@@ -224,6 +224,45 @@ final class BoardSyncCoordinatorTests: XCTestCase {
         XCTAssertEqual(deps.router.selectedTab, .control, "explicit board selection must restore its mode")
     }
 
+    // MARK: Showing another board ends no output (global multi-board step 5)
+
+    /// Lip sync and a video run on board A. The pages move to B, the sync
+    /// runs for B, and B (showing a face) is what the pages now reflect —
+    /// while A keeps both the microphone and its lease, and the video model
+    /// is not paused over what B reports.
+    func testShowingAnotherBoardStopsNoOutputOnTheOneLeft() async throws {
+        let sessions = BoardSessionStore()
+        let coordinator = BoardSyncCoordinator()
+        let lipSync = LipSyncModel(defaults: makeIsolatedDefaults(), capture: SyncSilentCapture(),
+                                   permissionRequest: { .granted })
+        let deps = makeDeps(sessions: sessions, lipSync: lipSync)
+        let sessionA = sessions.session(for: "board-a", name: "A")
+        let sessionB = sessions.session(for: "board-b", name: "B")
+        let sessionC = sessions.session(for: "board-c", name: "C")
+        for session in [sessionA, sessionB, sessionC] {
+            let connected = await session.connection.connect(using: SyncTransport())
+            XCTAssertTrue(connected)
+        }
+        await synchronize(coordinator, connection: sessionA.connection, deps: deps, draftsRestored: true)
+        await lipSync.start(connection: sessionA.connection)
+        XCTAssertTrue(lipSync.isRunning)
+        let lipSyncLease = sessionA.connection.output.session
+        // A video on a third board, as the watch or an earlier page left it.
+        deps.video.beginBoardOutputForTesting(connection: sessionC.connection)
+        let videoLease = sessionC.connection.output.session
+
+        sessions.select(sessionB)
+        await synchronize(coordinator, connection: sessionB.connection, deps: deps, draftsRestored: true)
+
+        XCTAssertTrue(lipSync.isRunning)
+        XCTAssertEqual(sessionA.connection.output.source, .lipSync)
+        XCTAssertEqual(sessionA.connection.output.session, lipSyncLease)
+        XCTAssertTrue(deps.video.playsWithout(sessionB.connection))
+        XCTAssertEqual(sessionC.connection.output.session, videoLease)
+        XCTAssertNil(sessionB.connection.output.source, "the board now shown was sent nothing")
+        lipSync.stop()
+    }
+
     // MARK: Launch preview gate release points
 
     /// The connected resync path (§40's re-read-then-reconcile) is the only
@@ -339,12 +378,13 @@ final class BoardSyncCoordinatorTests: XCTestCase {
     ) async {
         await coordinator.synchronize(
             connection: connection, deps: deps, draftsRestored: draftsRestored,
-            showControlCenter: .constant(false), configureOutputHandlers: {}
+            showControlCenter: .constant(false)
         )
     }
 
     private func makeDeps(
-        sessions: BoardSessionStore, scenePhase: @escaping @MainActor () -> ScenePhase = { .active }
+        sessions: BoardSessionStore, lipSync: LipSyncModel? = nil,
+        scenePhase: @escaping @MainActor () -> ScenePhase = { .active }
     ) -> BoardSyncCoordinator.Dependencies {
         let defaults = makeIsolatedDefaults()
         return BoardSyncCoordinator.Dependencies(
@@ -353,7 +393,7 @@ final class BoardSyncCoordinatorTests: XCTestCase {
             boardStore: BoardStore(defaults: defaults),
             editor: ControlViewModel(),
             textModel: TextViewModel(),
-            lipSyncModel: LipSyncModel(),
+            lipSyncModel: lipSync ?? LipSyncModel(),
             controlCenter: BoardControlCenterModel(),
             faceLibrary: FaceLibraryModel(),
             performance: PresetLiveModel(),
@@ -500,5 +540,15 @@ private actor SyncGate {
         let waiters = releaseContinuations
         releaseContinuations = []
         for continuation in waiters { continuation.resume() }
+    }
+}
+
+private final class SyncSilentCapture: LipSyncCapturing {
+    private(set) var isRunning = false
+    var currentSampleRate: Double { 16_000 }
+    @MainActor func start() async throws { isRunning = true }
+    func stop() { isRunning = false }
+    func latestWindow(count: Int) -> (samples: [Float], sampleRate: Double) {
+        (Array(repeating: 0, count: count), currentSampleRate)
     }
 }

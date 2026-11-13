@@ -10,6 +10,14 @@ extension BoardConnection {
         let grant = arbiter.request(.manual, on: self, by: .user, continuing: true)
         return try await setFrame(frame, playback: .idle, reason: reason, outputSession: grant.token)
     }
+
+    /// A face sent by hand to the boards in scope around this one, as the
+    /// app's pages send it.
+    func sendFaceInScope(_ frame: PackedFrame, reason: String) async throws {
+        let output = arbiter.begin(.manual, by: .user, around: self, continuing: true)
+        defer { output.detach() }
+        try await output.send(frame, playback: .idle, reason: reason)
+    }
 }
 
 /// The board's lease is one the arbiter granted, for an activity of this kind

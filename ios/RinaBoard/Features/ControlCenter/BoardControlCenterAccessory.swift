@@ -10,8 +10,7 @@ struct BoardControlCenterAccessory: View {
     @Environment(BoardControlCenterModel.self) private var model
     @Environment(BoardGroupStore.self) private var groupStore
     @Environment(BoardGroupCoordinator.self) private var groupCoordinator
-    @Environment(GroupControlFanOut.self) private var fanOut
-    @Environment(GroupAutoCycler.self) private var groupAutoCycler
+    @Environment(SyncedAutoCycle.self) private var groupAutoCycler
     @Environment(PeerSettingsDispatcher.self) private var peerSettings
     @Environment(\.tabViewBottomAccessoryPlacement) private var placement
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -47,10 +46,10 @@ struct BoardControlCenterAccessory: View {
 
     private var isConnected: Bool { connection.connectionState == .connected }
     private var settingsAvailable: Bool { peerSettings.isAvailable }
-    /// While a group is targeted this reads `GroupAutoCycler.isRunning`
-    /// instead of the primary's own firmware `renderer.mode`, which never
-    /// leaves `manual` while the synced cycle runs (item 3, BOARD_GROUP_SPEC
-    /// .md §3 addendum).
+    /// With several boards this reads `SyncedAutoCycle.isRunning` instead
+    /// of a board's own firmware `renderer.mode`, which never leaves
+    /// `manual` while the synced cycle runs (item 3, BOARD_GROUP_SPEC.md §3
+    /// addendum).
     private var isAuto: Bool {
         groupControlSynced ? groupAutoCycler.isRunning : model.isAutoMode(status: connection.status)
     }
@@ -62,12 +61,12 @@ struct BoardControlCenterAccessory: View {
         return groupStore.groups.first { $0.id == id }
     }
 
-    /// True only while a group is targeted AND the fan-out actually has a
-    /// primary attached — see `BoardControlCenterView.groupControlSynced`
-    /// (H1); the accessory's compact prev/next/mode controls fall back to
-    /// the ordinary single-board path the same way when this is `false`.
+    /// True while several boards are controlled at once — see
+    /// `BoardControlCenterView.groupControlSynced` (H1); the accessory's
+    /// compact prev/next/mode controls fall back to the ordinary
+    /// single-board path the same way when this is `false`.
     private var groupControlSynced: Bool {
-        targetedGroup != nil && fanOut.primaryID != nil
+        groupAutoCycler.isSynced(around: connection)
     }
 
     /// The capsule's own corner radius, i.e. half the measured bar height.
@@ -466,8 +465,8 @@ struct BoardControlCenterAccessory: View {
         groupCoordinator.session(for: member)?.connection.batteryReading
     }
 
-    /// Routes the mode toggle to the synced group cycler while a group is
-    /// targeted, instead of sending `set_mode auto` to the primary.
+    /// Routes the mode toggle to the synced cycle while several boards are
+    /// controlled, instead of sending each of them `set_mode auto`.
     private func toggleAutoMode() async {
         await model.toggleAutoMode(connection: connection, groupSynced: groupControlSynced, cycler: groupAutoCycler)
     }

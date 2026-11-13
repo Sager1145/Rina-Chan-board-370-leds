@@ -15,7 +15,7 @@ func groupControlCenterModel(
     selection.target = .group(group)
     let controls = BoardControlCenterModel()
     controls.peerSettings = PeerSettingsDispatcher(
-        sessions: sessions, groups: groups, selection: selection, defaults: defaults
+        groups: groups, selection: selection, defaults: defaults
     )
     return controls
 }

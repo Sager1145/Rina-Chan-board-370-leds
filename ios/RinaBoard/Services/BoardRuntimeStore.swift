@@ -30,8 +30,8 @@ final class BoardRuntimeStore {
     private let sessions: BoardSessionStore
     private let groups: BoardGroupStore
     private let coordinator: BoardGroupCoordinator
-    /// Whether the device-clock face cycle of the controlled group runs. Its
-    /// boards stay in firmware manual mode, so their status cannot tell.
+    /// Whether the device-clock face cycle runs. Its boards stay in
+    /// firmware manual mode, so their status cannot tell.
     private let isSyncedAutoRunning: () -> Bool
 
     init(sessions: BoardSessionStore, groups: BoardGroupStore, coordinator: BoardGroupCoordinator,
@@ -128,7 +128,7 @@ final class BoardRuntimeStore {
         case .performance: return .performance
         case .video: return .video
         case .debug: return .debug
-        case .automatic, .groupControl:
+        case .automatic:
             if syncedAutoRunning { return .auto }
         case .manual, .text, .group, nil:
             break
@@ -147,9 +147,7 @@ final class BoardRuntimeStore {
         case .video: return .video
         case .control, nil:
             if BoardResumeMode.isAuto(status: status, preview: preview) { return .auto }
-            // A board fed by the group's control mirror holds a frame the
-            // app sent it, like the board that frame was sent through.
-            return lease == .manual || lease == .groupControl ? .manualFace : .idle
+            return lease == .manual ? .manualFace : .idle
         }
     }
 }

@@ -15,7 +15,7 @@ public struct BoardGroup: Codable, Equatable, Identifiable, Sendable {
         /// carrying this member's `physicalBoardID`, so `GroupAutoConnector`
         /// can dial this board directly instead of only reconnecting whichever
         /// one the user happens to have connected manually (user bug: "多板组
-        /// 同步功能没有生效" — the fan-out never connected anyone). Filled when
+        /// 同步功能没有生效" — nothing ever connected the other members). Filled when
         /// a member is added (`BoardGroupEditorView`) and refreshed whenever a
         /// session with this `physicalBoardID` connects. Defaults to `[]` so
         /// JSON written before this field existed still decodes.

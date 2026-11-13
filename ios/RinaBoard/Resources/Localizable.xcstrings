@@ -2143,28 +2143,6 @@
         }
       }
     },
-    "主控" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Primary"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "メイン"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "主控"
-          }
-        }
-      }
-    },
     "主机名或 IP" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -15112,29 +15090,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "未知原因"
-          }
-        }
-      }
-    },
-    "未能同步表情" : {
-      "comment" : "group control sink face sync failed",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Couldn’t sync the expression"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "表情を同期できませんでした"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "無法同步表情"
           }
         }
       }

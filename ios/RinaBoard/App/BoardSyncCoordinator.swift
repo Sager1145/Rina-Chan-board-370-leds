@@ -54,10 +54,8 @@ final class BoardSyncCoordinator {
         connection: BoardConnection,
         deps: Dependencies,
         draftsRestored: Bool,
-        showControlCenter: Binding<Bool>,
-        configureOutputHandlers: () -> Void
+        showControlCenter: Binding<Bool>
     ) async {
-        configureOutputHandlers()
         deps.faceLibrary.synchronizeBoardGeneration(connection.connectionGeneration)
 
         let previousKey = lastHandledKey
@@ -86,9 +84,8 @@ final class BoardSyncCoordinator {
            let boardID = connection.boardKey {
             deps.editor.boardDidChange(to: boardID)
         }
-        deps.lipSyncModel.stop()
-        deps.performance.suspendBoardOutput()
-        deps.video.suspendBoardOutput()
+        // Nothing is stopped here: an output ends when its own boards leave
+        // it, not because the pages now show another board or link.
         if draftsRestored, connection.connectionState == .connected {
             await resynchronizeWithBoard(connection: connection, deps: deps,
                                          showControlCenter: showControlCenter,
@@ -155,8 +152,12 @@ final class BoardSyncCoordinator {
         if let mode = BoardResumeMode.resolve(status: status, preview: preview) {
             let stream = BoardResumeMode.streamState(status: status, preview: preview)
             let streamID = stream.id.flatMap { $0.isEmpty ? nil : $0 }
-            if mode != .performance { deps.performance.pause() }
-            if mode != .video { deps.video.pause() }
+            // What this board shows says nothing about a performance or a
+            // video playing on other boards.
+            let reconcilesPerformance = !deps.performance.playsWithout(connection)
+            let reconcilesVideo = !deps.video.playsWithout(connection)
+            if mode != .performance, reconcilesPerformance { deps.performance.pause() }
+            if mode != .video, reconcilesVideo { deps.video.pause() }
             // First connection and explicit board selection restore the tab
             // owning the board's mode. A genuine reconnect preserves the tab
             // the user chose before the transport dropped, while still
@@ -187,8 +188,8 @@ final class BoardSyncCoordinator {
                 await deps.editor.refreshBoardDisplay(connection: connection)
             }
             if mode != .text, BoardResumeMode.isPlaybackPaused(status: status, preview: preview) {
-                deps.performance.pause()
-                deps.video.pause()
+                if reconcilesPerformance { deps.performance.pause() }
+                if reconcilesVideo { deps.video.pause() }
                 await deps.faceLibrary.reload(connection: connection)
                 return
             }
@@ -209,6 +210,7 @@ final class BoardSyncCoordinator {
                 }
             case .performance:
                 guard let streamID else {
+                    guard reconcilesPerformance else { break }
                     deps.performance.pause()
                     deps.performance.errorMessage = String(localized: "面板未提供原播放记录，无法自动恢复演出。")
                     break
@@ -223,6 +225,7 @@ final class BoardSyncCoordinator {
                 }
             case .video:
                 guard let streamID else {
+                    guard reconcilesVideo else { break }
                     deps.video.pause()
                     deps.video.errorMessage = String(localized: "面板未提供原播放记录，无法自动恢复视频。")
                     break

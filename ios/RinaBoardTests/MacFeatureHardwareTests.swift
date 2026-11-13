@@ -94,12 +94,13 @@ final class MacFeatureHardwareTests: XCTestCase {
         let scanner = try XCTUnwrap(sessions.scanner as? BLETransport)
         let groupStore = BoardGroupStore(defaults: defaults)
         let coordinator = BoardGroupCoordinator(store: groupStore, sessions: sessions)
-        sessions.isGroupOwned = { coordinator.isGroupOwned($0) }
-        let fanOut = GroupControlFanOut(sessions: sessions, groups: groupStore, coordinator: coordinator)
         let selection = BoardSelectionStore(
             groups: groupStore, sessions: sessions, boards: BoardStore(defaults: defaults),
             defaults: defaults, lastBoardID: nil
         )
+        // The selection decides which boards a page's output goes to, as in
+        // the app.
+        sessions.arbiter.scope = { selection.outputMembers }
         let transportModel = ConnectionViewModel(startBonjourBrowsing: false)
         let transportBoards = BoardStore(defaults: defaults)
         var activeGroup: BoardGroup?
@@ -192,7 +193,7 @@ final class MacFeatureHardwareTests: XCTestCase {
                     storeMirrorGroup(group.id, store: groupStore)
                     let currentGroup = try XCTUnwrap(groupStore.groups.first { $0.id == group.id })
                     try await exerciseGroup(currentGroup, rigs: rigs, sessions: sessions, store: groupStore, coordinator: coordinator,
-                                            fanOut: fanOut, selection: selection, scratch: scratch, defaults: defaults,
+                                            selection: selection, scratch: scratch, defaults: defaults,
                                             audio: media.audio,
                                             video: media.video, carrier: carrier)
                 } catch {
@@ -200,19 +201,19 @@ final class MacFeatureHardwareTests: XCTestCase {
                     if let currentGroup = groupStore.groups.first(where: { $0.id == group.id }) {
                         await coordinator.stop(group: currentGroup)
                     }
-                    setTarget(.single, selection: selection, fanOut: fanOut)
+                    selection.target = .single
                 }
             }
             do {
                 storeMirrorGroup(group.id, store: groupStore)
                 let currentGroup = try XCTUnwrap(groupStore.groups.first { $0.id == group.id })
-                try await exerciseActiveGroupRecovery(currentGroup, rigs: rigs, coordinator: coordinator, fanOut: fanOut,
+                try await exerciseActiveGroupRecovery(currentGroup, rigs: rigs, coordinator: coordinator,
                                                       selection: selection,
                                                       sessions: sessions, model: transportModel, boards: transportBoards)
             } catch {
                 featureFailures.append("active group carrier/member recovery: \(error.localizedDescription)")
                 if let currentGroup = groupStore.groups.first(where: { $0.id == group.id }) { await coordinator.stop(group: currentGroup) }
-                setTarget(.single, selection: selection, fanOut: fanOut)
+                selection.target = .single
             }
             // Exercise the public transport selector in the reverse direction
             // before any restoration, retaining the original BLE carriers.
@@ -228,7 +229,7 @@ final class MacFeatureHardwareTests: XCTestCase {
         // detached task cannot inherit a failed/cancelled test's cancellation.
         let groupForCleanup = activeGroup
         let cleanup = Task.detached { @MainActor in
-            setTarget(.single, selection: selection, fanOut: fanOut)
+            selection.target = .single
             if let groupForCleanup {
                 let current = groupStore.groups.first { $0.id == groupForCleanup.id } ?? groupForCleanup
                 await coordinator.stop(group: current)
@@ -535,7 +536,7 @@ final class MacFeatureHardwareTests: XCTestCase {
         let probe = CaptureProbe()
         let capture = probe.capture
         let model = LipSyncModel(defaults: defaults, capture: probe)
-        defer { model.stop(connection: rig.connection); capture.stop() }
+        defer { model.stop(); capture.stop() }
         await model.start(connection: rig.connection)
         try require(model.isRunning && capture.isRunning && model.errorMessage == nil, "\(rig.id): actual microphone start \(model.errorMessage ?? "capture not running")")
         try await wait("\(rig.id) actual microphone PCM reception") { capture.latestWindow(count: 2048).samples.count >= 1024 }
@@ -546,7 +547,7 @@ final class MacFeatureHardwareTests: XCTestCase {
         // Silence is a valid microphone signal: classify/close the mouth and
         // prove that composition reaches the physical renderer.
         try await wait("\(rig.id) microphone composition displayed") { try await rig.connection.getFrame() == model.previewFrame }
-        model.stop(connection: rig.connection)
+        model.stop()
         try await wait("\(rig.id) queued microphone stop") { !capture.isRunning && !model.isRunning }
         try await wait("\(rig.id) stopped closed mouth displayed") { try await rig.connection.getFrame() == model.previewFrame }
         print("[MacFeatureHardwareTests] \(rig.id) actualMicrophonePCM=\(pcm.samples.count) sampleRate=\(pcm.sampleRate) modelCaptureWindows=\(probe.sampledWindows) lipSyncStartStop=true")
@@ -597,13 +598,15 @@ final class MacFeatureHardwareTests: XCTestCase {
         store.setMode(id: id, mode: .mirror)
     }
 
-    private func exerciseGroupControlsAndMedia(rigs: [Rig], primary: Rig, fanOut: GroupControlFanOut,
+    /// `shown` is the board the pages show, one of the group's members: what
+    /// is asked of it goes to every member alike.
+    private func exerciseGroupControlsAndMedia(rigs: [Rig], shown: Rig,
                                                settings: PeerSettingsDispatcher,
                                                scratch: URL, defaults: UserDefaults, audio: URL, video: URL,
                                                carrier: String) async throws {
-        let connection = primary.connection
-        // Debug output is deliberately board-local. Take group control with
-        // the production editor before testing settings fanout.
+        let connection = shown.connection
+        // Debug output is deliberately board-local. Take the group's boards
+        // with the production editor before testing the settings.
         let editor = ControlViewModel(draftStorage: DraftStorage(directory: scratch.appendingPathComponent("group-draft-\(carrier)")))
         defer { editor.releaseOutput() }
         editor.livePreview = false
@@ -613,7 +616,7 @@ final class MacFeatureHardwareTests: XCTestCase {
         let initialManual = editor.draftFrame
         for rig in rigs { try await wait("\(carrier) \(rig.id) group editor control handover") { try await rig.connection.getFrame() == initialManual } }
         let controls = BoardControlCenterModel()
-        // As in the app: settings go to every selected board, not through the primary.
+        // As in the app: settings go to every selected board, each over its own link.
         controls.peerSettings = settings
         defer { controls.connectionChanged() }
         let before = try await connection.getStatus()
@@ -632,27 +635,19 @@ final class MacFeatureHardwareTests: XCTestCase {
                     actual.renderer?.autoIntervalMs == interval
             }
         }
-        let current = try await connection.getStatus()
-        let oldIndex = try XCTUnwrap(current.renderer?.autoFaceIndex)
-        let count = try XCTUnwrap(current.renderer?.autoFaceCount)
-        try require(count > 1, "Group expression stepping needs two saved faces")
+        // Previous/next with several boards in scope: every board is sent
+        // the same bitmap, taken from the shown board's library.
+        let library = FaceLibraryModel(localStore: LocalFaceStore(
+            fileURL: scratch.appendingPathComponent("group-step-faces-\(carrier).json")))
+        try require(await library.reload(connection: connection), "\(carrier): group face list")
+        let faces = library.faces(in: .board)
+        try require(faces.count > 1, "Group expression stepping needs two saved faces")
+        let cycle = SyncedAutoCycle(faceLibrary: library, intervalProvider: { controls.autoIntervalDraft })
+        try require(cycle.isSynced(around: connection), "\(carrier): the group's boards are not in scope")
         for direction in [1, -1] {
-            await controls.step(face: direction, connection: connection)
-            let status = try await connection.getStatus()
-            let expectedIndex = direction == 1 ? (oldIndex + 1) % count : oldIndex
-            try require(status.renderer?.autoFaceIndex == expectedIndex, "\(carrier): group B1/B2 primary expression index")
-            let expected = try await connection.getFrame()
+            await controls.step(face: direction, connection: connection, groupSynced: true, cycler: cycle)
+            let expected = try XCTUnwrap(faces[cycle.currentIndex].packedFrame)
             for rig in rigs { try await wait("\(carrier) \(rig.id) group expression frame") { try await rig.connection.getFrame() == expected } }
-        }
-        for button in ["B4", "B5"] {
-            let prior = try await connection.getStatus()
-            let reply = try await connection.command(.button(button: button))
-            let actual = try await connection.getStatus()
-            let expected = try XCTUnwrap(actual.renderer?.brightness)
-            let priorBrightness = try XCTUnwrap(prior.renderer?.brightness)
-            try require(reply.ok && expected != priorBrightness,
-                        "\(carrier): group \(button) brightness button primary readback")
-            for rig in rigs { try await wait("\(carrier) \(rig.id) group \(button) brightness") { (try await rig.connection.getStatus()).renderer?.brightness == expected } }
         }
         editor.livePreview = true
         editor.clear(connection: connection)
@@ -663,28 +658,27 @@ final class MacFeatureHardwareTests: XCTestCase {
         editor.releaseOutput()
 
         // These existing helpers import real media and exercise the real
-        // producer on the group's primary. Its BoardConnection is attached
-        // to GroupControlFanOut, so both physical renderers must receive it.
-        try await exercisePerformance(primary, defaults: defaults, scratch: scratch, audio: audio)
-        try await verifyHeldGroupOutput(rigs: rigs, primary: primary, mode: "performance", label: "\(carrier) performance")
-        try await exerciseVideo(primary, defaults: defaults, scratch: scratch, video: video)
-        try await verifyHeldGroupOutput(rigs: rigs, primary: primary, mode: "video", label: "\(carrier) video")
-        try await exerciseMicrophone(primary, defaults: defaults)
-        try await verifyHeldGroupOutput(rigs: rigs, primary: primary, mode: "lipSync", label: "\(carrier) actual microphone")
-        try require(fanOut.memberErrors.isEmpty && fanOut.primaryConnection === connection,
-                    "\(carrier): group control/media fanout failed or changed primary")
-        print("[MacFeatureHardwareTests] bothBoards carrier=\(carrier) groupBrightnessColorIntervalButtonsLiveEditorRealPerformanceVideoMicrophone=true")
+        // producer, asked of the shown board. The group's boards are in
+        // scope, so both physical renderers must receive it.
+        try await exercisePerformance(shown, defaults: defaults, scratch: scratch, audio: audio)
+        try await verifyHeldGroupOutput(rigs: rigs, reference: shown, mode: "performance", label: "\(carrier) performance")
+        try await exerciseVideo(shown, defaults: defaults, scratch: scratch, video: video)
+        try await verifyHeldGroupOutput(rigs: rigs, reference: shown, mode: "video", label: "\(carrier) video")
+        try await exerciseMicrophone(shown, defaults: defaults)
+        try await verifyHeldGroupOutput(rigs: rigs, reference: shown, mode: "lipSync", label: "\(carrier) actual microphone")
+        try require(connection.arbiter.sendErrors.isEmpty, "\(carrier): a group member refused control/media output")
+        print("[MacFeatureHardwareTests] bothBoards carrier=\(carrier) groupBrightnessColorIntervalStepLiveEditorRealPerformanceVideoMicrophone=true")
     }
 
     /// Producers are stopped before this hold. Require three stable samples
     /// so queued final frames can settle without comparing moving playback.
-    private func verifyHeldGroupOutput(rigs: [Rig], primary: Rig, mode: String, label: String) async throws {
+    private func verifyHeldGroupOutput(rigs: [Rig], reference: Rig, mode: String, label: String) async throws {
         var previous: PackedFrame?
         var stableSamples = 0
         try await wait("\(label) both physical held frames and stream owners") {
-            let primaryStatus = try await primary.connection.getStatus()
-            let frame = try await primary.connection.getFrame()
-            guard primaryStatus.renderer?.outputMode == mode, let stream = primaryStatus.renderer?.outputStreamID, !stream.isEmpty else { return false }
+            let referenceStatus = try await reference.connection.getStatus()
+            let frame = try await reference.connection.getFrame()
+            guard referenceStatus.renderer?.outputMode == mode, let stream = referenceStatus.renderer?.outputStreamID, !stream.isEmpty else { return false }
             for rig in rigs {
                 let status = try await rig.connection.getStatus()
                 let actual = try await rig.connection.getFrame()
@@ -763,7 +757,7 @@ final class MacFeatureHardwareTests: XCTestCase {
     }
 
     private func exerciseActiveGroupRecovery(_ group: BoardGroup, rigs: [Rig], coordinator: BoardGroupCoordinator,
-                                             fanOut: GroupControlFanOut, selection: BoardSelectionStore,
+                                             selection: BoardSelectionStore,
                                              sessions: BoardSessionStore,
                                              model: ConnectionViewModel, boards: BoardStore) async throws {
         try require(rigs.allSatisfy { rig in
@@ -772,16 +766,19 @@ final class MacFeatureHardwareTests: XCTestCase {
             if case .wifi = rig.connection.transportKind { return true }
             return false
         }, "Active group recovery must start with both actual \(bleOnly ? "BLE" : "TCP") carriers ready")
-        setTarget(.group(group.id), selection: selection, fanOut: fanOut)
-        defer { setTarget(.single, selection: selection, fanOut: fanOut) }
-        let initialPrimaryID = try XCTUnwrap(fanOut.primaryID)
-        let initialPrimary = try XCTUnwrap(rigs.first { $0.id == initialPrimaryID })
-        let initialSecondary = try XCTUnwrap(rigs.first { $0 !== initialPrimary })
-        // The carrier-switch loop below ends with `survivor` promoted to
-        // primary. BLE-only skips that loop, so the roles start out swapped
-        // and the member-disconnect half still drops the current primary.
-        let changing = bleOnly ? initialSecondary : initialPrimary
-        let survivor = bleOnly ? initialPrimary : initialSecondary
+        selection.target = .group(group.id)
+        defer { selection.target = .single }
+        // The members are peers: whichever one the pages show, a member
+        // changing carrier or dropping leaves the other one playing and the
+        // pages where they are.
+        let shown = try shownMember(of: rigs, sessions: sessions)
+        let shownSession = sessions.active
+        let other = try XCTUnwrap(rigs.first { $0 !== shown })
+        // The carrier switch is made on the shown board, the member
+        // disconnect on the other. BLE-only skips the carrier loop and drops
+        // the shown board instead.
+        let changing = bleOnly ? other : shown
+        let survivor = bleOnly ? shown : other
         try await coordinator.play(group: group, text: "LIVE RECOVERY 370", fps: 10, loop: true)
         let epoch = coordinator.debugPlayEpoch
         let initialMeta = try await changing.connection.getScrollMeta()
@@ -815,18 +812,18 @@ final class MacFeatureHardwareTests: XCTestCase {
             try require(rejoined.groupTimed == true && rejoined.scrollTimelineId == timelineID &&
                         changing.connection.bootId == changing.original?.bootID,
                         "Carrier switch failed to rejoin the original boot/timeline")
-            try await wait("Active carrier switch primary promotion") { fanOut.primaryID == survivor.id && sessions.active === survivor.session }
-            print("[MacFeatureHardwareTests] bothBoards activeGroupCarrierSwitch=\(selection.rawValue) originalTimelineContinuesNaturalRejoinPrimaryPromotion=true")
+            try require(sessions.active === shownSession, "Active carrier switch moved the pages to another board")
+            print("[MacFeatureHardwareTests] bothBoards activeGroupCarrierSwitch=\(selection.rawValue) originalTimelineContinuesNaturalRejoinPagesUnmoved=true")
         }
 
-        // Drop the promoted primary's real TCP carrier. Keep the other board
-        // playing, then reconnect the member through the public selector.
+        // Drop one member's real carrier. Keep the other board playing, then
+        // reconnect the member through the public selector.
         let continuing = try await changing.connection.getPreviewSync()
         let continuingAdvance = try XCTUnwrap(continuing.scrollAdvanceSeq)
         let changingGeneration = changing.connection.connectionGeneration
         survivor.connection.disconnect(userInitiated: true)
         try require(survivor.connection.connectionState == .disconnected, "Group member explicit disconnect")
-        try await wait("Disconnected group primary promotes remaining member") { fanOut.primaryID == changing.id && sessions.active === changing.session }
+        try require(sessions.active === shownSession, "A member disconnect moved the pages to another board")
         try await wait("Offline group member survivor continues", timeout: 12) {
             let preview = try await changing.connection.getPreviewSync()
             guard let nextAdvance = preview.scrollAdvanceSeq else { return false }
@@ -869,19 +866,27 @@ final class MacFeatureHardwareTests: XCTestCase {
             }
         }
         await coordinator.stop(group: group)
-        // Do not reselect the group target. A new held frame must still fan
-        // out through the primary promoted by the recovery above.
-        let promotedPrimary = try XCTUnwrap(fanOut.primaryConnection)
+        // Do not reselect the group target. A new held frame asked of the
+        // member that dropped and returned must still reach both boards.
         var probe = PackedFrame()
         probe.set(42); probe.set(242)
-        _ = try await promotedPrimary.sendManualFrame(probe, reason: "group_recovery_target_probe")
+        try await survivor.connection.sendFaceInScope(probe, reason: "group_recovery_target_probe")
         for rig in rigs { try await wait("\(rig.id) original group control target retained") { try await rig.connection.getFrame() == probe } }
-        try require(fanOut.memberErrors.isEmpty, "Recovered group target has sink errors")
-        print("[MacFeatureHardwareTests] bothBoards activeGroupMemberDisconnectReconnectNaturalRejoinPrimaryPromotionTargetRetained=true")
+        try require(sessions.arbiter.sendErrors.isEmpty, "Recovered group target has member send errors")
+        try require(sessions.active === shownSession, "Group recovery moved the pages to another board")
+        print("[MacFeatureHardwareTests] bothBoards activeGroupMemberDisconnectReconnectNaturalRejoinPagesUnmovedTargetRetained=true")
+    }
+
+    /// The rig the pages show. With a group targeted the app shows one of
+    /// its members (`ControlTargetWiring`); a test that left another board
+    /// shown does the same here.
+    private func shownMember(of rigs: [Rig], sessions: BoardSessionStore) throws -> Rig {
+        if !rigs.contains(where: { $0.session === sessions.active }) { sessions.select(rigs[0].session) }
+        return try XCTUnwrap(rigs.first { $0.session === sessions.active })
     }
 
     private func exerciseGroup(_ group: BoardGroup, rigs: [Rig], sessions: BoardSessionStore, store: BoardGroupStore, coordinator: BoardGroupCoordinator,
-                               fanOut: GroupControlFanOut, selection: BoardSelectionStore, scratch: URL,
+                               selection: BoardSelectionStore, scratch: URL,
                                defaults: UserDefaults, audio: URL, video: URL,
                                carrier: String) async throws {
         let bleCount = rigs.filter { $0.connection.transportKind == .bluetooth }.count
@@ -889,14 +894,13 @@ final class MacFeatureHardwareTests: XCTestCase {
         let expectedBLE = carrier == "bothBLE" ? 2 : (carrier == "mixedBLEAndTCP" ? 1 : 0)
         try require(bleCount == expectedBLE && tcpCount == 2 - expectedBLE && rigs.allSatisfy { $0.connection.connectionState == .connected },
                     "\(carrier): both physical boards must be ready on the specified real carriers")
-        setTarget(.group(group.id), selection: selection, fanOut: fanOut)
-        defer { setTarget(.single, selection: selection, fanOut: fanOut) }
-        let primary = try XCTUnwrap(fanOut.primaryConnection)
-        let primaryRig = try XCTUnwrap(rigs.first { $0.connection === primary })
+        selection.target = .group(group.id)
+        defer { selection.target = .single }
+        let shown = try shownMember(of: rigs, sessions: sessions)
         var controlsAndMediaFailure: Error?
         do {
-            let settings = PeerSettingsDispatcher(sessions: sessions, groups: store, selection: selection, defaults: defaults)
-            try await exerciseGroupControlsAndMedia(rigs: rigs, primary: primaryRig, fanOut: fanOut, settings: settings,
+            let settings = PeerSettingsDispatcher(groups: store, selection: selection, defaults: defaults)
+            try await exerciseGroupControlsAndMedia(rigs: rigs, shown: shown, settings: settings,
                                                     scratch: scratch,
                                                     defaults: defaults, audio: audio, video: video, carrier: carrier)
         } catch {
@@ -906,18 +910,20 @@ final class MacFeatureHardwareTests: XCTestCase {
                         "\(carrier): cannot continue group text coverage after a link failure")
         }
         let library = FaceLibraryModel(localStore: LocalFaceStore(fileURL: scratch.appendingPathComponent("group-faces.json")))
-        try require(await library.reload(connection: primary), "Group primary face list")
-        let cycler = GroupAutoCycler(fanOut: fanOut, faceLibrary: library, intervalProvider: { 1 })
+        try require(await library.reload(connection: shown.connection), "Group face list")
+        // The cycle shows its own snapshot of the library.
+        let playlist = library.faces(in: .board)
+        let cycler = SyncedAutoCycle(faceLibrary: library, intervalProvider: { 1 })
         defer { cycler.stop() }
-        await cycler.step(direction: 1)
-        let expected = try XCTUnwrap(library.faces(in: .board)[cycler.currentIndex].packedFrame)
-        for rig in rigs { try await wait("\(rig.id) group manual fanout") { try await rig.connection.getFrame() == expected } }
-        try require(cycler.start(by: .user), "Group automatic cycle admission")
+        await cycler.step(direction: 1, around: shown.connection)
+        let expected = try XCTUnwrap(playlist[cycler.currentIndex].packedFrame)
+        for rig in rigs { try await wait("\(rig.id) group manual face") { try await rig.connection.getFrame() == expected } }
+        try require(cycler.start(by: .user, around: shown.connection), "Group automatic cycle admission")
         let previousIndex = cycler.currentIndex
         try await wait("Group automatic cycle advancement", timeout: 4) { cycler.currentIndex != previousIndex }
         cycler.stop()
-        let automaticFrame = try XCTUnwrap(library.faces(in: .board)[cycler.currentIndex].packedFrame)
-        for rig in rigs { try await wait("\(rig.id) group automatic fanout") { try await rig.connection.getFrame() == automaticFrame } }
+        let automaticFrame = try XCTUnwrap(playlist[cycler.currentIndex].packedFrame)
+        for rig in rigs { try await wait("\(rig.id) group automatic face") { try await rig.connection.getFrame() == automaticFrame } }
         try await coordinator.play(group: group, text: "RINA GROUP", fps: 10, loop: true)
         try require(coordinator.isPlaying, "Production group playback started")
         for rig in rigs {
@@ -1138,11 +1144,4 @@ final class MacFeatureHardwareTests: XCTestCase {
     }
 }
 
-/// A target change as the app makes it: the selection store records it and
-/// the fan-out follows.
-@MainActor
-private func setTarget(_ target: ControlTarget, selection: BoardSelectionStore, fanOut: GroupControlFanOut) {
-    selection.target = target
-    fanOut.setTarget(selection.target)
-}
 #endif

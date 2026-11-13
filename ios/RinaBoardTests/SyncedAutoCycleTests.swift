@@ -1,0 +1,256 @@
+import XCTest
+@testable import RinaBoard
+@testable import RinaCore
+
+/// Auto on several boards: one playlist snapshot, shown from the device
+/// clock to every board as a peer.
+@MainActor
+final class SyncedAutoCycleTests: XCTestCase {
+    /// A clock the test can move forward, on top of real time.
+    @MainActor private final class Clock {
+        var aheadUs: Int64 = 0
+        var nowUs: Int64 { BoardGroupCoordinator.continuousNowUs() + aheadUs }
+    }
+
+    @MainActor private struct Harness {
+        let rig: PeerOutputRig
+        let library: FaceLibraryModel
+        let clock: Clock
+        let cycle: SyncedAutoCycle
+    }
+
+    /// Three faces, `order` 3/1/2 — the cycle must read back 1, 2, 3
+    /// (`FaceDocument.sortedFaces`, matching the firmware's own auto order),
+    /// not array order. Their frames light LED 0, 1, 2 in cycle order.
+    private func faces() -> [SavedFace] {
+        func bytes(_ led: Int) -> [Int] { ledFrame(led).bytes.map(Int.init) }
+        return [
+            SavedFace(id: "c", name: "C", type: .default, frameBytes: bytes(2), order: 3),
+            SavedFace(id: "a", name: "A", type: .default, frameBytes: bytes(0), order: 1),
+            SavedFace(id: "b", name: "B", type: .custom, frameBytes: bytes(1), order: 2),
+        ]
+    }
+
+    private func harness(_ ids: [String], interval: @escaping () -> Double = { 60 }) async throws -> Harness {
+        let rig = PeerOutputRig(defaults: makeIsolatedDefaults())
+        for id in ids { await rig.connect(id) }
+        if ids.count > 1 { try rig.target(ids) }
+        let library = FaceLibraryModel()
+        library.faceDocument = FaceDocument(faces: faces())
+        let clock = Clock()
+        let cycle = SyncedAutoCycle(faceLibrary: library, intervalProvider: interval, nowUs: { clock.nowUs })
+        return Harness(rig: rig, library: library, clock: clock, cycle: cycle)
+    }
+
+    /// The LED lit in each frame board `id` was sent.
+    private func shown(_ h: Harness, _ id: String) -> [Int] {
+        h.rig.frames(id).map { bytes in (0..<3).first { ledFrame($0).bytes == bytes } ?? -1 }
+    }
+
+    private func settle() async {
+        try? await Task.sleep(for: .milliseconds(200))
+    }
+
+    // MARK: - Running
+
+    func testEveryBoardCyclesThroughTheSnapshotInFirmwareOrder() async throws {
+        let h = try await harness(["AAAA", "BBBB", "CCCC"], interval: { 0.05 })
+        let a = h.rig.connection("AAAA")
+
+        XCTAssertTrue(h.cycle.start(by: .user, around: a))
+        await waitUntilTrue { ["AAAA", "BBBB", "CCCC"].allSatisfy { self.shown(h, $0).count >= 4 } }
+        h.cycle.stop()
+
+        for id in ["AAAA", "BBBB", "CCCC"] {
+            XCTAssertEqual(Array(shown(h, id).prefix(4)), [0, 1, 2, 0], id)
+            XCTAssertFalse(h.rig.transport(id).receivedCmdNames.contains("set_mode"),
+                           "the boards stay in manual mode: firmware auto would not keep them together")
+        }
+    }
+
+    func testStartingTakesEveryBoardForTheUserAndStoppingGivesThemUp() async throws {
+        let h = try await harness(["AAAA", "BBBB"])
+        let a = h.rig.connection("AAAA"), b = h.rig.connection("BBBB")
+
+        XCTAssertTrue(h.cycle.start(by: .user, around: b))
+        XCTAssertTrue(h.cycle.isRunning)
+        assertOutputGranted(.automatic, by: .user, on: a)
+        assertOutputGranted(.automatic, by: .user, on: b)
+        XCTAssertEqual(a.arbiter.activity(on: a)?.id, a.arbiter.activity(on: b)?.id)
+
+        h.cycle.stop()
+        XCTAssertFalse(h.cycle.isRunning)
+        XCTAssertNil(a.output.source)
+        XCTAssertNil(b.output.source)
+    }
+
+    func testThePlaylistIsTheLibraryAsItWasAtTheStart() async throws {
+        let h = try await harness(["AAAA", "BBBB"])
+        XCTAssertTrue(h.cycle.start(by: .user, around: h.rig.connection("AAAA")))
+        await waitUntilTrue { self.shown(h, "BBBB") == [0] }
+
+        h.library.faceDocument = FaceDocument(faces: [])
+        await h.cycle.step(direction: 1, around: h.rig.connection("AAAA"))
+
+        await waitUntilTrue { self.shown(h, "AAAA") == [0, 1] && self.shown(h, "BBBB") == [0, 1] }
+    }
+
+    func testNothingStartsWithoutAFaceOrAConnectedBoard() async throws {
+        let h = try await harness(["AAAA", "BBBB"])
+        let a = h.rig.connection("AAAA")
+        h.library.faceDocument = FaceDocument(faces: [])
+        XCTAssertFalse(h.cycle.start(by: .user, around: a))
+        XCTAssertFalse(h.cycle.isRunning)
+        XCTAssertNil(a.output.source)
+
+        h.library.faceDocument = FaceDocument(faces: faces())
+        h.rig.drop("AAAA")
+        h.rig.drop("BBBB")
+        XCTAssertFalse(h.cycle.start(by: .user, around: a))
+        XCTAssertFalse(h.cycle.isRunning)
+    }
+
+    func testOnlySeveralBoardsInScopeAreDrivenFromTheDevice() async throws {
+        let h = try await harness(["AAAA", "BBBB"])
+        let outsider = await h.rig.connect("CCCC").connection
+        XCTAssertTrue(h.cycle.isSynced(around: h.rig.connection("AAAA")))
+        XCTAssertFalse(h.cycle.isSynced(around: outsider), "a board outside the group uses its own firmware")
+
+        h.rig.selection.target = .single
+        XCTAssertFalse(h.cycle.isSynced(around: h.rig.connection("AAAA")))
+    }
+
+    // MARK: - The clock
+
+    /// The cycle reads the interval where the Control Center keeps it.
+    func testTheIntervalSliderRetimesTheRunningCycle() async throws {
+        let controls = BoardControlCenterModel()
+        controls.autoIntervalDraft = 60
+        let h = try await harness(["AAAA", "BBBB"], interval: { controls.autoIntervalDraft })
+        XCTAssertTrue(h.cycle.start(by: .user, around: h.rig.connection("AAAA")))
+        await waitUntilTrue { self.shown(h, "BBBB") == [0] }
+        await settle()
+        XCTAssertEqual(shown(h, "BBBB"), [0], "a minute apart: nothing more is due yet")
+
+        controls.autoIntervalDraft = 0.05
+        await waitUntilTrue { self.shown(h, "AAAA").count >= 3 && self.shown(h, "BBBB").count >= 3 }
+        h.cycle.stop()
+        XCTAssertEqual(Array(shown(h, "BBBB").prefix(3)), [0, 1, 2], "the face showing is not sent again")
+    }
+
+    func testBackgroundHoldsTheFaceAndForegroundGoesToTheEntryDue() async throws {
+        let h = try await harness(["AAAA", "BBBB"], interval: { 1 })
+        XCTAssertTrue(h.cycle.start(by: .user, around: h.rig.connection("AAAA")))
+        await waitUntilTrue { self.shown(h, "AAAA") == [0] && self.shown(h, "BBBB") == [0] }
+
+        h.cycle.suspendForBackground()
+        h.clock.aheadUs += 2_200_000
+        await settle()
+        XCTAssertEqual(shown(h, "AAAA"), [0], "nothing is sent while the app is in the background")
+        XCTAssertTrue(h.cycle.isRunning)
+
+        // 2.2 s later at one entry a second: the third entry, not the second.
+        h.cycle.resumeForForeground()
+        await waitUntilTrue { self.shown(h, "AAAA") == [0, 2] && self.shown(h, "BBBB") == [0, 2] }
+        h.cycle.stop()
+    }
+
+    // MARK: - Previous / next
+
+    func testStepWhileRunningMovesEveryBoardTogether() async throws {
+        let h = try await harness(["AAAA", "BBBB"])
+        let a = h.rig.connection("AAAA")
+        XCTAssertTrue(h.cycle.start(by: .user, around: a))
+        await waitUntilTrue { self.shown(h, "BBBB") == [0] }
+
+        await h.cycle.step(direction: 1, around: a)
+        await waitUntilTrue { self.shown(h, "AAAA") == [0, 1] && self.shown(h, "BBBB") == [0, 1] }
+        await h.cycle.step(direction: -1, around: a)
+        await h.cycle.step(direction: -1, around: a)
+        await waitUntilTrue { self.shown(h, "AAAA").last == 2 && self.shown(h, "BBBB").last == 2 }
+
+        await waitUntilTrue { h.cycle.currentIndex == 2 }
+        XCTAssertTrue(h.cycle.isRunning)
+        XCTAssertEqual(a.output.source, .automatic)
+    }
+
+    /// With the cycle off, previous/next is one face sent by hand: the same
+    /// bitmap to every board, never a button each would resolve in its own
+    /// library.
+    func testStepWhileOffSendsEveryBoardTheSameBitmap() async throws {
+        let h = try await harness(["AAAA", "BBBB"])
+        let a = h.rig.connection("AAAA"), b = h.rig.connection("BBBB")
+
+        await h.cycle.step(direction: 1, around: a)
+        await waitUntilTrue { self.shown(h, "AAAA") == [1] && self.shown(h, "BBBB") == [1] }
+        await h.cycle.step(direction: 1, around: b)
+        await waitUntilTrue { self.shown(h, "AAAA") == [1, 2] && self.shown(h, "BBBB") == [1, 2] }
+
+        XCTAssertFalse(h.cycle.isRunning)
+        assertOutputGranted(.manual, by: .user, on: a)
+        assertOutputGranted(.manual, by: .user, on: b)
+        for id in ["AAAA", "BBBB"] {
+            let commands = h.rig.transport(id).receivedCmdNames
+            XCTAssertFalse(commands.contains("button") || commands.contains("apply_saved_face"), id)
+        }
+
+        // Turning auto on goes on from the face that is showing.
+        XCTAssertTrue(h.cycle.start(by: .user, around: a))
+        await waitUntilTrue { self.shown(h, "BBBB") == [1, 2, 0] }
+        h.cycle.stop()
+    }
+
+    // MARK: - Boards leaving and returning
+
+    func testABoardThatReturnsIsShownTheEntryThatIsDue() async throws {
+        let h = try await harness(["AAAA", "BBBB"])
+        let a = h.rig.connection("AAAA")
+        XCTAssertTrue(h.cycle.start(by: .user, around: a))
+        await waitUntilTrue { self.shown(h, "BBBB") == [0] }
+
+        h.rig.drop("BBBB")
+        await h.cycle.step(direction: 1, around: a)
+        await waitUntilTrue { self.shown(h, "AAAA") == [0, 1] }
+        XCTAssertTrue(h.cycle.isRunning, "the board that stayed keeps cycling")
+
+        await h.rig.bringBack("BBBB")
+        await waitUntilTrue { self.shown(h, "BBBB") == [1] }
+        XCTAssertEqual(shown(h, "AAAA"), [0, 1], "the board that stayed is not sent anything again")
+        assertOutputGranted(.automatic, by: .user, on: h.rig.connection("BBBB"))
+        h.cycle.stop()
+    }
+
+    func testTheCycleSurvivesEveryLinkDroppingAndGoesOnWhenOneReturns() async throws {
+        let h = try await harness(["AAAA", "BBBB"], interval: { 0.05 })
+        XCTAssertTrue(h.cycle.start(by: .user, around: h.rig.connection("AAAA")))
+        await waitUntilTrue { self.shown(h, "BBBB").count >= 1 }
+
+        h.rig.drop("AAAA")
+        h.rig.drop("BBBB")
+        await settle()
+        XCTAssertTrue(h.cycle.isRunning)
+
+        await h.rig.bringBack("AAAA")
+        await waitUntilTrue { self.shown(h, "AAAA").count >= 2 }
+        h.cycle.stop()
+    }
+
+    func testOtherOutputOnOneBoardLeavesTheCycleOnTheRest() async throws {
+        let h = try await harness(["AAAA", "BBBB"])
+        let a = h.rig.connection("AAAA"), b = h.rig.connection("BBBB")
+        XCTAssertTrue(h.cycle.start(by: .user, around: a))
+        await waitUntilTrue { self.shown(h, "BBBB") == [0] }
+
+        b.arbiter.request(.text, on: b, by: .user)
+        await h.cycle.step(direction: 1, around: a)
+        await waitUntilTrue { self.shown(h, "AAAA") == [0, 1] }
+        await settle()
+        XCTAssertTrue(h.cycle.isRunning)
+        XCTAssertEqual(shown(h, "BBBB"), [0])
+        XCTAssertEqual(b.output.source, .text)
+
+        // Other output on the last board ends the cycle.
+        a.arbiter.request(.video, on: a, by: .user)
+        XCTAssertFalse(h.cycle.isRunning)
+    }
+}

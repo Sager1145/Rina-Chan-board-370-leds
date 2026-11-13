@@ -634,7 +634,7 @@ private actor Counter {
 /// Minimal `RinaTransport` fake: replies `{"ok":true}` to everything, and
 /// `get_status` additionally carries `wifi.boardId` when set, so
 /// `BoardConnection.connect(using:)` completes its handshake with a live
-/// `boardIdentity` — the same shape `GroupControlFanOutTests`' fake uses.
+/// `boardIdentity` — the same shape `GroupControlFakeTransport` has.
 private final class GroupAutoConnectorFakeTransport: RinaTransport {
     let kind: TransportKind = .bluetooth
     let preferredChunkBytes = 512

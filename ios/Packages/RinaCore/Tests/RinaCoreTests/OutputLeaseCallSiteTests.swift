@@ -1,8 +1,8 @@
 import XCTest
 
-/// Step 2 of the global multi-board design: the output arbiter is the only
-/// caller of a board's lease, and every place the app asks it for a board is
-/// listed here.
+/// Steps 2 and 5 of the global multi-board design: the output arbiter is the
+/// only caller of a board's lease, every place the app asks it for a board
+/// is listed here, and no board is the one the others follow.
 ///
 /// This reads the app's sources, which only a test on the host can do: the
 /// app's own tests run in the simulator. `OutputRequestSiteTests` in the app
@@ -11,16 +11,17 @@ final class OutputLeaseCallSiteTests: XCTestCase {
     /// Every place in `ios/RinaBoard` that asks the arbiter for a board, in
     /// file order, as "kind by initiator", then "continuing" if it keeps the
     /// lease the board holds, then "in activity" if it names the activity to
-    /// join. A new request site belongs in this list and in
-    /// `OutputRequestSiteTests`.
+    /// join. `request` asks for one board; `begin` asks for every board in
+    /// scope around one, as peers. A new request site belongs in this list
+    /// and in `OutputRequestSiteTests`.
     private let requestSites = [
         "Features/Control/ControlViewModel.swift": [
             ".manual by .user",                                    // send
             ".manual by .user continuing",                         // live preview
         ],
         "Features/ControlCenter/BoardControlCenterModel.swift": [
-            #"modeOverride == "auto" ? .automatic : .manual by .user"#, // auto on/off
-            ".manual by .user",                                    // previous/next face
+            #"modeOverride == "auto" ? .automatic : .manual by .user"#, // auto on/off, one board
+            ".manual by .user",                                    // previous/next face, one board
         ],
         "Features/Debug/DebugViewModel.swift": [
             ".debug by .user",                                     // command
@@ -37,8 +38,7 @@ final class OutputLeaseCallSiteTests: XCTestCase {
             ".lipSync by resumingStreamID == nil ? .user : .automatic", // start, or resume after a reconnect
         ],
         "Features/PresetLive/PresetLiveModel.swift": [
-            ".performance by initiator",                           // play or restore
-            ".performance by validateRestore ? .automatic : .user", // resume board output
+            ".performance by initiator",                           // play, restore, resume board output
         ],
         "Features/Text/TextViewModel.swift": [
             ".text by .user",                                      // send
@@ -55,17 +55,30 @@ final class OutputLeaseCallSiteTests: XCTestCase {
             ".group by .user continuing",                          // stop a group that is not the active one
             ".group by .user continuing",                          // stop the active group
         ],
-        "Services/GroupAutoCycler.swift": [
-            ".manual by .user continuing",                         // step while the cycle is off
-            ".automatic by initiator continuing",                  // synced cycle
+        "Services/OutputGroup.swift": [
+            "source by initiator continuing: continuing in activityID", // each member of a peer output
         ],
-        "Services/GroupControlFanOut.swift": [
-            ".groupControl by .automatic continuing in mirrorActivity", // mirror to all sinks
+        "Services/SyncedAutoCycle.swift": [
+            ".automatic by initiator continuing",                  // synced cycle
+            ".manual by .user continuing",                         // step while the cycle is off
         ],
         "Services/WatchLinkService.swift": [
             "enabled ? .automatic : .manual by .watch",            // auto on/off
             ".manual by .watch",                                   // previous/next face
         ],
+    ]
+
+    /// The requests that go to every board in scope, the rest being for
+    /// one board by design: the single-board firmware paths of the Control
+    /// Center and the watch, one board's scroll, debug output, the group
+    /// scroll's own members, and `OutputGroup` granting each of its members.
+    private let peerRequestFiles: Set = [
+        "Features/Control/ControlViewModel.swift",
+        "Features/Faces/FaceLibraryModel.swift",
+        "Features/LipSync/LipSyncModel.swift",
+        "Features/PresetLive/PresetLiveModel.swift",
+        "Features/Video/VideoPlayerModel.swift",
+        "Services/SyncedAutoCycle.swift",
     ]
 
     private static let arbiterFile = "Services/BoardOutputArbiter.swift"
@@ -111,7 +124,7 @@ final class OutputLeaseCallSiteTests: XCTestCase {
     /// The arguments of each `arbiter.request(` call in `text`, written the
     /// way `requestSites` lists them.
     private func requests(in text: String) throws -> [String] {
-        let calls = try NSRegularExpression(pattern: #"\barbiter\s*\.\s*request\s*\("#)
+        let calls = try NSRegularExpression(pattern: #"\barbiter\s*\.\s*(request|begin)\s*\("#)
             .matches(in: text, range: NSRange(text.startIndex..., in: text))
         return try calls.map { call in
             var depth = 1
@@ -125,20 +138,20 @@ final class OutputLeaseCallSiteTests: XCTestCase {
                 if depth == 0 { break }
                 if character == ",", depth == 1 { arguments.append("") } else { arguments[arguments.count - 1].append(character) }
             }
-            var kind = "", initiator = "", continuing = false, activity: String?
+            var kind = "", initiator = "", continuing: String?, activity: String?
             for argument in arguments {
                 let words = argument.split(whereSeparator: \.isWhitespace).joined(separator: " ")
                 if words.hasPrefix("by: ") {
                     initiator = String(words.dropFirst(4))
                 } else if words.hasPrefix("continuing: ") {
-                    continuing = words == "continuing: true"
+                    continuing = words == "continuing: true" ? " continuing" : words == "continuing: false" ? nil : " \(words)"
                 } else if words.hasPrefix("activity: ") {
                     activity = String(words.dropFirst(10))
-                } else if !words.hasPrefix("on: ") {
+                } else if !["on: ", "around: ", "onLeave: "].contains(where: words.hasPrefix) {
                     kind = words
                 }
             }
-            return "\(kind) by \(initiator)" + (continuing ? " continuing" : "") + (activity.map { " in \($0)" } ?? "")
+            return "\(kind) by \(initiator)" + (continuing ?? "") + (activity.map { " in \($0)" } ?? "")
         }
     }
 
@@ -152,6 +165,66 @@ final class OutputLeaseCallSiteTests: XCTestCase {
         for (path, expected) in requestSites {
             XCTAssertEqual(found[path], expected, path)
         }
+    }
+
+    /// Content for the boards in scope is asked for with `begin`, which
+    /// grants each of them alike; `request` names one board.
+    func testContentForTheBoardsInScopeIsAskedOfThemAsPeers() throws {
+        let code = try appCode()
+        for path in peerRequestFiles {
+            let text = try XCTUnwrap(code[path], path)
+            XCTAssertEqual(try count(#"\barbiter\s*\.\s*request\s*\("#, in: text), 0,
+                           "\(path) asks for one board where the boards in scope are peers")
+            XCTAssertGreaterThan(try count(#"\barbiter\s*\.\s*begin\s*\("#, in: text), 0, path)
+        }
+        for (path, text) in code where !peerRequestFiles.contains(path) && path != Self.arbiterFile {
+            XCTAssertEqual(try count(#"\barbiter\s*\.\s*begin\s*\("#, in: text), 0, path)
+        }
+    }
+
+    /// Step 5: nothing names a board the others follow, relays one board's
+    /// output through another, or ends a board's output because the pages
+    /// show another one. Read with comments, across the app, its tests and
+    /// the packages.
+    func testNoBoardIsTheOneTheOthersFollow() throws {
+        // Spelled in pieces so this file does not contain them.
+        let gone = ["primary" + "ID", "primary" + "Connection", "GroupControl" + "FanOut", "GroupAuto" + "Cycler",
+                    "BoardOutbound" + "Hook", "outbound" + "Hook", "groupFanOut" + "Policy", "GroupFanOut" + "Policy",
+                    "group" + "Control\\b", "retagDraftForGroup" + "Promotion",
+                    // The badge, not 主控台 (a console).
+                    "主" + "控(?!台)"]
+        let ios = appSources.deletingLastPathComponent()
+        for directory in ["RinaBoard", "RinaBoardTests", "RinaBoardUITests", "RinaBoardWatch", "RinaWatchLink",
+                          "Packages/RinaCore/Sources", "Packages/RinaCore/Tests"] {
+            let root = ios.appendingPathComponent(directory)
+            guard let enumerator = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil) else { continue }
+            for case let file as URL in enumerator where ["swift", "xcstrings"].contains(file.pathExtension) {
+                let text = try String(contentsOf: file, encoding: .utf8)
+                for name in gone {
+                    XCTAssertEqual(try count(name, in: text), 0, "\(file.lastPathComponent) still has \(name)")
+                }
+            }
+        }
+    }
+
+    /// The code that sends, grants and schedules output does not read the
+    /// board the pages show: the selection store hands it the boards.
+    func testSyncCodeDoesNotReadTheCurrentBoard() throws {
+        let code = try appCode()
+        for path in ["Services/OutputGroup.swift", "Services/BoardOutputArbiter.swift", "Services/SyncedAutoCycle.swift",
+                     "Services/BoardGroupCoordinator.swift", "Services/BoardPlaybackCoordinator.swift",
+                     "Services/BoardConnection.swift", "Services/PeerSettingsDispatcher.swift",
+                     "Services/BoardRuntimeStore.swift"] {
+            let text = try XCTUnwrap(code[path], path)
+            XCTAssertEqual(try count(#"\bsessions\s*\.\s*(active|select)\b|\.\s*active\s*\.\s*connection\b"#, in: text), 0,
+                           "\(path) reads or changes the board the pages show")
+        }
+    }
+
+    /// Showing another board ends nothing on the one left behind.
+    func testShowingAnotherBoardEndsNoOutput() throws {
+        let store = try XCTUnwrap(try appCode()["Services/BoardSessionStore.swift"])
+        XCTAssertEqual(try count(#"\barbiter\s*\.\s*release\s*\(|\boutput\s*\.\s*invalidate\s*\("#, in: store), 0)
     }
 
     /// Sending a frame used to take a manual lease when the caller had none.

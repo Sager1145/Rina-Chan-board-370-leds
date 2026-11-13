@@ -118,6 +118,8 @@ final class ControlViewModel {
     private var draftSaveTask: Task<Void, Never>?
     private var sentGeneration: UUID?
     @ObservationIgnored private var liveSender: LatestValueSender<LiveFrameSubmission>?
+    /// The boards 即时预览 is sending to.
+    @ObservationIgnored private var liveOutput: OutputGroup?
     /// Mirrors the Apple Pencil hover to the board, newest LED only: a pencil
     /// sweeping the board crosses LEDs far faster than commands round-trip.
     @ObservationIgnored private var hintSender: LatestValueSender<HintSubmission>?
@@ -159,7 +161,7 @@ final class ControlViewModel {
     private struct LiveFrameSubmission: Sendable {
         let frame: PackedFrame
         let owner: String?
-        let token: UUID
+        let output: OutputGroup
         let generation: UUID
         let connection: BoardConnection
     }
@@ -298,7 +300,12 @@ final class ControlViewModel {
         }
     }
 
-    func releaseOutput() { liveSender?.cancel() }
+    /// Stops 即时预览 sending. The boards keep what they show.
+    func releaseOutput() {
+        liveSender?.cancel()
+        liveOutput?.detach()
+        liveOutput = nil
+    }
     func connectionChanged(generation: UUID? = nil) {
         clearSendConfirmation()
         hoveredLED = nil
@@ -333,21 +340,6 @@ final class ControlViewModel {
             return
         }
         discardDraft(newBoardID: boardID)
-    }
-
-    /// Board-group control fan-out addendum: when `GroupControlFanOut`
-    /// auto-promotes a group's control primary to the next online member
-    /// (the old primary disconnected), the new primary is a genuinely
-    /// different physical board — but the user decision behind this promotion
-    /// is that it must not discard the in-progress Faces draft the way an
-    /// ordinary board switch does. Called *before* `BoardSessionStore.select`
-    /// so that the next `boardDidChange(to:)` this promotion triggers (via
-    /// `BoardSyncCoordinator`) sees `draftBoardID` already matching and is a
-    /// no-op, instead of retagging the draft directly here (which would race
-    /// a concurrent user edit changing `draftBoardID` first).
-    func retagDraftForGroupPromotion(to boardID: String) {
-        guard draftBoardID != nil, draftBoardID != boardID else { return }
-        draftBoardID = boardID
     }
 
     private func discardDraft(newBoardID: String) {
@@ -669,9 +661,11 @@ final class ControlViewModel {
         defer { isSending = false }
         let frame = draftFrame
         let owner = draftBoardID
-        let token = connection.arbiter.request(.manual, on: connection, by: .user).token
+        let output = connection.arbiter.begin(.manual, by: .user, around: connection)
+        // The boards keep the face, and the lease it was sent under.
+        defer { output.detach() }
         do {
-            _ = try await connection.setFrame(frame, playback: .idle, reason: "custom_face_send", outputSession: token)
+            try await output.send(frame, playback: .idle, reason: "custom_face_send")
             // A board switch during the send discarded this draft.
             guard draftBoardID == owner else { return }
             lastSentFrame = frame
@@ -712,26 +706,37 @@ final class ControlViewModel {
               draftBelongs(to: connection) else { return }
         let frame = draftFrame
         let owner = draftBoardID
-        let token = connection.arbiter.request(.manual, on: connection, by: .user, continuing: true).token
-        liveSender?.submit(LiveFrameSubmission(frame: frame, owner: owner, token: token,
+        // An edit asks for every board in scope again: one that other
+        // output took since the last edit is taken back, and one that came
+        // back from a dropped link is sent to again.
+        if liveOutput?.isWhole != true {
+            liveOutput?.detach()
+            var started: OutputGroup?
+            let output = connection.arbiter.begin(.manual, by: .user, around: connection,
+                                                  continuing: true) { [weak self] _ in
+                guard let self, self.liveOutput === started else { return }
+                self.releaseOutput()
+            }
+            started = output
+            liveOutput = output
+        }
+        guard let output = liveOutput else { return }
+        liveSender?.submit(LiveFrameSubmission(frame: frame, owner: owner, output: output,
                                                generation: connection.connectionGeneration,
                                                connection: connection))
     }
 
     /// Drains one coalesced live edit. Re-validates everything at send time —
-    /// the connection, its generation, the output token and the draft's
-    /// owner — because an in-flight send is never cancelled by a newer edit
-    /// and time may have passed since `pushLiveIfNeeded` captured this value.
+    /// the boards' output grant and the draft's owner — because an in-flight
+    /// send is never cancelled by a newer edit and time may have passed
+    /// since `pushLiveIfNeeded` captured this value.
     private func sendLive(_ s: LiveFrameSubmission) async {
         let connection = s.connection
-        guard connection.connectionState == .connected,
-              connection.connectionGeneration == s.generation,
-              connection.output.isCurrent(s.token),
-              draftBoardID == s.owner else { return }
+        guard s.output.isCurrent, draftBoardID == s.owner else { return }
         let signpostState = RinaPerf.signposter.beginInterval("ControlLiveSend")
         defer { RinaPerf.signposter.endInterval("ControlLiveSend", signpostState) }
         do {
-            _ = try await connection.setFrame(s.frame, playback: .idle, reason: "custom_live_send", outputSession: s.token)
+            try await s.output.send(s.frame, playback: .idle, reason: "custom_live_send")
             guard draftBoardID == s.owner, connection.connectionGeneration == s.generation else { return }
             lastSentFrame = s.frame
             sentGeneration = connection.connectionGeneration
@@ -811,8 +816,14 @@ final class ControlViewModel {
         guard connection.connectionState == .connected,
               connection.connectionGeneration == s.generation,
               !hintUnsupportedGenerations.contains(s.generation) else { return }
+        let hint = RinaCommand.setHintLED(led: s.target?.led, mirror: s.target?.mirror)
+        // A hint is a setting: every other board in scope is given it over
+        // its own link, and none of them waits for another.
+        for peer in connection.arbiter.peers(of: connection) {
+            Task { _ = try? await peer.command(hint) }
+        }
         do {
-            _ = try await connection.command(.setHintLED(led: s.target?.led, mirror: s.target?.mirror))
+            _ = try await connection.command(hint)
         } catch let error as RinaLinkError where error.code == 400 && error.error.hasPrefix("unknown command") {
             // Firmware without the hint LED: it lit nothing, and the hover is
             // a courtesy never worth an alert. Stop asking this link.

@@ -16,7 +16,7 @@ import WatchConnectivity
 ///   doing whatever it was doing.
 /// - A watch command aimed at the phone's own active board goes through the
 ///   same `BoardControlCenterModel` path the phone's Control Center uses, so
-///   the phone's drafts and group fan-out stay consistent. Any other board is
+///   the phone's drafts and its group's boards stay consistent. Any other board is
 ///   driven directly through its own `BoardConnection`, bypassing the
 ///   phone's drafts entirely.
 /// - Only an interrupting action (prev/next, auto on/off, lip sync) takes over
@@ -31,10 +31,9 @@ final class WatchLinkService {
         let lipSync: LipSyncModel
         let text: TextViewModel
         let groupStore: BoardGroupStore
-        let fanOut: GroupControlFanOut
-        let groupAutoCycler: GroupAutoCycler
+        let groupAutoCycle: SyncedAutoCycle
         /// Retunes a live group-timed scroll; the phone's Text tab never
-        /// touches the primary's own scroll timing while a group plays.
+        /// touches one board's own scroll timing while a group plays.
         let groupCoordinator: BoardGroupCoordinator
         /// The phone's "控制对象", with a deleted group read as `.single`
         /// (`BoardSelectionStore.resolvedTarget`).
@@ -115,8 +114,9 @@ final class WatchLinkService {
     // MARK: Target
 
     private enum Route {
-        /// The phone's active board, driven through the shared Control Center
-        /// model (which also covers the phone's synced group via fan-out).
+        /// The phone's current board, driven through the shared Control Center
+        /// model (which also covers the phone's group, whose boards are then
+        /// all given the same output).
         case phoneActive(BoardConnection, groupSynced: Bool)
         /// One or more other boards, driven directly; nothing on the phone's
         /// screens changes except through the boards' own status echoes.
@@ -125,10 +125,13 @@ final class WatchLinkService {
 
     private var phoneControlTarget: ControlTarget { deps.controlTarget() }
 
-    /// The phone's Control Center routes prev/next/auto through the group
-    /// cycler only while a group is targeted *and* the fan-out has a primary.
+    /// The phone's Control Center routes prev/next/auto through the synced
+    /// cycle only while a group is targeted *and* the phone's current board
+    /// is one of its several members.
     private var phoneGroupSynced: Bool {
-        if case .group = phoneControlTarget { return deps.fanOut.primaryID != nil }
+        if case .group = phoneControlTarget {
+            return deps.groupAutoCycle.isSynced(around: deps.sessions.active.connection)
+        }
         return false
     }
 
@@ -200,8 +203,8 @@ final class WatchLinkService {
                 selectedTargetID = WatchTargetChoice.phoneID
                 return (phoneRoute, phone, false)
             }
-            // The phone's own synced group: reuse its fan-out/cycler so every
-            // member keeps receiving identical frames.
+            // The phone's own synced group: reuse its cycle so every member
+            // keeps receiving identical frames.
             if phoneControlTarget == .group(id), phoneGroupSynced {
                 return (.phoneActive(deps.sessions.active.connection, groupSynced: true), choice, true)
             }
@@ -281,7 +284,7 @@ final class WatchLinkService {
             : (pending?.colorHex ?? renderer?.color ?? model.colorHexDraft)
         let isAuto: Bool
         if groupSynced {
-            isAuto = deps.groupAutoCycler.isRunning
+            isAuto = deps.groupAutoCycle.isRunning
         } else if usesPhoneDrafts {
             isAuto = model.isAutoMode(status: status)
         } else {
@@ -384,7 +387,7 @@ final class WatchLinkService {
             }
             await forEach(route,
                           phone: { model, c, synced in
-                              await model.step(face: direction, connection: c, groupSynced: synced, cycler: self.deps.groupAutoCycler)
+                              await model.step(face: direction, connection: c, groupSynced: synced, cycler: self.deps.groupAutoCycle)
                           },
                           direct: { c in try await self.step(direction: direction, on: c) })
         case .setAutoMode(let enabled):
@@ -394,7 +397,7 @@ final class WatchLinkService {
             }
             await forEach(route,
                           phone: { model, c, synced in
-                              await model.applyAutoMode(enabled, connection: c, groupSynced: synced, cycler: self.deps.groupAutoCycler)
+                              await model.applyAutoMode(enabled, connection: c, groupSynced: synced, cycler: self.deps.groupAutoCycle)
                           },
                           direct: { c in try await self.setAutoMode(enabled, on: c) })
         case .setAutoInterval(let seconds):
@@ -426,7 +429,7 @@ final class WatchLinkService {
                           phone: { _, c, synced in
                               if synced {
                                   // A stitched group scroll is re-anchored as
-                                  // one unit; retuning the primary alone
+                                  // one unit; retuning one board alone
                                   // would tear the stitch apart.
                                   guard let group = self.phoneSyncedGroup, self.groupScrollActive(group) else { return }
                                   self.deps.text.requestedFps = Double(clamped)

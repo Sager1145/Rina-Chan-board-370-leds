@@ -75,11 +75,12 @@ final class MacExtraStressHardwareTests: XCTestCase {
         let rigs: [Rig]
         let groups: BoardGroupStore
         let coordinator: BoardGroupCoordinator
-        let fanOut: GroupControlFanOut
+        /// Decides which boards a page's output goes to, as in the app.
+        let selection: BoardSelectionStore
         let defaults: UserDefaults
         var activeGroup: BoardGroup?
         init(scenario: String, scratch: URL, sessions: BoardSessionStore, scanner: BLETransport, rigs: [Rig],
-             groups: BoardGroupStore, coordinator: BoardGroupCoordinator, fanOut: GroupControlFanOut,
+             groups: BoardGroupStore, coordinator: BoardGroupCoordinator, selection: BoardSelectionStore,
              defaults: UserDefaults) {
             self.defaults = defaults
             self.scenario = scenario
@@ -89,7 +90,7 @@ final class MacExtraStressHardwareTests: XCTestCase {
             self.rigs = rigs
             self.groups = groups
             self.coordinator = coordinator
-            self.fanOut = fanOut
+            self.selection = selection
         }
         func peer(of rig: Rig) throws -> Rig { try XCTUnwrap(rigs.first { $0 !== rig }) }
     }
@@ -1187,8 +1188,11 @@ final class MacExtraStressHardwareTests: XCTestCase {
             let group = try XCTUnwrap(bench.groups.groups.first { $0.id == created.id })
             try require(group.mode == mode, "harness: group mode after flips")
             bench.activeGroup = group
-            bench.fanOut.setTarget(.group(group.id))
-            let primary = try XCTUnwrap(bench.fanOut.primaryConnection)
+            bench.selection.target = .group(group.id)
+            // The board the pages show, one of the group's members: what is
+            // asked of it goes to every member alike.
+            let shown = bench.sessions.active.connection
+            try require(rigs.contains { $0.connection === shown }, "harness: the shown board is not a group member")
             let text = "RINA GROUP \(mode.rawValue.uppercased()) \(round) 璃奈板"
 
             // Start/stop repeatedly; the last start keeps playing.
@@ -1221,8 +1225,8 @@ final class MacExtraStressHardwareTests: XCTestCase {
             for burst in 0..<6 {
                 brightness = 24 + (round * 6 + burst) % 30
                 color = (round + burst) % 2 == 0 ? "#4477AA" : "#AA4477"
-                controls.setBrightness(brightness, connection: primary)
-                await controls.setColor(hex: color, connection: primary)
+                controls.setBrightness(brightness, connection: shown)
+                await controls.setColor(hex: color, connection: shown)
                 settingsBursts += 1
             }
             for rig in rigs {
@@ -1272,14 +1276,14 @@ final class MacExtraStressHardwareTests: XCTestCase {
             }
 
             if round % 2 == 1 {
-                // A face-editor frame on the primary takes the whole group over.
+                // A face-editor frame takes the whole group over.
                 let editor = ControlViewModel(draftStorage: DraftStorage(directory: bench.scratch.appendingPathComponent("group-editor-\(round)")))
                 editor.livePreview = false
-                editor.clear(connection: primary)
-                editor.toggle(led: (round * 11 + 5) % 370, connection: primary)
-                editor.toggle(led: (round * 17 + 190) % 370, connection: primary)
-                await editor.send(connection: primary)
-                try require(editor.errorMessage == nil && editor.wasSent(in: primary), "\(mode) round \(round): group editor takeover: \(editor.errorMessage ?? "unconfirmed")")
+                editor.clear(connection: shown)
+                editor.toggle(led: (round * 11 + 5) % 370, connection: shown)
+                editor.toggle(led: (round * 17 + 190) % 370, connection: shown)
+                await editor.send(connection: shown)
+                try require(editor.errorMessage == nil && editor.wasSent(in: shown), "\(mode) round \(round): group editor takeover: \(editor.errorMessage ?? "unconfirmed")")
                 let expected = editor.draftFrame
                 for rig in rigs {
                     try await waitFrame(rig, equals: expected, "\(mode) round \(round) \(rig.id) editor frame over group playback", timeout: 5)
@@ -1295,8 +1299,8 @@ final class MacExtraStressHardwareTests: XCTestCase {
                     try require((try await rig.connection.getStatus()).renderer?.firmwareScrollActive != true, "\(mode) round \(round) \(rig.id): final group stop readback")
                 }
             }
-            try require(bench.fanOut.memberErrors.isEmpty, "\(mode) round \(round): group sink errors \(bench.fanOut.memberErrors)")
-            bench.fanOut.setTarget(.single)
+            try require(bench.sessions.arbiter.sendErrors.isEmpty, "\(mode) round \(round): group member send errors")
+            bench.selection.target = .single
             bench.activeGroup = nil
             for rig in rigs {
                 let status = try await rig.connection.getStatus()
@@ -1325,10 +1329,10 @@ final class MacExtraStressHardwareTests: XCTestCase {
     }
 
     private func singleControlAfterGroup(_ bench: Bench) async throws {
-        bench.fanOut.setTarget(.single)
+        bench.selection.target = .single
         for (slot, rig) in bench.rigs.enumerated() {
             let peer = try bench.peer(of: rig)
-            // Let any last mirrored item drain before sampling the held peer.
+            // Let any last queued item drain before sampling the held peer.
             try await Task.sleep(for: .milliseconds(400))
             let peerFrame = try await readFrame(peer)
             let peerStatus = try await peer.connection.getStatus()
@@ -1385,10 +1389,13 @@ final class MacExtraStressHardwareTests: XCTestCase {
         let rigs = try boardIDs.map { try Rig(id: $0, session: sessions.session(for: $0, name: "RinaBoard-\($0)")) }
         let groups = BoardGroupStore(defaults: defaults)
         let coordinator = BoardGroupCoordinator(store: groups, sessions: sessions)
-        sessions.isGroupOwned = { coordinator.isGroupOwned($0) }
-        let fanOut = GroupControlFanOut(sessions: sessions, groups: groups, coordinator: coordinator)
+        let selection = BoardSelectionStore(
+            groups: groups, sessions: sessions, boards: BoardStore(defaults: defaults),
+            defaults: defaults, lastBoardID: nil
+        )
+        sessions.arbiter.scope = { selection.outputMembers }
         let bench = Bench(scenario: scenario, scratch: scratch, sessions: sessions, scanner: scanner, rigs: rigs,
-                          groups: groups, coordinator: coordinator, fanOut: fanOut, defaults: defaults)
+                          groups: groups, coordinator: coordinator, selection: selection, defaults: defaults)
         let started = Date()
         var testError: Error?
         do {
@@ -1417,7 +1424,7 @@ final class MacExtraStressHardwareTests: XCTestCase {
         // Uncancelled cleanup still runs when the scenario throws or the test
         // is cancelled. App producers stop before any board is restored.
         let cleanup = Task.detached { @MainActor in
-            bench.fanOut.setTarget(.single)
+            bench.selection.target = .single
             if let group = bench.activeGroup {
                 let current = bench.groups.groups.first { $0.id == group.id } ?? group
                 await bench.coordinator.stop(group: current)

@@ -31,7 +31,7 @@ final class BoardRuntimeStoreTests: XCTestCase {
     }
 
     func testAConnectedBoardIsUnknownUntilItsFirstStatus() {
-        for lease in [nil, .manual, .automatic, .text, .video, .groupControl] as [BoardOutputSource?] {
+        for lease in [nil, .manual, .automatic, .text, .video] as [BoardOutputSource?] {
             XCTAssertEqual(mode(lease: lease, status: nil), .unknown)
         }
     }
@@ -160,17 +160,10 @@ final class BoardRuntimeStoreTests: XCTestCase {
     /// The device-clock cycle keeps every board in firmware manual mode.
     func testTheSyncedFaceCycleIsAutoOnTheBoardsItDrives() {
         XCTAssertEqual(mode(lease: .automatic, status: status(), syncedAuto: true), .auto)
-        XCTAssertEqual(mode(lease: .groupControl, status: status(), syncedAuto: true), .auto)
         // A board the cycle does not drive is not made auto by it.
         XCTAssertEqual(mode(lease: .manual, status: status(), syncedAuto: true), .manualFace)
         XCTAssertEqual(mode(lease: nil, status: status(), syncedAuto: true), .idle)
         XCTAssertEqual(mode(lease: .video, status: status(), syncedAuto: true), .video)
-    }
-
-    func testAMirroredBoardShowsWhatWasMirroredToIt() {
-        XCTAssertEqual(mode(lease: .groupControl, status: status()), .manualFace)
-        XCTAssertEqual(mode(lease: .groupControl, status: status(outputMode: "video")), .video)
-        XCTAssertEqual(mode(lease: .groupControl, status: status(outputMode: "lipsync")), .lipSync)
     }
 
     // MARK: - The store, over real sessions and a real group coordinator
@@ -179,7 +172,6 @@ final class BoardRuntimeStoreTests: XCTestCase {
         let sessions = BoardSessionStore()
         let groups: BoardGroupStore
         let coordinator: BoardGroupCoordinator
-        let fanOut: GroupControlFanOut
         let runtimes: BoardRuntimeStore
         final class Flag { var isOn = false }
         let syncedAuto = Flag()
@@ -189,8 +181,6 @@ final class BoardRuntimeStoreTests: XCTestCase {
             groups = BoardGroupStore(defaults: defaults)
             let coordinator = BoardGroupCoordinator(store: groups, sessions: sessions)
             self.coordinator = coordinator
-            sessions.isGroupOwned = { [weak coordinator] session in coordinator?.isGroupOwned(session) ?? false }
-            fanOut = GroupControlFanOut(sessions: sessions, groups: groups, coordinator: coordinator)
             runtimes = BoardRuntimeStore(sessions: sessions, groups: groups, coordinator: coordinator,
                                          isSyncedAutoRunning: { [syncedAuto] in syncedAuto.isOn })
         }
@@ -367,19 +357,26 @@ final class BoardRuntimeStoreTests: XCTestCase {
         XCTAssertNil(h.runtimes.runtime(for: "AAAA").stitchSize)
     }
 
-    func testAFrameMirroredThroughGroupControlShowsOnEveryMember() async throws {
+    /// Each board of a multi-board output holds its own lease, so each
+    /// shows its own mode: none is read off another.
+    func testAFaceSentToSeveralBoardsShowsOnEachOfThem() async throws {
         let h = Harness(defaults: makeIsolatedDefaults())
         for id in ["AAAA", "BBBB"] { await h.connect(id) }
-        let group = try h.group(["AAAA", "BBBB"], mode: .mirror)
-        h.sessions.select(h.sessions.session(matchingGroupMember: "AAAA")!)
-        h.fanOut.setTarget(.group(group.id))
+        let a = h.connection("AAAA"), b = h.connection("BBBB")
+        let members = ["AAAA", "BBBB"].map { id in OutputGroup.Member(id: id) { h.connection(id) } }
 
-        _ = try await h.connection("AAAA").sendManualFrame(frame(7), reason: "manual")
-        await waitUntilTrue { h.connection("BBBB").output.source == .groupControl }
+        let face = OutputGroup(source: .manual, initiator: .user, continuing: false, members: members) { _ in }
+        try await face.send(frame(7), playback: .idle, reason: "manual")
         XCTAssertEqual(h.mode("AAAA"), .manualFace)
         XCTAssertEqual(h.mode("BBBB"), .manualFace)
 
+        // The synced cycle is auto on the boards it holds, and only those.
+        let cycle = OutputGroup(source: .automatic, initiator: .user, continuing: false,
+                                members: [OutputGroup.Member(b)]) { _ in }
         h.syncedAuto.isOn = true
+        XCTAssertTrue(cycle.contains(b))
         XCTAssertEqual(h.mode("BBBB"), .auto)
+        XCTAssertEqual(h.mode("AAAA"), .manualFace)
+        XCTAssertEqual(a.output.source, .manual)
     }
 }

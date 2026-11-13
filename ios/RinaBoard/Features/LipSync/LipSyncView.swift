@@ -118,7 +118,7 @@ struct LipSyncView: View {
         Section {
             Button {
                 if model.isRunning {
-                    model.stop(connection: connection)
+                    model.stop()
                 } else {
                     Task { await model.start(connection: connection) }
                 }

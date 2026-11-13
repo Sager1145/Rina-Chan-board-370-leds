@@ -100,7 +100,7 @@ final class LipSyncLifecycleTests: XCTestCase {
             // Repeated inactive notifications from the permission alert
             // must leave the pending start intact.
             model.scenePhaseChanged(.inactive)
-            model.scenePhaseChanged(.inactive, connection: connection)
+            model.scenePhaseChanged(.inactive)
             await Task.yield()
             return .granted
         })
@@ -148,7 +148,7 @@ final class LipSyncLifecycleTests: XCTestCase {
         let start = Task { await model.start(connection: connection) }
         await waitUntilTrue("Microphone start never suspended") { capture.startContinuation != nil }
 
-        model.stop(connection: connection)
+        model.stop()
         capture.startContinuation?.resume()
         capture.startContinuation = nil
         await start.value
@@ -166,7 +166,6 @@ final class LipSyncLifecycleTests: XCTestCase {
         let capture = TestMicrophone()
         capture.failStart = true
         let model = LipSyncModel(capture: capture, permissionRequest: { .granted })
-        connection.output.register(.lipSync) { model.stop() }
         defer { model.stop(); connection.disconnect() }
         await model.start(connection: connection)
         XCTAssertFalse(model.isRunning)
@@ -234,7 +233,6 @@ final class LipSyncLifecycleTests: XCTestCase {
         XCTAssertTrue(connected)
         let capture = TestMicrophone()
         let model = LipSyncModel(capture: capture, permissionRequest: { .granted })
-        connection.output.register(.lipSync) { model.stop() }
         defer { model.stop(); connection.disconnect() }
         await model.start(connection: connection)
         capture.running = false

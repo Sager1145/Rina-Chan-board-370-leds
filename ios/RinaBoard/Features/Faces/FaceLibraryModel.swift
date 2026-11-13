@@ -169,28 +169,6 @@ final class FaceLibraryModel {
         !isProtected(face) && face.deletable != false
     }
 
-    /// Board-group control fan-out helper (`GroupControlFanOut`): resolves a
-    /// group control primary's `apply_saved_face`/B1/B2 reply to the actual
-    /// frame it applied, purely from this model's already-cached board face
-    /// list — never a network round trip (face libraries aren't synced
-    /// across group members, so a sink must receive the resolved bitmap, not
-    /// the primary's face id/index). Returns nil (falls back to replaying
-    /// the command verbatim) unless `generation` still matches the cache
-    /// this model loaded for the primary (`boardGeneration`), since a stale
-    /// cache could resolve to the wrong board's face. Prefers `id`
-    /// (`CommandReply.autoFaceId`) over `index` (`autoFaceIndex`) since ids
-    /// are stable across reorders.
-    func boardFaceFrame(id: String?, index: Int?, generation: UUID) -> PackedFrame? {
-        guard boardGeneration == generation else { return nil }
-        if let id, let face = cachedBoardSortedFaces.first(where: { $0.id == id }) {
-            return face.packedFrame
-        }
-        if let index, cachedBoardSortedFaces.indices.contains(index) {
-            return cachedBoardSortedFaces[index].packedFrame
-        }
-        return nil
-    }
-
     // MARK: Loading and connection identity
 
     func loadLocalIfNeeded(bundle: Bundle = .main) async {
@@ -342,6 +320,16 @@ final class FaceLibraryModel {
         confirmedRenames.removeAll()
     }
 
+    #if DEBUG
+    /// Test-only: `document` as the library read from `connection`, without
+    /// the read. Compiled out of release builds.
+    func setBoardLibraryForTesting(_ document: FaceDocument, connection: BoardConnection) {
+        faceDocument = document
+        boardID = connection.boardKey
+        boardGeneration = connection.connectionGeneration
+    }
+    #endif
+
     @discardableResult
     func reload(connection: BoardConnection, bundle: Bundle = .main) async -> Bool {
         _ = bundle // Source-compatible with older callers and test bundles.
@@ -438,12 +426,10 @@ final class FaceLibraryModel {
                     errorMessage = NSLocalizedString("此表情的帧数据无效", comment: "saved face frame invalid")
                     return false
                 }
-                let session = connection.arbiter.request(.manual, on: connection, by: .user).token
-                _ = try await connection.withOutput(session) {
-                    try await connection.setFrame(frame, playback: .idle,
-                                                  reason: "local_saved_face",
-                                                  outputSession: session)
-                }
+                let output = connection.arbiter.begin(.manual, by: .user, around: connection)
+                // The boards keep the face, and the lease it was sent under.
+                defer { output.detach() }
+                try await output.send(frame, playback: .idle, reason: "local_saved_face")
             case .board:
                 guard boardGeneration == connection.connectionGeneration else {
                     await reload(connection: connection)
@@ -454,9 +440,20 @@ final class FaceLibraryModel {
                     errorMessage = NSLocalizedString("表情已不存在，请刷新列表", comment: "saved face no longer exists")
                     return false
                 }
-                let session = connection.arbiter.request(.manual, on: connection, by: .user).token
-                _ = try await connection.withOutput(session) {
-                    try await connection.applySavedFace(index: index, id: face.id)
+                // Several boards are sent the bitmap: an id means a face in
+                // one board's own library, and theirs are not kept alike.
+                let shared = connection.arbiter.members(around: connection).count > 1
+                let frame = shared ? face.packedFrame : nil
+                if shared, frame == nil {
+                    errorMessage = NSLocalizedString("此表情的帧数据无效", comment: "saved face frame invalid")
+                    return false
+                }
+                let output = connection.arbiter.begin(.manual, by: .user, around: connection)
+                defer { output.detach() }
+                if let frame {
+                    try await output.send(frame, playback: .idle, reason: "board_saved_face")
+                } else {
+                    try await output.command(.applySavedFace(index: index, id: face.id, reason: nil, playback: nil))
                 }
             }
             operationMessage = NSLocalizedString("已发送表情", comment: "saved face applied successfully")

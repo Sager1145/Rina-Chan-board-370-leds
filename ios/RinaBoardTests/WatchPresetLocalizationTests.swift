@@ -11,16 +11,15 @@ final class WatchPresetLocalizationTests: XCTestCase {
         let sessions = BoardSessionStore()
         let store = BoardGroupStore(defaults: defaults)
         let coordinator = BoardGroupCoordinator(store: store, sessions: sessions)
-        let fanOut = GroupControlFanOut(sessions: sessions, groups: store, coordinator: coordinator)
         let controlCenter = BoardControlCenterModel()
         let rawName = "AZALEA-粉色"
         let presetJSON = ##"{"parents":[{"id":1,"name":"AZALEA-粉色","color":"#ff88cc","desc":""}],"children":{}}"##
         controlCenter.colorPresets = try ColorPresets(jsonData: Data(presetJSON.utf8))
-        let cycler = GroupAutoCycler(fanOut: fanOut, faceLibrary: FaceLibraryModel(), intervalProvider: { 3 })
+        let cycler = SyncedAutoCycle(faceLibrary: FaceLibraryModel(), intervalProvider: { 3 })
         let service = WatchLinkService(deps: .init(
             sessions: sessions, controlCenter: controlCenter,
             lipSync: LipSyncModel(defaults: defaults), text: TextViewModel(),
-            groupStore: store, fanOut: fanOut, groupAutoCycler: cycler,
+            groupStore: store, groupAutoCycle: cycler,
             groupCoordinator: coordinator, controlTarget: { .single }
         ))
 

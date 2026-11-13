@@ -113,7 +113,18 @@ final class TextViewModel {
         }
     }
 
+    /// The board whose scroll this model's playback state describes.
+    @ObservationIgnored private weak var outputConnection: BoardConnection?
+    /// Passed with every request for a board: other output taking that
+    /// board releases these controls. Ignored for a board the model has
+    /// moved on from, whose scroll is no longer what the controls show.
+    @ObservationIgnored private lazy var outputLeft: (BoardConnection) -> Void = { [weak self] connection in
+        guard let self, self.outputConnection === connection, connection.output.source != .text else { return }
+        self.releaseOutput()
+    }
+
     func releaseOutput() {
+        outputConnection = nil
         bindingRevision += 1
         restoreTask?.cancel()
         restoreTask = nil
@@ -393,7 +404,8 @@ final class TextViewModel {
             return
         }
         guard connection.connectionState == .connected else { errorMessage = TextError.notConnected.errorDescription; return }
-        let token = connection.arbiter.request(.text, on: connection, by: .user).token
+        let token = connection.arbiter.request(.text, on: connection, by: .user, onLeave: outputLeft).token
+        outputConnection = connection
         // Claim the busy flag synchronously at admission. It used to be set
         // inside `sendDraft`, i.e. after a suspension, so the guard above could
         // admit a second upload while the first was still starting.
@@ -750,8 +762,9 @@ final class TextViewModel {
             timeline = rebuilt
             boundTimelineId = meta.scrollTimelineId
             // Record ownership of what is already on the board, so another
-            // tab starting output releases these controls via the stop handler.
-            connection.arbiter.request(.text, on: connection, by: .automatic, continuing: true)
+            // tab starting output there releases these controls.
+            connection.arbiter.request(.text, on: connection, by: .automatic, continuing: true, onLeave: outputLeft)
+            outputConnection = connection
             // The speed is board state, not part of the draft: the controls
             // now retune this running scroll, so they must show its rate.
             pendingFps = nil
@@ -1037,7 +1050,9 @@ final class TextViewModel {
             // A transport button is an explicit request to drive the scroll,
             // so it takes the output over; bailing out when another source
             // owned it made the buttons silently do nothing.
-            let token = connection.arbiter.request(.text, on: connection, by: .user, continuing: true).token
+            let token = connection.arbiter.request(.text, on: connection, by: .user, continuing: true,
+                                                   onLeave: outputLeft).token
+            outputConnection = connection
             try await connection.withOutput(token) { try await body(connection) }
             errorMessage = nil
             return true

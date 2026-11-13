@@ -5,11 +5,11 @@ import SwiftUI
 private struct LipSyncSubmission: Sendable {
     let frame: PackedFrame
     let reason: String
-    let token: UUID
+    let output: OutputGroup
     /// True for the close-mouth frame sent from `stop()`. That frame is
-    /// submitted after `outputSession` has already been cleared to nil, so it
-    /// must not be dropped by the usual `outputSession == token` recheck in
-    /// `send` — it still must match a live, current session token.
+    /// submitted after the model has let go of `output`, so it must not be
+    /// dropped by the usual "still my output" recheck in `send` — the
+    /// boards must still be playing it.
     let closing: Bool
 }
 
@@ -144,12 +144,10 @@ final class LipSyncModel {
     private var awaitingAudioSince: ContinuousClock.Instant?
     /// In-flight frames are never cancelled; a newer one just supersedes it.
     @ObservationIgnored private var sender: LatestValueSender<LipSyncSubmission>?
-    @ObservationIgnored private weak var lastConnection: BoardConnection?
-    private var outputSession: UUID?
-    /// The board `outputSession` was begun on. `stop` closes the mouth
-    /// there, whichever connection its caller happens to hold: the watch can
-    /// start lip sync on a board that is not the phone's active one.
-    @ObservationIgnored private weak var outputConnection: BoardConnection?
+    /// The boards lip sync was started on. `stop` closes the mouth there,
+    /// whichever board the pages show by then: the watch can start lip sync
+    /// on a board that is not the phone's current one.
+    private var output: OutputGroup?
     private var streamID: String?
     private let defaults: UserDefaults
     private var isAcquiringOutput = false
@@ -310,11 +308,11 @@ final class LipSyncModel {
         }
     }
 
-    func scenePhaseChanged(_ phase: ScenePhase, connection: BoardConnection? = nil) {
+    func scenePhaseChanged(_ phase: ScenePhase) {
         // A system permission alert temporarily makes the app inactive. Keep
         // the pending start alive; actually leaving the app still cancels it.
         if phase == .background || (phase == .inactive && !isRequestingPermission) {
-            stop(connection: connection)
+            stop()
         }
     }
 
@@ -344,24 +342,30 @@ final class LipSyncModel {
         if resumingStreamID == nil { streamID = UUID().uuidString }
         defaults.set(streamID, forKey: Key.streamID)
         isAcquiringOutput = true
-        outputSession = connection.arbiter.request(
-            .lipSync, on: connection, by: resumingStreamID == nil ? .user : .automatic).token
-        outputConnection = connection
+        var started: OutputGroup?
+        let group = connection.arbiter.begin(
+            .lipSync, by: resumingStreamID == nil ? .user : .automatic, around: connection
+        ) { [weak self] _ in
+            // No board is listening any more: release the microphone.
+            guard let self, self.output === started else { return }
+            self.stop()
+        }
+        started = group
+        output = group
         isAcquiringOutput = false
         do {
             try await capture.start()
         } catch {
             guard startGeneration == attempt else { return }
-            if let token = outputSession { connection.arbiter.release(token, on: connection) }
-            outputSession = nil
-            outputConnection = nil
+            output?.end()
+            output = nil
             errorMessage = error.rinaUserMessage
             return
         }
 
         guard startGeneration == attempt else { return }
-        guard !Task.isCancelled, connection.connectionState == .connected else {
-            stop(connection: connection)
+        guard !Task.isCancelled, group.isCurrent else {
+            stop()
             return
         }
         lastSentFrame = nil
@@ -376,7 +380,7 @@ final class LipSyncModel {
             while !Task.isCancelled {
                 guard let self, self.isRunning, self.startGeneration == attempt else { return }
                 let began = ContinuousClock.now
-                await self.tick(connection: connection, attempt: attempt)
+                await self.tick(attempt: attempt)
                 // Floor the pause so an analysis slower than the interval
                 // (plain-Swift DSP in a Debug build) cannot pin a core.
                 let remaining = Duration.seconds(self.tickInterval()) - (ContinuousClock.now - began)
@@ -385,26 +389,24 @@ final class LipSyncModel {
         }
     }
 
-    /// Stops the microphone and closes the mouth on the board.
+    /// Stops the microphone and closes the mouth on the boards lip sync was
+    /// started on.
     ///
-    /// `connection` is optional because stopping must never depend on the
-    /// board still being there: a disconnect is one of the reasons to stop,
-    /// and the microphone has to be released either way. The board that gets
-    /// closed is the one lip sync was started on; `connection` only matters
-    /// when that is unknown.
-    func stop(connection: BoardConnection? = nil) {
-        // Reclaiming our previous lease invokes its stop handler synchronously.
-        // The old capture is already stopped; keep this new start alive.
+    /// Stopping never depends on a board still being there: a disconnect is
+    /// one of the reasons to stop, and the microphone has to be released
+    /// either way.
+    func stop() {
+        // Taking boards our previous output held ends that output, which
+        // calls back here synchronously. The old capture is already stopped;
+        // keep this new start alive.
         guard !isAcquiringOutput else { return }
         startGeneration = UUID()
         cancelCalibration()
         sender?.cancel()
-        let board = outputConnection ?? connection
-        outputConnection = nil
+        let boards = output
+        output = nil
         guard isRunning else {
-            let token = outputSession
-            outputSession = nil
-            if let board, let token { board.arbiter.release(token, on: board) }
+            boards?.end()
             return
         }
         loopTask?.cancel()
@@ -424,30 +426,31 @@ final class LipSyncModel {
         // app's preview. `lastSentFrame` is cleared first so the send gate
         // treats this as a change even if a closed mouth was already sent.
         lastSentFrame = nil
-        if let board {
-            push(previewFrame, connection: board, closing: true)
+        if let boards, boards.isCurrent {
+            push(previewFrame, through: boards, closing: true)
+        } else {
+            boards?.detach()
         }
-        outputSession = nil
     }
 
     private func tickInterval() -> TimeInterval {
         1.0 / max(1, min(60, refreshRateHz))
     }
 
-    private func tick(connection: BoardConnection, attempt: UUID) async {
+    private func tick(attempt: UUID) async {
         let state = RinaPerf.signposter.beginInterval("LipSyncTick")
         defer { RinaPerf.signposter.endInterval("LipSyncTick", state) }
         // Interruptions and route reconfiguration can stop AVAudioEngine
         // without an explicit stop. Do not keep classifying its last buffer.
         guard capture.isRunning else {
-            stop(connection: connection)
+            stop()
             errorMessage = NSLocalizedString("麦克风采集已中断，请重新开始同步", comment: "microphone capture interrupted")
             return
         }
         let window = currentWindow()
         guard !window.samples.isEmpty else {
             if let since = awaitingAudioSince, ContinuousClock.now - since >= .seconds(2) {
-                stop(connection: connection)
+                stop()
                 errorMessage = String(localized: "麦克风未传入音频数据，请检查输入设备后重新开始同步")
             }
             return
@@ -471,7 +474,7 @@ final class LipSyncModel {
         // Composition can change while the classifier stays on one vowel.
         // The gate tracks wire submissions, not merely the local preview.
         guard lastSentFrame != composed else { return }
-        push(composed, connection: connection)
+        if let output { push(composed, through: output) }
     }
 
     /// The most recent analysis window: enough input samples that, once
@@ -484,24 +487,22 @@ final class LipSyncModel {
         return capture.latestWindow(count: count)
     }
 
-    private func push(_ frame: PackedFrame, connection: BoardConnection,
-                       closing: Bool = false) {
-        guard connection.connectionState == .connected, let token = outputSession,
-              connection.output.isCurrent(token), let streamID else { return }
+    private func push(_ frame: PackedFrame, through boards: OutputGroup, closing: Bool = false) {
+        guard boards.isCurrent, let streamID else { return }
         let reason = "lipsync:\(streamID):0"
         lastSentFrame = frame
-        lastConnection = connection
-        sender?.submit(LipSyncSubmission(frame: frame, reason: reason, token: token,
+        sender?.submit(LipSyncSubmission(frame: frame, reason: reason, output: boards,
                                           closing: closing))
     }
 
     private func send(_ submission: LipSyncSubmission) async {
-        guard let connection = lastConnection, connection.connectionState == .connected,
-              connection.output.isCurrent(submission.token),
-              submission.closing || outputSession == submission.token else { return }
+        // The closed mouth is the last thing sent: the boards keep it, and
+        // the lease it was sent under.
+        defer { if submission.closing { submission.output.detach() } }
+        guard submission.output.isCurrent,
+              submission.closing || output === submission.output else { return }
         do {
-            _ = try await connection.setFrame(submission.frame, playback: .idle,
-                                              reason: submission.reason, outputSession: submission.token)
+            try await submission.output.send(submission.frame, playback: .idle, reason: submission.reason)
         } catch is CancellationError {
         } catch RatePumpError.dropped {
             // Superseded by a newer mouth; the latest syllable always

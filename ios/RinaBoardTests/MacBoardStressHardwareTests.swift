@@ -58,8 +58,13 @@ final class MacBoardStressHardwareTests: XCTestCase {
         let rigs = try boardIDs.map { try Rig(id: $0, session: sessions.session(for: $0, name: "RinaBoard-\($0)")) }
         let groups = BoardGroupStore(defaults: defaults)
         let coordinator = BoardGroupCoordinator(store: groups, sessions: sessions)
-        sessions.isGroupOwned = { coordinator.isGroupOwned($0) }
-        let fanOut = GroupControlFanOut(sessions: sessions, groups: groups, coordinator: coordinator)
+        // The selection decides which boards a page's output goes to, as in
+        // the app.
+        let selection = BoardSelectionStore(
+            groups: groups, sessions: sessions, boards: BoardStore(defaults: defaults),
+            defaults: defaults, lastBoardID: nil
+        )
+        sessions.arbiter.scope = { selection.outputMembers }
         var testError: Error?
         do {
             try await connect(rigs, scanner: scanner)
@@ -109,15 +114,16 @@ final class MacBoardStressHardwareTests: XCTestCase {
             for mode in [BoardGroup.Mode.mirror, .stitched] {
                 groups.setMode(id: group.id, mode: mode)
                 if mode == .stitched { try groups.setGap(groupID: group.id, afterSlot: 0, columns: 2) }
-                fanOut.setTarget(.group(group.id))
-                let primary = try XCTUnwrap(fanOut.primaryConnection)
-                let primaryRig = try XCTUnwrap(rigs.first { $0.connection === primary })
-                try await groupFrames(primaryRig, rigs: rigs, mode: mode, scratch: scratch)
-                try await groupSettings(primaryRig, rigs: rigs, mode: mode, controls: groupControlCenterModel(
+                selection.target = .group(group.id)
+                // The board the pages show, one of the group's members: the
+                // output asked of it goes to every member alike.
+                let shown = try XCTUnwrap(rigs.first { $0.session === sessions.active })
+                try await groupFrames(shown, rigs: rigs, mode: mode, scratch: scratch)
+                try await groupSettings(shown, rigs: rigs, mode: mode, controls: groupControlCenterModel(
                     group: group.id, sessions: sessions, groups: groups, defaults: defaults))
-                try require(fanOut.memberErrors.isEmpty, "\(mode): group sink errors \(fanOut.memberErrors)")
+                try require(sessions.arbiter.sendErrors.isEmpty, "\(mode): group member send errors")
             }
-            fanOut.setTarget(.single)
+            selection.target = .single
             // Stitched mode's editor/control frames intentionally mirror in
             // production. Text viewports need a new opaque RAM timeline; this
             // stress suite preserves any existing timeline and never reboots.
@@ -128,7 +134,7 @@ final class MacBoardStressHardwareTests: XCTestCase {
         } catch { testError = error }
 
         let cleanup = Task.detached { @MainActor in
-            fanOut.setTarget(.single)
+            selection.target = .single
             scanner.stopScan()
             var failures: [String] = []
             for rig in rigs {
@@ -242,15 +248,15 @@ final class MacBoardStressHardwareTests: XCTestCase {
         }
         print("[MacBoardStressHardwareTests] \(rig.id) singleControlBursts=5 targetAndPeerSettingsFrameReadbacksVerified=true")
     }
-    private func groupFrames(_ primary: Rig, rigs: [Rig], mode: BoardGroup.Mode, scratch: URL) async throws {
+    private func groupFrames(_ shown: Rig, rigs: [Rig], mode: BoardGroup.Mode, scratch: URL) async throws {
         let phaseStart = Date()
         let editor = makeEditor("group-\(mode.rawValue)", scratch: scratch)
         defer { editor.releaseOutput() }
         for index in 0..<50 {
             let start = Date()
-            draw(index + 70, model: editor, connection: primary.connection)
-            await editor.send(connection: primary.connection)
-            try require(editor.errorMessage == nil && editor.wasSent(in: primary.connection), "\(mode): group editor send \(index)")
+            draw(index + 70, model: editor, connection: shown.connection)
+            await editor.send(connection: shown.connection)
+            try require(editor.errorMessage == nil && editor.wasSent(in: shown.connection), "\(mode): group editor send \(index)")
             let expected = editor.draftFrame
             for rig in rigs { try await wait("\(mode) \(rig.id) group frame \(index)") { try await rig.connection.getFrame() == expected } }
             try await holdTenFPS(since: start)
@@ -259,14 +265,14 @@ final class MacBoardStressHardwareTests: XCTestCase {
         print("[MacBoardStressHardwareTests] bothBoards mode=\(mode.rawValue) groupFrames=50 physicalMemberReadbacks=100 requestedFPS=10 elapsedSeconds=\(elapsed) measuredFPS=\(50 / elapsed)")
     }
     /// - Parameter controls: sends settings to every member of the group.
-    private func groupSettings(_ primary: Rig, rigs: [Rig], mode: BoardGroup.Mode,
+    private func groupSettings(_ shown: Rig, rigs: [Rig], mode: BoardGroup.Mode,
                                controls: BoardControlCenterModel) async throws {
         defer { controls.connectionChanged() }
         for index in 0..<5 {
             let brightness = RinaLinkConstants.brightnessMin + 10 + index
             let color = index % 2 == 0 ? "#396FA5" : "#A5396F"
-            controls.setBrightness(brightness, connection: primary.connection)
-            await controls.setColor(hex: color, connection: primary.connection)
+            controls.setBrightness(brightness, connection: shown.connection)
+            await controls.setColor(hex: color, connection: shown.connection)
             for rig in rigs {
                 try await wait("\(mode) \(rig.id) group control burst \(index)") {
                     let status = try await rig.connection.getStatus()

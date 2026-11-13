@@ -39,11 +39,10 @@ final class BoardOutputArbiterTests: XCTestCase {
         XCTAssertTrue(arbiter.activities.isEmpty)
     }
 
-    func testTheLatestRequestWinsAndStopsTheProducerItReplaces() {
+    func testTheLatestRequestWinsAndTellsTheRequestItReplaces() {
         let a = board()
         var stoppedVideo = 0
-        a.output.register(.video) { stoppedVideo += 1 }
-        let video = arbiter.request(.video, on: a, by: .user)
+        let video = arbiter.request(.video, on: a, by: .user) { _ in stoppedVideo += 1 }
 
         let face = arbiter.request(.manual, on: a, by: .watch)
 
@@ -67,8 +66,7 @@ final class BoardOutputArbiterTests: XCTestCase {
     func testAskingAgainRestartsTheLease() {
         let a = board()
         var stopped = 0
-        a.output.register(.manual) { stopped += 1 }
-        let first = arbiter.request(.manual, on: a, by: .user)
+        let first = arbiter.request(.manual, on: a, by: .user) { _ in stopped += 1 }
         let second = arbiter.request(.manual, on: a, by: .user)
 
         XCTAssertNotEqual(first.token, second.token)
@@ -78,14 +76,34 @@ final class BoardOutputArbiterTests: XCTestCase {
 
     func testAContinuingRequestKeepsTheLeaseAndTheActivity() {
         let a = board()
-        var stopped = 0
-        a.output.register(.manual) { stopped += 1 }
-        let first = arbiter.request(.manual, on: a, by: .user)
-        let second = arbiter.request(.manual, on: a, by: .automatic, continuing: true)
+        var stopped = 0, continuedStopped = 0
+        let first = arbiter.request(.manual, on: a, by: .user) { _ in stopped += 1 }
+        let second = arbiter.request(.manual, on: a, by: .automatic, continuing: true) { _ in continuedStopped += 1 }
 
         XCTAssertEqual(first, second)
         XCTAssertEqual(stopped, 0)
         XCTAssertEqual(arbiter.activity(on: a)?.initiator, .user, "whoever started the activity")
+
+        // Both requests send under the one lease, so both hear of its end.
+        arbiter.request(.video, on: a, by: .user)
+        XCTAssertEqual(stopped, 1)
+        XCTAssertEqual(continuedStopped, 1)
+    }
+
+    /// The end of a lease reaches only the board that held it: the
+    /// activity's other boards are not told to stop.
+    func testABoardLeavingAnActivityTellsOnlyItsOwnRequest() {
+        let a = board(), b = board()
+        let activity = UUID()
+        var left: [BoardConnection] = []
+        arbiter.request(.video, on: a, by: .user, activity: activity) { left.append($0) }
+        arbiter.request(.video, on: b, by: .user, activity: activity) { left.append($0) }
+
+        arbiter.request(.text, on: b, by: .user)
+
+        XCTAssertTrue(left.elementsEqual([b]) { $0 === $1 })
+        XCTAssertEqual(arbiter.activity(on: a)?.id, activity)
+        XCTAssertTrue(arbiter.members(of: activity).elementsEqual([a]) { $0 === $1 })
     }
 
     func testAContinuingRequestForAnotherKindTakesTheBoard() {
@@ -97,12 +115,11 @@ final class BoardOutputArbiterTests: XCTestCase {
         XCTAssertEqual(arbiter.activity(on: a)?.source, .text)
     }
 
-    /// A stop handler runs inside the lease change that ends its producer.
-    func testAReplacedProducerDoesNotSeeItsOldGrantWhileItIsStopped() {
+    /// A request hears of its lease's end inside the lease change itself.
+    func testAReplacedRequestDoesNotSeeItsOldGrantWhileItIsTold() {
         let a = board()
         var seen: [OutputActivity?] = []
-        a.output.register(.video) { [arbiter] in seen.append(arbiter.activity(on: a)) }
-        arbiter.request(.video, on: a, by: .user)
+        arbiter.request(.video, on: a, by: .user) { [arbiter] in seen.append(arbiter.activity(on: $0)) }
         arbiter.request(.manual, on: a, by: .user)
         XCTAssertEqual(seen, [nil])
     }
@@ -168,8 +185,7 @@ final class BoardOutputArbiterTests: XCTestCase {
     func testReleasingAGrantEndsItsActivity() {
         let a = board()
         var stopped = 0
-        a.output.register(.lipSync) { stopped += 1 }
-        let grant = arbiter.request(.lipSync, on: a, by: .user)
+        let grant = arbiter.request(.lipSync, on: a, by: .user) { _ in stopped += 1 }
 
         arbiter.release(grant.token, on: a)
 
@@ -193,8 +209,8 @@ final class BoardOutputArbiterTests: XCTestCase {
     func testReleasingABoardEndsWhateverItHolds() {
         let a = board(), b = board()
         let activity = UUID()
-        arbiter.request(.groupControl, on: a, by: .automatic, continuing: true, activity: activity)
-        arbiter.request(.groupControl, on: b, by: .automatic, continuing: true, activity: activity)
+        arbiter.request(.automatic, on: a, by: .automatic, continuing: true, activity: activity)
+        arbiter.request(.automatic, on: b, by: .automatic, continuing: true, activity: activity)
 
         arbiter.release(on: a)
 

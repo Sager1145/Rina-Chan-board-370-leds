@@ -276,7 +276,7 @@ struct BoardOwnerStatus: View {
             BoardPreviewStatus(Text(verbatim: source.title), systemImage: "face.smiling", tone: .live) { EmptyView() }
         case .manual:
             BoardPreviewStatus(Text(verbatim: source.title), systemImage: "face.smiling", tone: .neutral) { EmptyView() }
-        case .group, .groupControl, .debug:
+        case .group, .debug:
             BoardPreviewStatus(Text(verbatim: source.title), systemImage: "rectangle.on.rectangle", tone: .live) { EmptyView() }
         }
     }

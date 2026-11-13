@@ -69,7 +69,7 @@ private struct PresetLiveSubmission: Sendable {
     let frame: PackedFrame
     let positionMs: Int
     let streamID: String
-    let token: UUID
+    let output: OutputGroup
 }
 
 /// Remembers that an `AVAudioPlayer` played to its end, so the clock can tell
@@ -148,7 +148,7 @@ final class PresetLiveModel {
 
     var canPlay: Bool { script != nil && player != nil }
     var hasAudio: Bool { player != nil }
-    var needsBoardResume: Bool { isPlaying && outputSession == nil }
+    var needsBoardResume: Bool { isPlaying && output == nil }
     var selectedPerformance: BuiltInPerformance? {
         builtInPerformances.first { $0.id == selectedBuiltIn }
     }
@@ -177,7 +177,9 @@ final class PresetLiveModel {
     private let fileStore: PresetLiveFileStore
     private var library: PartsLibrary?
     private var player: AVAudioPlayer?
-    private var outputSession: UUID?
+    /// The boards the performance is playing on; nil while it only plays
+    /// on the phone.
+    private var output: OutputGroup?
     /// In-flight frames are never cancelled; a newer one just supersedes it.
     @ObservationIgnored private var sender: LatestValueSender<PresetLiveSubmission>?
     /// Bumped by every audio import call (built-in or custom); a staged
@@ -592,9 +594,31 @@ final class PresetLiveModel {
     func suspendBoardOutput() {
         if isPlaying, let player { positionMs = Int(player.currentTime * 1000) }
         savePlaybackPosition(force: true)
-        outputSession = nil
+        // The boards keep the frame they show, and the lease it was sent under.
+        output?.detach()
+        output = nil
         lastSubmittedPositionMs = nil
         sender?.cancel()
+    }
+
+    /// It is playing on boards that do not include `connection`, so what
+    /// that board reports says nothing about this playback.
+    func playsWithout(_ connection: BoardConnection) -> Bool {
+        output.map { $0.isCurrent && !$0.contains(connection) } ?? false
+    }
+
+    /// Starts a fresh board output on the boards in scope around
+    /// `connection`.
+    private func acquireOutput(connection: BoardConnection, by initiator: OutputArbitration.Initiator) {
+        var started: OutputGroup?
+        let boards = connection.arbiter.begin(.performance, by: initiator, around: connection) { [weak self] end in
+            guard let self, self.output === started else { return }
+            // Other output took the boards: stop playing. Links that dropped
+            // only end the board output; the audio goes on.
+            if end == .taken { self.pause() } else { self.suspendBoardOutput() }
+        }
+        started = boards
+        output = boards
     }
 
     /// Explicitly starts a fresh board-output lease while local audio keeps
@@ -602,9 +626,8 @@ final class PresetLiveModel {
     /// restore that lease.
     func resumeBoardOutput(connection: BoardConnection, by initiator: OutputArbitration.Initiator = .user) {
         guard isPlaying, connection.connectionState == .connected,
-              outputSession == nil else { return }
-        let token = connection.arbiter.request(.performance, on: connection, by: initiator).token
-        outputSession = token
+              output == nil else { return }
+        acquireOutput(connection: connection, by: initiator)
         lastConnection = connection
         let currentPosition = player.map { Int($0.currentTime * 1000) } ?? positionMs
         positionMs = currentPosition
@@ -656,11 +679,11 @@ final class PresetLiveModel {
         }
         if connection.connectionState == .connected {
             isAcquiringOutput = true
-            outputSession = connection.arbiter.request(
-                .performance, on: connection, by: validateRestore ? .automatic : .user).token
+            acquireOutput(connection: connection, by: validateRestore ? .automatic : .user)
             isAcquiringOutput = false
         } else {
-            outputSession = nil
+            output?.detach()
+            output = nil
         }
         pausedByUser = false
         lastClockPositionMs = nil
@@ -880,7 +903,7 @@ final class PresetLiveModel {
     private func synchronizeFrame(atMs ms: Int, connection: BoardConnection, force: Bool) {
         if let frame = synchronizePreview(atMs: ms, force: force) {
             push(frame, positionMs: ms, connection: connection)
-        } else if outputSession != nil,
+        } else if output != nil,
                   lastSubmittedPositionMs.map({ abs(ms - $0) >= 1_000 }) ?? true {
             // A held keyframe still carries a playback heartbeat so reconnect
             // recovery does not jump back by the length of a static passage.
@@ -900,30 +923,26 @@ final class PresetLiveModel {
     }
 
     private func push(_ frame: PackedFrame, positionMs: Int, connection: BoardConnection) {
-        guard connection.connectionState == .connected, let token = outputSession,
-              connection.output.isCurrent(token), let playbackStreamID else { return }
+        guard let output, output.isCurrent, let playbackStreamID else { return }
         lastSubmittedPositionMs = positionMs
         lastConnection = connection
         sender?.submit(PresetLiveSubmission(frame: frame, positionMs: positionMs,
-                                            streamID: playbackStreamID, token: token))
+                                            streamID: playbackStreamID, output: output))
     }
 
     private func send(_ submission: PresetLiveSubmission) async {
-        guard let connection = lastConnection, connection.connectionState == .connected,
-              outputSession == submission.token, connection.output.isCurrent(submission.token) else { return }
+        guard output === submission.output, submission.output.isCurrent else { return }
         do {
             let reasonPosition = min(max(0, submission.positionMs), 99_999_999_999_999)
-            _ = try await connection.setFrame(submission.frame, playback: .idle,
-                                              reason: "live_preset:\(submission.streamID):\(reasonPosition)",
-                                              outputSession: submission.token)
+            try await submission.output.send(submission.frame, playback: .idle,
+                                             reason: "live_preset:\(submission.streamID):\(reasonPosition)")
         } catch is CancellationError {
         } catch RatePumpError.dropped {
-            if outputSession == submission.token {
+            if output === submission.output {
                 lastSubmittedPositionMs = nil
             }
         } catch {
-            guard outputSession == submission.token,
-                  connection.output.isCurrent(submission.token) else { return }
+            guard output === submission.output, submission.output.isCurrent else { return }
             lastSubmittedPositionMs = nil
             errorMessage = String(format: NSLocalizedString("发送失败：%@", comment: "frame send failed"),
                                   error.rinaUserMessage)

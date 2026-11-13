@@ -131,7 +131,7 @@ final class VideoPlayerModel {
     }
 
     var hasVideo: Bool { player != nil }
-    var needsBoardResume: Bool { isPlaying && outputSession == nil }
+    var needsBoardResume: Bool { isPlaying && output == nil }
 
     private static let fileKey = "videoFile"
     private static let titleKey = "videoTitle"
@@ -184,11 +184,13 @@ final class VideoPlayerModel {
     @ObservationIgnored private var restoreTask: Task<Void, Never>?
     @ObservationIgnored private var lastPersistedPositionMs: Int?
     @ObservationIgnored private var playbackStreamID: String?
-    /// True while this model is itself taking a new lease. `begin` runs the
-    /// stop handler of the previous holder, which can be this model; that
-    /// call must not pause the playback the lease is being taken for.
+    /// True while this model is itself taking the boards. That ends the
+    /// output of whoever held them, which can be this model; that must not
+    /// pause the playback the boards are being taken for.
     @ObservationIgnored private var isAcquiringOutput = false
-    private var outputSession: UUID?
+    /// The boards the video is playing on; nil while it only plays on the
+    /// phone.
+    private var output: OutputGroup?
 
     init(defaults: UserDefaults = .standard, store: PresetLiveFileStore = VideoFileStore.shared) {
         self.defaults = defaults
@@ -573,7 +575,8 @@ final class VideoPlayerModel {
         if connection.connectionState == .connected {
             acquireOutput(connection: connection, by: validateRestore ? .automatic : .user)
         } else {
-            outputSession = nil
+            output?.detach()
+            output = nil
         }
         if durationMs > 0, precisePositionMs >= durationMs - 50 {
             player.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero, completionHandler: { _ in })
@@ -678,21 +681,29 @@ final class VideoPlayerModel {
 
     // MARK: Board output
 
-    /// Registered as this source's stop handler: another feature took the
-    /// board. Connected, that means stop playing, like 演出 does; while
-    /// disconnected only the (already dead) lease is dropped.
-    func releaseOutput(connected: Bool) {
+    /// It is playing on boards that do not include `connection`, so what
+    /// that board reports says nothing about this playback.
+    func playsWithout(_ connection: BoardConnection) -> Bool {
+        output.map { $0.isCurrent && !$0.contains(connection) } ?? false
+    }
+
+    /// No board is playing the video any more. Other output took them:
+    /// stop playing, like 演出 does. Their links dropped: only the board
+    /// output ends, and the video goes on playing on the phone.
+    private func outputEnded(_ end: OutputGroup.End) {
         guard !isAcquiringOutput else { return }
-        if connected { pause() } else { suspendBoardOutput() }
+        if end == .taken { pause() } else { suspendBoardOutput() }
     }
 
     func suspendBoardOutput() {
-        // Also reachable directly on disconnect (`releaseOutput(connected:
-        // false)`), bypassing `pause()`, so it needs its own immediate
-        // publish for the same reason.
+        // Also reached directly when the boards' links drop, bypassing
+        // `pause()`, so it needs its own immediate publish for the same
+        // reason.
         positionMs = precisePositionMs
         savePlaybackPosition(force: true)
-        outputSession = nil
+        // The boards keep the frame they show, and the lease it was sent under.
+        output?.detach()
+        output = nil
         lastSubmitted = nil
         lastSubmittedPositionMs = nil
         sender?.cancel()
@@ -701,7 +712,7 @@ final class VideoPlayerModel {
     /// Explicitly takes a fresh lease for a video that kept playing locally
     /// after the board connection dropped.
     func resumeBoardOutput(connection: BoardConnection, by initiator: OutputArbitration.Initiator = .user) {
-        guard isPlaying, connection.connectionState == .connected, outputSession == nil else { return }
+        guard isPlaying, connection.connectionState == .connected, output == nil else { return }
         lastConnection = connection
         acquireOutput(connection: connection, by: initiator)
         refreshCurrentFrame()
@@ -710,29 +721,33 @@ final class VideoPlayerModel {
     private func acquireOutput(connection: BoardConnection, by initiator: OutputArbitration.Initiator) {
         isAcquiringOutput = true
         defer { isAcquiringOutput = false }
-        outputSession = connection.arbiter.request(.video, on: connection, by: initiator).token
+        var started: OutputGroup?
+        let boards = connection.arbiter.begin(.video, by: initiator, around: connection) { [weak self] end in
+            guard let self, self.output === started else { return }
+            self.outputEnded(end)
+        }
+        started = boards
+        output = boards
         lastSubmitted = nil
         lastSubmittedPositionMs = nil
     }
 
     private func send(_ submission: VideoSubmission) async {
-        guard let connection = lastConnection, connection.connectionState == .connected,
-              let token = outputSession, connection.output.isCurrent(token) else { return }
+        guard let boards = output, boards.isCurrent else { return }
         do {
-            _ = try await connection.setFrame(
+            try await boards.send(
                 submission.frame,
                 playback: .idle,
-                reason: "video:\(submission.streamID):\(max(0, submission.positionMs))",
-                outputSession: token
+                reason: "video:\(submission.streamID):\(max(0, submission.positionMs))"
             )
         } catch is CancellationError {
         } catch RatePumpError.dropped {
-            if outputSession == token {
+            if output === boards {
                 lastSubmitted = nil
                 lastSubmittedPositionMs = nil
             }
         } catch {
-            guard outputSession == token, connection.output.isCurrent(token) else { return }
+            guard output === boards, boards.isCurrent else { return }
             lastSubmitted = nil
             lastSubmittedPositionMs = nil
             errorMessage = String(format: NSLocalizedString("发送失败：%@", comment: "frame send failed"),
@@ -908,7 +923,7 @@ final class VideoPlayerModel {
 
     private func publish(_ frame: PackedFrame) {
         previewFrame = frame
-        guard outputSession != nil, let playbackStreamID else { return }
+        guard output != nil, let playbackStreamID else { return }
         // Refresh static frames twice per second so the board's reported
         // stream position remains useful without sending every decoded frame.
         let positionDelta = lastSubmittedPositionMs.map { abs(precisePositionMs - $0) } ?? Int.max

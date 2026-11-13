@@ -545,7 +545,6 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         // Some other single-board feature takes A's output lease away from
         // the group.
         sessionA.connection.output.begin(.text)
-        XCTAssertFalse(coordinator.isGroupOwned(sessionA))
 
         await coordinator.debugReanchorNow()
 
@@ -583,9 +582,6 @@ final class BoardGroupCoordinatorTests: XCTestCase {
 
     func testSelectDoesNotInvalidateGroupOwnedSession() async throws {
         let sessions = BoardSessionStore()
-        let store = BoardGroupStore(defaults: makeIsolatedDefaults())
-        let coordinator = BoardGroupCoordinator(store: store, sessions: sessions)
-        sessions.isGroupOwned = { [weak coordinator] session in coordinator?.isGroupOwned(session) ?? false }
 
         let transportA = GroupFakeTransport()
         let sessionA = await connectedSession(sessions: sessions, identity: "OWNED", transport: transportA)
@@ -594,7 +590,6 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         sessions.select(sessionA)
 
         let token = sessionA.connection.output.claim(.group)
-        XCTAssertTrue(coordinator.isGroupOwned(sessionA))
 
         sessions.select(other)
 

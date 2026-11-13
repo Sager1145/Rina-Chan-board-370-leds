@@ -5,26 +5,27 @@ import SwiftUI
 /// mount exactly what the app mounts.
 struct ControlTargetWiring: ViewModifier {
     let selection: BoardSelectionStore
-    let fanOut: GroupControlFanOut
+    let sessions: BoardSessionStore
+    let groups: BoardGroupStore
     let autoConnector: GroupAutoConnector
-    let autoCycler: GroupAutoCycler
+    let autoCycle: SyncedAutoCycle
     /// Distinguishes the launch-time restore of `selection.target` (the
     /// `onChange(initial: true)` first call) from every later, genuine
-    /// change — see `GroupControlFanOut.setTarget`.
+    /// change.
     @State private var hasRestoredControlTarget = false
 
     func body(content: Content) -> some View {
         content.onChange(of: selection.target, initial: true) { oldTarget, newTarget in
             // The very first call (`initial: true`) is a launch-time
-            // restore of the persisted target, not a user choice —
-            // `isExplicit: false` so it never force-selects a primary
-            // the user didn't pick (F6: only explicit choices switch
-            // control). Every later call is a real change to the
-            // stored value, i.e. an explicit selection.
+            // restore of the persisted target, not a user choice. Every
+            // later call is a real change to the stored value, i.e. an
+            // explicit selection.
             let isExplicitChange = hasRestoredControlTarget
-            autoCycler.controlTargetDidChange(from: oldTarget, to: newTarget)
-            fanOut.setTarget(newTarget, isExplicit: isExplicitChange)
             hasRestoredControlTarget = true
+            // Choosing another target turns the synced cycle off, so the
+            // mode control never shows "manual" over boards still cycling.
+            if oldTarget != newTarget { autoCycle.stop() }
+            if isExplicitChange { showMember(of: newTarget) }
             // Auto-connect every member of a freshly-targeted group —
             // both an explicit "控制对象" choice and this launch-time
             // restore (requirement: "切换到多板组时自动连接多个板子" and "on
@@ -34,10 +35,20 @@ struct ControlTargetWiring: ViewModifier {
             if !MacHardwareTestLaunch.isActive {
                 autoConnector.setTarget(newTarget, isExplicit: isExplicitChange)
             }
-            // "target → single" stop condition: leaving group control
-            // must not leave the cycler still sending to the old
-            // primary underneath the now-single-board UI.
-            if newTarget == .single { autoCycler.stop() }
         }
+    }
+
+    /// The pages show the current board. Choosing a group it is not a
+    /// connected member of moves them to a member that is, so they show a
+    /// board the choice is about. Nothing is sent, no output ends, and the
+    /// board shown has no part in what the group's boards receive. A
+    /// launch-time restore never moves the pages (only explicit choices do).
+    private func showMember(of target: ControlTarget) {
+        guard case .group(let id) = target, let group = groups.groups.first(where: { $0.id == id }) else { return }
+        let connected = group.members
+            .compactMap { sessions.session(matchingGroupMember: $0.physicalBoardID) }
+            .filter { $0.connection.connectionState == .connected }
+        guard let first = connected.first, !connected.contains(where: { $0 === sessions.active }) else { return }
+        sessions.select(first)
     }
 }

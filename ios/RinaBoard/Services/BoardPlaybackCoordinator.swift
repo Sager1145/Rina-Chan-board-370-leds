@@ -7,12 +7,6 @@ public enum BoardOutputSource: String, Sendable {
     /// sequence, and released the moment any single-board action claims a
     /// different source on that same board.
     case group
-    /// A board acting as a sink of `GroupControlFanOut`: its primary is the
-    /// group's control target and mirrors non-Text-tab commands/frames here
-    /// (board-group control-fan-out addendum). Held for the duration of a
-    /// group control session and released when the target leaves group mode
-    /// or this board leaves the group.
-    case groupControl
 
     public var title: String {
         switch self {
@@ -24,7 +18,6 @@ public enum BoardOutputSource: String, Sendable {
         case .video: return NSLocalizedString("视频", comment: "output source")
         case .debug: return NSLocalizedString("调试输出", comment: "output source")
         case .group: return NSLocalizedString("多板组", comment: "output source")
-        case .groupControl: return NSLocalizedString("多板组控制", comment: "output source")
         }
     }
 }
@@ -40,23 +33,22 @@ struct OutputNotGrantedError: Error {}
 public final class BoardPlaybackCoordinator {
     public private(set) var source: BoardOutputSource?
     public private(set) var session: UUID?
-    @ObservationIgnored private var stopHandlers: [BoardOutputSource: () -> Void] = [:]
+    /// Called with a lease that has just ended, once the board's new state
+    /// is in place. The arbiter tells the activity that held it, so a board
+    /// leaving stops only its own part of that activity.
+    @ObservationIgnored var onLeaseEnded: ((UUID) -> Void)?
     @ObservationIgnored private var operations: [UUID: [UUID: () -> Void]] = [:]
 
     public init() {}
 
-    public func register(_ source: BoardOutputSource, stop: @escaping () -> Void) {
-        stopHandlers[source] = stop
-    }
-
     @discardableResult
     public func begin(_ source: BoardOutputSource) -> UUID {
-        let previous = self.source
+        let previous = session
         let next = UUID()
         session = next
         self.source = source
         cancelSupersededOperations(keeping: next)
-        if let previous { stopHandlers[previous]?() }
+        if let previous { onLeaseEnded?(previous) }
         return next
     }
 
@@ -94,11 +86,11 @@ public final class BoardPlaybackCoordinator {
     }
 
     public func invalidate() {
-        let previous = source
+        let previous = session
         session = nil
         source = nil
         cancelSupersededOperations(keeping: nil)
-        if let previous { stopHandlers[previous]?() }
+        if let previous { onLeaseEnded?(previous) }
     }
 
     /// Like `invalidate()`, but only if `token` is still the current lease --

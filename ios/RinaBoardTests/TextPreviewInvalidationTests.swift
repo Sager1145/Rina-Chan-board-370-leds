@@ -69,11 +69,9 @@ final class TextPreviewInvalidationTests: XCTestCase {
         // dependencies so this fixture exercises that layout as well.
         let sessions = BoardSessionStore(makeConnection: { connection })
         let groupCoordinator = BoardGroupCoordinator(store: groupStore, sessions: sessions)
-        let fanOut = GroupControlFanOut(sessions: sessions, groups: groupStore, coordinator: groupCoordinator)
         let controlCenter = BoardControlCenterModel()
         let faceLibrary = FaceLibraryModel()
-        let groupAutoCycler = GroupAutoCycler(
-            fanOut: fanOut,
+        let groupAutoCycle = SyncedAutoCycle(
             faceLibrary: faceLibrary,
             intervalProvider: { controlCenter.autoIntervalDraft }
         )
@@ -91,8 +89,7 @@ final class TextPreviewInvalidationTests: XCTestCase {
                 .environment(BoardStore(defaults: makeIsolatedDefaults()))
                 .environment(controlCenter)
                 .environment(faceLibrary)
-                .environment(fanOut)
-                .environment(groupAutoCycler)
+                .environment(groupAutoCycle)
         )
         window.rootViewController = hosting
         window.isHidden = false

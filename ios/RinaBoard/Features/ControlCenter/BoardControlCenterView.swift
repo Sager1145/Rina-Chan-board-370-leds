@@ -66,8 +66,7 @@ struct BoardControlCenterView: View {
     @Environment(BoardSessionStore.self) private var sessions
     @Environment(BoardGroupStore.self) private var groupStore
     @Environment(BoardGroupCoordinator.self) private var groupCoordinator
-    @Environment(GroupControlFanOut.self) private var fanOut
-    @Environment(GroupAutoCycler.self) private var groupAutoCycler
+    @Environment(SyncedAutoCycle.self) private var groupAutoCycler
     @Environment(PeerSettingsDispatcher.self) private var peerSettings
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var boardSwitcher: ConnectionViewModel?
@@ -116,38 +115,33 @@ struct BoardControlCenterView: View {
     /// they work while any one of them is connected.
     private var settingsAvailable: Bool { peerSettings.isAvailable }
 
-    /// True only while a group is targeted AND the fan-out actually has a
-    /// primary attached (`fanOut.primaryID != nil`) — H1: a group can be the
-    /// "控制对象" while the active board isn't currently one of its members
-    /// (an implicit, non-explicit navigation away), in which case the group
-    /// cycler/fan-out has nothing to mirror through and the mode row/prev/
-    /// next must fall back to the ordinary single-board path instead of
-    /// silently doing nothing.
+    /// True while the mode row and prev/next act on several boards at once:
+    /// a group is targeted and the board shown is one of its members. H1: a
+    /// group can be the "控制对象" while the board shown is not one of its
+    /// members (an implicit, non-explicit navigation away), in which case
+    /// they act on that board alone, through the ordinary single-board path.
     private var groupControlSynced: Bool {
-        targetedGroup != nil && fanOut.primaryID != nil
+        groupAutoCycler.isSynced(around: connection)
     }
 
-    /// The mode row's displayed auto/manual state. While a group is targeted
-    /// and synced this reads `GroupAutoCycler.isRunning` instead of the
-    /// primary's own firmware `renderer.mode` — the primary never leaves
-    /// `manual` while the synced cycle runs (BOARD_GROUP_SPEC.md §3
-    /// addendum).
+    /// The mode row's displayed auto/manual state. With several boards this
+    /// reads `SyncedAutoCycle.isRunning` instead of a board's own firmware
+    /// `renderer.mode` — the boards never leave `manual` while the synced
+    /// cycle runs (BOARD_GROUP_SPEC.md §3 addendum).
     private var isAutoModeOn: Bool {
         groupControlSynced ? groupAutoCycler.isRunning : model.isAutoMode(status: connection.status)
     }
 
-    /// Routes the mode toggle to the synced group cycler while a group is
-    /// targeted and synced, instead of sending `set_mode auto` to the primary
-    /// (which `GroupControlFanOut` would otherwise mirror to every member's
-    /// own independent, unsynced firmware auto timer). Falls back to the
-    /// ordinary single-board path otherwise (H1).
+    /// Routes the mode toggle to the synced cycle while several boards are
+    /// controlled, instead of sending each `set_mode auto` and leaving them
+    /// on their own independent, unsynced firmware auto timers. Falls back
+    /// to the ordinary single-board path otherwise (H1).
     private func toggleAutoMode() async {
         await model.toggleAutoMode(connection: connection, groupSynced: groupControlSynced, cycler: groupAutoCycler)
     }
 
-    /// Routes prev/next to the group cycler's own index while a group is
-    /// targeted and synced, so every member receives the identical resulting
-    /// frame. Falls back to the ordinary single-board path otherwise (H1).
+    /// Routes prev/next to the synced cycle's own index while several
+    /// boards are controlled, so every one receives the identical frame. Falls back to the ordinary single-board path otherwise (H1).
     private func stepFace(direction: Int) async {
         await model.step(face: direction, connection: connection, groupSynced: groupControlSynced, cycler: groupAutoCycler)
     }
@@ -317,7 +311,7 @@ struct BoardControlCenterView: View {
                 controlTargetRow
             }
             if let group = targetedGroup {
-                // Group mode: one row per member (name, 主控 badge, connection
+                // Group mode: one row per member (name, connection
                 // state + a per-member "连接" retry, battery) replaces the
                 // single-board connection/battery rows below — never both
                 // (user requirement: "需要显示多条电池信息，连接信息").
@@ -614,13 +608,12 @@ struct BoardControlCenterView: View {
                 LabeledContent("模式") {
                     Text(group.mode == .stitched ? "拼接" : "镜像")
                 }
-                // H1: the active board is targeting this group but isn't
-                // (yet) one of its members, so the fan-out has no primary to
-                // mirror through — the mode row/prev/next below fell back to
+                // H1: this group is targeted but the board shown isn't one
+                // of its members — the mode row/prev/next below fell back to
                 // the ordinary single-board path; say so rather than leaving
                 // it looking like group control silently did nothing.
                 // Brightness, colour and interval still reach the group.
-                if fanOut.primaryID == nil, isConnected {
+                if isConnected, !group.members.contains(where: { groupCoordinator.session(for: $0)?.connection === connection }) {
                     Text("当前板子不在该组中，切换表情只作用于 \(boardName)")
                         .font(.caption)
                         .foregroundStyle(.secondary)

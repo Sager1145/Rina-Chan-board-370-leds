@@ -96,7 +96,6 @@ final class FaceLibraryLocalTests: XCTestCase {
         XCTAssertFalse(reloaded)
         XCTAssertNil(model.face(id: "bad", in: .board))
         XCTAssertNotNil(model.errorMessage)
-        XCTAssertNil(model.boardFaceFrame(id: "bad", index: nil, generation: connection.connectionGeneration))
         connection.disconnect()
     }
 

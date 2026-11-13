@@ -113,7 +113,7 @@ struct RootTabView: View {
                     // to `.playback`, which would reconfigure the engine out
                     // from under a live input tap.
                     if previous == .lipSync, tab != .lipSync {
-                        lipSyncModel.stop(connection: connection)
+                        lipSyncModel.stop()
                     }
                     guard restoreLastTab else { return }
                     UserDefaults.standard.set(tab.rawValue, forKey: AppSettingsKey.lastSelectedTab)
@@ -149,8 +149,7 @@ struct RootTabView: View {
                             set: { presented in
                                 showControlCenter = presented
                                 if !presented { controlCenterCardStop = .collapsed }
-                            }),
-                        configureOutputHandlers: configureOutputHandlers
+                            })
                     )
                 }
                 // 演出 and 视频 both play sound on the phone. Taking the board
@@ -184,7 +183,7 @@ struct RootTabView: View {
                 wasBackgrounded = false
                 resumeGeneration += 1
             }
-            lipSyncModel.scenePhaseChanged(phase, connection: connection)
+            lipSyncModel.scenePhaseChanged(phase)
             if phase != .active {
                 performance.pause()
                 Task { await editor.persistDraft(); await textModel.persistDraft() }
@@ -197,7 +196,6 @@ struct RootTabView: View {
             }
         }
         .onAppear {
-            configureOutputHandlers()
             bootLoader.start(reduceMotion: reduceMotion)
         }
         .task {
@@ -318,30 +316,6 @@ struct RootTabView: View {
         let mode = PerformanceTabMode.stored
         mode.restore(presetLive: performance, video: video)
         if mode == .video { await video.waitForRestore() }
-    }
-
-    private func configureOutputHandlers() {
-        connection.output.register(.manual) {
-            guard sessions.active.connection === connection else { return }
-            editor.releaseOutput()
-        }
-        connection.output.register(.text) {
-            guard sessions.active.connection === connection else { return }
-            if connection.output.source != .text { textModel.releaseOutput() }
-        }
-        connection.output.register(.lipSync) {
-            guard sessions.active.connection === connection else { return }
-            lipSyncModel.stop()
-        }
-        connection.output.register(.performance) {
-            guard sessions.active.connection === connection else { return }
-            if connection.connectionState == .connected { performance.pause() }
-            else { performance.suspendBoardOutput() }
-        }
-        connection.output.register(.video) {
-            guard sessions.active.connection === connection else { return }
-            video.releaseOutput(connected: connection.connectionState == .connected)
-        }
     }
 
     /// On launch, try to reconnect to the most recently used board via its

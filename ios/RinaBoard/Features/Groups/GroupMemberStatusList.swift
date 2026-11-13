@@ -1,14 +1,14 @@
 import SwiftUI
 import RinaCore
 
-/// One row per member of the targeted group, in slot order: name, a "主控"
-/// badge on the fan-out's current control primary, connection state (with a
-/// "连接" button that kicks `GroupAutoConnector` for just that member while
-/// it's offline), battery (+ charging indicator), the board's mode badge,
-/// that member's `GroupControlFanOut.memberErrors` entry if any, and where
-/// its settings differ from what was asked (user requirements:
-/// "显示所有板子的电池信息", "界面显示所有板子的信息，主控需要标出来",
-/// "需要显示多条电池信息，连接信息"). Shown at the top of the Control
+/// One row per member of the targeted group, in slot order: name,
+/// connection state (with a "连接" button that kicks `GroupAutoConnector` for
+/// just that member while it's offline), battery (+ charging indicator), the
+/// board's mode badge, the last content send that board refused if any, and
+/// where its settings differ from what was asked (user requirements:
+/// "显示所有板子的电池信息", "界面显示所有板子的信息",
+/// "需要显示多条电池信息，连接信息"). The members are peers: no row is marked
+/// as the one the others follow. Shown at the top of the Control
 /// Center's status section in place of the single-board connection/battery
 /// rows.
 ///
@@ -21,7 +21,6 @@ struct GroupMemberStatusList: View {
     let group: BoardGroup
 
     @Environment(BoardGroupCoordinator.self) private var coordinator
-    @Environment(GroupControlFanOut.self) private var fanOut
     @Environment(GroupAutoConnector.self) private var autoConnector
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -35,13 +34,12 @@ struct GroupMemberStatusList: View {
     private func row(index: Int, member: BoardGroup.Member) -> some View {
         let connection = coordinator.session(for: member)?.connection
         let status = coordinator.status(for: member)
-        let isPrimary = member.physicalBoardID == fanOut.primaryID
         let name = connection?.deviceName ?? member.displayName
-        let error = fanOut.memberErrors[member.physicalBoardID]
+        let error = connection.flatMap { $0.arbiter.sendError(on: $0) }
 
         if dynamicTypeSize.isAccessibilitySize {
             VStack(alignment: .leading, spacing: 6) {
-                header(index: index, name: name, isPrimary: isPrimary)
+                header(index: index, name: name)
                 statusLine(status, connection: connection, member: member)
                 batteryLine(connection, member: member)
                 errorLine(error)
@@ -50,7 +48,7 @@ struct GroupMemberStatusList: View {
         } else {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 8) {
-                    header(index: index, name: name, isPrimary: isPrimary)
+                    header(index: index, name: name)
                     Spacer(minLength: 8)
                     statusLine(status, connection: connection, member: member)
                 }
@@ -61,21 +59,10 @@ struct GroupMemberStatusList: View {
         }
     }
 
-    private func header(index: Int, name: String, isPrimary: Bool) -> some View {
-        HStack(spacing: 6) {
-            Text("\(index + 1). \(name)")
-                .lineLimit(1)
-                .truncationMode(.middle)
-            if isPrimary {
-                Text("主控")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(Capsule().fill(Color.accentColor))
-                    .accessibilityLabel("主控")
-            }
-        }
+    private func header(index: Int, name: String) -> some View {
+        Text("\(index + 1). \(name)")
+            .lineLimit(1)
+            .truncationMode(.middle)
     }
 
     /// Connection state — "连接中"/"已连接"/"离线"/etc — plus a button: "断开"

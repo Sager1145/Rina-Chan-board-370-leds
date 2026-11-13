@@ -85,6 +85,28 @@ final class BoardSelectionStore {
         return target
     }
 
+    /// The link the board in scope `boardID` is reached by now. The one
+    /// current board is in scope also before it has said who it is.
+    func connection(forBoard boardID: String) -> BoardConnection? {
+        if resolvedTarget == .single { return sessions.active.connection }
+        return sessions.session(matchingGroupMember: boardID)?.connection
+    }
+
+    /// The boards in scope, as what an output started now is bound to. The
+    /// current board is bound by its link, so a later change of the current
+    /// board does not move the output; a group's boards are bound by
+    /// identity, so one that returns over another link is still a member.
+    var outputMembers: [OutputGroup.Member] {
+        guard case .group(let id) = resolvedTarget, let group = groups.groups.first(where: { $0.id == id }) else {
+            return [OutputGroup.Member(sessions.active.connection)]
+        }
+        return group.members.map { member in
+            OutputGroup.Member(id: member.physicalBoardID) { [sessions] in
+                sessions.session(matchingGroupMember: member.physicalBoardID)?.connection
+            }
+        }
+    }
+
     /// Resets a target whose group was deleted. Changes observed state, so
     /// it must not be called from a view's `body`.
     func validate() {

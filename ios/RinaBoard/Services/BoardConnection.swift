@@ -19,26 +19,6 @@ public enum BoardEvent: Sendable {
     case wifiScan(WifiScanReply)
 }
 
-/// Per-connection callbacks for a group's control primary. `BoardConnection`
-/// invokes them inside `command` / `setFrame` and does not await them, and
-/// does not decide which commands or frames are mirrored.
-@MainActor
-public final class BoardOutboundHook {
-    public let willSendCommand: (RinaCommand, Bool) -> Void
-    public let didApplyFace: (CommandReply, RinaCommand) -> Void
-    public let willSendFrame: (PackedFrame, Playback, String) -> Void
-
-    public init(
-        willSendCommand: @escaping (RinaCommand, Bool) -> Void,
-        didApplyFace: @escaping (CommandReply, RinaCommand) -> Void,
-        willSendFrame: @escaping (PackedFrame, Playback, String) -> Void
-    ) {
-        self.willSendCommand = willSendCommand
-        self.didApplyFace = didApplyFace
-        self.willSendFrame = willSendFrame
-    }
-}
-
 /// A locally reachable carrier for the same physical board. The handshake
 /// must report `expectedBoardIdentity` before this carrier can become ready.
 public struct BoardReconnectCandidate {
@@ -76,11 +56,6 @@ public final class BoardConnection {
     /// Grants this board's output lease. A session store's boards share one;
     /// a connection made on its own gets its own.
     let arbiter: BoardOutputArbiter
-    /// Installed on a group's control primary only. `command(_:)` and
-    /// `setFrame(_:playback:reason:outputSession:)` call it inside their pumps
-    /// and do not await it. Nil on every sink. Not called from
-    /// `requestReliable`, `send`, or `sendUnqueued`.
-    @ObservationIgnored public weak var outboundHook: BoardOutboundHook?
     public private(set) var connectionGeneration = UUID()
     /// Identifies the actual carrier, including a replacement during setup.
     public var carrierGeneration: UUID { transportSessionID }
@@ -108,9 +83,9 @@ public final class BoardConnection {
     /// The last non-nil `boardIdentity` this connection object has ever
     /// reported, surviving `clearBoardSnapshot()`/`disconnect()` (unlike
     /// `boardIdentity` itself). Group-member resolution
-    /// (`BoardGroupCoordinator.session(for:)` and the control fan-out) must
-    /// match against this, not `boardIdentity`, so a just-disconnected
-    /// primary/sink doesn't momentarily look like a different board.
+    /// (`BoardSessionStore.session(matchingGroupMember:)`) must match
+    /// against this, not `boardIdentity`, so a just-disconnected member
+    /// doesn't momentarily look like a different board.
     public private(set) var lastKnownBoardIdentity: String?
     private var setupDefaultName: String?
     /// Setup `get_info` fields, kept only when that reply decoded. `generation`
@@ -307,6 +282,10 @@ public final class BoardConnection {
     /// reconnect logic. Called once from both initializers so `broker` has a
     /// hook installed for the object's entire life.
     private func installBrokerHooks() {
+        output.onLeaseEnded = { [weak self] token in
+            guard let self else { return }
+            self.arbiter.leaseEnded(token, on: self)
+        }
         broker.onQuarantineOverflow = { [weak self] in
             guard let self else { return }
             let session = self.transportSessionID
@@ -1112,11 +1091,6 @@ public final class BoardConnection {
         return try await commandPump.run { @MainActor in
             try self.checkSubmission(generation: generation, carrier: carrier)
             if let token { try self.output.check(token) }
-            // Primary-only mirror hook. Not awaited. Which commands mirror,
-            // and the face-apply lease, are the hook's decision. A face lease
-            // waits until `reply.ok` (`didApplyFace` below) so a rejected
-            // apply does not hand the sinks over.
-            self.outboundHook?.willSendCommand(cmd, token != nil)
             guard let activeTransport = self.transport else {
                 throw RinaTransportError.notConnected
             }
@@ -1133,7 +1107,6 @@ public final class BoardConnection {
                 throw RinaTransportError.underlying(String(format: NSLocalizedString("面板拒绝指令：%@%@", comment: "rejected command name and firmware error detail"), cmd.name, detail))
             }
             self.updateDeviceName(from: reply, for: cmd, transport: activeTransport, generation: generation)
-            self.outboundHook?.didApplyFace(reply, cmd)
             return reply
         }
     }
@@ -1307,9 +1280,6 @@ public final class BoardConnection {
         guard let token = outputSession ?? BoardOutputContext.session else { throw OutputNotGrantedError() }
         let reply = try await framePump.run { @MainActor in
             try self.output.check(token)
-            // Primary-only mirror hook. Not awaited. The hook skips debug
-            // output and a board whose output is already group text.
-            self.outboundHook?.willSendFrame(packed, playback, reason)
             var payload = Data()
             payload.append(playback.rawValue)
             let reasonBytes = Array(reason.utf8.prefix(255))

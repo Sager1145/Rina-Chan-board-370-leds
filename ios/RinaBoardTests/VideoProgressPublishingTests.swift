@@ -214,12 +214,11 @@ final class VideoProgressPublishingTests: XCTestCase {
         model.applyExactPosition(37)
         XCTAssertEqual(model.positionMs, 0)
 
-        // Mirrors what `BoardSyncCoordinator`/`releaseOutput` calls on a
-        // board disconnect: local playback state is untouched, only the
-        // board lease and its checkpoint are dropped. `suspendBoardOutput`
-        // is a second transport-transition site (alongside `pause()`) and
-        // must publish immediately too.
-        model.releaseOutput(connected: false)
+        // What the model does when its boards' links drop: local playback
+        // state is untouched, only the board output and its checkpoint are
+        // dropped. `suspendBoardOutput` is a second transport-transition
+        // site (alongside `pause()`) and must publish immediately too.
+        model.suspendBoardOutput()
 
         XCTAssertEqual(model.positionMs, 37)
         XCTAssertEqual(context.defaults.integer(forKey: "videoPlaybackPositionMs"), 37)

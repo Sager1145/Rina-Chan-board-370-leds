@@ -65,14 +65,12 @@ final class PeerSettingsDispatcher {
     /// Stands in for `links`, which views cannot observe.
     private var linkRevision = 0
 
-    @ObservationIgnored private let sessions: BoardSessionStore
     @ObservationIgnored private let groups: BoardGroupStore
     @ObservationIgnored private let selection: BoardSelectionStore
     @ObservationIgnored private let defaults: UserDefaults
 
-    init(sessions: BoardSessionStore, groups: BoardGroupStore, selection: BoardSelectionStore,
+    init(groups: BoardGroupStore, selection: BoardSelectionStore,
          defaults: UserDefaults = .standard) {
-        self.sessions = sessions
         self.groups = groups
         self.selection = selection
         self.defaults = defaults
@@ -107,8 +105,7 @@ final class PeerSettingsDispatcher {
     }
 
     private func connection(for member: Member) -> BoardConnection? {
-        if selection.resolvedTarget == .single { return sessions.active.connection }
-        return sessions.session(matchingGroupMember: member.boardID)?.connection
+        selection.connection(forBoard: member.boardID)
     }
 
     private func isOnline(_ member: Member) -> Bool {

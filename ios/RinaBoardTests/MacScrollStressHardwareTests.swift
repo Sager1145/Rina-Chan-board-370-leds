@@ -66,12 +66,13 @@ final class MacScrollStressHardwareTests: XCTestCase {
         let scanner = try XCTUnwrap(sessions.scanner as? BLETransport)
         let store = BoardGroupStore(defaults: defaults)
         let coordinator = BoardGroupCoordinator(store: store, sessions: sessions)
-        sessions.isGroupOwned = { coordinator.isGroupOwned($0) }
-        let fanOut = GroupControlFanOut(sessions: sessions, groups: store, coordinator: coordinator)
         let selection = BoardSelectionStore(
             groups: store, sessions: sessions, boards: BoardStore(defaults: defaults),
             defaults: defaults, lastBoardID: nil
         )
+        // The selection decides which boards a page's output goes to, as in
+        // the app.
+        sessions.arbiter.scope = { selection.outputMembers }
         var testError: Error?
         var activeGroup: BoardGroup?
         do {
@@ -105,12 +106,12 @@ final class MacScrollStressHardwareTests: XCTestCase {
                 if mode == .stitched { try store.setGap(groupID: created.id, afterSlot: 0, columns: 2) }
                 let group = try XCTUnwrap(store.groups.first { $0.id == created.id })
                 activeGroup = group
-                setTarget(.group(group.id), selection: selection, fanOut: fanOut)
-                try await groupFrameBursts(rigs, fanOut: fanOut, mode: mode, scratch: scratch)
+                selection.target = .group(group.id)
+                try await groupFrameBursts(rigs, sessions: sessions, mode: mode, scratch: scratch)
                 try await groupScroll(group, rigs: rigs, coordinator: coordinator)
                 await coordinator.stop(group: group)
                 activeGroup = nil
-                setTarget(.single, selection: selection, fanOut: fanOut)
+                selection.target = .single
             }
             try await storedDataUnchanged(rigs)
             try require(rigs.allSatisfy { $0.sentFrames >= 200 }, "Every board must receive at least 200 acknowledged frame submissions")
@@ -122,7 +123,7 @@ final class MacScrollStressHardwareTests: XCTestCase {
         let groupToStop = activeGroup
         let cleanup = Task.detached { @MainActor in
             if let groupToStop { await coordinator.stop(group: groupToStop) }
-            setTarget(.single, selection: selection, fanOut: fanOut)
+            selection.target = .single
             scanner.stopScan()
             var failures: [String] = []
             for rig in rigs {
@@ -231,19 +232,22 @@ final class MacScrollStressHardwareTests: XCTestCase {
             print("[MacScrollStressHardwareTests] selectedTargetSwitch=\(turn + 1) board=\(target.id) burstFrames=10 newestFrameVerified=true heldPeerVerified=true")
         }
     }
-    private func groupFrameBursts(_ rigs: [Rig], fanOut: GroupControlFanOut, mode: BoardGroup.Mode, scratch: URL) async throws {
-        let primary = try XCTUnwrap(fanOut.primaryConnection)
+    private func groupFrameBursts(_ rigs: [Rig], sessions: BoardSessionStore, mode: BoardGroup.Mode, scratch: URL) async throws {
+        // The board the pages show, one of the group's members: the output
+        // asked of it goes to every member alike.
+        let shown = sessions.active.connection
+        try require(rigs.contains { $0.connection === shown }, "\(mode): the shown board is not a group member")
         let editor = makeEditor("group-\(mode.rawValue)", scratch: scratch)
         defer { editor.releaseOutput() }
         for burst in 0..<4 {
             for item in 0..<10 {
-                draw(600 + burst * 10 + item, editor: editor, connection: primary)
-                await editor.send(connection: primary)
-                try require(editor.errorMessage == nil && editor.wasSent(in: primary), "\(mode): primary burst send failed")
+                draw(600 + burst * 10 + item, editor: editor, connection: shown)
+                await editor.send(connection: shown)
+                try require(editor.errorMessage == nil && editor.wasSent(in: shown), "\(mode): group burst send failed")
             }
             let expected = editor.draftFrame
             for rig in rigs { try await wait("\(mode) \(rig.id): group newest frame") { try await rig.connection.getFrame() == expected } }
-            try require(fanOut.memberErrors.isEmpty, "\(mode): physical group sink errors \(fanOut.memberErrors)")
+            try require(sessions.arbiter.sendErrors.isEmpty, "\(mode): physical group member send errors")
         }
         print("[MacScrollStressHardwareTests] mode=\(mode.rawValue) groupBurstSubmissions=40 bothNewestFrameReadbacksVerified=true")
     }
@@ -532,13 +536,5 @@ final class MacScrollStressHardwareTests: XCTestCase {
         try await storedDataUnchanged([rig])
         print("[MacScrollStressHardwareTests] board=\(rig.id) cleanupRebootVerified=true testRAMTimelineCleared=true")
     }
-}
-
-/// A target change as the app makes it: the selection store records it and
-/// the fan-out follows.
-@MainActor
-private func setTarget(_ target: ControlTarget, selection: BoardSelectionStore, fanOut: GroupControlFanOut) {
-    selection.target = target
-    fanOut.setTarget(selection.target)
 }
 #endif

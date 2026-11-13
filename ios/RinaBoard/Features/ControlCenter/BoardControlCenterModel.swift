@@ -280,30 +280,31 @@ final class BoardControlCenterModel {
         }
     }
 
-    /// Group-synced controls go through `cycler`; otherwise the single-board
-    /// path. Callers that toggle re-read the live mode here rather than
-    /// passing a mode captured before the await.
-    func toggleAutoMode(connection: BoardConnection, groupSynced: Bool, cycler: GroupAutoCycler) async {
+    /// With several boards in scope the controls go through `cycler`, which
+    /// shows them all the same face; one board uses its own firmware.
+    /// Callers that toggle re-read the live mode here rather than passing a
+    /// mode captured before the await.
+    func toggleAutoMode(connection: BoardConnection, groupSynced: Bool, cycler: SyncedAutoCycle) async {
         if groupSynced {
-            if cycler.isRunning { cycler.stop() } else { _ = cycler.start(by: .user) }
+            if cycler.isRunning { cycler.stop() } else { cycler.start(by: .user, around: connection) }
         } else {
             await toggleAutoMode(connection: connection)
         }
     }
 
-    func step(face direction: Int, connection: BoardConnection, groupSynced: Bool, cycler: GroupAutoCycler) async {
+    func step(face direction: Int, connection: BoardConnection, groupSynced: Bool, cycler: SyncedAutoCycle) async {
         if groupSynced {
-            await cycler.step(direction: direction)
+            await cycler.step(direction: direction, around: connection)
         } else {
             await step(face: direction, connection: connection)
         }
     }
 
-    /// Absolute auto on/off. A synced group starts or stops the cycler; a
+    /// Absolute auto on/off. Several boards start or stop the cycler; a
     /// single board toggles only when its effective mode differs.
-    func applyAutoMode(_ enabled: Bool, connection: BoardConnection, groupSynced: Bool, cycler: GroupAutoCycler) async {
+    func applyAutoMode(_ enabled: Bool, connection: BoardConnection, groupSynced: Bool, cycler: SyncedAutoCycle) async {
         if groupSynced {
-            if enabled { _ = cycler.start(by: .user) } else { cycler.stop() }
+            if enabled { cycler.start(by: .user, around: connection) } else { cycler.stop() }
         } else if isAutoMode(status: connection.status) != enabled {
             await toggleAutoMode(connection: connection)
         }

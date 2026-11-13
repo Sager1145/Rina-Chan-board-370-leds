@@ -15,19 +15,17 @@ struct RinaBoardApp: App {
     @State private var boardStore = RinaPerf.measure("ModelInit.boardStore") { BoardStore() }
     @State private var boardGroupStore: BoardGroupStore
     @State private var boardGroupCoordinator: BoardGroupCoordinator
-    @State private var groupControlFanOut: GroupControlFanOut
     /// Auto-connects every member of a targeted board group in the
     /// background (user requirement: "切换到多板组时自动连接多个板子"; root cause of
-    /// "多板组同步功能没有生效" — `GroupControlFanOut` only mirrors to members
-    /// already connected). Kept alongside `groupControlFanOut` and driven by
-    /// the same "控制对象" `onChange` below.
+    /// "多板组同步功能没有生效" — output only reaches members that are
+    /// connected). Driven by the "控制对象" `onChange` below.
     @State private var groupAutoConnector: GroupAutoConnector
-    /// Synced group auto face cycling (BOARD_GROUP_SPEC.md §3 addendum, user
-    /// requirement "自动轮播表情必须同步"): built in `init()` alongside
-    /// `groupControlFanOut` since it needs live references to
-    /// `controlCenter`/`faceLibrary`, which are likewise built as `init()`
-    /// locals below rather than via their own property-default expressions.
-    @State private var groupAutoCycler: GroupAutoCycler
+    /// Synced auto face cycling on several boards (BOARD_GROUP_SPEC.md §3
+    /// addendum, user requirement "自动轮播表情必须同步"): built in `init()`
+    /// since it needs live references to `controlCenter`/`faceLibrary`,
+    /// which are likewise built as `init()` locals below rather than via
+    /// their own property-default expressions.
+    @State private var groupAutoCycle: SyncedAutoCycle
     @State private var boardRuntimes: BoardRuntimeStore
     @State private var peerSettings: PeerSettingsDispatcher
     @State private var bootLoader = RinaPerf.measure("ModelInit.bootLoader") { BootLoaderModel() }
@@ -51,9 +49,7 @@ struct RinaBoardApp: App {
         BootLoaderOverlay.prewarm()
 
         // Board groups (BOARD_GROUP_SPEC.md §3): the coordinator needs the
-        // same session store instance the app injects everywhere else, and
-        // `sessions.select(_:)` needs a way to ask the coordinator whether a
-        // session is currently group-owned without a hard dependency on it.
+        // same session store instance the app injects everywhere else.
         let sessions = RinaPerf.measure("ModelInit.sessions") { BoardSessionStore() }
         let boardStore = RinaPerf.measure("ModelInit.boardStore") { BoardStore() }
         _boardStore = State(initialValue: boardStore)
@@ -67,14 +63,9 @@ struct RinaBoardApp: App {
         _router = State(initialValue: router)
         let boardGroupStore = BoardGroupStore()
         let coordinator = BoardGroupCoordinator(store: boardGroupStore, sessions: sessions)
-        sessions.isGroupOwned = { [weak coordinator] session in coordinator?.isGroupOwned(session) ?? false }
         _sessions = State(initialValue: sessions)
         _boardGroupStore = State(initialValue: boardGroupStore)
         _boardGroupCoordinator = State(initialValue: coordinator)
-        let groupControlFanOut = GroupControlFanOut(
-            sessions: sessions, groups: boardGroupStore, coordinator: coordinator
-        )
-        _groupControlFanOut = State(initialValue: groupControlFanOut)
         _groupAutoConnector = State(initialValue: GroupAutoConnector(
             sessions: sessions, groupStore: boardGroupStore, boardStore: boardStore
         ))
@@ -82,15 +73,14 @@ struct RinaBoardApp: App {
         let faceLibrary = RinaPerf.measure("ModelInit.faceLibrary") { FaceLibraryModel() }
         _controlCenter = State(initialValue: controlCenter)
         _faceLibrary = State(initialValue: faceLibrary)
-        let groupAutoCycler = GroupAutoCycler(
-            fanOut: groupControlFanOut,
+        let groupAutoCycle = SyncedAutoCycle(
             faceLibrary: faceLibrary,
             intervalProvider: { [controlCenter] in controlCenter.autoIntervalDraft }
         )
-        _groupAutoCycler = State(initialValue: groupAutoCycler)
+        _groupAutoCycle = State(initialValue: groupAutoCycle)
         _boardRuntimes = State(initialValue: BoardRuntimeStore(
             sessions: sessions, groups: boardGroupStore, coordinator: coordinator,
-            isSyncedAutoRunning: { [groupAutoCycler] in groupAutoCycler.isRunning }
+            isSyncedAutoRunning: { [groupAutoCycle] in groupAutoCycle.isRunning }
         ))
         // Before any service acts on the target: this is where the previous
         // version's target is read once and carried over.
@@ -100,8 +90,10 @@ struct RinaBoardApp: App {
                 .max { ($0.lastSeen ?? .distantPast) < ($1.lastSeen ?? .distantPast) }?.physicalBoardID
         )
         _selectionStore = State(initialValue: selectionStore)
+        // An output started from a page goes to the boards in scope.
+        sessions.arbiter.scope = { [selectionStore] in selectionStore.outputMembers }
         let peerSettings = PeerSettingsDispatcher(
-            sessions: sessions, groups: boardGroupStore, selection: selectionStore
+            groups: boardGroupStore, selection: selectionStore
         )
         controlCenter.peerSettings = peerSettings
         _peerSettings = State(initialValue: peerSettings)
@@ -165,9 +157,8 @@ struct RinaBoardApp: App {
                 .environment(boardGroupStore)
                 .environment(boardGroupCoordinator)
                 .environment(selectionStore)
-                .environment(groupControlFanOut)
                 .environment(groupAutoConnector)
-                .environment(groupAutoCycler)
+                .environment(groupAutoCycle)
                 .environment(boardRuntimes)
                 .environment(peerSettings)
                 .environment(bootLoader)
@@ -184,15 +175,14 @@ struct RinaBoardApp: App {
                     // the app is active; it must not exit a running group
                     // play just because the app went to the background.
                     boardGroupCoordinator.isAppActive = newPhase == .active
-                    // "App backgrounded" stop condition: pause the loop
-                    // without clearing the user's auto intent, so a later
-                    // foreground resumes it if the group is still targeted.
-                    // `.inactive` (e.g. the app switcher, a system sheet, or
+                    // "App backgrounded": the synced cycle holds on the face
+                    // it shows and goes on from the clock on the next
+                    // foreground. `.inactive` (e.g. the app switcher, a system sheet, or
                     // Control Center momentarily covering the app) must not
                     // suspend the cycle — only a real background transition
                     // does (L2).
                     if newPhase == .active, !MacHardwareTestLaunch.isActive {
-                        groupAutoCycler.resumeForForeground()
+                        groupAutoCycle.resumeForForeground()
                         // Re-kick the auto-connector on every foreground, not
                         // just launch — a member that dropped while
                         // backgrounded (no reconnect loop runs off-screen)
@@ -201,12 +191,12 @@ struct RinaBoardApp: App {
                         // member's user-disconnect block or retry cap.
                         groupAutoConnector.setTarget(selectionStore.target, isExplicit: false)
                     } else if newPhase == .background {
-                        groupAutoCycler.suspendForBackground()
+                        groupAutoCycle.suspendForBackground()
                     }
                 }
                 .modifier(ControlTargetWiring(
-                    selection: selectionStore, fanOut: groupControlFanOut,
-                    autoConnector: groupAutoConnector, autoCycler: groupAutoCycler
+                    selection: selectionStore, sessions: sessions, groups: boardGroupStore,
+                    autoConnector: groupAutoConnector, autoCycle: groupAutoCycle
                 ))
                 .task {
                     // Wired once; both models are app-scoped for the app's
@@ -214,21 +204,12 @@ struct RinaBoardApp: App {
                     if watchLink == nil {
                         let service = WatchLinkService(deps: .init(
                             sessions: sessions, controlCenter: controlCenter, lipSync: lipSyncModel,
-                            text: textModel, groupStore: boardGroupStore, fanOut: groupControlFanOut,
-                            groupAutoCycler: groupAutoCycler, groupCoordinator: boardGroupCoordinator,
+                            text: textModel, groupStore: boardGroupStore,
+                            groupAutoCycle: groupAutoCycle, groupCoordinator: boardGroupCoordinator,
                             controlTarget: { [selectionStore] in selectionStore.resolvedTarget }
                         ))
                         service.activate()
                         watchLink = service
-                    }
-                    groupControlFanOut.faceFrameResolver = { [faceLibrary] connection, reply in
-                        faceLibrary.boardFaceFrame(
-                            id: reply.autoFaceId, index: reply.autoFaceIndex,
-                            generation: connection.connectionGeneration
-                        )
-                    }
-                    groupControlFanOut.draftPromotionHook = { [editor] boardID in
-                        editor.retagDraftForGroupPromotion(to: boardID)
                     }
                     #if DEBUG && targetEnvironment(simulator)
                     await SimulatorBoardGroupFixtures.prepare(store: boardGroupStore, sessions: sessions,

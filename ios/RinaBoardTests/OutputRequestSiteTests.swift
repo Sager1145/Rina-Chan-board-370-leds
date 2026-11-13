@@ -13,7 +13,7 @@ final class OutputRequestSiteTests: XCTestCase {
         let sessions: BoardSessionStore
         let store: BoardGroupStore
         let coordinator: BoardGroupCoordinator
-        let fanOut: GroupControlFanOut
+        let selection: BoardSelectionStore
         var transports: [String: GroupControlFakeTransport]
         let group: BoardGroup
 
@@ -26,14 +26,18 @@ final class OutputRequestSiteTests: XCTestCase {
         var arbiter: BoardOutputArbiter { sessions.active.connection.arbiter }
     }
 
-    /// Wired the way `RinaBoardApp` wires the same four objects.
+    /// Wired the way `RinaBoardApp` wires the same four objects. The group
+    /// is saved but not targeted: one board is in scope until a test
+    /// targets it.
     private func harness(_ memberIDs: [String] = ["AAAA"], mode: BoardGroup.Mode = .stitched,
                          configure: (GroupControlFakeTransport) -> Void = { _ in }) async throws -> Harness {
         let sessions = BoardSessionStore()
-        let store = BoardGroupStore(defaults: makeIsolatedDefaults())
+        let defaults = makeIsolatedDefaults()
+        let store = BoardGroupStore(defaults: defaults)
         let coordinator = BoardGroupCoordinator(store: store, sessions: sessions)
-        sessions.isGroupOwned = { [weak coordinator] session in coordinator?.isGroupOwned(session) ?? false }
-        let fanOut = GroupControlFanOut(sessions: sessions, groups: store, coordinator: coordinator)
+        let selection = BoardSelectionStore(groups: store, sessions: sessions, boards: BoardStore(defaults: defaults),
+                                            defaults: defaults, lastBoardID: nil)
+        sessions.arbiter.scope = { [selection] in selection.outputMembers }
         var transports: [String: GroupControlFakeTransport] = [:]
         for id in memberIDs {
             let transport = GroupControlFakeTransport()
@@ -48,7 +52,7 @@ final class OutputRequestSiteTests: XCTestCase {
         for id in memberIDs {
             try store.addMember(groupID: group.id, member: .init(physicalBoardID: id, displayName: id))
         }
-        return Harness(sessions: sessions, store: store, coordinator: coordinator, fanOut: fanOut,
+        return Harness(sessions: sessions, store: store, coordinator: coordinator, selection: selection,
                        transports: transports, group: store.groups[0])
     }
 
@@ -150,13 +154,13 @@ final class OutputRequestSiteTests: XCTestCase {
         await lipSync.start(connection: board)
         assertOutputGranted(.lipSync, by: .user, on: board)
 
-        lipSync.stop(connection: board)
+        lipSync.stop()
 
         // Picking the stream up again after a reconnect is not a user action.
         let streamID = try XCTUnwrap(defaults.string(forKey: "lipSyncStreamID"))
         await lipSync.start(connection: board, resumingStreamID: streamID)
         assertOutputGranted(.lipSync, by: .automatic, on: board)
-        lipSync.stop(connection: board)
+        lipSync.stop()
     }
 
     func testVideoOutput() async throws {
@@ -220,12 +224,12 @@ final class OutputRequestSiteTests: XCTestCase {
         let h = try await harness(["AAAA", "BBBB"])
         let controlCenter = BoardControlCenterModel()
         let library = FaceLibraryModel()
-        let cycler = GroupAutoCycler(fanOut: h.fanOut, faceLibrary: library, intervalProvider: { 3 })
+        let cycle = SyncedAutoCycle(faceLibrary: library, intervalProvider: { 3 })
         let service = WatchLinkService(deps: .init(
             sessions: h.sessions, controlCenter: controlCenter,
             lipSync: LipSyncModel(defaults: makeIsolatedDefaults(), capture: SiteTestCapture(),
                                   permissionRequest: { .granted }),
-            text: TextViewModel(), groupStore: h.store, fanOut: h.fanOut, groupAutoCycler: cycler,
+            text: TextViewModel(), groupStore: h.store, groupAutoCycle: cycle,
             groupCoordinator: h.coordinator, controlTarget: { .single }
         ))
         let b = h.session("BBBB")
@@ -238,61 +242,58 @@ final class OutputRequestSiteTests: XCTestCase {
         assertOutputGranted(.automatic, by: .watch, on: b.connection)
     }
 
-    // MARK: - Group control
+    // MARK: - Several boards
 
-    func testFanOutSinksAreMembersOfOneMirrorActivity() async throws {
+    /// With a group targeted, a page's output is one activity granted on
+    /// every member alike, whichever member it was asked of.
+    func testOutputAskedWithAGroupTargetedIsOneActivityOnEveryMember() async throws {
         let h = try await harness(["AAAA", "BBBB", "CCCC"])
-        h.fanOut.setTarget(.group(h.group.id))
-        await waitUntil { h.fanOut.primaryID != nil }
-        let primary = try XCTUnwrap(h.fanOut.primaryConnection)
-        let sinks = ["AAAA", "BBBB", "CCCC"].map(h.connection).filter { $0 !== primary }
+        h.selection.target = .group(h.group.id)
+        let boards = ["AAAA", "BBBB", "CCCC"].map(h.connection)
 
-        _ = try await primary.sendManualFrame(PackedFrame(), reason: "mirrored")
+        let applied = await FaceLibraryModel().apply(faces()[1], from: .local, connection: boards[1])
 
-        assertOutputGranted(.manual, by: .user, on: primary)
-        for sink in sinks { assertOutputGranted(.groupControl, by: .automatic, on: sink) }
-        let mirror = try XCTUnwrap(h.arbiter.activity(on: sinks[0]))
-        XCTAssertEqual(h.arbiter.activity(on: sinks[1]), mirror)
-        XCTAssertEqual(h.arbiter.members(of: mirror.id).count, 2)
-
-        // Leaving group control gives the sinks back.
-        h.fanOut.setTarget(.single)
-        for sink in sinks { XCTAssertNil(h.arbiter.activity(on: sink)) }
-        XCTAssertFalse(h.arbiter.activities.contains(mirror))
+        XCTAssertTrue(applied)
+        for board in boards { assertOutputGranted(.manual, by: .user, on: board) }
+        let face = try XCTUnwrap(h.arbiter.activity(on: boards[0]))
+        XCTAssertEqual(h.arbiter.activity(on: boards[2]), face)
+        XCTAssertEqual(h.arbiter.members(of: face.id).count, 3)
+        XCTAssertEqual(h.arbiter.activities, [face])
     }
 
     func testSyncedAutoCycleAndItsManualStep() async throws {
         let h = try await harness(["AAAA", "BBBB"])
         let library = FaceLibraryModel()
         library.faceDocument = FaceDocument(faces: faces())
-        let cycler = GroupAutoCycler(fanOut: h.fanOut, faceLibrary: library, intervalProvider: { 30 })
-        h.fanOut.setTarget(.group(h.group.id))
-        await waitUntil { h.fanOut.primaryID != nil }
-        let primary = try XCTUnwrap(h.fanOut.primaryConnection)
+        let cycle = SyncedAutoCycle(faceLibrary: library, intervalProvider: { 30 })
+        h.selection.target = .group(h.group.id)
+        let a = h.connection("AAAA"), b = h.connection("BBBB")
 
-        XCTAssertTrue(cycler.start(by: .user))
-        assertOutputGranted(.automatic, by: .user, on: primary)
+        XCTAssertTrue(cycle.start(by: .user, around: a))
+        assertOutputGranted(.automatic, by: .user, on: a)
+        assertOutputGranted(.automatic, by: .user, on: b)
+        XCTAssertEqual(h.arbiter.activity(on: a), h.arbiter.activity(on: b))
 
-        cycler.stop()
-        XCTAssertNil(h.arbiter.activity(on: primary))
+        cycle.stop()
+        XCTAssertNil(h.arbiter.activity(on: a))
+        XCTAssertNil(h.arbiter.activity(on: b))
 
         // Stepping with the cycle off is a face sent by hand.
-        await cycler.step(direction: 1)
-        assertOutputGranted(.manual, by: .user, on: primary)
+        await cycle.step(direction: 1, around: b)
+        assertOutputGranted(.manual, by: .user, on: a)
+        assertOutputGranted(.manual, by: .user, on: b)
     }
 
-    func testASinkThatReconnectsJoinsTheMirrorActivityWithTheNextFrame() async throws {
+    /// A member that returns to a stream is granted it again by the app,
+    /// in the activity the others are still in.
+    func testABoardThatReturnsRejoinsItsActivityAutomatically() async throws {
         let h = try await harness(["AAAA", "BBBB", "CCCC"])
-        h.fanOut.setTarget(.group(h.group.id))
-        await waitUntil { h.fanOut.primaryID != nil }
-        let primary = try XCTUnwrap(h.fanOut.primaryConnection)
-        XCTAssertTrue(primary === h.connection("AAAA"))
-        let b = h.connection("BBBB"), c = h.connection("CCCC")
-        var frame = PackedFrame()
-        frame.set(21)
-        _ = try await primary.sendManualFrame(frame, reason: "mirrored")
-        await waitUntil { h.transports["BBBB"]!.receivedFrameBytes.last == frame.bytes }
-        let mirror = try XCTUnwrap(h.arbiter.activity(on: c))
+        h.selection.target = .group(h.group.id)
+        let a = h.connection("AAAA"), b = h.connection("BBBB")
+        let video = VideoPlayerModel()
+        video.beginBoardOutputForTesting(connection: a)
+        let stream = try XCTUnwrap(h.arbiter.activity(on: a))
+        assertOutputGranted(.video, by: .user, on: b)
 
         h.transports["BBBB"]!.disconnect()
         await waitUntil { b.connectionState != .connected }
@@ -301,18 +302,9 @@ final class OutputRequestSiteTests: XCTestCase {
         returned.wifiBoardId = "BBBB"
         _ = await b.connect(using: returned)
 
-        // Coming back asks for nothing: the sink holds no grant until the
-        // next mirrored frame, which it gets in the same activity.
-        try? await Task.sleep(for: .milliseconds(200))
-        XCTAssertTrue(returned.receivedFrameBytes.isEmpty)
-        XCTAssertNil(h.arbiter.activity(on: b))
-        var next = PackedFrame()
-        next.set(22)
-        _ = try await primary.sendManualFrame(next, reason: "mirrored_again")
-        await waitUntil { returned.receivedFrameBytes.last == next.bytes }
-        XCTAssertEqual(returned.receivedFrameBytes.last, next.bytes)
-        assertOutputGranted(.groupControl, by: .automatic, on: b)
-        XCTAssertEqual(h.arbiter.activity(on: b), mirror)
+        await waitUntil { h.arbiter.activity(on: b) != nil }
+        XCTAssertEqual(h.arbiter.activity(on: b), stream, "the activity keeps who started it")
+        XCTAssertEqual(h.arbiter.members(of: stream.id).count, 3)
     }
 
     // MARK: - Group scroll
@@ -481,20 +473,22 @@ final class OutputRequestSiteTests: XCTestCase {
         XCTAssertTrue(h.arbiter.activities.isEmpty)
     }
 
-    // MARK: - Giving a board up
+    // MARK: - Showing another board
 
-    func testSelectingAnotherBoardReleasesTheOneLeft() async throws {
+    /// Showing another board is not a request: the board left behind keeps
+    /// its grant and its activity.
+    func testShowingAnotherBoardLeavesTheOneLeftInItsActivity() async throws {
         let h = try await harness(["AAAA", "BBBB"])
         let a = h.session("AAAA"), b = h.session("BBBB")
         h.sessions.select(a)
         _ = try await a.connection.sendManualFrame(PackedFrame(), reason: "before_switch")
-        XCTAssertNotNil(h.arbiter.activity(on: a.connection))
+        let face = try XCTUnwrap(h.arbiter.activity(on: a.connection))
 
         h.sessions.select(b)
 
-        XCTAssertNil(a.connection.output.source)
-        XCTAssertNil(h.arbiter.activity(on: a.connection))
-        XCTAssertTrue(h.arbiter.activities.isEmpty)
+        XCTAssertEqual(a.connection.output.source, .manual)
+        XCTAssertEqual(h.arbiter.activity(on: a.connection), face)
+        XCTAssertNil(h.arbiter.activity(on: b.connection))
     }
 }
 

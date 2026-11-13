@@ -1,12 +1,11 @@
 import XCTest
 @testable import RinaCore
 
-/// Asserts `RinaCommand.groupFanOutPolicy` for every case. The switch below
-/// is exhaustive (no `default`) so a newly added `RinaCommand` case fails to
-/// compile here until its policy is decided, per the board-group
-/// control-fan-out addendum to `BOARD_GROUP_SPEC.md`.
-final class GroupFanOutPolicyTests: XCTestCase {
-    func testPolicyForEveryCommand() {
+/// Asserts `RinaCommand.syncClass` for every case. The switch below is
+/// exhaustive (no `default`) so a newly added `RinaCommand` case fails to
+/// compile here until its class is decided.
+final class SyncClassTests: XCTestCase {
+    func testClassForEveryCommand() {
         let sample: [RinaCommand] = [
             .setColor(hex: "#000000"),
             .setBrightness(raw: 128),
@@ -57,38 +56,30 @@ final class GroupFanOutPolicyTests: XCTestCase {
         ]
 
         for cmd in sample {
-            XCTAssertEqual(cmd.groupFanOutPolicy, expectedPolicy(for: cmd), "\(cmd.name)")
+            XCTAssertEqual(cmd.syncClass, expectedClass(for: cmd), "\(cmd.name)")
         }
     }
 
     /// Exhaustive switch (no `default`): a new `RinaCommand` case must be
-    /// added here — and given a real policy decision — before it compiles.
-    private func expectedPolicy(for cmd: RinaCommand) -> GroupFanOutPolicy {
+    /// added here, and its class decided, before it compiles.
+    private func expectedClass(for cmd: RinaCommand) -> SyncClass {
         switch cmd {
-        case .setColor, .setBrightness, .setAutoInterval: return .deny
-        case .setHintLED: return .verbatim(coalesceKey: "set_hint_led")
-        case .setMode: return .verbatim(coalesceKey: nil)
-        case .pause: return .verbatim(coalesceKey: nil)
-        case .resume: return .verbatim(coalesceKey: nil)
-        case .terminateOtherActivities: return .verbatim(coalesceKey: nil)
-        case .batteryOverlay: return .verbatim(coalesceKey: nil)
-        case .button(let button):
-            return (button == "B1" || button == "B2") ? .resolveFace : .verbatim(coalesceKey: nil)
-        case .applySavedFace: return .resolveFace
+        case .setColor, .setBrightness, .setAutoInterval, .setHintLED, .identify, .batteryOverlay:
+            return .setting
+        case .setMode, .pause, .resume, .terminateOtherActivities, .button, .applySavedFace:
+            return .content
         case .setScrollInterval, .startScroll, .scrollStep, .scrollSeek, .setScrollLoop,
-             .pauseScroll, .resumeScroll, .stopScroll:
-            return .deny
-        case .identify, .clockSample, .groupStart, .getInfo, .subscribe, .logSubscribe:
-            return .deny
+             .pauseScroll, .resumeScroll, .stopScroll, .groupStart:
+            return .content
+        case .faceUpsert, .faceDelete, .faceReorder, .faceRename, .facesClearUser, .setDeviceName:
+            return .perBoardOnly
+        case .clockSample, .getInfo, .subscribe, .logSubscribe:
+            return .maintenance
         case .reboot, .resetBatteryMin, .resetBatteryMax:
-            return .deny
-        case .setDeviceName:
-            return .deny
+            return .maintenance
         case .wifiStatus, .wifiScan, .wifiScanResult, .wifiSetCredentials, .wifiClearCredentials,
              .wifiSetMode, .wifiConnect, .wifiSetAp, .wifiSetHotspotCredentials, .wifiClearHotspotCredentials:
-            return .deny
-        case .faceUpsert, .faceDelete, .faceReorder, .faceRename, .facesClearUser:
-            return .deny
+            return .maintenance
         }
     }
 }

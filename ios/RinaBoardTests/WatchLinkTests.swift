@@ -235,7 +235,7 @@ final class WatchLinkTests: XCTestCase {
         XCTAssertEqual(h.controlCenter.draftBrightness, 33)
     }
 
-    func testFollowingThePhoneInASyncedGroupUsesTheCyclerAndPrimary() async throws {
+    func testFollowingThePhoneInASyncedGroupUsesTheSyncedCycle() async throws {
         let h = await harness(["A", "B"], phoneTargetsGroup: true)
         await waitUntil { h.service.snapshot().targets[0].name == "测试组" }
         let snapshot = h.service.snapshot()
@@ -243,14 +243,17 @@ final class WatchLinkTests: XCTestCase {
         XCTAssertFalse(snapshot.controls.isScrollActive, "a synced group only scrolls through the coordinator")
 
         await h.service.handle(.setAutoMode(enabled: true))
-        XCTAssertTrue(h.cycler.isRunning, "auto on a synced group is the phone-driven cycler, not firmware auto")
-        XCTAssertFalse(h.transports["A"]!.receivedCmdNames.contains("set_mode"))
+        XCTAssertTrue(h.cycler.isRunning, "auto on a synced group is the phone-driven cycle, not firmware auto")
+        for id in ["A", "B"] {
+            XCTAssertFalse(h.transports[id]!.receivedCmdNames.contains("set_mode"), id)
+            XCTAssertEqual(h.session(id).connection.output.source, .automatic, id)
+        }
         await h.service.handle(.setAutoMode(enabled: false))
         XCTAssertFalse(h.cycler.isRunning)
 
         await h.service.handle(.setScrollFps(fps: 30))
         XCTAssertFalse(h.transports["A"]!.receivedCmdNames.contains("set_scroll_interval"),
-                       "never retunes the primary alone: that would tear the stitch apart")
+                       "never retunes one board alone: that would tear the stitch apart")
     }
 
     func testDirectGroupScrollSpeedUsesTheActiveCoordinatorPlayback() async throws {
@@ -280,7 +283,7 @@ final class WatchLinkTests: XCTestCase {
         let controlCenter: BoardControlCenterModel
         let lipSync: LipSyncModel
         let service: WatchLinkService
-        let cycler: GroupAutoCycler
+        let cycler: SyncedAutoCycle
         let coordinator: BoardGroupCoordinator
         let text: TextViewModel
         let transports: [String: WatchLinkFakeTransport]
@@ -298,13 +301,16 @@ final class WatchLinkTests: XCTestCase {
         _ memberIDs: [String], phoneTargetsGroup: Bool = false, activeOutsideGroup: String? = nil
     ) async -> Harness {
         let sessions = BoardSessionStore()
-        let store = BoardGroupStore(defaults: makeIsolatedDefaults())
+        let defaults = makeIsolatedDefaults()
+        let store = BoardGroupStore(defaults: defaults)
         let coordinator = BoardGroupCoordinator(store: store, sessions: sessions)
-        let fanOut = GroupControlFanOut(sessions: sessions, groups: store, coordinator: coordinator)
         let controlCenter = BoardControlCenterModel()
         controlCenter.loadDefaultsIfNeeded()
         let faceLibrary = FaceLibraryModel()
-        let cycler = GroupAutoCycler(fanOut: fanOut, faceLibrary: faceLibrary, intervalProvider: { 3 })
+        faceLibrary.faceDocument = FaceDocument(faces: [
+            SavedFace(id: "a", name: "A", type: .custom, frameBytes: PackedFrame().bytes.map(Int.init), order: 1),
+        ])
+        let cycler = SyncedAutoCycle(faceLibrary: faceLibrary, intervalProvider: { 3 })
         let lipSync = LipSyncModel(defaults: makeIsolatedDefaults(), capture: WatchLinkTestCapture(), permissionRequest: { .granted })
         var transports: [String: WatchLinkFakeTransport] = [:]
         var first: BoardSession?
@@ -324,23 +330,24 @@ final class WatchLinkTests: XCTestCase {
         }
         // The phone's Control Center draft mirrors its own board's status.
         controlCenter.sync(from: sessions.active.connection.status)
-        if phoneTargetsGroup { fanOut.setTarget(.group(group.id)) }
+        let phoneTargetsGroup = phoneTargetsGroup || activeOutsideGroup != nil
+        // The phone's selection decides which boards its output goes to, as
+        // in the app.
+        let selection = BoardSelectionStore(
+            groups: store, sessions: sessions, boards: BoardStore(defaults: defaults),
+            defaults: defaults, lastBoardID: nil
+        )
+        if phoneTargetsGroup { selection.target = .group(group.id) }
+        sessions.arbiter.scope = { [selection] in selection.outputMembers }
         if activeOutsideGroup != nil {
-            let defaults = makeIsolatedDefaults()
-            let selection = BoardSelectionStore(
-                groups: store, sessions: sessions, boards: BoardStore(defaults: defaults),
-                defaults: defaults, lastBoardID: nil
-            )
-            selection.target = .group(group.id)
             controlCenter.peerSettings = PeerSettingsDispatcher(
-                sessions: sessions, groups: store, selection: selection, defaults: defaults
+                groups: store, selection: selection, defaults: defaults
             )
         }
-        let phoneTargetsGroup = phoneTargetsGroup || activeOutsideGroup != nil
         let text = TextViewModel()
         let service = WatchLinkService(deps: .init(
             sessions: sessions, controlCenter: controlCenter, lipSync: lipSync, text: text,
-            groupStore: store, fanOut: fanOut, groupAutoCycler: cycler, groupCoordinator: coordinator,
+            groupStore: store, groupAutoCycle: cycler, groupCoordinator: coordinator,
             controlTarget: { phoneTargetsGroup ? .group(group.id) : .single }
         ))
         return Harness(sessions: sessions, controlCenter: controlCenter, lipSync: lipSync, service: service,
