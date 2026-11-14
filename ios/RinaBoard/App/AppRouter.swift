@@ -16,8 +16,13 @@ final class AppRouter {
     /// Read back by the new-group sheet's `onDismiss`, after `newGroupID` is nil.
     var pendingNewGroupID: UUID?
     var editingGroupID: UUID?
-    /// The group whose editor has its add-board list up.
-    var addingMemberGroupID: UUID?
+    /// The editor (one live instance, not just a group: a group can be open in
+    /// two editors) that has its add-board list up, and the group it edits.
+    struct AddingMember: Equatable {
+        let editor: UUID
+        let group: UUID
+    }
+    var addingMember: AddingMember?
     var hasGroupSheet: Bool { isManagingGroups || newGroupID != nil || editingGroupID != nil }
 
     /// One-shot launch gate (user requirement: "刚打开app同步时，完成同步再显示预览画面，不要

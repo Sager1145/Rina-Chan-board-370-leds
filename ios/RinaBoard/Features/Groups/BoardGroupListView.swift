@@ -99,9 +99,10 @@ struct BoardGroupListView: View {
         .onChange(of: store.groups.map(\.id)) { _, ids in
             if let id = editingGroupID.wrappedValue, !ids.contains(id) { editingGroupID.wrappedValue = nil }
         }
-        .onChange(of: editingGroupID.wrappedValue) { _, id in
-            // The editor's add-board list goes with the editor.
-            if id == nil { appRouter.addingMemberGroupID = nil }
+        .onChange(of: editingGroupID.wrappedValue) { old, id in
+            // The editor's add-board list goes with the editor, and only
+            // with the editor of the group this list just closed.
+            if id == nil, let old, appRouter.addingMember?.group == old { appRouter.addingMember = nil }
         }
     }
 

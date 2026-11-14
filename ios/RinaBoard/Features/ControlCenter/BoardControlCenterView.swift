@@ -215,7 +215,7 @@ struct BoardControlCenterView: View {
         router.isManagingGroups = false
         router.newGroupID = nil
         router.editingGroupID = nil
-        router.addingMemberGroupID = nil
+        router.addingMember = nil
         onDismiss?()
     }
 
@@ -247,7 +247,7 @@ struct BoardControlCenterView: View {
     private func groupSheetDismissed(_ then: @escaping () -> Void) -> () -> Void {
         {
             // The editor's add-board list went with its sheet.
-            router.addingMemberGroupID = nil
+            router.addingMember = nil
             then()
         }
     }

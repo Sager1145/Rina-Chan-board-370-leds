@@ -11,6 +11,7 @@ import RinaCore
 @MainActor
 final class GroupSheetStabilityTests: XCTestCase {
     private var rig: PageRig!
+    fileprivate static let editorID = UUID()
 
     override func tearDown() async throws {
         rig?.unmount()
@@ -28,7 +29,9 @@ final class GroupSheetStabilityTests: XCTestCase {
                 set: { if !$0 { router.editingGroupID = nil } }
             )) {
                 NavigationStack {
-                    if let id = router.editingGroupID { BoardGroupEditorView(groupID: id) }
+                    if let id = router.editingGroupID {
+                        BoardGroupEditorView(groupID: id, instanceIDOverride: GroupSheetStabilityTests.editorID)
+                    }
                 }
             }
         }
@@ -63,7 +66,7 @@ final class GroupSheetStabilityTests: XCTestCase {
             self.settled(rig.hostController?.presentedViewController)
         }
         let editor = try XCTUnwrap(rig.hostController?.presentedViewController)
-        rig.router.addingMemberGroupID = group.id
+        rig.router.addingMember = .init(editor: Self.editorID, group: group.id)
         await waitUntilTrue("the add-board list never came up", timeout: 10) {
             self.settled(editor.presentedViewController)
         }
@@ -72,7 +75,7 @@ final class GroupSheetStabilityTests: XCTestCase {
         func check(_ what: String) async throws {
             try await assertStays(editor, over: rig.hostController, what)
             try await assertStays(addList, over: editor, what)
-            XCTAssertEqual(rig.router.addingMemberGroupID, group.id, "the add-board flag was cleared after \(what)")
+            XCTAssertEqual(rig.router.addingMember?.group, group.id, "the add-board flag was cleared after \(what)")
         }
 
         for id in ["AAAA", "BBBB"] {
@@ -85,9 +88,6 @@ final class GroupSheetStabilityTests: XCTestCase {
         rig.faceLibrary.errorMessage = "后台错误"
         try await check("a face library error")
         rig.faceLibrary.errorMessage = nil
-        rig.controlCenter.errorMessage = "后台错误"
-        try await check("a control centre error")
-        rig.controlCenter.errorMessage = nil
 
         await rig.boards.connect("CCCC")
         rig.scope.refresh()

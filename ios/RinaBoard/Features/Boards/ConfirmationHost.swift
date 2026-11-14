@@ -45,8 +45,12 @@ private struct ConfirmationHost: ViewModifier {
         #if targetEnvironment(macCatalyst)
         // A native alert can come up blank on Catalyst (see `errorAlert`),
         // so the Mac hosts the same question in a sheet.
-        content.sheet(isPresented: isPresented(presenter)) {
-            if let pending = presenter.pending {
+        // `item:` keeps the question's content (and its fitted size) on screen
+        // while the sheet closes, so it does not grow to a form sheet then.
+        content.sheet(item: Binding(
+            get: { isFront(presenter) ? presenter.pending : nil },
+            set: { if $0 == nil { presenter.cancel() } }
+        )) { pending in
                 VStack(alignment: .leading, spacing: 16) {
                     Text(verbatim: pending.title).font(.headline)
                     Text(verbatim: pending.message)
@@ -80,7 +84,6 @@ private struct ConfirmationHost: ViewModifier {
                 .padding(24)
                 .frame(minWidth: 320, idealWidth: 420, maxWidth: 520)
                 .dialogSheetSizing()
-            }
         }
         #else
         content.alert(presenter.pending?.title ?? "", isPresented: isPresented(presenter),

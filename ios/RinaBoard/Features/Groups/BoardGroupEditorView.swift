@@ -26,9 +26,21 @@ struct BoardGroupEditorView: View {
     @State private var nameDraft = ""
     @State private var isIdentifying = false
     /// App state, so the add-board list outlives a rebuild of this view.
+    /// Keyed by this editor instance: another editor of the same group, or its
+    /// binding writing `false`, must not close this one's list.
+    @State private var generatedInstanceID = UUID()
+    /// Lets a test know which editor's add-board list it opens.
+    var instanceIDOverride: UUID?
+    private var editorInstanceID: UUID { instanceIDOverride ?? generatedInstanceID }
     private var isPresentingAddSheet: Bool {
-        get { router.addingMemberGroupID == groupID }
-        nonmutating set { router.addingMemberGroupID = newValue ? groupID : nil }
+        get { router.addingMember?.editor == editorInstanceID }
+        nonmutating set {
+            if newValue {
+                router.addingMember = .init(editor: editorInstanceID, group: groupID)
+            } else if router.addingMember?.editor == editorInstanceID {
+                router.addingMember = nil
+            }
+        }
     }
     @State private var errorMessage: String?
     private var keepsActionsInMenu: Bool { duoWorkspace || foldedDuo || onReturn != nil }
