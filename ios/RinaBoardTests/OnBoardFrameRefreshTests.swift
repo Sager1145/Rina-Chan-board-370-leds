@@ -100,6 +100,28 @@ final class OnBoardFrameRefreshTests: XCTestCase {
         XCTAssertEqual(rig.writes("AAAA"), writtenBefore, "reading wrote nothing")
     }
 
+    /// A board that reports no status version cannot be shown unchanged, so it
+    /// is read every round instead of once.
+    func testABoardWithoutAStatusVersionIsReadEveryRound() async throws {
+        let rig = PageRig(defaults: makeIsolatedDefaults())
+        self.rig = rig
+        await rig.boards.connect("AAAA")
+        try await rig.boards.connection("AAAA").sendManualFrame(ledFrame(3), reason: "test")
+        rig.boards.transport("AAAA").statusVersion = nil
+        _ = try await rig.boards.connection("AAAA").getStatus()
+        rig.look(at: "AAAA")
+        rig.scope.refresh()
+        let wire = rig.boards.transport("AAAA")
+        let reads = wire.getFrameCount
+
+        OnBoardFrameSync.checkInterval = .milliseconds(30)
+        defer { OnBoardFrameSync.checkInterval = .seconds(1) }
+        let task = Task { await OnBoardFrameSync.run(scope: rig.scope, drawn: "AAAA") }
+        try await Task.sleep(for: .milliseconds(400))
+        task.cancel()
+        XCTAssertGreaterThanOrEqual(wire.getFrameCount, reads + 3)
+    }
+
     // MARK: A6
 
     func testAnEmptyDraftIsNotSent() async throws {
@@ -162,7 +184,9 @@ final class OnBoardFrameRefreshTests: XCTestCase {
         XCTAssertNotEqual(rig.editor.syncStatus(connection: rig.current).state, .synced)
     }
 
-    func testADraftTakenFromTheBoardsOwnReadCountsAsMatchingItNotAsNeverSent() async throws {
+    /// D-i: a draft taken from the board's own read is "来自面板"; it was never
+    /// sent, so it is not "已同步".
+    func testADraftTakenFromTheBoardsOwnReadIsLabelledFromTheBoardNotSynced() async throws {
         let rig = PageRig(defaults: makeIsolatedDefaults())
         self.rig = rig
         await rig.boards.connect("AAAA")
@@ -172,6 +196,25 @@ final class OnBoardFrameRefreshTests: XCTestCase {
         XCTAssertFalse(rig.editor.wasSent(in: connection))
         rig.editor.adoptBoardFrameIfUntouched(ledFrame(3))
         XCTAssertEqual(rig.editor.draftFrame, ledFrame(3))
-        XCTAssertTrue(rig.editor.wasSent(in: connection), "the editor shows exactly what the board showed")
+        XCTAssertFalse(rig.editor.wasSent(in: connection), "an adopted draft was not sent")
+        XCTAssertEqual(rig.editor.syncStatus(connection: connection).state, .fromBoard)
+    }
+
+    /// D-i: once the board stops showing a face (a scroll started from another
+    /// device), a sent draft's "已同步" goes stale.
+    func testASentDraftGoesStaleWhenTheBoardStartsSomethingElse() async throws {
+        let rig = PageRig(defaults: makeIsolatedDefaults())
+        self.rig = rig
+        await rig.boards.connect("AAAA")
+        rig.look(at: "AAAA")
+        rig.editor.connectionChanged(generation: rig.current.connectionGeneration)
+        rig.editor.toggle(led: 5, connection: rig.current)
+        await rig.editor.send(connection: rig.current)
+        XCTAssertEqual(rig.editor.syncStatus(connection: rig.current).state, .synced)
+
+        rig.text.text = "Rina"
+        try await rig.scrollText(on: "AAAA")
+        rig.scope.refresh()
+        XCTAssertEqual(rig.editor.syncStatus(connection: rig.current).state, .boardChanged)
     }
 }

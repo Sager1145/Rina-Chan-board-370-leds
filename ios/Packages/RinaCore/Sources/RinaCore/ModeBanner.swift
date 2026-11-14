@@ -181,20 +181,34 @@ public struct PreviewSyncStatus: Equatable, Sendable {
         case notConnected
         case synced
         case notSynced
+        /// The draft is the picture the app read from the board, not one it
+        /// sent: "来自面板".
+        case fromBoard
+        /// The board stopped showing a face since the draft was sent or read
+        /// (another device or feature took it): "面板已改变".
+        case boardChanged
     }
 
     public var state: State
     /// When the app last read the board's frame, for "上次读取".
     public var readAt: Date?
 
-    /// The draft picture.
+    /// The draft picture. `isFromBoard`: the draft is a picture read from the
+    /// board and never sent. `boardShowsFace`: the board is in a face mode now,
+    /// so a sent or read picture can still be what it shows; once it is not,
+    /// that picture is stale (D-i).
     public static func forDraft(hasUnsentChanges: Bool, isConnected: Bool, wasSent: Bool,
+                                isFromBoard: Bool, boardShowsFace: Bool,
                                 draft: PackedFrame, boardFrame: PackedFrame?, readAt: Date?) -> PreviewSyncStatus {
         let state: State
         if hasUnsentChanges {
             state = .unsent
         } else if !isConnected {
             state = .notConnected
+        } else if (wasSent || isFromBoard), !boardShowsFace {
+            state = .boardChanged
+        } else if isFromBoard, !wasSent {
+            state = .fromBoard
         } else if wasSent, draft.litCount > 0, boardFrame == draft {
             state = .synced
         } else {
@@ -210,7 +224,8 @@ public struct PreviewSyncStatus: Equatable, Sendable {
         let state: State
         if !isConnected {
             state = .notConnected
-        } else if readAt != nil, readVersion == currentVersion {
+        } else if readAt != nil, let readVersion, readVersion == currentVersion {
+            // A board that reports no version cannot be shown to be unchanged.
             state = .synced
         } else {
             state = .notSynced

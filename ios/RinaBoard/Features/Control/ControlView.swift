@@ -83,6 +83,9 @@ struct ControlView: View {
             .onChange(of: connection.output.source) { _, _ in
                 model.syncBoardHint(connection: connection)
             }
+            // A failure count belongs to the boards it was counted for.
+            .onChange(of: scope?.boards.map(\.id) ?? []) { _, _ in syncFailures = 0 }
+            .onChange(of: isConnected) { _, _ in syncFailures = 0 }
             .onChange(of: ObjectIdentifier(connection)) { _, _ in
                 model.syncBoardHint(connection: connection)
             }
@@ -205,6 +208,11 @@ struct ControlView: View {
                 let status = model.syncStatus(connection: connection)
                 if status.state == .synced {
                     BoardPreviewStatus("已同步", systemImage: "checkmark.circle", tone: .live) { litCount }
+                } else if status.state == .fromBoard {
+                    BoardPreviewStatus("来自面板", systemImage: "square.and.arrow.down", tone: .neutral) { litCount }
+                } else if status.state == .boardChanged {
+                    BoardPreviewStatus("面板已改变", systemImage: "exclamationmark.arrow.triangle.2.circlepath",
+                                       tone: .pending) { litCount }
                 } else {
                     BoardPreviewStatus("未同步", systemImage: "arrow.triangle.2.circlepath", tone: .pending) {
                         readDetail(status.readAt, fallback: litCount)

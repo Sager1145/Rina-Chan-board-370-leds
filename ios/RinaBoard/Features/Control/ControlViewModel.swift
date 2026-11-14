@@ -131,6 +131,9 @@ final class ControlViewModel {
     private var draftRestoreCompleted = false
     private var draftSaveTask: Task<Void, Never>?
     private var sentGeneration: UUID?
+    /// The connection whose board read this draft was taken from (D-i); it
+    /// was not sent, so it never counts as synced.
+    private var adoptedGeneration: UUID?
     @ObservationIgnored private var liveSender: LatestValueSender<LiveFrameSubmission>?
     /// The boards 即时预览 is sending to.
     @ObservationIgnored private var liveOutput: OutputGroup?
@@ -388,6 +391,7 @@ final class ControlViewModel {
         hoveredLED = nil
         currentBoardGeneration = generation
         sentGeneration = nil
+        adoptedGeneration = nil
         modeSynchronizedGeneration = nil
         releaseOutput()
     }
@@ -420,6 +424,12 @@ final class ControlViewModel {
         sentGeneration == connection.connectionGeneration && !hasUnsentChanges
     }
 
+    /// The draft is the picture the app read from the board on this
+    /// connection and nothing has been sent or edited since: "来自面板".
+    func isFromBoard(in connection: BoardConnection) -> Bool {
+        adoptedGeneration == connection.connectionGeneration && !wasSent(in: connection) && !hasUnsentChanges
+    }
+
     /// What the line under the draft preview says: "synced" only after a
     /// real send on this connection that the board's last read bears out.
     func syncStatus(connection: BoardConnection) -> PreviewSyncStatus {
@@ -427,6 +437,8 @@ final class ControlViewModel {
             hasUnsentChanges: hasUnsentChanges,
             isConnected: connection.connectionState == .connected,
             wasSent: wasSent(in: connection),
+            isFromBoard: isFromBoard(in: connection),
+            boardShowsFace: BoardRuntimeStore.showsPlainFaces(around: connection),
             draft: draftFrame,
             boardFrame: connection.hasCurrentFrame ? connection.currentFrame : nil,
             readAt: connection.currentFrameReadAt)
@@ -1400,9 +1412,9 @@ final class ControlViewModel {
             editingFaceCanOverwrite = false
             resetUndoHistory()
         }
-        // The draft is the board's own picture, read on this connection: as
-        // matching as a draft that was just sent (A10).
-        sentGeneration = currentBoardGeneration
+        // The draft is the board's own picture, read on this connection: it
+        // is labelled "来自面板", not counted as sent (D-i).
+        adoptedGeneration = currentBoardGeneration
         if !fromParts || library?.compose(call: selectedCall) != frame {
             if let call = library?.matchingCall(for: frame) {
                 selectedCall = call

@@ -469,10 +469,18 @@ enum OnBoardFrameSync {
                 guard let connection = scope.connection(of: board.id), connection.connectionState == .connected else { continue }
                 showingFace.insert(board.id)
                 let version = connection.status?.v ?? connection.status?.version
-                if let last = seen[board.id], last == version { continue }
-                seen[board.id] = version
-                if let version, connection.currentFrameStatusVersion == version { continue }
-                _ = try? await connection.getFrame()
+                // A board that reports no version is read every round: nothing
+                // shows its picture is still current. A version is marked
+                // seen only once the read of it succeeded, so a failed read
+                // is tried again.
+                if let version {
+                    if let last = seen[board.id], last == version { continue }
+                    if connection.currentFrameStatusVersion == version {
+                        seen[board.id] = version
+                        continue
+                    }
+                }
+                if (try? await connection.getFrame()) != nil { seen[board.id] = version }
             }
             // A board that stopped showing a face is read again when it does.
             seen = seen.filter { showingFace.contains($0.key) }
