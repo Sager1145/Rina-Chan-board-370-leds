@@ -19,6 +19,7 @@ struct ConnectionView: View {
     @Environment(BoardSelectionStore.self) private var selectionStore
     @Environment(BoardGroupCoordinator.self) private var coordinator
     @Environment(BoardRuntimeStore.self) private var runtimes
+    @Environment(\.settingsSidebarIsVisible) private var sidebarIsVisible
     @Bindable private var viewModel: ConnectionViewModel
 
     @State private var pendingForget: ForgetRequest?
@@ -100,7 +101,8 @@ struct ConnectionView: View {
             Button("添加璃奈板…", systemImage: "plus") { workspace.isAddingBoard = true }
                 .accessibilityIdentifier("connection.addBoard")
         } header: {
-            Text("璃奈板 · \(onlineCount) 块在线").smallSectionHeading()
+            // The sidebar's 连接 row already says how many are online.
+            (sidebarIsVisible ? Text("璃奈板") : Text("璃奈板 · \(onlineCount) 块在线")).smallSectionHeading()
         } footer: {
             Text("可连接多块璃奈板。点一块板查看并修改它的设置，不改变其他页面控制的对象。多板 Wi-Fi 连接需处于同一网络；热点直连仅适用于当前加入的热点。")
         }

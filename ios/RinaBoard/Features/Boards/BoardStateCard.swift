@@ -31,15 +31,23 @@ struct BoardStateCard: View {
 
     @Environment(PageScope.self) private var scope: PageScope?
     @Environment(AppRouter.self) private var router: AppRouter?
+    @Environment(\.boardStatusOwner) private var statusOwner
 
     var body: some View {
         if let scope {
             let boards = scope.boards
             let others = boards.filter { PageRelation.access(to: $0.mode, from: page).asksFirst }
-            Section {
-                BoardModeLine(page: page)
-                if !others.isEmpty {
-                    notice(scope: scope, others: others, all: boards)
+            let showsModeLine = statusOwner == .page
+            // The control centre beside the page owns the board's name and
+            // mode row; the page keeps only what is about its own action.
+            if showsModeLine || !others.isEmpty {
+                Section {
+                    if showsModeLine {
+                        BoardModeLine(page: page)
+                    }
+                    if !others.isEmpty {
+                        notice(scope: scope, others: others, all: boards)
+                    }
                 }
             }
         }
@@ -74,6 +82,7 @@ struct BoardStateCard: View {
         .padding(.vertical, 4)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("board.stateCard")
+        .statusProbe("notice")
         .listRowBackground(Color.orange.opacity(0.14))
     }
 
@@ -270,6 +279,7 @@ struct BoardModeLine: View {
                     .accessibilityElement(children: .combine)
                     .accessibilityLabel(Text("\(unit.name)，模式：\(Self.text(for: unit))"))
                     .accessibilityIdentifier("board.modeLine")
+                    .statusProbe("modeLine")
                 }
             case .same, .mixed:
                 DisclosureGroup {
@@ -282,6 +292,7 @@ struct BoardModeLine: View {
                         .fontWeight(.semibold)
                 }
                 .accessibilityIdentifier("board.modeLine")
+                .statusProbe("modeLine")
             }
             if noticeForActions, status.mismatch {
                 Label("上一个、下一个与自动会把面板切换到\(ModeSwitchText.modeName(page))。",
@@ -306,5 +317,29 @@ struct BoardModeLine: View {
         }
         let runtime = BoardRuntime(physicalBoardID: unit.id, mode: unit.mode, autoIntervalMs: unit.autoIntervalMs)
         return BoardModeBadge.text(for: runtime) ?? String(localized: "未连接")
+    }
+}
+
+#if DEBUG
+/// Live count of the status items on screen, by name, so a test can tell that
+/// a window shows each once. Compiled out of Release.
+@MainActor enum BoardStatusProbe {
+    private(set) static var live: [String: Int] = [:]
+    static func appear(_ name: String) { live[name, default: 0] += 1 }
+    static func disappear(_ name: String) { live[name, default: 0] -= 1 }
+    static func count(_ name: String) -> Int { live[name] ?? 0 }
+    static func reset() { live.removeAll() }
+}
+#endif
+
+extension View {
+    /// Counts this view in `BoardStatusProbe` while it is on screen (DEBUG).
+    @ViewBuilder func statusProbe(_ name: String) -> some View {
+        #if DEBUG
+        onAppear { BoardStatusProbe.appear(name) }
+            .onDisappear { BoardStatusProbe.disappear(name) }
+        #else
+        self
+        #endif
     }
 }

@@ -23,6 +23,26 @@ import SwiftUI
     }
 }
 
+/// Who shows the board's status row (name, mode, connection) in a window.
+/// One owner per window: where the control centre is embedded beside or in
+/// the page's controls it owns the row, and the page's state card keeps only
+/// the notice about its own action. Where the control centre is a pop-up
+/// (iPhone) the page shows it. Only `BoardSplitPage` sets this.
+enum BoardStatusOwner: Equatable {
+    case page, controlCenter
+}
+
+private struct BoardStatusOwnerKey: EnvironmentKey {
+    static let defaultValue = BoardStatusOwner.page
+}
+
+extension EnvironmentValues {
+    var boardStatusOwner: BoardStatusOwner {
+        get { self[BoardStatusOwnerKey.self] }
+        set { self[BoardStatusOwnerKey.self] = newValue }
+    }
+}
+
 /// The shared skeleton of every page that has a board preview: one `List` on
 /// a phone or narrow Mac window, two columns on a wide iPad or Mac window.
 ///
@@ -99,6 +119,7 @@ struct BoardSplitPage<Board: View, Status: View, Controls: View>: View {
                     }
                     .rinaTranslucentRows()
                 }
+                .environment(\.boardStatusOwner, .controlCenter)
             }
         } else {
             List {
@@ -115,6 +136,9 @@ struct BoardSplitPage<Board: View, Status: View, Controls: View>: View {
                 }
                 .rinaTranslucentRows()
             }
+            #if targetEnvironment(macCatalyst)
+            .environment(\.boardStatusOwner, .controlCenter)
+            #endif
         }
     }
 
@@ -150,6 +174,7 @@ struct BoardSplitPage<Board: View, Status: View, Controls: View>: View {
                 List {
                     Group { controls }.rinaTranslucentRows()
                 }
+                .environment(\.boardStatusOwner, .controlCenter)
                 .contentMargins(.leading, 12, for: .scrollContent)
                 .contentMargins(.trailing, 12 + proxy.safeAreaInsets.trailing, for: .scrollContent)
                 .accessibilityIdentifier("board.workspace.tabControls")

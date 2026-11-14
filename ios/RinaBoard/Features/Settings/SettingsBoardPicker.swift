@@ -201,10 +201,14 @@ struct SettingsBoardHeaderSection: View {
     @Environment(SettingsBoardStore.self) private var settingsBoard
     @Environment(SettingsWorkspace.self) private var workspace
     @Environment(BoardRuntimeStore.self) private var runtimes
+    @Environment(\.settingsSidebarIsVisible) private var sidebarIsVisible
 
     var body: some View {
         Section {
-            SettingsBoardPickerRow()
+            // With the sidebar beside this page, its row is the one picker.
+            if !sidebarIsVisible {
+                SettingsBoardPickerRow()
+            }
             if settingsBoard.current != nil {
                 // The config board is not the scope, and its record id is not
                 // a physical board id: its mode is read by its link.
@@ -241,5 +245,18 @@ extension SettingsCategory {
     func title(for board: SettingsBoard?) -> Text {
         guard let board else { return Text(title) }
         return Text(title) + Text(verbatim: " · \(board.name)")
+    }
+}
+
+private struct SettingsSidebarIsVisibleKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// Whether the Settings category sidebar, with its config-board row, is
+    /// on screen beside this page.
+    var settingsSidebarIsVisible: Bool {
+        get { self[SettingsSidebarIsVisibleKey.self] }
+        set { self[SettingsSidebarIsVisibleKey.self] = newValue }
     }
 }

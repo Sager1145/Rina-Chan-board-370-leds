@@ -130,6 +130,7 @@ private struct SettingsSplitLayout: View {
                     // Preserve its measured exclusion when setting margins.
                     .contentMargins(.trailing, 12 + proxy.safeAreaInsets.trailing, for: .scrollContent)
                     .environment(\.boardControlCenterLauncher, nil)
+                    .environment(\.settingsSidebarIsVisible, true)
                     .id(shown)
                 }
                 .transaction(value: proxy.size) { $0.animation = nil }

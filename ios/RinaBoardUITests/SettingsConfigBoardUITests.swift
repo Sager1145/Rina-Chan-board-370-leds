@@ -100,8 +100,18 @@ final class SettingsConfigBoardUITests: XCTestCase {
             row.tap()
             let page = app.descendants(matching: .any)["settings.detail.\(category)"]
             XCTAssertTrue(page.waitForExistence(timeout: 5), category)
-            XCTAssertTrue(page.buttons["settings.configBoardPicker"].waitForExistence(timeout: 5),
-                          "\(category) does not say which board it is about")
+            // Side by side the sidebar's row is the only one; stacked, the
+            // page carries its own.
+            let sidebar = app.descendants(matching: .any)["settings.sidebar"]
+            if sidebar.exists {
+                XCTAssertTrue(sidebar.buttons["settings.configBoardPicker"].waitForExistence(timeout: 5),
+                              "the sidebar does not say which board Settings is about")
+                XCTAssertFalse(page.buttons["settings.configBoardPicker"].exists,
+                               "\(category) repeats the sidebar's board row")
+            } else {
+                XCTAssertTrue(page.buttons["settings.configBoardPicker"].waitForExistence(timeout: 5),
+                              "\(category) does not say which board it is about")
+            }
             // Brightness, colour and the auto interval are functions: they
             // live in the Control Center only.
             XCTAssertEqual(page.sliders.count, 0, "\(category) has a slider")
