@@ -75,3 +75,37 @@ final class PageModeStatusTests: XCTestCase {
         XCTAssertEqual(status.units.map(\.isStitch), [false])
     }
 }
+
+/// A7: a stitch whose members are not all doing the same thing is "mixed",
+/// not the first member's mode.
+final class PageModeStatusMixedStitchTests: XCTestCase {
+    private typealias S = PageModeStatus
+
+    func testAStitchWhoseMembersDifferIsMixed() {
+        let stitch = EngagedStitch(id: UUID(), memberIDs: ["A", "B"])
+        let boards = [
+            S.Board(id: "A", name: "A", mode: .stitched(slot: 0, phase: .playing), stitchSize: 2),
+            S.Board(id: "B", name: "B", mode: .auto, autoIntervalMs: 3000)
+        ]
+        let status = S.resolve(page: .control, boards: boards, stitches: [(stitch, "Stage")])
+        XCTAssertEqual(status.units.count, 1)
+        XCTAssertTrue(status.units[0].isMixed)
+    }
+
+    func testAStitchWhoseMembersAgreeIsNotMixed() {
+        let stitch = EngagedStitch(id: UUID(), memberIDs: ["A", "B"])
+        let boards = (0..<2).map {
+            S.Board(id: ["A", "B"][$0], name: "n", mode: .stitched(slot: $0, phase: .playing), stitchSize: 2)
+        }
+        XCTAssertFalse(S.resolve(page: .text, boards: boards, stitches: [(stitch, "Stage")]).units[0].isMixed)
+    }
+
+    func testTheSyncedCycleIsNotTheFirmwaresAuto() {
+        let stitch = EngagedStitch(id: UUID(), memberIDs: ["A", "B"])
+        let boards = [
+            S.Board(id: "A", name: "A", mode: .auto, isSyncedCycle: true),
+            S.Board(id: "B", name: "B", mode: .auto)
+        ]
+        XCTAssertTrue(S.resolve(page: .control, boards: boards, stitches: [(stitch, "S")]).units[0].isMixed)
+    }
+}
