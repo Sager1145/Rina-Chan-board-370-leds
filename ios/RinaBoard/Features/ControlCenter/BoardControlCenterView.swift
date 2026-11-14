@@ -83,15 +83,16 @@ struct BoardControlCenterView: View {
     /// sheet itself. The embedded copies ride a lazy list row, so the root
     /// view hosts theirs (`AppRouter.windowSheetHost`).
     @State private var copyID = UUID()
-    private var sheetHostID: UUID { isEmbedded ? AppRouter.windowSheetHost : copyID }
+    private var sheetHostID: UUID { Self.sheetHostID(isEmbedded: isEmbedded, copyID: copyID) }
+
+    /// The embedded copies ride a lazy list row, so the root view hosts their
+    /// sheets; a copy that is a sheet itself hosts its own.
+    static func sheetHostID(isEmbedded: Bool, copyID: UUID) -> UUID {
+        isEmbedded ? AppRouter.windowSheetHost : copyID
+    }
 
     private func presentGroupSheet(manage: Bool = false, newGroup: BoardGroup? = nil, editing: UUID? = nil) {
-        router.groupSheetHost = sheetHostID
-        router.isManagingGroups = manage
-        router.pendingNewGroupID = newGroup?.id
-        router.pendingNewGroupName = newGroup?.name
-        router.newGroupID = newGroup?.id
-        router.editingGroupID = editing
+        router.presentGroupSheet(host: sheetHostID, manage: manage, newGroup: newGroup, editing: editing)
     }
 
     /// Non-nil in a sheet or page menu, so it can offer a Done button.

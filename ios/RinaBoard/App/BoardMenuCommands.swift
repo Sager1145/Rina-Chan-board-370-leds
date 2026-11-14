@@ -10,7 +10,12 @@ struct BoardMenuCommands: Commands {
     var body: some Commands {
         CommandMenu("面板") {
             let entries = switcher.entries
-            let boards = entries.filter { if case .board = $0.choice { true } else { false } }
+            let boards = entries.filter {
+                switch $0.choice {
+                case .board, .currentSingle: true
+                case .group: false
+                }
+            }
             let groups = entries.filter { if case .group = $0.choice { true } else { false } }
             Section("单板") {
                 ForEach(boards) { entry in line(entry) }

@@ -52,9 +52,12 @@ final class GroupSheetStabilityTests: XCTestCase {
         let group = rig.boards.groups.create(name: "pair")
         try rig.mount(Window())
 
-        // What the control centre's 编辑组 does.
-        rig.router.groupSheetHost = AppRouter.windowSheetHost
-        rig.router.editingGroupID = group.id
+        // What the control centre's 编辑组 does, through its own routing: the
+        // embedded copy asks the window's host, never a host of its own.
+        XCTAssertEqual(BoardControlCenterView.sheetHostID(isEmbedded: true, copyID: UUID()), AppRouter.windowSheetHost)
+        rig.router.presentGroupSheet(host: BoardControlCenterView.sheetHostID(isEmbedded: true, copyID: UUID()),
+                                     editing: group.id)
+        XCTAssertEqual(rig.router.groupSheetHost, AppRouter.windowSheetHost)
         await waitUntilTrue("the editor sheet never came up", timeout: 10) {
             self.settled(rig.hostController?.presentedViewController)
         }
@@ -82,6 +85,7 @@ final class GroupSheetStabilityTests: XCTestCase {
         try await check("a face library error")
         rig.faceLibrary.errorMessage = nil
         rig.targetSwitcher.lastErrorMessage = "切换失败"
+        XCTAssertEqual(rig.targetSwitcher.lastErrorMessage, "切换失败", "the switch error was never raised")
         try await check("a board switch error")
         rig.targetSwitcher.lastErrorMessage = nil
 
@@ -100,10 +104,8 @@ final class GroupSheetStabilityTests: XCTestCase {
         let group = rig.boards.groups.create()
         rig.boards.selection.target = .group(group.id)
         try rig.mount(Window())
-        rig.router.groupSheetHost = AppRouter.windowSheetHost
-        rig.router.pendingNewGroupID = group.id
-        rig.router.pendingNewGroupName = group.name
-        rig.router.newGroupID = group.id
+        rig.router.presentGroupSheet(host: BoardControlCenterView.sheetHostID(isEmbedded: true, copyID: UUID()),
+                                     newGroup: group)
         await waitUntilTrue("the new-group sheet never came up", timeout: 10) {
             self.settled(self.rig.hostController?.presentedViewController)
         }

@@ -62,7 +62,14 @@ final class ControlTargetSwitcher {
 
     var lastErrorMessage: String? {
         get { connecting?.lastErrorMessage }
-        set { connecting?.lastErrorMessage = newValue }
+        set { connectingModel.lastErrorMessage = newValue }
+    }
+
+    private var connectingModel: ConnectionViewModel {
+        if let connecting { return connecting }
+        let model = ConnectionViewModel()
+        connecting = model
+        return model
     }
 
     /// The choice that is the target now.
@@ -71,20 +78,33 @@ final class ControlTargetSwitcher {
         let rowID = ControlTargetBoardRows.selectedRowID(
             in: boardRows,
             activeSessionID: sessions.active.boardID == nil ? nil : sessions.active.id,
-            currentBoardID: nil
+            currentBoardID: sessions.active.connection.boardKey
         )
         return rowID.map { .board($0) } ?? .currentSingle
     }
 
-    /// The menu-bar menu's lines: every saved board, then every group.
+    /// A connected board that is not a saved one: it is the target with
+    /// nothing checked among the saved rows, so the menu lists it as a line.
+    private var unsavedConnectedBoardName: String? {
+        let connection = sessions.active.connection
+        guard connection.connectionState == .connected,
+              !boardRows.contains(where: { $0.sessionID == sessions.active.id }) else { return nil }
+        return connection.deviceName ?? String(localized: "当前面板")
+    }
+
+    /// The menu-bar menu's lines: every saved board (and a connected board
+    /// that is not saved), then every group.
     var entries: [ControlTargetEntry] {
-        Self.entries(rows: boardRows, groups: groups.groups, checked: checkedChoice)
+        Self.entries(rows: boardRows, groups: groups.groups, checked: checkedChoice,
+                     unsavedBoardName: unsavedConnectedBoardName)
     }
 
     nonisolated static func entries(rows: [ControlTargetBoardRow], groups: [BoardGroup],
-                                    checked: ControlTargetChoice) -> [ControlTargetEntry] {
+                                    checked: ControlTargetChoice,
+                                    unsavedBoardName: String? = nil) -> [ControlTargetEntry] {
         let lines: [(ControlTargetChoice, String)] =
             rows.map { (.board($0.id), $0.preferredBoard.name) }
+            + (unsavedBoardName.map { [(.currentSingle, $0)] } ?? [])
             + groups.map { (.group($0.id), $0.name) }
         return lines.enumerated().map { index, line in
             ControlTargetEntry(choice: line.0, title: line.1, isChecked: line.0 == checked,
@@ -107,8 +127,7 @@ final class ControlTargetSwitcher {
 
     private func switchBoard(to board: KnownBoard) {
         guard !isSwitching else { return }
-        let switcher = connecting ?? ConnectionViewModel()
-        connecting = switcher
+        let switcher = connectingModel
         let sessions = sessions, boardStore = boardStore
         Task {
             await switcher.connectSavedBoard(board, sessions: sessions, boardStore: boardStore)

@@ -29,6 +29,18 @@ final class AppRouter {
         let group: UUID
     }
     var addingMember: AddingMember?
+
+    /// What the control centre's 编辑组, 新建多板组… and 管理 do: asks one
+    /// host to present the group sheet.
+    func presentGroupSheet(host: UUID, manage: Bool = false, newGroup: BoardGroup? = nil, editing: UUID? = nil) {
+        groupSheetHost = host
+        isManagingGroups = manage
+        pendingNewGroupID = newGroup?.id
+        pendingNewGroupName = newGroup?.name
+        newGroupID = newGroup?.id
+        editingGroupID = editing
+    }
+
     func closeGroupSheets() {
         isManagingGroups = false
         newGroupID = nil

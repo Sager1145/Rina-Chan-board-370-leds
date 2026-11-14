@@ -41,6 +41,18 @@ final class ControlTargetSwitcherTests: XCTestCase {
         XCTAssertEqual(entries.map(\.isChecked), [false, false, false, false, true, false])
     }
 
+    /// A connected board that was never saved is a line of the menu and is
+    /// the checked one while the target is a single board.
+    func testAConnectedBoardThatIsNotSavedIsAnEntryAndChecked() async throws {
+        let rig = try await makeRig()
+        XCTAssertEqual(rig.targetSwitcher.checkedChoice, .currentSingle)
+        let entry = try XCTUnwrap(rig.targetSwitcher.entries.first { $0.choice == .currentSingle })
+        XCTAssertTrue(entry.isChecked)
+        let group = rig.boards.groups.create(name: "pair")
+        rig.targetSwitcher.select(.group(group.id))
+        XCTAssertEqual(rig.targetSwitcher.entries.filter(\.isChecked).map(\.choice), [.group(group.id)])
+    }
+
     func testChoosingABoardOrGroupSelectsItAndSendsNothing() async throws {
         let rig = try await makeRig()
         let group = rig.boards.groups.create(name: "pair")

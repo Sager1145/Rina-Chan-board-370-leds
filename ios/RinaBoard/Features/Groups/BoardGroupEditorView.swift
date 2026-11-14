@@ -71,7 +71,7 @@ struct BoardGroupEditorView: View {
         .navigationBarBackButtonHidden(keepsActionsInMenu)
         .errorAlert($errorMessage)
         // On the editor's own container, not on its lazy list.
-        .sheet(isPresented: Binding(get: { isPresentingAddSheet }, set: { isPresentingAddSheet = $0 })) {
+        .sheet(isPresented: Binding(get: { isPresentingAddSheet && group != nil }, set: { isPresentingAddSheet = $0 })) {
             NavigationStack {
                 if let group { addMemberSheet(group: group) }
             }
