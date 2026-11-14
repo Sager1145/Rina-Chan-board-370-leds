@@ -20,9 +20,6 @@ struct ConnectionView: View {
     @Environment(BoardGroupCoordinator.self) private var coordinator
     @Environment(BoardRuntimeStore.self) private var runtimes
     @Environment(\.settingsSidebarIsVisible) private var sidebarIsVisible
-    /// What a row's action (spinner, 在线, 重试, 连接) is given on a Mac, so
-    /// the row's name keeps its width as the link changes state.
-    @ScaledMetric private var actionSlotWidth: CGFloat = 64
     @Bindable private var viewModel: ConnectionViewModel
 
     @State private var pendingForget: ForgetRequest?
@@ -182,6 +179,20 @@ struct ConnectionView: View {
     @ViewBuilder
     private func trailingAction(link: BoardRowLink, row: SettingsBoard, name: String) -> some View {
         HStack {
+            ZStack(alignment: .trailing) {
+            // Every candidate, unseen: the slot is as wide as the widest
+            // localized label, so the name beside it keeps its width as the
+            // board goes connecting, online or failed (or has no action).
+            if SettingsColumnMetrics.isMac {
+                Group {
+                    ProgressView()
+                    Text("在线")
+                    Text("重试")
+                    Text("连接")
+                }
+                .hidden()
+                .accessibilityHidden(true)
+            }
             Group {
             switch link.action {
             case .progress:
@@ -211,7 +222,7 @@ struct ConnectionView: View {
                 EmptyView()
             }
             }
-            .frame(minWidth: SettingsColumnMetrics.isMac ? actionSlotWidth : nil, alignment: .trailing)
+            }
 
             // Actions only, and what takes the board away last, set apart.
             Menu {

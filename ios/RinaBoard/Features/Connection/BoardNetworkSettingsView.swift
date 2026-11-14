@@ -97,13 +97,17 @@ struct BoardNetworkSettingsView: View {
                 if isChangingMode || viewModel.isApplyingWifiMode { ProgressView() }
             }
 
-            if let wifi = connection.wifi {
-                LabeledContent("已连接网络", value: (wifi.staConnected == true ? wifi.ssid : nil) ?? "—")
-                LabeledContent("家庭 Wi-Fi IP", value: wifi.ip ?? "—")
-                LabeledContent("信号", value: wifi.rssi.map { "\($0) dBm" } ?? "—")
-                LabeledContent("热点状态", value: wifi.apActive == true ? String(localized: "开启") : String(localized: "关闭"))
-                LabeledContent("热点 IP", value: wifi.apIp ?? "—")
+            // Always there, "—" until the board answers, so the rows below
+            // do not move when the data arrives.
+            let wifi = connection.wifi
+            Group {
+                LabeledContent("已连接网络", value: (wifi?.staConnected == true ? wifi?.ssid : nil) ?? "—")
+                LabeledContent("家庭 Wi-Fi IP", value: wifi?.ip ?? "—")
+                LabeledContent("信号", value: wifi?.rssi.map { "\($0) dBm" } ?? "—")
+                LabeledContent("热点状态", value: wifi == nil ? "—" : (wifi?.apActive == true ? String(localized: "开启") : String(localized: "关闭")))
+                LabeledContent("热点 IP", value: wifi?.apIp ?? "—")
             }
+            .monospacedDigit()
         } header: {
             Text("\(boardName) 的 Wi-Fi").smallSectionHeading()
         } footer: {
@@ -200,7 +204,7 @@ struct BoardNetworkSettingsView: View {
                             Image(systemName: "lock.fill").foregroundStyle(.secondary)
                         }
                         Spacer()
-                        Text("\(network.rssi) dBm").foregroundStyle(.secondary)
+                        Text("\(network.rssi) dBm").monospacedDigit().foregroundStyle(.secondary)
                     }
                 }
                 .accessibilityIdentifier("network.result.\(network.ssid)")

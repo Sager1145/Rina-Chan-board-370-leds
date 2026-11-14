@@ -19,6 +19,10 @@ struct BoardSettingsView: View {
     private var connection: BoardConnection { settingsBoard.connection }
     private var isConnected: Bool { connection.connectionState == .connected }
     private var viewModel: ConnectionViewModel { workspace.connection }
+    private var bluetoothRSSI: Int? {
+        guard case .bluetooth = connection.transportKind else { return nil }
+        return settingsBoard.current?.session?.bleTransport.connectedRSSI
+    }
 
     /// One connected board session; `nil` while disconnected.
     private var boardDetailsKey: ConnectionViewModel.BoardDetailsKey? {
@@ -46,19 +50,14 @@ struct BoardSettingsView: View {
                 Section {
                     LabeledContent("设备", value: connection.status?.device ?? "—")
                     LabeledContent("固件版本", value: viewModel.boardFirmware ?? "—")
-                    if let build = viewModel.boardBuild {
-                        LabeledContent("固件构建") {
-                            Text(build).font(.callout.monospaced()).foregroundStyle(.secondary)
-                        }
+                    LabeledContent("固件构建") {
+                        Text(viewModel.boardBuild ?? "—").font(.callout.monospaced()).foregroundStyle(.secondary)
                     }
                     LabeledContent("协议版本", value: connection.protocolVersion.map(String.init) ?? "—")
-                    if case .bluetooth = connection.transportKind,
-                       let rssi = settingsBoard.current?.session?.bleTransport.connectedRSSI {
-                        LabeledContent("蓝牙信号强度", value: "\(rssi) dBm")
-                    }
-                    if let refresh = connection.status?.renderer?.ledRefreshUs {
-                        LabeledContent("刷新耗时", value: "\(refresh) µs")
-                    }
+                    LabeledContent("蓝牙信号强度",
+                                   value: bluetoothRSSI.map { "\($0) dBm" } ?? "—")
+                    LabeledContent("刷新耗时",
+                                   value: connection.status?.renderer?.ledRefreshUs.map { "\($0) µs" } ?? "—")
                 }
                 .monospacedDigit()
 

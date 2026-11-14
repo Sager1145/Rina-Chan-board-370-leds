@@ -214,14 +214,6 @@ enum SettingsColumnMetrics {
             : (width >= macEnterSplitWidth ? .regular : .compact)
     }
 
-    static func panes(windowWidth: CGFloat, height: CGFloat,
-                      dynamicTypeSize: DynamicTypeSize) -> (sidebar: CGRect, detail: CGRect) {
-        let sidebar = SettingsLayoutPolicy.sidebarWidth(dynamicTypeSize: dynamicTypeSize, duoWorkspace: false) ?? 280
-        let width = max(0, min(sidebar, windowWidth / 2))
-        return (CGRect(x: 0, y: 0, width: width, height: height),
-                CGRect(x: width, y: 0, width: windowWidth - width, height: height))
-    }
-
     /// The same margin on both sides of every page, so the content edge does
     /// not move between a Form, a List and a ScrollView.
     static func detailMargin(detailWidth: CGFloat, isMac: Bool) -> CGFloat {
@@ -234,5 +226,25 @@ enum SettingsColumnMetrics {
     /// never moves between pages; elsewhere the groups page keeps its toolbar.
     static func hidesDetailBar(category: SettingsCategory, isDuo: Bool, isMac: Bool) -> Bool {
         isMac || category != .groups || isDuo
+    }
+}
+
+private struct SettingsDetailMarginKey: EnvironmentKey { static let defaultValue: CGFloat? = nil }
+
+extension EnvironmentValues {
+    /// The horizontal margin the detail column gives its scroll content, for
+    /// controls in a safe-area inset (the scroll margins do not reach them).
+    var settingsDetailMargin: CGFloat? {
+        get { self[SettingsDetailMarginKey.self] }
+        set { self[SettingsDetailMarginKey.self] = newValue }
+    }
+}
+
+/// Horizontal padding for a control above a page's list: the page's margin
+/// when Settings sets one, else the system's.
+struct SettingsInsetPadding: ViewModifier {
+    @Environment(\.settingsDetailMargin) private var margin
+    func body(content: Content) -> some View {
+        if let margin { content.padding(.horizontal, margin) } else { content.padding(.horizontal) }
     }
 }

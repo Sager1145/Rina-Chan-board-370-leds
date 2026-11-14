@@ -12,17 +12,20 @@ final class SettingsColumnStabilityTests: XCTestCase {
     // MARK: Pure width function
 
     func testColumnWidthsDependOnWindowWidthOnly() {
-        for width: CGFloat in [1004, 1024, 1100, 1280, 1440, 1728, 2560] {
-            let panes = SettingsColumnMetrics.panes(windowWidth: width, height: 800, dynamicTypeSize: .large)
-            XCTAssertEqual(panes.sidebar.width, 280, "sidebar at \(width)")
-            XCTAssertEqual(panes.detail.minX, panes.sidebar.maxX)
-            XCTAssertEqual(panes.sidebar.width + panes.detail.width, width)
-            let again = SettingsColumnMetrics.panes(windowWidth: width, height: 800, dynamicTypeSize: .large)
-            XCTAssertEqual(panes.sidebar, again.sidebar)
-            XCTAssertEqual(panes.detail, again.detail)
+        func panes(_ width: CGFloat, _ sidebar: CGFloat) -> [CGRect] {
+            SettingsColumnPlacement(size: CGSize(width: width, height: 800), division: nil,
+                                    sidebarWidth: sidebar).panes
         }
-        XCTAssertEqual(SettingsColumnMetrics.panes(windowWidth: 1280, height: 800,
-                                                   dynamicTypeSize: .accessibility3).sidebar.width, 360)
+        for width: CGFloat in [1004, 1024, 1100, 1280, 1440, 1728, 2560] {
+            let p = panes(width, 280)
+            XCTAssertEqual(p[0].width, 280, "sidebar at \(width)")
+            XCTAssertEqual(p[1].minX, p[0].maxX)
+            XCTAssertEqual(p[0].width + p[1].width, width)
+            XCTAssertEqual(p, panes(width, 280))
+        }
+        XCTAssertEqual(panes(1280, SettingsLayoutPolicy.sidebarWidth(dynamicTypeSize: .accessibility3,
+                                                                     duoWorkspace: false) ?? 280)[0].width, 360)
+        XCTAssertEqual(panes(500, 360)[0].width, 250, "never more than half")
     }
 
     func testMacDetailContentIsCentredAndCapped() {
@@ -86,11 +89,20 @@ final class SettingsColumnStabilityTests: XCTestCase {
     // MARK: Hosted columns
 
     func testColumnsKeepTheirFramesAndIdentityAcrossCategories() async throws {
+        for width: CGFloat in [1024, 1280, 1728] {
+            try await checkColumns(atWidth: width)
+        }
+    }
+
+    private func checkColumns(atWidth width: CGFloat) async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         BoardStatusProbe.reset()
         let defaults = makeIsolatedDefaults(prefix: "SettingsColumnStabilityTests")
         let sessions = BoardSessionStore(scanner: ConfigBoardScanner(), makeBLETransport: { ConfigBoardBLE() })
         let boards = BoardStore(defaults: defaults)
+        boards.upsert(KnownBoard(id: "a.local", name: "A", preferredTransport: "wifi", lastHost: "a.local"))
+        boards.upsert(KnownBoard(id: "b.local", name: "B", preferredTransport: "wifi", lastHost: "b.local"))
+        let sessionB = sessions.session(for: "b.local", name: "B")
         defer { sessions.sessions.forEach { $0.connection.disconnect() } }
         let store = SettingsBoardStore(sessions: sessions, boardStore: boards, defaults: defaults)
         let groups = BoardGroupStore(defaults: defaults)
@@ -103,7 +115,7 @@ final class SettingsColumnStabilityTests: XCTestCase {
         let window = UIWindow(windowScene: scene)
         window.rootViewController = UIHostingController(rootView: SettingsView()
             .environment(\.horizontalSizeClass, .regular)
-            .frame(width: 1280)
+            .frame(width: width)
             .environment(selection).environment(runtimes).environment(workspace)
             .environment(store).environment(sessions).environment(sessions.active.connection)
             .environment(boards).environment(groups).environment(coordinator)
@@ -112,7 +124,7 @@ final class SettingsColumnStabilityTests: XCTestCase {
         window.isHidden = false
         addTeardownBlock { @MainActor in window.isHidden = true }
 
-        await waitUntilTrue("Settings never laid out as two columns", timeout: 10) { workspace.layoutMode == .split }
+        await waitUntilTrue("Settings never laid out as two columns at \(width)", timeout: 10) { workspace.layoutMode == .split }
         await waitUntilTrue("the sidebar never appeared", timeout: 10) { Self.sidebar(in: window) != nil }
         workspace.selection = .application
         try await Task.sleep(for: .milliseconds(500))
@@ -121,17 +133,57 @@ final class SettingsColumnStabilityTests: XCTestCase {
         XCTAssertEqual(BoardStatusProbe.count("settingsSidebarColumn"), 1)
         BoardStatusProbe.reset()
         let sidebarFrame = sidebar.convert(sidebar.bounds, to: window)
+        let detailFrame = try XCTUnwrap(Self.detail(in: window, rightOf: sidebarFrame.maxX))
+        XCTAssertEqual(detailFrame.minX, sidebarFrame.maxX, accuracy: 1, "\(width)")
+
+        func assertStable(_ what: String) {
+            XCTAssertTrue(Self.sidebar(in: window) === sidebar, "sidebar re-created for \(what) at \(width)")
+            XCTAssertEqual(sidebar.convert(sidebar.bounds, to: window), sidebarFrame, "sidebar moved for \(what) at \(width)")
+            XCTAssertEqual(Self.detail(in: window, rightOf: sidebarFrame.maxX), detailFrame,
+                           "detail column moved for \(what) at \(width)")
+            XCTAssertEqual(BoardStatusProbe.appearanceCount("settingsDetailColumn"), 0,
+                           "the detail column was re-created for \(what) at \(width)")
+            XCTAssertEqual(BoardStatusProbe.appearanceCount("settingsSidebarColumn"), 0,
+                           "the sidebar was re-created for \(what) at \(width)")
+        }
 
         for category in SettingsCategory.allCases where category != .controlCenter {
             workspace.selection = category
             try await Task.sleep(for: .milliseconds(350))
-            XCTAssertTrue(Self.sidebar(in: window) === sidebar, "sidebar re-created for \(category)")
-            XCTAssertEqual(sidebar.convert(sidebar.bounds, to: window), sidebarFrame, "sidebar moved for \(category)")
-            XCTAssertEqual(BoardStatusProbe.appearanceCount("settingsDetailColumn"), 0,
-                           "the detail column was re-created for \(category)")
-            XCTAssertEqual(BoardStatusProbe.appearanceCount("settingsSidebarColumn"), 0,
-                           "the sidebar was re-created for \(category)")
+            assertStable("\(category)")
         }
+
+        // Config board and link-state changes never rebuild or move a column.
+        workspace.selection = .connection
+        try await Task.sleep(for: .milliseconds(350))
+        BoardStatusProbe.reset()
+        for id in ["a.local", "b.local", "a.local"] {
+            store.choose(try XCTUnwrap(store.boards.first { $0.id == id }))
+            try await Task.sleep(for: .milliseconds(300))
+            assertStable("config board \(id)")
+        }
+        let connected = await sessionB.connection.connect(using: ConfigBoardWire(host: "b.local"))
+        XCTAssertTrue(connected)
+        try await Task.sleep(for: .milliseconds(300))
+        assertStable("a board going online")
+        sessionB.connection.disconnect()
+        try await Task.sleep(for: .milliseconds(300))
+        assertStable("a board going offline")
+    }
+
+    /// The detail column's list: the scroll view that starts at the sidebar's
+    /// trailing edge. Its frame is the column's.
+    private static func detail(in window: UIWindow, rightOf edge: CGFloat) -> CGRect? {
+        var frames: [CGRect] = []
+        func walk(_ view: UIView) {
+            if let scroll = view as? UIScrollView, scroll.bounds.width > 0 {
+                let frame = scroll.convert(scroll.bounds, to: window)
+                if frame.minX >= edge - 1 { frames.append(frame) }
+            }
+            view.subviews.forEach(walk)
+        }
+        walk(window)
+        return frames.min { $0.minX < $1.minX || ($0.minX == $1.minX && $0.width > $1.width) }
     }
 
     /// The category list: the left-most scroll view, which is the only one

@@ -77,7 +77,7 @@ struct DebugView: View {
             }
             .pickerStyle(.segmented)
             .accessibilityIdentifier("debug.workspace")
-            .padding(.horizontal)
+            .modifier(SettingsInsetPadding())
             .padding(.vertical, 10)
             // Keep the inset transparent; the native segmented picker owns
             // its rounded surface over the page's shared Rina backdrop.

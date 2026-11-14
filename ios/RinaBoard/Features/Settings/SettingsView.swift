@@ -145,6 +145,7 @@ private struct SettingsSplitLayout: View {
                     .contentMargins(.trailing, margin + proxy.safeAreaInsets.trailing, for: .scrollContent)
                     .environment(\.boardControlCenterLauncher, nil)
                     .environment(\.settingsSidebarIsVisible, true)
+                    .environment(\.settingsDetailMargin, margin)
                     .statusProbe("settingsDetailColumn")
                 }
                 .transaction(value: proxy.size) { $0.animation = nil }

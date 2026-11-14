@@ -175,7 +175,7 @@ private struct DebugLogControls: View {
                     .accessibilityIdentifier("debugLog.status")
             }
         }
-        .padding(.horizontal)
+        .modifier(SettingsInsetPadding())
         .padding(.vertical, 8)
         // The lines scroll under the controls and must not show through.
         .background(.bar)
