@@ -224,7 +224,8 @@ struct RinaBoardApp: App {
                 }
                 .modifier(ControlTargetWiring(
                     selection: selectionStore, sessions: sessions, groups: boardGroupStore,
-                    autoConnector: groupAutoConnector, editor: editor
+                    autoConnector: groupAutoConnector, editor: editor,
+                    autoConnectsGroups: !MacHardwareTestLaunch.isActive
                 ))
                 .task {
                     // Wired once; both models are app-scoped for the app's

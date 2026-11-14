@@ -80,7 +80,7 @@ final class ControlTargetWiringTests: XCTestCase {
             let window = UIWindow(windowScene: scene)
             window.rootViewController = UIHostingController(rootView: Color.clear.modifier(ControlTargetWiring(
                 selection: selection, sessions: sessions, groups: groups, autoConnector: connector,
-                editor: editor
+                editor: editor, autoConnectsGroups: true
             )))
             window.isHidden = false
             self.window = window

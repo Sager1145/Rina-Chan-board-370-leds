@@ -75,18 +75,25 @@ final class TextPreviewInvalidationTests: XCTestCase {
             faceLibrary: faceLibrary,
             intervalProvider: { controlCenter.autoIntervalDraft }
         )
+        let boardStore = BoardStore(defaults: makeIsolatedDefaults())
+        let selection = BoardSelectionStore(groups: groupStore, sessions: sessions, boards: boardStore,
+                                            defaults: makeIsolatedDefaults(), lastBoardID: nil)
+        // The Mac page embeds the Control Center, which reads the dispatcher
+        // from the environment; the app builds it the same way.
+        let peerSettings = PeerSettingsDispatcher(groups: groupStore, selection: selection,
+                                                  defaults: makeIsolatedDefaults())
+        controlCenter.peerSettings = peerSettings
         let hosting = UIHostingController(
             rootView: ScrollTextView()
                 .environment(connection)
                 .environment(model)
                 .environment(groupStore)
                 .environment(groupCoordinator)
-                .environment(BoardSelectionStore(groups: groupStore, sessions: sessions,
-                                                 boards: BoardStore(defaults: makeIsolatedDefaults()),
-                                                 defaults: makeIsolatedDefaults(), lastBoardID: nil))
+                .environment(selection)
                 .environment(sessions)
                 .environment(AppRouter())
-                .environment(BoardStore(defaults: makeIsolatedDefaults()))
+                .environment(boardStore)
+                .environment(peerSettings)
                 .environment(controlCenter)
                 .environment(faceLibrary)
                 .environment(groupAutoCycle)

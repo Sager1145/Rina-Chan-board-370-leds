@@ -9,6 +9,10 @@ struct ControlTargetWiring: ViewModifier {
     let groups: BoardGroupStore
     let autoConnector: GroupAutoConnector
     let editor: ControlViewModel
+    /// Whether this mount dials a targeted group's boards. The app turns it
+    /// off while a hosted Mac hardware test owns the radios; test mounts with
+    /// a fake dialer turn it on. No default: every mount decides.
+    let autoConnectsGroups: Bool
     /// Distinguishes the launch-time restore of `selection.target` (the
     /// `onChange(initial: true)` first call) from every later, genuine
     /// change.
@@ -50,7 +54,7 @@ struct ControlTargetWiring: ViewModifier {
             // app launch/foreground when the persisted target is a
             // group"). Only an explicit change clears user-
             // disconnect blocks and retry caps.
-            if !MacHardwareTestLaunch.isActive {
+            if autoConnectsGroups {
                 autoConnector.setTarget(newTarget, isExplicit: isExplicitChange)
             }
         }

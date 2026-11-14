@@ -553,7 +553,8 @@ final class OutputGroupTests: XCTestCase {
 /// Minimal copy of `GroupFakeTransport` (private to `BoardGroupTests.swift`)
 /// extended with per-command failure/delay and SET_FRAME recording for the
 /// multi-board tests.
-final class GroupControlFakeTransport: RinaTransport {
+@MainActor
+final class GroupControlFakeTransport: @MainActor RinaTransport {
     let kind: TransportKind = .bluetooth
     let preferredChunkBytes = 512
     var bootId = "aaaaaaaa"

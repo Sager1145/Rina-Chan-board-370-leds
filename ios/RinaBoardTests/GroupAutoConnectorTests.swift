@@ -635,7 +635,8 @@ private actor Counter {
 /// `get_status` additionally carries `wifi.boardId` when set, so
 /// `BoardConnection.connect(using:)` completes its handshake with a live
 /// `boardIdentity` — the same shape `GroupControlFakeTransport` has.
-private final class GroupAutoConnectorFakeTransport: RinaTransport {
+@MainActor
+private final class GroupAutoConnectorFakeTransport: @MainActor RinaTransport {
     let kind: TransportKind = .bluetooth
     let preferredChunkBytes = 512
     var wifiBoardId: String?

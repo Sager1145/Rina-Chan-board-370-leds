@@ -126,7 +126,7 @@ final class PageRig {
         let root = view
             .modifier(ControlTargetWiring(selection: boards.selection, sessions: boards.sessions,
                                           groups: boards.groups, autoConnector: connector,
-                                          editor: editor))
+                                          editor: editor, autoConnectsGroups: true))
             .modifier(BoardSyncWiring(coordinator: sync, draftsRestored: true, resumeGeneration: 0,
                                       isBackgrounded: false, scenePhase: { .active },
                                       showControlCenter: .constant(false)))
