@@ -103,8 +103,8 @@ public struct ModeBanner: Equatable, Sendable {
 
     public var page: ContentPage
     public var tone: Tone
-    /// The one activity every connected board shares; nil when mixed, not
-    /// connected or still reading.
+    /// The one activity every connected board shares; nil when mixed (also
+    /// within the page's own mode group), not connected or still reading.
     public var activity: BoardActivity?
     public var lines: [Line]
 
@@ -118,7 +118,8 @@ public struct ModeBanner: Equatable, Sendable {
     /// Whether the banner names each board on a line of its own: several
     /// boards that differ, or one of them away or inside a stitch.
     public var listsEachBoard: Bool {
-        lines.count > 1 && tone != .notConnected && (tone == .mixed || lines.contains { $0.relation == .offline || $0.activity.kind == .stitched })
+        lines.count > 1 && tone != .notConnected
+            && (tone == .mixed || (tone == .neutral && activity == nil) || lines.contains { $0.relation == .offline || $0.activity.kind == .stitched })
     }
 
     public static func resolve(page: ContentPage, boards: [PageModeStatus.Board]) -> ModeBanner {
@@ -143,10 +144,13 @@ public struct ModeBanner: Equatable, Sendable {
         if connected.allSatisfy({ $0.activity == .otherDeviceTimeline }) {
             return make(.lockedByOtherDevice, .otherDeviceTimeline)
         }
-        guard connected.contains(where: { $0.relation == .other }) else {
-            return make(.neutral, connected[0].activity)
-        }
         let kinds = Set(connected.map { $0.activity.kind })
+        guard connected.contains(where: { $0.relation == .other }) else {
+            // Boards that agree with the page can still differ from each
+            // other (a manual face and a firmware cycle): no activity then,
+            // and each board gets its line.
+            return make(.neutral, kinds.count == 1 ? connected[0].activity : nil)
+        }
         guard kinds.count == 1 else { return make(.mixed) }
         let activity = connected[0].activity
         return make(activity == .otherDeviceTimeline ? .lockedByOtherDevice : .switchNeeded, activity)
@@ -154,14 +158,15 @@ public struct ModeBanner: Equatable, Sendable {
 }
 
 /// How a page draws the boards it looks at (A9): one board, or the boards
-/// of a stitched set side by side as one wide display. Only the text page
-/// stitches; the others send the same content to every board, so one board
-/// stands for all and the per-board lines carry each board's state.
+/// of a targeted group side by side as one wide display. Only the text page
+/// draws them side by side (each board scrolls its part); the others send
+/// the same content to every board, so one board stands for all and the
+/// per-board lines carry each board's state.
 public enum PagePreviewKind: Equatable, Sendable {
-    case single, stitched
+    case single, sideBySide
 
-    public static func resolve(page: ContentPage, targetIsStitched: Bool) -> PagePreviewKind {
-        page == .text && targetIsStitched ? .stitched : .single
+    public static func resolve(page: ContentPage, targetIsGroup: Bool) -> PagePreviewKind {
+        page == .text && targetIsGroup ? .sideBySide : .single
     }
 }
 

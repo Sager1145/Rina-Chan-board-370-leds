@@ -85,6 +85,17 @@ final class ModeBannerTests: XCTestCase {
         XCTAssertEqual(ModeBanner.resolve(page: .control, boards: boards).tone, .neutral)
     }
 
+    func testBoardsInTheSamePageGroupThatDifferAreNeutralButEachListed() {
+        let boards = [B(id: "A", name: "A", mode: .manualFace), B(id: "B", name: "B", mode: .auto)]
+        let banner = ModeBanner.resolve(page: .control, boards: boards)
+        XCTAssertEqual(banner.tone, .neutral)
+        XCTAssertNil(banner.activity, "no board's state describes both")
+        XCTAssertTrue(banner.listsEachBoard)
+        let same = ModeBanner.resolve(page: .control, boards: [boards[0], B(id: "C", name: "C", mode: .manualFace)])
+        XCTAssertEqual(same.activity, .manualFace)
+        XCTAssertFalse(same.listsEachBoard)
+    }
+
     func testTwoBoardsInTheSameOtherModeAreNotMixed() {
         let boards = [B(id: "A", name: "A", mode: .textScroll), B(id: "B", name: "B", mode: .textScroll)]
         let banner = ModeBanner.resolve(page: .control, boards: boards)
@@ -124,14 +135,14 @@ final class ModeBannerTests: XCTestCase {
     }
 }
 
-/// A9: only the text page draws the boards of a stitched set side by side.
+/// A9: only the text page draws the boards of a group side by side.
 final class PagePreviewKindTests: XCTestCase {
-    func testOnlyTheTextPageWithAStitchedTargetIsStitched() {
+    func testOnlyTheTextPageWithAGroupTargetIsSideBySide() {
         for page in ContentPage.allCases {
-            XCTAssertEqual(PagePreviewKind.resolve(page: page, targetIsStitched: true),
-                           page == .text ? .stitched : .single, "\(page), stitched target")
-            XCTAssertEqual(PagePreviewKind.resolve(page: page, targetIsStitched: false), .single,
-                           "\(page), single or synced target")
+            XCTAssertEqual(PagePreviewKind.resolve(page: page, targetIsGroup: true),
+                           page == .text ? .sideBySide : .single, "\(page), group target")
+            XCTAssertEqual(PagePreviewKind.resolve(page: page, targetIsGroup: false), .single,
+                           "\(page), single target")
         }
     }
 }

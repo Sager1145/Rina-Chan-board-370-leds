@@ -52,6 +52,9 @@ struct ControlView: View {
     /// The picture the preview draws, once the user or 同步 chose one; nil
     /// follows the default (C7).
     @State private var previewChoice: Bool?
+    /// Whether the draft was empty when the page opened: decides the picture
+    /// and, through the same value, the line under it.
+    @State private var openedOnEmptyDraft: Bool?
     @State private var isSyncing = false
     /// How many boards the last 同步 could not read.
     @State private var syncFailures = 0
@@ -81,7 +84,7 @@ struct ControlView: View {
                 previewStatus
             } controls: {
                 BoardStateCard(page: .control, isEnabled: isConnected && !model.isSending && model.canSend,
-                               disabledReason: model.canSend ? nil : Self.emptyDraftReason, action: requestSend)
+                               disabledReason: model.canSend ? nil : ControlViewModel.emptyDraftReason, action: requestSend)
                 commandSection
                 partsSection
             }
@@ -201,7 +204,7 @@ struct ControlView: View {
     @ViewBuilder
     private var previewBoard: some View {
         BoardPagePreview(page: .control, draftIsEmpty: model.draftFrame.litCount == 0,
-                         choice: $previewChoice) { editorBoard }
+                         choice: $previewChoice, entrySnapshot: $openedOnEmptyDraft) { editorBoard }
             .bootReveal(index: 0)
     }
 
@@ -240,8 +243,6 @@ struct ControlView: View {
         }
     }
 
-    private static let emptyDraftReason = String(localized: "草稿为空，不会发送：空白画面会让面板变暗。请先绘制表情或选择部件。")
-
     /// 同步: reads what each board in scope shows now and puts it in the
     /// 板上 picture. Read-only: nothing is written to a board.
     private func syncNow() {
@@ -263,10 +264,10 @@ struct ControlView: View {
     private var previewStatus: some View {
         let litCount = Text("点亮 \(model.draftFrame.litCount) / \(PackedFrame.ledCount)")
         let showsDraft = PagePreviewChoice.showsDraft(choice: previewChoice, page: .control, scope: scope,
-                                                      draftIsEmpty: model.draftFrame.litCount == 0)
+                                                      draftIsEmpty: openedOnEmptyDraft ?? (model.draftFrame.litCount == 0))
         VStack(alignment: .leading, spacing: 4) {
             if !showsDraft {
-                boardPictureStatus
+                boardPictureStatus.statusProbe("controlStatusBoard")
             } else if model.hasUnsentChanges {
                 BoardPreviewStatus("未发送", systemImage: "pencil.circle", tone: .pending) { litCount }
             } else if !isConnected {
@@ -284,6 +285,7 @@ struct ControlView: View {
                     }
                 }
             }
+            if showsDraft { Color.clear.frame(width: 0, height: 0).statusProbe("controlStatusDraft") }
             if syncFailures > 0 {
                 Text("有 \(syncFailures) 块面板读取失败")
                     .font(.caption)
@@ -298,7 +300,7 @@ struct ControlView: View {
                     .foregroundStyle(.secondary)
             }
             if !model.canSend, isConnected {
-                Text(verbatim: Self.emptyDraftReason)
+                Text(verbatim: ControlViewModel.emptyDraftReason)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .accessibilityIdentifier("control.emptyDraftReason")
@@ -372,7 +374,7 @@ struct ControlView: View {
                 // The chip has no room for the long title; the state card
                 // above carries the same action under it in full.
                 .accessibilityLabel(scope?.switchTitle(for: .control).map { Text(verbatim: $0) } ?? Text("发送"))
-                .accessibilityHint(model.canSend ? Text(verbatim: "") : Text(verbatim: Self.emptyDraftReason))
+                .accessibilityHint(model.canSend ? Text(verbatim: "") : Text(verbatim: ControlViewModel.emptyDraftReason))
 
                 // Reads what each board shows now into the 板上 picture and
                 // writes nothing to a board.

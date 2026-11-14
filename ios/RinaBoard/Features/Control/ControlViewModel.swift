@@ -367,6 +367,13 @@ final class ControlViewModel {
         guard enabled else { return releaseOutput() }
         guard connection.connectionState == .connected,
               liveOutput?.isCurrent != true, !BoardRuntimeStore.showsPlainFaces(around: connection) else { return }
+        // An empty draft is never pushed (A6): the switch stays off and the
+        // boards keep what they do.
+        guard draftFrame.litCount > 0 else {
+            livePreview = false
+            errorMessage = Self.emptyDraftReason
+            return
+        }
         beginLiveOutput(connection: connection)
         submitLive(connection: connection)
     }
@@ -439,6 +446,9 @@ final class ControlViewModel {
         scheduleDraftSave()
     }
     var saveName = "parts_face" { didSet { scheduleDraftSave() } }
+
+    /// Why an empty draft is not sent (A6).
+    static let emptyDraftReason = String(localized: "草稿为空，不会发送：空白画面会让面板变暗。请先绘制表情或选择部件。")
 
     var errorMessage: String?
     var isSending = false

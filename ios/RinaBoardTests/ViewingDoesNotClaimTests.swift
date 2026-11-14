@@ -234,7 +234,9 @@ final class ViewingDoesNotClaimTests: XCTestCase {
         await rig.settle()
         XCTAssertEqual(snapshot(rig), before, "the frames are dropped; only the draft changed")
 
-        // Turning it on by hand is the explicit action that takes the board.
+        // Turning it on by hand is the explicit action that takes the board,
+        // with something drawn: an empty draft is never pushed (A6).
+        rig.editor.toggle(led: 2, connection: b)
         rig.editor.setLivePreview(true, connection: b)
         await waitUntilTrue("turning live preview on never showed the draft") { rig.boards.frames("BBBB").count == 1 }
         XCTAssertEqual(b.output.source, .manual)

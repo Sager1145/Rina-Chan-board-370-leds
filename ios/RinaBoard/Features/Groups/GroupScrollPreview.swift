@@ -80,6 +80,7 @@ struct GroupScrollPreview: View {
                 }
             }
         }
+        .statusProbe("previewSideBySide")
         .onChange(of: isDragging) { _, active in
             // GestureState also resets when the system cancels a drag.
             if !active, drag?.released == false { cancelDrag() }

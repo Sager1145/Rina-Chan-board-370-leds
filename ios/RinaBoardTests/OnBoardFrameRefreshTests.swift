@@ -66,7 +66,7 @@ final class OnBoardFrameRefreshTests: XCTestCase {
 
         OnBoardFrameSync.checkInterval = .milliseconds(30)
         defer { OnBoardFrameSync.checkInterval = .seconds(1) }
-        let task = Task { await OnBoardFrameSync.run(scope: rig.scope) }
+        let task = Task { await OnBoardFrameSync.run(scope: rig.scope, drawn: "AAAA") }
         try await Task.sleep(for: .milliseconds(400))
         task.cancel()
 
@@ -88,7 +88,7 @@ final class OnBoardFrameRefreshTests: XCTestCase {
 
         OnBoardFrameSync.checkInterval = .milliseconds(30)
         defer { OnBoardFrameSync.checkInterval = .seconds(1) }
-        let task = Task { await OnBoardFrameSync.run(scope: rig.scope) }
+        let task = Task { await OnBoardFrameSync.run(scope: rig.scope, drawn: "AAAA") }
         try await Task.sleep(for: .milliseconds(300))
         XCTAssertEqual(wire.getFrameCount, reads + 1, "one read on entry, none while nothing changes")
 

@@ -1,0 +1,149 @@
+import SwiftUI
+import XCTest
+import RinaCore
+@testable import RinaBoard
+
+/// A4/A9/A10/C7 on mounted views: the line under the 表情 preview describes
+/// the picture that is on screen, only the text page draws boards side by
+/// side, and a dark side-by-side row says what the boards do.
+@MainActor
+final class PreviewConsistencyTests: XCTestCase {
+    private var rig: PageRig!
+
+    override func setUp() async throws {
+        BoardStatusProbe.reset()
+    }
+
+    override func tearDown() async throws {
+        rig?.unmount()
+        rig = nil
+    }
+
+    private func makeRig(_ ids: [String] = ["AAAA"]) async throws -> PageRig {
+        let rig = PageRig(defaults: makeIsolatedDefaults())
+        self.rig = rig
+        for id in ids { await rig.boards.connect(id) }
+        rig.look(at: ids[0])
+        rig.editor.livePreview = false
+        return rig
+    }
+
+    // MARK: C7 / A10: the status line follows the picture on screen
+
+    func testClearingADraftThatWasOpenedWithAFaceKeepsTheEditorAndItsDraftLine() async throws {
+        let rig = try await makeRig()
+        rig.editor.toggle(led: 5, connection: rig.current)
+        try rig.mount(ControlView())
+        await rig.settle()
+        XCTAssertEqual(BoardStatusProbe.count("previewDraft"), 1)
+
+        rig.editor.clear(connection: rig.current)
+        await rig.settle()
+
+        XCTAssertEqual(BoardStatusProbe.count("previewDraft"), 1, "the editor stays")
+        XCTAssertEqual(BoardStatusProbe.count("previewBoard"), 0)
+        XCTAssertEqual(BoardStatusProbe.count("controlStatusDraft"), 1, "the line describes the editor")
+        XCTAssertEqual(BoardStatusProbe.count("controlStatusBoard"), 0, "an empty drawing is never labelled with the board's state")
+    }
+
+    func testDrawingOnAPageOpenedEmptyKeepsTheBoardPictureAndItsBoardLine() async throws {
+        let rig = try await makeRig()
+        rig.editor.clear(connection: rig.current)
+        try rig.mount(ControlView())
+        await rig.settle()
+        XCTAssertEqual(BoardStatusProbe.count("previewBoard"), 1)
+
+        rig.editor.toggle(led: 5, connection: rig.current)
+        await rig.settle()
+
+        XCTAssertEqual(BoardStatusProbe.count("previewBoard"), 1)
+        XCTAssertEqual(BoardStatusProbe.count("controlStatusBoard"), 1, "the line describes the board picture")
+        // A line removed before it appeared counts -1; none on screen is all that matters.
+        XCTAssertLessThanOrEqual(BoardStatusProbe.count("controlStatusDraft"), 0)
+    }
+
+    // MARK: A9: single preview on every other page
+
+    func testEveryPageButTextDrawsOneBoardForASingleSyncedOrStitchedScope() async throws {
+        let rig = try await makeRig(["AAAA", "BBBB"])
+        try await rig.boards.connection("AAAA").sendManualFrame(ledFrame(3), reason: "test")
+        for scopeMode in [nil, BoardGroup.Mode.mirror, .stitched] {
+            if let scopeMode { try rig.boards.target(["AAAA", "BBBB"], mode: scopeMode) }
+            rig.scope.refresh()
+            for page in ContentPage.allCases where page != .text {
+                BoardStatusProbe.reset()
+                try rig.mount(BoardPagePreview(page: page) { Color.clear.frame(height: 20) })
+                await rig.settle()
+                XCTAssertEqual(BoardStatusProbe.count("previewSideBySide"), 0, "\(page), \(String(describing: scopeMode))")
+                XCTAssertEqual(BoardStatusProbe.count("previewDraft") + BoardStatusProbe.count("previewBoard"), 1,
+                               "\(page), \(String(describing: scopeMode))")
+                rig.unmount()
+                await rig.settle()
+            }
+        }
+    }
+
+    func testTheTextPageDrawsAGroupSideBySideAndOtherPagesNever() async throws {
+        let rig = try await makeRig(["AAAA", "BBBB"])
+        let group = try rig.boards.target(["AAAA", "BBBB"], mode: .stitched)
+        rig.scope.refresh()
+        XCTAssertEqual(rig.scope.previewKind(for: .text), .sideBySide)
+        try rig.mount(GroupScrollPreview(group: group, onMove: { _, _ in }))
+        await rig.settle()
+        XCTAssertEqual(BoardStatusProbe.count("previewSideBySide"), 1)
+    }
+
+    // MARK: A4: a dark side-by-side row says what the boards do
+
+    func testADarkGroupRowOverBoardsInAnotherModeNamesWhatTheyDo() async throws {
+        let rig = try await makeRig(["AAAA", "BBBB"])
+        try await rig.boards.connection("AAAA").sendManualFrame(ledFrame(3), reason: "test")
+        let group = try rig.boards.target(["AAAA", "BBBB"], mode: .mirror)
+        rig.scope.refresh()
+        try rig.mount(GroupPreviewDarkNote(group: group))
+        await rig.settle()
+        XCTAssertEqual(BoardStatusProbe.count("groupDarkNote"), 1)
+    }
+
+    func testADarkGroupRowOverIdleBoardsHasNoNote() async throws {
+        let rig = try await makeRig(["AAAA", "BBBB"])
+        let group = try rig.boards.target(["AAAA", "BBBB"], mode: .mirror)
+        rig.scope.refresh()
+        try rig.mount(GroupPreviewDarkNote(group: group))
+        await rig.settle()
+        XCTAssertEqual(BoardStatusProbe.count("groupDarkNote"), 0)
+    }
+
+    // MARK: A6: turning on 即时预览 never pushes a blank face
+
+    func testLivePreviewOverAScrollingBoardWithAnEmptyDraftSendsNothing() async throws {
+        let rig = try await makeRig()
+        rig.text.text = "Rina"
+        try await rig.scrollText(on: "AAAA")
+        rig.scope.refresh()
+        rig.editor.clear(connection: rig.current)
+        let before = rig.writes("AAAA")
+        let leases = rig.leases(["AAAA"])
+
+        rig.editor.setLivePreview(true, connection: rig.current)
+
+        XCTAssertFalse(rig.editor.livePreview, "the switch stays off")
+        XCTAssertNotNil(rig.editor.errorMessage)
+        XCTAssertEqual(rig.writes("AAAA"), before)
+        XCTAssertEqual(rig.leases(["AAAA"]), leases)
+    }
+
+    // MARK: A1 / A7: once per window
+
+    func testBesideTheControlCenterANeutralBannerIsNotRepeated() async throws {
+        let rig = try await makeRig()
+        try await rig.boards.connection("AAAA").sendManualFrame(ledFrame(3), reason: "test")
+        rig.scope.refresh()
+        XCTAssertEqual(rig.scope.banner(for: .control).tone, .neutral)
+        try rig.mount(List { BoardStateCard(page: .control, action: {}) }
+            .environment(\.boardStatusOwner, .controlCenter))
+        await rig.settle()
+        XCTAssertEqual(BoardStatusProbe.count("banner"), 0, "the control centre already says what the board shows")
+        XCTAssertEqual(BoardStatusProbe.count("modeLine"), 0)
+    }
+}

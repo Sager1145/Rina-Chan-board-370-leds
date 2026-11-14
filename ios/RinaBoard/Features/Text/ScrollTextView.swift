@@ -145,7 +145,7 @@ struct ScrollTextView: View {
         // The text page is the only page that draws boards side by side (A9);
         // a group's playback, mirror or stitched, is drawn from the group
         // coordinator, which the page's own model does not follow.
-        if let group = targetedGroup {
+        if let group = targetedGroup, (scope?.previewKind(for: .text) ?? .sideBySide) == .sideBySide {
             GroupScrollPreview(
                 group: group,
                 onMove: { sourceID, targetID in
@@ -157,6 +157,10 @@ struct ScrollTextView: View {
                     }
                 }
             )
+            // Not driven by this app's coordinator (a face, another device's
+            // run, a scroll started before): the dark row says what the
+            // boards do instead of staying blank (A4).
+            .overlay { GroupPreviewDarkNote(group: group) }
         } else {
             // `.inert` by default: the scroll preview mirrors the board's
             // own animation and is not editable (§22.1).

@@ -162,17 +162,19 @@ final class ModeBannerPageTests: XCTestCase {
 
     // MARK: A9
 
-    func testOnlyAStitchedTargetOnTheTextPageIsAStitchedPreview() async throws {
+    func testOnlyTheTextPageDrawsAGroupSideBySide() async throws {
         let rig = try await makeRig(["AAAA", "BBBB"])
-        try rig.boards.target(["AAAA", "BBBB"], mode: .mirror)
         rig.scope.refresh()
         for page in ContentPage.allCases {
-            XCTAssertEqual(rig.scope.previewKind(for: page), .single, "synced group, \(page)")
+            XCTAssertEqual(rig.scope.previewKind(for: page), .single, "single target, \(page)")
         }
-        try rig.boards.target(["AAAA", "BBBB"], mode: .stitched)
-        rig.scope.refresh()
-        for page in ContentPage.allCases {
-            XCTAssertEqual(rig.scope.previewKind(for: page), page == .text ? .stitched : .single, "stitched, \(page)")
+        for mode in [BoardGroup.Mode.mirror, .stitched] {
+            try rig.boards.target(["AAAA", "BBBB"], mode: mode)
+            rig.scope.refresh()
+            for page in ContentPage.allCases {
+                XCTAssertEqual(rig.scope.previewKind(for: page), page == .text ? .sideBySide : .single,
+                               "\(mode), \(page)")
+            }
         }
     }
 

@@ -88,14 +88,12 @@ final class PageScope {
         ModeBanner.resolve(page: page, boards: statusBoards)
     }
 
-    /// Whether the targeted group plays as one stitched display.
-    var targetsStitchedGroup: Bool {
-        selection.targetedGroup.map { $0.mode == .stitched && $0.members.count >= EngagedStitch.minMembers } ?? false
-    }
+    /// Whether the target is a group (mirror or stitched).
+    var targetsGroup: Bool { selection.targetedGroup != nil }
 
     /// How `page` draws the boards in scope (A9).
     func previewKind(for page: ContentPage) -> PagePreviewKind {
-        PagePreviewKind.resolve(page: page, targetIsStitched: targetsStitchedGroup)
+        PagePreviewKind.resolve(page: page, targetIsGroup: targetsGroup)
     }
 
     /// At least one board of the scope has a link: the pages' output
