@@ -96,6 +96,22 @@ final class ConfirmationPresenter {
         pending = asked
     }
 
+    /// "加入拼接" / "重新加入" on a board that runs another device's timeline:
+    /// joining takes it from that run, so it is asked first (D-j).
+    func requestJoinOverAnotherDevice(boardID: String, action: @escaping @MainActor () -> Void) {
+        guard pending == nil else { return }
+        let name = scope.boards.first { $0.id == boardID }?.name ?? boardID
+        let conflict = OutputArbitration.Conflict(reason: .observedTimeline, stitches: [], protectedBoards: [boardID],
+                                                  observedBoards: [boardID], otherBoards: [], options: [.proceed])
+        var asked = Pending(
+            title: String(localized: "让“\(name)”加入这个拼接？"),
+            message: String(localized: "它正在播放另一台设备的时间线。加入后，那边的播放会被打断。"),
+            proceedTitle: String(localized: "加入并接管"), onlyOthersTitle: nil, leaveTitle: nil, stopsStitch: false,
+            page: .text, request: .content(.text, boards: [boardID]), conflict: conflict, action: action)
+        asked.runsDirectly = true
+        pending = asked
+    }
+
     func confirm(_ option: OutputArbitration.Option) {
         guard let asked = pending else { return }
         pending = nil
@@ -261,6 +277,11 @@ extension ConfirmationPresenter {
 }
 
 extension Optional where Wrapped == ConfirmationPresenter {
+    @MainActor
+    func requestJoinOverAnotherDevice(boardID: String, action: @escaping @MainActor () -> Void) {
+        if let self { self.requestJoinOverAnotherDevice(boardID: boardID, action: action) } else { action() }
+    }
+
     /// Nobody to ask (a preview, a test host): takes over at once.
     @MainActor
     func requestTakeOver(boards ids: [String], action: @escaping @MainActor () -> Void) {

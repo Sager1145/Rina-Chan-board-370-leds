@@ -403,12 +403,20 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         XCTAssertTrue(coordinator.canJoin(member: group.members[2], group: group))
         c.statusRenderer = ["firmwareScrollActive": true, "groupTimed": true, "scrollTimelineId": "OTHER"]
         _ = try await sessionC.connection.getStatus()
-        XCTAssertFalse(coordinator.canJoin(member: group.members[2], group: group))
+        // Still joinable, but not by one tap: the row asks (D-j).
+        XCTAssertTrue(coordinator.canJoin(member: group.members[2], group: group))
+        XCTAssertTrue(coordinator.joinTakesOverAnotherDevice(boardID: "C"))
+        // Paused, the firmware has dropped the group timing: still another's.
+        c.statusRenderer = ["firmwareScrollActive": false, "firmwareScrollPaused": true, "groupTimed": false,
+                            "scrollTimelineId": "OTHER"]
+        _ = try await sessionC.connection.getStatus()
+        XCTAssertTrue(coordinator.joinTakesOverAnotherDevice(boardID: "C"))
         // The timeline this app plays is its own, however the board's lease moved.
         c.statusRenderer = ["firmwareScrollActive": true, "groupTimed": true,
                             "scrollTimelineId": coordinator.debugTimelineId ?? ""]
         _ = try await sessionC.connection.getStatus()
         XCTAssertTrue(coordinator.canJoin(member: group.members[2], group: group))
+        XCTAssertFalse(coordinator.joinTakesOverAnotherDevice(boardID: "C"))
     }
 
     /// B8: Stop sends every stop_scroll before it waits for any board's status

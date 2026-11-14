@@ -141,12 +141,14 @@ struct GroupMemberStatusList: View {
 
 /// "加入拼接" / "重新加入" for one board while its stitch plays (B2): the
 /// board joins at the position the others show now, and nothing else is
-/// restarted. The button names what it does, so no dialog follows. Shows the
+/// restarted. The button names what it does, so no dialog follows, except for
+/// a board that runs another device's timeline, which it asks about first. Shows the
 /// upload progress while it runs, and nothing when there is nothing to offer.
 struct JoinStitchButton: View {
     let boardID: String
 
     @Environment(BoardGroupCoordinator.self) private var coordinator
+    @Environment(ConfirmationPresenter.self) private var confirmations: ConfirmationPresenter?
 
     var body: some View {
         switch coordinator.joinOffer(boardID: boardID) {
@@ -166,7 +168,13 @@ struct JoinStitchButton: View {
 
     private func button(_ title: String) -> some View {
         Button(title) {
-            Task { await coordinator.join(boardID: boardID) }
+            // A board on another device's timeline is taken from it: ask first.
+            let join = { @MainActor in Task { await coordinator.join(boardID: boardID) } }
+            if coordinator.joinTakesOverAnotherDevice(boardID: boardID) {
+                confirmations.requestJoinOverAnotherDevice(boardID: boardID) { _ = join() }
+            } else {
+                _ = join()
+            }
         }
         .font(.caption)
         .buttonStyle(.borderless)

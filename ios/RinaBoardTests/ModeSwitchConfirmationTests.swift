@@ -308,8 +308,9 @@ final class ModeSwitchConfirmationTests: XCTestCase {
         XCTAssertTrue(rig.scope.holdsPartOfAStitch)
     }
 
-    /// B4: a board another device now drives is not rejoined with one tap.
-    func testBoardOnAnotherDevicesTimelineIsNotOfferedRejoin() async throws {
+    /// B4 / D-j: a board another device now drives, running or paused, is
+    /// still offered its way back, but the row asks before taking it.
+    func testBoardOnAnotherDevicesTimelineAsksBeforeItIsRejoined() async throws {
         let (rig, _) = try await makePlayingStitch()
         var sent = false
         sendText(rig) { sent = true }
@@ -320,7 +321,28 @@ final class ModeSwitchConfirmationTests: XCTestCase {
             "firmwareScrollActive": true, "groupTimed": true, "scrollTimelineId": "OTHER", "scrollFrameCount": 40,
         ]
         _ = try await rig.boards.connection("AAAA").getStatus()
-        XCTAssertNil(rig.boards.coordinator.joinOffer(boardID: "AAAA"))
+        XCTAssertEqual(rig.boards.coordinator.joinOffer(boardID: "AAAA"), .rejoin)
+        XCTAssertTrue(rig.boards.coordinator.joinTakesOverAnotherDevice(boardID: "AAAA"))
+        // A pause drops the firmware's group timing; it is another device's still.
+        rig.boards.transport("AAAA").rendererFields = [
+            "firmwareScrollActive": false, "firmwareScrollPaused": true, "groupTimed": false,
+            "scrollTimelineId": "OTHER", "scrollFrameCount": 40,
+        ]
+        _ = try await rig.boards.connection("AAAA").getStatus()
+        XCTAssertTrue(rig.boards.coordinator.joinTakesOverAnotherDevice(boardID: "AAAA"), "paused, not group-timed")
+        // Its own timeline, and a stale id on an idle scroll, take nothing.
+        rig.boards.transport("AAAA").rendererFields = [
+            "firmwareScrollActive": false, "firmwareScrollPaused": false, "scrollTimelineId": "OTHER",
+        ]
+        _ = try await rig.boards.connection("AAAA").getStatus()
+        XCTAssertFalse(rig.boards.coordinator.joinTakesOverAnotherDevice(boardID: "AAAA"))
+        // The question the row asks, through the one presenter.
+        var joined = false
+        rig.confirmations.requestJoinOverAnotherDevice(boardID: "AAAA") { joined = true }
+        XCTAssertNotNil(rig.confirmations.pending)
+        XCTAssertFalse(joined)
+        rig.confirmations.cancel()
+        XCTAssertFalse(joined)
     }
 
     func testStoppingTheWholeStitchStopsBothBoardsThenSends() async throws {

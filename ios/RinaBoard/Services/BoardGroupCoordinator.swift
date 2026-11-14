@@ -1479,13 +1479,20 @@ public final class BoardGroupCoordinator {
               let playState, playState.memberOrder.contains(where: { $0.physicalBoardID == id }),
               let session = session(for: member), session.connection.connectionState == .connected
         else { return false }
-        // A run another device started on this board is protected: taking it
-        // asks, so it is not joined with one tap (B4). The timeline this app
-        // plays is its own, whoever's lease the board is under now.
-        if let status = session.connection.status,
-           BoardResumeMode.isGroupTimed(status: status, preview: session.connection.preview),
-           status.renderer?.scrollTimelineId != playState.timelineId { return false }
         return hasAllCaps(session.connection)
+    }
+
+    /// Whether the board runs, or holds paused, a scroll another device
+    /// started: joining takes it from that run, so the row asks first (B4,
+    /// D-j). A pause drops the firmware's group timing, so the timeline id
+    /// and the scroll's state decide, not the timing. The timeline this app
+    /// plays is its own, whoever's lease the board is under now.
+    public func joinTakesOverAnotherDevice(boardID: String) -> Bool {
+        guard let playState,
+              let renderer = sessions.session(matchingGroupMember: boardID)?.connection.status?.renderer,
+              let timeline = renderer.scrollTimelineId, !timeline.isEmpty,
+              timeline != playState.timelineId else { return false }
+        return renderer.firmwareScrollActive == true || renderer.firmwareScrollPaused == true
     }
 
     /// "加入拼接": `member` joins the playing stitch at the position the
