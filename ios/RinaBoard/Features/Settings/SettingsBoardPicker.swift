@@ -252,7 +252,7 @@ struct SettingsBoardHeaderSection: View {
                         if offline {
                             Text("\(current.name) 未连接")
                         } else {
-                            Text(verbatim: "\(current.name) ") + Text("已连接")
+                            Text("\(current.name) 已连接")
                         }
                     }
                     .foregroundStyle(.secondary)
@@ -261,7 +261,7 @@ struct SettingsBoardHeaderSection: View {
                     Button(SettingsCategory.network.title) { workspace.selection = .network }
                         .buttonStyle(.borderless)
                         .opacity(offline ? 1 : 0)
-                        .allowsHitTesting(offline)
+                        .disabled(!offline)
                         .accessibilityHidden(!offline)
                         .accessibilityIdentifier("settings.configBoard.openLink")
                 }

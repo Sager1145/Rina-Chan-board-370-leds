@@ -280,9 +280,10 @@ struct ConnectionView: View {
     /// other pages keep controlling what they controlled.
     private func open(_ row: SettingsBoard) {
         settingsBoard.choose(row)
-        // A page swap inside the column that stays, not an animation.
+        // Beside the list the page swaps inside the column that stays, not
+        // as an animation; in one column it is the push.
         var transaction = Transaction()
-        transaction.disablesAnimations = true
+        transaction.disablesAnimations = !SettingsColumnMetrics.animatesBoardOpen(layoutIsSplit: workspace.layoutMode == .split)
         withTransaction(transaction) { workspace.selection = .board }
     }
 

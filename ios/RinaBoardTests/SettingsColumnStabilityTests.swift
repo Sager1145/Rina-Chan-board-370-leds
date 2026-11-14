@@ -75,6 +75,11 @@ final class SettingsColumnStabilityTests: XCTestCase {
         XCTAssertEqual(flips, 2)
     }
 
+    func testOpeningABoardAnimatesOnlyInTheOneColumnLayout() {
+        XCTAssertTrue(SettingsColumnMetrics.animatesBoardOpen(layoutIsSplit: false))
+        XCTAssertFalse(SettingsColumnMetrics.animatesBoardOpen(layoutIsSplit: true))
+    }
+
     func testEveryCategoryHidesTheDetailBarOnMac() {
         for category in SettingsCategory.allCases {
             XCTAssertTrue(SettingsColumnMetrics.hidesDetailBar(category: category, isDuo: false, isMac: true),
@@ -183,6 +188,96 @@ final class SettingsColumnStabilityTests: XCTestCase {
         assertStable("a board going offline")
     }
 
+    // MARK: Link section rows
+
+    /// iPhone and iPad show a row only when it has something to say; a Mac
+    /// keeps one status row so the picker below it does not move.
+    func testLinkSectionDrawsNoEmptyRowsOffTheMac() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let defaults = makeIsolatedDefaults(prefix: "SettingsLinkRows")
+        let sessions = BoardSessionStore(scanner: ConfigBoardScanner(), makeBLETransport: { ConfigBoardBLE() })
+        let boards = BoardStore(defaults: defaults)
+        boards.upsert(KnownBoard(id: "b.local", name: "B", preferredTransport: "wifi", lastHost: "b.local"))
+        let sessionB = sessions.session(for: "b.local", name: "B")
+        defer { sessions.sessions.forEach { $0.connection.disconnect() } }
+        let store = SettingsBoardStore(sessions: sessions, boardStore: boards, defaults: defaults)
+        let groups = BoardGroupStore(defaults: defaults)
+        let coordinator = BoardGroupCoordinator(store: groups, sessions: sessions)
+        let runtimes = BoardRuntimeStore(sessions: sessions, groups: groups, coordinator: coordinator,
+                                         isInSyncedAuto: { _ in false })
+        let workspace = SettingsWorkspace(initialSelection: .network)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: List { BoardLinkSection() }
+            .frame(width: 500, height: 800)
+            .environment(workspace).environment(store).environment(sessions)
+            .environment(boards).environment(groups).environment(coordinator).environment(runtimes))
+        window.isHidden = true
+        window.isHidden = false
+        addTeardownBlock { @MainActor in window.isHidden = true }
+
+        func rows() -> Int {
+            var frames = Set<CGRect>()
+            func walk(_ view: UIView) {
+                // Cells being recycled can overlap: a row is a distinct frame.
+                if view is UICollectionViewCell || view is UITableViewCell {
+                    frames.insert(view.convert(view.bounds, to: window).integral)
+                }
+                view.subviews.forEach(walk)
+            }
+            walk(window)
+            return frames.count
+        }
+        let extra = SettingsColumnMetrics.isMac ? 1 : 0
+        // Online: the heading, the board's row, the carrier picker, 断开.
+        store.choose(try XCTUnwrap(store.boards.first { $0.id == "b.local" }))
+        let connected = await sessionB.connection.connect(using: ConfigBoardWire(host: "b.local"))
+        XCTAssertTrue(connected)
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertEqual(rows(), 4 + extra, "no blank reason or retry row while connected")
+        sessionB.connection.disconnect()
+        try await Task.sleep(for: .milliseconds(500))
+        // Offline and retryable or not, never more than the board row, the
+        // optional status row(s), the picker and 连接.
+        XCTAssertLessThanOrEqual(rows(), 5 + extra)
+    }
+
+    // MARK: Margin and sheets
+
+    /// The detail column's margin is for its own pages: a sheet presented
+    /// from inside it lays its list out as it does anywhere else.
+    func testTheDetailMarginDoesNotReachASheet() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        func sheetRowMinX(margin: CGFloat?) async throws -> CGFloat {
+            struct Host: View {
+                let margin: CGFloat?
+                @State private var presented = true
+                var body: some View {
+                    NavigationStack { Text("page") }
+                        .modifier(MarginModifier(margin: margin))
+                        .sheet(isPresented: $presented) { List { Text("row") } }
+                }
+            }
+            let window = UIWindow(windowScene: scene)
+            window.rootViewController = UIHostingController(rootView: Host(margin: margin))
+            window.isHidden = true
+            window.isHidden = false
+            defer { window.isHidden = true }
+            try await Task.sleep(for: .milliseconds(900))
+            var xs: [CGFloat] = []
+            func walk(_ view: UIView) {
+                if view is UICollectionViewCell || view is UITableViewCell {
+                    xs.append(view.convert(view.bounds, to: window).minX)
+                }
+                view.subviews.forEach(walk)
+            }
+            walk(window)
+            return try XCTUnwrap(xs.min(), "the sheet drew no row")
+        }
+        let plain = try await sheetRowMinX(margin: nil)
+        let withMargin = try await sheetRowMinX(margin: 240)
+        XCTAssertEqual(withMargin, plain, accuracy: 0.5)
+    }
+
     /// The detail column's list: the scroll view that starts at the sidebar's
     /// trailing edge. Its frame is the column's.
     private static func detail(in window: UIWindow, rightOf edge: CGFloat) -> CGRect? {
@@ -208,5 +303,17 @@ final class SettingsColumnStabilityTests: XCTestCase {
         }
         walk(window)
         return lists.min { $0.convert($0.bounds, to: window).minX < $1.convert($1.bounds, to: window).minX }
+    }
+}
+
+private struct MarginModifier: ViewModifier {
+    let margin: CGFloat?
+    func body(content: Content) -> some View {
+        if let margin {
+            content.contentMargins(.horizontal, margin, for: .scrollContent)
+                .environment(\.settingsDetailMargin, margin)
+        } else {
+            content
+        }
     }
 }

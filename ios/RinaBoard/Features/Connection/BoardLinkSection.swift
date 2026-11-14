@@ -41,58 +41,58 @@ struct BoardLinkSection: View {
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("connection.currentBoard")
 
-            // The reason and the retry row are there in every state; a state
-            // change replaces their text and shows or hides the buttons, and
-            // nothing below them moves.
             let reason = connection.lastError.flatMap { isConnected ? nil : $0 }
             let isFailed: Bool = { if case .failed = connection.connectionState { true } else { false } }()
             let retryApplies = board != nil && connection.canRetry && !isConnected
             let stoppedShown = retryApplies && !connection.isAutomaticReconnectEnabled
-            VStack(alignment: .leading, spacing: 2) {
-                Text(reason ?? " ")
-                    .font(.footnote)
-                    .foregroundStyle(.red)
-                    .lineLimit(2, reservesSpace: true)
-                    .accessibilityIdentifier(reason == nil ? "connection.failureReasonSlot" : "connection.failureReason")
-                // Secondary encouragement under the concrete failure reason,
-                // only once the app has given up: while it is still
-                // retrying on its own, lastError is set too.
-                Text(reason != nil && isFailed ? String(localized: "请重新尝试连接") : " ")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1, reservesSpace: true)
-                Text(stoppedShown ? String(localized: "自动重试已停止") : " ")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1, reservesSpace: true)
-                    .accessibilityIdentifier(stoppedShown ? "connection.automaticRetryStopped" : "connection.automaticRetrySlot")
-            }
-            .accessibilityElement(children: .combine)
-
-            if board != nil {
-                HStack {
-                    Button("立即重试") {
-                        let target = connection
-                        workspace.run(from: .network) {
-                            _ = await target.retryNow()
-                        }
+            if SettingsColumnMetrics.isMac {
+                // One row on a Mac, with room for what it may say, so the
+                // picker below does not move when the state changes.
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(reason ?? " ")
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier(reason == nil ? "connection.failureReasonSlot" : "connection.failureReason")
+                    Text(reason != nil && isFailed ? String(localized: "请重新尝试连接") : " ")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    Text(stoppedShown ? String(localized: "自动重试已停止") : " ")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier(stoppedShown ? "connection.automaticRetryStopped" : "connection.automaticRetrySlot")
+                    if board != nil {
+                        retryButtons(retryApplies: retryApplies)
+                            .opacity(retryApplies ? 1 : 0)
+                            .disabled(!retryApplies)
+                            .accessibilityHidden(!retryApplies)
                     }
-                    .disabled(viewModel.isSwitchingTransport)
-                    .accessibilityIdentifier("connection.retryNow")
-
-                    // Not destructive: "立即重试" takes it back.
-                    Button("停止自动重试") {
-                        connection.stopAutomaticReconnect()
-                    }
-                    .opacity(connection.isAutomaticReconnectEnabled ? 1 : 0)
-                    .allowsHitTesting(connection.isAutomaticReconnectEnabled)
-                    .accessibilityHidden(!connection.isAutomaticReconnectEnabled)
-                    .accessibilityIdentifier("connection.stopAutomaticRetry")
                 }
-                .buttonStyle(.borderless)
-                .opacity(retryApplies ? 1 : 0)
-                .allowsHitTesting(retryApplies)
-                .accessibilityHidden(!retryApplies)
+                .frame(minHeight: 96, alignment: .topLeading)
+            } else {
+                // iPhone and iPad: a row only when it has something to say.
+                if let reason {
+                    Text(reason)
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                        .accessibilityIdentifier("connection.failureReason")
+                    // Only once the app has given up: while it is still
+                    // retrying on its own, lastError is set too.
+                    if isFailed {
+                        Text("请重新尝试连接")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                if retryApplies {
+                    retryButtons(retryApplies: true)
+                    if stoppedShown {
+                        Text("自动重试已停止")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .accessibilityIdentifier("connection.automaticRetryStopped")
+                    }
+                }
             }
 
             // A board not dialled since launch has no session, and so no
@@ -135,6 +135,32 @@ struct BoardLinkSection: View {
         } header: {
             Text("连接").smallSectionHeading()
         }
+    }
+
+    private func retryButtons(retryApplies: Bool) -> some View {
+        HStack {
+            Button("立即重试") {
+                let target = connection
+                workspace.run(from: .network) {
+                    _ = await target.retryNow()
+                }
+            }
+            .disabled(viewModel.isSwitchingTransport)
+            .accessibilityIdentifier("connection.retryNow")
+
+            // Not destructive: "立即重试" takes it back. On a Mac the button
+            // keeps its place and is only disabled and hidden.
+            if SettingsColumnMetrics.isMac || connection.isAutomaticReconnectEnabled {
+                Button("停止自动重试") {
+                    connection.stopAutomaticReconnect()
+                }
+                .opacity(connection.isAutomaticReconnectEnabled ? 1 : 0)
+                .disabled(!connection.isAutomaticReconnectEnabled)
+                .accessibilityHidden(!connection.isAutomaticReconnectEnabled)
+                .accessibilityIdentifier("connection.stopAutomaticRetry")
+            }
+        }
+        .buttonStyle(.borderless)
     }
 
     /// Asks first when the board plays in a stitch, which the action takes

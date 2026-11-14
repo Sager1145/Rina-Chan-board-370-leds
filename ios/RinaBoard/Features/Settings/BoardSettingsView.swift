@@ -54,8 +54,14 @@ struct BoardSettingsView: View {
                         Text(viewModel.boardBuild ?? "—").font(.callout.monospaced()).foregroundStyle(.secondary)
                     }
                     LabeledContent("协议版本", value: connection.protocolVersion.map(String.init) ?? "—")
-                    LabeledContent("蓝牙信号强度",
-                                   value: bluetoothRSSI.map { "\($0) dBm" } ?? "—")
+                    // Only a Bluetooth link has a signal strength; a Mac keeps
+                    // the row so the page does not change height with the carrier.
+                    if connection.transportKind == .bluetooth {
+                        LabeledContent("蓝牙信号强度",
+                                       value: bluetoothRSSI.map { "\($0) dBm" } ?? "—")
+                    } else if SettingsColumnMetrics.isMac {
+                        LabeledContent("蓝牙信号强度", value: String(localized: "不适用"))
+                    }
                     LabeledContent("刷新耗时",
                                    value: connection.status?.renderer?.ledRefreshUs.map { "\($0) µs" } ?? "—")
                 }

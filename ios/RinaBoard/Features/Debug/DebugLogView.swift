@@ -135,6 +135,9 @@ private struct DebugLogRow: View {
 private struct DebugLogControls: View {
     @Bindable var store: DebugLogStore
     @State private var isPickingBoard = false
+    /// Two caption lines, so a status arriving does not move the lines below
+    /// and a longer one still shows in full.
+    @ScaledMetric(relativeTo: .caption) private var statusSlotHeight: CGFloat = 32
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -173,7 +176,7 @@ private struct DebugLogControls: View {
             Text(status ?? " ")
                 .font(.caption)
                 .foregroundStyle(.secondary)
-                .lineLimit(2, reservesSpace: true)
+                .frame(maxWidth: .infinity, minHeight: statusSlotHeight, alignment: .topLeading)
                 .accessibilityIdentifier(status == nil ? "debugLog.statusSlot" : "debugLog.status")
                 .accessibilityHidden(status == nil)
         }

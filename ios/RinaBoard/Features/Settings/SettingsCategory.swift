@@ -191,13 +191,19 @@ enum SettingsLayoutPolicy {
 enum SettingsColumnMetrics {
     /// A Mac window crosses into two columns at this width and falls back to
     /// one only below `macLeaveSplitWidth`; the band keeps a drag across the
-    /// edge from swapping the layout on every point.
+    /// edge from swapping the layout on every point. This band belongs to
+    /// Settings alone: the pages' two-column split (`BoardSplitPage`) uses
+    /// `MacWindowLayoutPolicy`'s single threshold.
     static let macEnterSplitWidth: CGFloat = 1024
     static let macLeaveSplitWidth: CGFloat = 1004
     /// The page's readable width on a Mac; a wider detail column centres it.
     static let macContentMaxWidth: CGFloat = 680
     static let macMinimumMargin: CGFloat = 20
     static let phoneMargin: CGFloat = 12
+
+    /// Opening a board from the 连接 list pushes in one column and swaps the
+    /// detail page without motion beside the list.
+    static func animatesBoardOpen(layoutIsSplit: Bool) -> Bool { !layoutIsSplit }
 
     static var isMac: Bool {
         #if targetEnvironment(macCatalyst)
