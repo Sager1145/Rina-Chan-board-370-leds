@@ -222,13 +222,15 @@ public final class BoardSessionStore {
 
     /// Slots promised to a dial that has been admitted but has no live link yet
     /// (a hotspot join waits on the system prompt first), keyed by the board.
-    private var pendingAdmissions: [UUID: String] = [:]
+    private var pendingAdmissions: [UUID: (key: String, ids: Set<String>)] = [:]
 
     /// Holds a slot for `board` until `releaseSlot`, so a second entry point
     /// cannot admit another board into it while this dial is still joining.
     public func reserveSlot(for board: KnownBoard) -> UUID {
         let token = UUID()
-        pendingAdmissions[token] = (board.physicalBoardID ?? board.id).uppercased()
+        var ids: Set<String> = [board.id]
+        if let ssid = board.hotspotSSID { ids.insert(KnownBoard.hotspotStorageID(ssid: ssid)) }
+        pendingAdmissions[token] = ((board.physicalBoardID ?? board.id).uppercased(), ids)
         return token
     }
 
@@ -244,20 +246,24 @@ public final class BoardSessionStore {
         if let ssid = board.hotspotSSID { ids.insert(KnownBoard.hotspotStorageID(ssid: ssid)) }
         let physical = board.physicalBoardID
             ?? board.hotspotSSID.flatMap { BoardIdentity.boardID(fromAPSSID: $0) }
-        return admits(ids: ids, identity: physical, excluding: nil, counting: pendingAdmissions)
+        return admits(ids: ids, identity: physical, excluding: nil, counting: pendingAdmissions.values.map(\.key))
     }
 
     /// The gate `BoardConnection` consults before dialling: nil to proceed.
     func admissionRefusal(for connection: BoardConnection, expectedIdentity: String?) -> String? {
         let session = sessions.first { $0.connection === connection } ?? (active.connection === connection ? active : nil)
         let identity = expectedIdentity ?? connection.boardIdentity ?? connection.lastKnownBoardIdentity
-        // Reservations are not counted: the dial being asked about may hold one.
-        guard !admits(ids: [], identity: identity, excluding: connection, counting: [:]) else { return nil }
+        // Reservations count, except the dial's own: the board being asked about may hold one.
+        let others = pendingAdmissions.values.filter { reservation in
+            reservation.key != identity?.uppercased()
+                && !(session.map { s in reservation.ids.contains { s.matches($0) } } ?? false)
+        }.map(\.key)
+        guard !admits(ids: [], identity: identity, excluding: connection, counting: others) else { return nil }
         return Self.tooManyBoardsMessage(name: session?.name ?? "")
     }
 
     private func admits(ids: Set<String>, identity: String?, excluding: BoardConnection?,
-                        counting pending: [UUID: String]) -> Bool {
+                        counting pending: [String]) -> Bool {
         let live = sessions.filter { isLive($0) && $0.connection !== excluding }
         let wanted = identity?.uppercased()
         if live.contains(where: { session in
@@ -265,7 +271,7 @@ public final class BoardSessionStore {
         }) { return true }
         var keys = Set(live.map(slotKey))
         let ownKeys = Set(ids.map { $0.uppercased() })
-        for (_, key) in pending where key != wanted && !ownKeys.contains(key) { keys.insert(key) }
+        for key in pending where key != wanted && !ownKeys.contains(key) { keys.insert(key) }
         return keys.count < Self.maxLiveBoards
     }
 
@@ -413,9 +419,26 @@ public final class BoardSessionStore {
         return target
     }
 
+    /// Drops a session that an Add Board dial created and the five-board gate
+    /// then refused, so no offline row is left behind for a board that never
+    /// had a link or a saved record.
+    public func discardRefusedSession(for connection: BoardConnection, hasSavedRecord: Bool) {
+        guard !hasSavedRecord,
+              let session = sessions.first(where: { $0.connection === connection }),
+              !isLive(session),
+              connection.lastKnownBoardIdentity == nil,
+              connection.lastError == Self.tooManyBoardsMessage(name: session.name),
+              let index = sessions.firstIndex(where: { $0 === session }) else { return }
+        remove(at: index)
+    }
+
     /// Removes one board session. Other board links remain connected.
     public func remove(id: String) {
         guard let index = sessions.firstIndex(where: { $0.matches(id) }) else { return }
+        remove(at: index)
+    }
+
+    private func remove(at index: Int) {
         let removed = sessions.remove(at: index)
         removed.connection.disconnect()
 

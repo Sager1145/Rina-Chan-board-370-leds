@@ -167,6 +167,17 @@ final class SettingsWorkspace {
         Task { await action() }
     }
 
+    /// Redials a board's own connection. A refusal at the five-board limit is
+    /// shown as an alert, since the row itself only repeats its status.
+    func retry(_ session: BoardSession, from page: SettingsCategory) {
+        let target = session.connection
+        run(from: page) { [connection] in
+            if await !target.retryNow(), target.lastError == BoardSessionStore.tooManyBoardsMessage(name: session.name) {
+                connection.lastErrorMessage = target.lastError
+            }
+        }
+    }
+
     /// Runs one of the add-board sheet's `connection` actions.
     func runFromAddBoard(_ action: @escaping @MainActor () async -> Void) {
         markAddBoardAction()

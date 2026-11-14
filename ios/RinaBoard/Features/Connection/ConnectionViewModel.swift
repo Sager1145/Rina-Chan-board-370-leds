@@ -147,6 +147,7 @@ public final class ConnectionViewModel {
                 // BoardConnection owns connect failure reporting. A nil error
                 // means this attempt was superseded or intentionally stopped.
                 lastErrorMessage = connection.lastError
+                discardRefused(connection, sessions: sessions, boardStore: boardStore)
                 return
             }
             // Prefer the transport's own reason ("蓝牙已关闭…", a connect
@@ -398,6 +399,7 @@ public final class ConnectionViewModel {
             // BoardConnection's own reason (timeout, refused, wrong board)
             // when it has one.
             lastErrorMessage = connection.lastError ?? NSLocalizedString("连接失败", comment: "board connection failed")
+            discardRefused(connection, sessions: sessions, boardStore: boardStore)
             return
         }
         boardStore.upsert(KnownBoard(id: serviceIdentity?.storageID ?? displayHost,
@@ -431,11 +433,21 @@ public final class ConnectionViewModel {
             // A nil error identifies an intentional disconnect or a newer
             // connection superseding this attempt. Keep that outcome quiet.
             lastErrorMessage = connection.lastError
+            discardRefused(connection, sessions: sessions, boardStore: boardStore)
             return
         }
         boardStore.upsert(KnownBoard(id: host, name: connection.deviceName ?? host, preferredTransport: "wifi",
                                       lastHost: host, physicalBoardID: connection.boardIdentity, lastSeen: Date()))
         consolidateVerifiedConnection(connection, sessions: sessions)
+    }
+
+    /// An Add Board dial the five-board gate refused leaves no row behind.
+    private func discardRefused(_ connection: BoardConnection, sessions: BoardSessionStore?, boardStore: BoardStore) {
+        guard let sessions,
+              let session = sessions.sessions.first(where: { $0.connection === connection }) else { return }
+        sessions.discardRefusedSession(
+            for: connection,
+            hasSavedRecord: boardStore.boards.contains { session.knownIdentifiers.contains($0.id) })
     }
 
     /// Add-board BLE and LAN success share this. The view used to call it only
@@ -493,6 +505,12 @@ public final class ConnectionViewModel {
                 format: NSLocalizedString("已连接到 %@，如需切换请先断开或选择已保存的璃奈板", comment: "hotspot already connected, switch via disconnect or saved board"),
                 online.connection.deviceName ?? online.name
             )
+            return
+        }
+        // Joining moves the phone's Wi-Fi onto the new board's network and
+        // drops every board on home Wi-Fi, so a sixth board is refused first.
+        guard sessions.liveBoardCount < BoardSessionStore.maxLiveBoards else {
+            lastErrorMessage = BoardSessionStore.tooManyBoardsMessage(name: "璃奈板")
             return
         }
         directAPStage = .joiningPhoneToBoardAP

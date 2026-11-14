@@ -876,11 +876,10 @@ extension BoardSessionStoreTests {
         XCTAssertTrue(store.canAdmit(board: f))
     }
 
-    func testEveryDialPathRefusesASixthBoard() async throws {
+    func testGateRefusesASixthDialAndARetryAfterTheSlotWasTaken() async throws {
         let store = BoardSessionStore(scanner: StubScanner(), makeBLETransport: { StubBLECarrier() })
         let five = await connectFive(store)
         defer { store.sessions.forEach { $0.connection.disconnect() } }
-        // A sixth session dialling directly (BLE, manual host, Bonjour, hotspot all end here).
         let sixth = store.session(for: UUID().uuidString, name: "Sixth")
         let wire = SessionTransport(kind: .wifi(host: "10.0.0.9", port: RinaLinkConstants.tcpPort))
         wire.hotspotBoardID = "80B54EF40009"
@@ -890,7 +889,6 @@ extension BoardSessionStoreTests {
         XCTAssertEqual(sixth.connection.lastError, BoardSessionStore.tooManyBoardsMessage(name: "Sixth"))
         XCTAssertEqual(store.liveBoardCount, 5)
 
-        // Retry on a board that dropped, after another board took its slot.
         five[0].connection.disconnect()
         let replacement = store.session(for: UUID().uuidString, name: "Replacement")
         let wire2 = SessionTransport(kind: .wifi(host: "10.0.0.8", port: RinaLinkConstants.tcpPort))
@@ -901,6 +899,101 @@ extension BoardSessionStoreTests {
         let retried = await five[0].connection.retryNow()
         XCTAssertFalse(retried)
         XCTAssertNotEqual(five[0].connection.connectionState, .connected)
+        XCTAssertEqual(five[0].connection.lastError, BoardSessionStore.tooManyBoardsMessage(name: "B1"))
         XCTAssertEqual(store.liveBoardCount, 5)
+    }
+
+    private func refusedAddBoardRig() async throws -> (BoardSessionStore, [BoardSession], BoardStore, ConnectionViewModel, () -> Void) {
+        let store = BoardSessionStore(scanner: StubScanner(), makeBLETransport: { StubBLECarrier() })
+        let five = await connectFive(store)
+        let suite = "BoardSessionStoreTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let cleanup = { store.sessions.forEach { $0.connection.disconnect() }; defaults.removePersistentDomain(forName: suite) }
+        return (store, five, BoardStore(defaults: defaults), ConnectionViewModel(startBonjourBrowsing: false), cleanup)
+    }
+
+    func testAddBoardManualHostAtFiveLeavesNoRowAndShowsMessage() async throws {
+        let (store, five, boards, vm, cleanup) = try await refusedAddBoardRig()
+        defer { cleanup() }
+        let target = store.session(for: "10.0.0.99", name: "10.0.0.99")
+        vm.manualHost = "10.0.0.99"
+        let wire = SessionTransport(kind: .wifi(host: "10.0.0.99", port: RinaLinkConstants.tcpPort))
+        wire.hotspotBoardID = "80B54EF40099"
+        await vm.connectManualHost(connection: target.connection, boardStore: boards,
+                                   transportFactory: { _ in wire }, sessions: store)
+        XCTAssertEqual(vm.lastErrorMessage, BoardSessionStore.tooManyBoardsMessage(name: "10.0.0.99"))
+        XCTAssertEqual(store.sessions.count, 5, "no offline row for the refused board")
+        XCTAssertTrue(boards.boards.isEmpty)
+        XCTAssertTrue(five.allSatisfy { $0.connection.connectionState == .connected })
+    }
+
+    func testAddBoardBLEAtFiveLeavesNoRowAndShowsMessage() async throws {
+        let (store, five, boards, vm, cleanup) = try await refusedAddBoardRig()
+        defer { cleanup() }
+        let id = UUID()
+        let target = store.session(for: id.uuidString, name: "Sixth")
+        let wire = SessionTransport(kind: .bluetooth)
+        wire.hotspotBoardID = "80B54EF40098"
+        await vm.connectBLE(DiscoveredPeripheral(id: id, advertisedName: "Sixth", rssi: -50),
+                            ble: target.bleTransport, connection: target.connection, boardStore: boards,
+                            sessions: store,
+                            connectTransport: { _ in await target.connection.connect(using: wire) })
+        XCTAssertEqual(vm.lastErrorMessage, BoardSessionStore.tooManyBoardsMessage(name: "Sixth"))
+        XCTAssertEqual(store.sessions.count, 5)
+        XCTAssertTrue(five.allSatisfy { $0.connection.connectionState == .connected })
+    }
+
+    func testAddBoardHotspotAtFiveNeverJoinsTheNetwork() async throws {
+        let (store, five, boards, vm, cleanup) = try await refusedAddBoardRig()
+        defer { cleanup() }
+        var joined = false
+        var dialled = false
+        await vm.connectHotspot(sessions: store, boardStore: boards, selects: false,
+            joinBoardHotspot: { joined = true; return "RINA-AAAAAA" },
+            connectTransport: { _, _ in dialled = true; return true })
+        XCTAssertFalse(joined, "the phone's Wi-Fi must not move at the limit")
+        XCTAssertFalse(dialled)
+        XCTAssertEqual(vm.lastErrorMessage, BoardSessionStore.tooManyBoardsMessage(name: "璃奈板"))
+        XCTAssertEqual(store.sessions.count, 5)
+        XCTAssertTrue(five.allSatisfy { $0.connection.connectionState == .connected })
+    }
+
+    func testSettingsRetryAtFiveAlertsWithTheRefusal() async throws {
+        let store = BoardSessionStore(scanner: StubScanner(), makeBLETransport: { StubBLECarrier() })
+        let five = await connectFive(store)
+        defer { store.sessions.forEach { $0.connection.disconnect() } }
+        five[0].connection.disconnect()
+        let replacement = store.session(for: UUID().uuidString, name: "Replacement")
+        let wire = SessionTransport(kind: .wifi(host: "10.0.0.8", port: RinaLinkConstants.tcpPort))
+        wire.hotspotBoardID = "80B54EF40008"
+        _ = await replacement.connection.connect(using: wire)
+        let workspace = SettingsWorkspace(initialSelection: .connection)
+        workspace.retry(five[0], from: .connection)
+        let deadline = Date().addingTimeInterval(3)
+        while workspace.connection.lastErrorMessage == nil, Date() < deadline { await Task.yield() }
+        XCTAssertEqual(workspace.connection.lastErrorMessage, BoardSessionStore.tooManyBoardsMessage(name: "B1"))
+    }
+
+    func testReservationIsHonouredByTheGateForAnotherBoardButNotItsOwner() async throws {
+        let store = BoardSessionStore(scanner: StubScanner(), makeBLETransport: { StubBLECarrier() })
+        let five = await connectFive(store)
+        defer { store.sessions.forEach { $0.connection.disconnect() } }
+        five[4].connection.disconnect()
+        let e = KnownBoard(id: "e-board", name: "E", physicalBoardID: "80B54EF40010")
+        let token = store.reserveSlot(for: e)
+
+        let f = store.session(for: "f-board", name: "F")
+        let fWire = SessionTransport(kind: .wifi(host: "10.0.0.20", port: RinaLinkConstants.tcpPort))
+        fWire.hotspotBoardID = "80B54EF40011"
+        let fOK = await f.connection.connect(using: fWire, expectedBoardIdentity: "80B54EF40011")
+        XCTAssertFalse(fOK, "E's pending join holds the fifth slot against a gate-only dial")
+        XCTAssertEqual(f.connection.lastError, BoardSessionStore.tooManyBoardsMessage(name: "F"))
+
+        let eSession = store.session(for: e.id, name: "E")
+        let eWire = SessionTransport(kind: .wifi(host: "10.0.0.21", port: RinaLinkConstants.tcpPort))
+        eWire.hotspotBoardID = "80B54EF40010"
+        let eOK = await eSession.connection.connect(using: eWire, expectedBoardIdentity: "80B54EF40010")
+        XCTAssertTrue(eOK, "the reserving board is admitted into its own slot")
+        store.releaseSlot(token)
     }
 }

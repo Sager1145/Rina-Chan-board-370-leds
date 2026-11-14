@@ -272,10 +272,7 @@ struct ConnectionView: View {
     /// Redials the row's own connection, whichever board Settings is
     /// showing by the time it answers.
     private func retry(_ session: BoardSession) {
-        let target = session.connection
-        workspace.run(from: .connection) {
-            _ = await target.retryNow()
-        }
+        workspace.retry(session, from: .connection)
     }
 
     /// Makes the board the one Settings configures and shows its page. It
