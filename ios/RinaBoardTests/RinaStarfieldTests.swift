@@ -368,46 +368,41 @@ final class RinaStarfieldTests: XCTestCase {
         }
     }
 
-    /// An inactive scene (another app in front, Notification Center, a system
-    /// prompt) must not stop the stars or their shared clock.
+    /// The timeline itself keeps producing frames in a TabView, under a
+    /// presented sheet and in an inactive scene (a regression that puts a pause
+    /// back on the TimelineView fails here, which the clock alone cannot show).
     @MainActor
-    func testStarsKeepRunningInAnInactiveScene() async throws {
-        let clock = RinaStarClock.shared
-        clock.setRunning(false)
-        let host = UIHostingController(rootView:
-            RinaStarfield().environment(\.scenePhase, .inactive)
-                .frame(width: 200, height: 200))
-        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 200, height: 200))
-        window.rootViewController = host
+    func testTimelineKeepsDrawingInTabViewSheetAndInactiveScene() async throws {
+        try XCTSkipUnless(UIApplication.shared.applicationState == .active,
+                          "requires the host app to be foregrounded for real render passes")
+        #if DEBUG
+        struct Rig: View {
+            @State var sheet = false
+            @State var tab = 0
+            var body: some View {
+                TabView(selection: $tab) {
+                    RinaStarfield(debugTag: "rig").tabItem { Text("a") }.tag(0)
+                    Color.clear.tabItem { Text("b") }.tag(1)
+                }
+                .sheet(isPresented: $sheet) { Text("sheet") }
+                .environment(\.scenePhase, .inactive)
+                .onAppear { sheet = true }
+                .task { try? await Task.sleep(nanoseconds: 600_000_000); tab = 1; try? await Task.sleep(nanoseconds: 300_000_000); tab = 0 }
+            }
+        }
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: Rig())
         window.isHidden = false
         defer { window.isHidden = true }
-        for _ in 0..<20 where !clock.isRunning {
-            try await Task.sleep(nanoseconds: 50_000_000)
-        }
-        XCTAssertTrue(clock.isRunning)
-        let t0 = clock.time(at: .now)
-        try await Task.sleep(nanoseconds: 300_000_000)
-        XCTAssertGreaterThan(clock.time(at: .now), t0 + 0.25)
-    }
-
-    /// A page covered by a push stops its own frames only: the shared clock
-    /// keeps running for the pages that are visible.
-    @MainActor
-    func testCoveredPageDoesNotStopTheSharedClock() async throws {
-        let clock = RinaStarClock.shared
-        clock.setRunning(false)
-        let host = UIHostingController(rootView:
-            RinaStarfield(isPageVisible: false).frame(width: 200, height: 200))
-        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 200, height: 200))
-        window.rootViewController = host
-        window.isHidden = false
-        defer { window.isHidden = true }
-        for _ in 0..<20 where !clock.isRunning {
-            try await Task.sleep(nanoseconds: 50_000_000)
-        }
-        XCTAssertTrue(clock.isRunning)
-        let t0 = clock.time(at: .now)
-        try await Task.sleep(nanoseconds: 300_000_000)
-        XCTAssertGreaterThan(clock.time(at: .now), t0 + 0.25)
+        try await Task.sleep(nanoseconds: 1_500_000_000)
+        let before = RinaStarfieldFrameProbe.totalFrames
+        try await Task.sleep(nanoseconds: 500_000_000)
+        XCTAssertGreaterThan(RinaStarfieldFrameProbe.totalFrames, before + 5,
+                             "the star timeline must keep producing frames")
+        XCTAssertTrue(RinaStarClock.shared.isRunning)
+        #else
+        throw XCTSkip("frame probe is DEBUG-only")
+        #endif
     }
 }

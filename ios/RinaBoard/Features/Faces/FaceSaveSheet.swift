@@ -238,13 +238,22 @@ final class FaceSaveController: Identifiable {
 
 /// One row per board. Equatable on its data, so typing in the name field
 /// never redraws the list.
-private struct FaceSaveBoardRow: Equatable, Identifiable {
+struct FaceSaveBoardRow: Equatable, Identifiable {
     let id: String
     let name: String
     let note: String?
     let isSelected: Bool
     let status: MultiBoardFaceSaveCoordinator.Status?
     let message: String?
+    /// The board's existing face was replaced rather than a copy created.
+    var replaced = false
+
+    /// A confirmed result says whether the face was replaced or newly saved.
+    var resultTitle: String? {
+        guard let status else { return nil }
+        if status == .confirmed, replaced { return String(localized: "已替换并核对") }
+        return status.title
+    }
 }
 
 private struct FaceSaveBoardList: View, Equatable {
@@ -274,7 +283,7 @@ private struct FaceSaveBoardList: View, Equatable {
                         }
                         Spacer(minLength: 8)
                         if let status = row.status {
-                            Text(status.title)
+                            Text(row.resultTitle ?? status.title)
                                 .font(.callout)
                                 .foregroundStyle(status == .confirmed ? Color.green
                                     : (status == .ready || status == .saving) ? Color.secondary : Color.red)
@@ -316,12 +325,14 @@ struct FaceSaveSheet: View {
         let _ = FaceSaveBodyProbe.sheet += 1
         #endif
         VStack(alignment: .leading, spacing: 14) {
-            if controller.phase == .results, presentation.opensInResults {
+            // The layout depends only on how the sheet opened, so a retry from
+            // retained results never brings the title or name field back.
+            if presentation.opensInResults {
                 resultsHeader
             } else {
                 Text(presentation.title).font(.headline)
             }
-            if controller.phase != .results || !presentation.opensInResults {
+            if !presentation.opensInResults {
                 SaveNameField(name: $form.name, focused: $nameFocused,
                               isEnabled: controller.phase == .form) { controller.submit(form) }
             }
@@ -360,7 +371,7 @@ struct FaceSaveSheet: View {
         if showsResults, let targets = multiSave.operation?.targets {
             return targets.map {
                 FaceSaveBoardRow(id: $0.id, name: $0.name, note: nil, isSelected: true,
-                                 status: $0.status, message: $0.message)
+                                 status: $0.status, message: $0.message, replaced: !$0.createOnly)
             }
         }
         return form.destinations.map {

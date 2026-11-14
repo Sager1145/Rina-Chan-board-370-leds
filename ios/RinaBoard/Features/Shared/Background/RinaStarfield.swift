@@ -138,6 +138,8 @@ struct RinaStarfield: View {
 @MainActor
 final class RinaStarfieldFrameProbe {
     private let instanceID = UUID().uuidString.prefix(8)
+    /// Frames drawn by every instance, for rig tests.
+    static var totalFrames = 0
     private var frameCount = 0
     private var windowStart = Date.now
 
@@ -146,6 +148,7 @@ final class RinaStarfieldFrameProbe {
     /// apart in the log.
     func recordFrame(tag: String) {
         frameCount += 1
+        Self.totalFrames += 1
         let now = Date.now
         let elapsed = now.timeIntervalSince(windowStart)
         guard elapsed >= 1.0 else { return }

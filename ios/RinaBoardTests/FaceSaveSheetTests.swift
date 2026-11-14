@@ -90,6 +90,16 @@ final class FaceSaveSheetTests: XCTestCase {
         XCTAssertTrue(form.asNew)
     }
 
+    func testConfirmedRowSaysReplacedOrSaved() {
+        func row(replaced: Bool, status: MultiBoardFaceSaveCoordinator.Status?) -> FaceSaveBoardRow {
+            FaceSaveBoardRow(id: "x", name: "x", note: nil, isSelected: true, status: status, message: nil, replaced: replaced)
+        }
+        XCTAssertEqual(row(replaced: true, status: .confirmed).resultTitle, String(localized: "已替换并核对"))
+        XCTAssertEqual(row(replaced: false, status: .confirmed).resultTitle, MultiBoardFaceSaveCoordinator.Status.confirmed.title)
+        XCTAssertEqual(row(replaced: true, status: .failed).resultTitle, MultiBoardFaceSaveCoordinator.Status.failed.title)
+        XCTAssertNil(row(replaced: true, status: nil).resultTitle)
+    }
+
     // MARK: One presentation, no rebuild while typing
 
     func testParentRedrawsNeverRebuildTheOpenSheet() async throws {
@@ -119,6 +129,22 @@ final class FaceSaveSheetTests: XCTestCase {
         // One late sizing pass is allowed; a body per parent redraw (20 here) is the regression.
         XCTAssertLessThanOrEqual(FaceSaveBodyProbe.sheet, before + 1, "parent redraws must not re-evaluate the sheet")
         XCTAssertTrue(host.presentedViewController === presented)
+
+        // Typing into the name field keeps the same presentation and its text.
+        let field = try XCTUnwrap(Self.textField(in: presented.view), "the name field")
+        field.text = "Typed name"
+        field.sendActions(for: .editingChanged)
+        try await Task.sleep(nanoseconds: 300_000_000)
+        ticker.value += 1
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertTrue(host.presentedViewController === presented, "typing must not re-create the sheet")
+        XCTAssertEqual(Self.textField(in: presented.view)?.text, "Typed name", "form state survives redraws")
+    }
+
+    private static func textField(in view: UIView) -> UITextField? {
+        if let f = view as? UITextField { return f }
+        for sub in view.subviews { if let f = textField(in: sub) { return f } }
+        return nil
     }
 
     // MARK: Helpers

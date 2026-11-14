@@ -1506,3 +1506,4 @@
 {"k": "连接已改变，复制已停止", "en": "The connection changed; copying stopped", "hant": "連線已改變，複製已停止", "ja": "接続が変わったため、コピーを停止しました"}
 {"k": "面板组 %lld", "en": "Board Group %lld", "hant": "面板組 %lld", "ja": "ボードグループ %lld"}
 {"k": "表情", "en": "Faces", "hant": "表情", "ja": "表情"}
+{"k": "已替换并核对", "en": "Replaced and verified", "hant": "已取代並核對", "ja": "置き換えて確認済み"}

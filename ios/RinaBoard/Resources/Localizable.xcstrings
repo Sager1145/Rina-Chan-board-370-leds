@@ -34679,6 +34679,28 @@
           }
         }
       }
+    },
+    "已替换并核对" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Replaced and verified"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "置き換えて確認済み"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已取代並核對"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
