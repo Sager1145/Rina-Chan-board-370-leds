@@ -103,7 +103,16 @@ void setRuntimeOutputMode(const char*) {}
 void touchRuntimeState() {}
 void clearQueuedPackedFrames() {}
 void cancelDeferredFaceRestore() {}
-#define RLOG_INFO(...) ((void)0)
+template <class... A> static inline void rlogStub(A&&...) {}
+#define RLOG_ERROR(...) rlogStub(__VA_ARGS__)
+#define RLOG_WARN(...) rlogStub(__VA_ARGS__)
+#define RLOG_INFO(...) rlogStub(__VA_ARGS__)
+#define RLOG_DEBUG(...) rlogStub(__VA_ARGS__)
+#define RLOG_TRACE(...) rlogStub(__VA_ARGS__)
+#define RLOG_AT(...) rlogStub(__VA_ARGS__)
+static const char* rinaLogOrigin() { return "test"; }
+struct ScrollMetaStub { char timelineId[40] = {0}; };
+ScrollMetaStub& runtimeScrollMeta() { static ScrollMetaStub m; return m; }
 ''' % (floor, cap)
     code += "\n" + "\n".join(pieces) + r'''
 int main() {

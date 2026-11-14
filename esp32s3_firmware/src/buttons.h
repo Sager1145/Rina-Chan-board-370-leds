@@ -11,6 +11,7 @@ struct ButtonRuntime {
     uint32_t lastRawChangeMs = 0;
     uint32_t pressedAtMs = 0;
     uint32_t lastRepeatMs = 0;
+    uint16_t repeatCount = 0; // logging only
 
     ButtonRuntime(const char* buttonCode, uint8_t gpioPin)
         : code(buttonCode), pin(gpioPin) {}

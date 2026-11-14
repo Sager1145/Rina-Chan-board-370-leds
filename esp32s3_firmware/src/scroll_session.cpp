@@ -138,14 +138,20 @@ static void resetFirmwareScrollStateLocked(bool clearTimelineMeta = false) {
 
 static bool setFirmwareScrollPauseFlag(bool userFlag, bool paused) {
     bool changed = false;
+    bool oldUserLog = false, oldSysLog = false, oldEffLog = false;
+    bool grpLog = false, grpExitLog = false;
+    unsigned idxLog = 0, countLog = 0;
 
     withScrollLock([&]() {
         // pause_scroll/resume_scroll (userFlag) are explicit user commands that
         // end group-timed playback (§1.5); a system pause (button/overlay) does
         // not by itself, but the button command that triggers it exits
         // separately (protocol.cpp calls scrollSessionExitGroupTimed()).
+        const bool wasGrp = runtimeState().groupTimed;
         if (userFlag)
             scrollSessionExitGroupTimedLocked();
+        grpExitLog = wasGrp && !runtimeState().groupTimed;
+        grpLog = runtimeState().groupTimed;
 
         if (!runtimeState().firmwareScrollActive &&
             !runtimeState().firmwareScrollPaused) {
@@ -163,6 +169,9 @@ static bool setFirmwareScrollPauseFlag(bool userFlag, bool paused) {
         const bool oldSystem = runtimeState().firmwareScrollSystemPaused;
         const bool oldEffective = runtimeState().firmwareScrollPaused;
         const bool oldPaused = runtimeState().paused;
+        oldUserLog = oldUser;
+        oldSysLog = oldSystem;
+        oldEffLog = oldEffective;
 
         if (userFlag)
             runtimeState().firmwareScrollUserPaused = paused;
@@ -187,16 +196,24 @@ static bool setFirmwareScrollPauseFlag(bool userFlag, bool paused) {
                   oldEffective != eff ||
                   playbackChanges ||
                   oldPaused != runtimeState().paused;
+        idxLog = runtimeState().scrollFrameIndex;
+        countLog = runtimeState().scrollFrameCount;
     });
 
     if (changed)
         touchRuntimeState();
     if (changed) {
-        RLOG_INFO("SCROLL", "event=pause user=%d system=%d effective=%d",
-                  runtimeState().firmwareScrollUserPaused ? 1 : 0,
-                  runtimeState().firmwareScrollSystemPaused ? 1 : 0,
-                  runtimeState().firmwareScrollPaused ? 1 : 0);
+        RLOG_INFO("SCROLL",
+                  "event=pause origin=%.32s req=%d user=%d->%d sys=%d->%d eff=%d->%d idx=%u/%u grp=%d grp_exit=%d",
+                  rinaLogOrigin(), paused ? 1 : 0, oldUserLog ? 1 : 0,
+                  runtimeState().firmwareScrollUserPaused ? 1 : 0, oldSysLog ? 1 : 0,
+                  runtimeState().firmwareScrollSystemPaused ? 1 : 0, oldEffLog ? 1 : 0,
+                  runtimeState().firmwareScrollPaused ? 1 : 0, idxLog, countLog, grpLog ? 1 : 0,
+                  grpExitLog ? 1 : 0);
     }
+    if (grpExitLog)
+        RLOG_INFO("GROUP", "event=exit reason=pause idx=%u/%u ivl=%u origin=%.32s", idxLog, countLog,
+                  static_cast<unsigned>(runtimeState().scrollIntervalMs), rinaLogOrigin());
     return changed;
 }
 
@@ -323,16 +340,30 @@ ScrollStopResult scrollSessionStop(bool restoreAuto, bool clearDisplay,
         setRuntimeOutputMode("control");
 
     bool changed = false;
+    bool wasPaused = false;
+    bool wasGrp = false;
+    unsigned wasIdx = 0;
+    unsigned wasCount = 0;
+    char wasTl[13] = {0};
     withScrollLock([&]() {
         changed = firmwareScrollHasRuntimeStateLocked();
+        wasPaused = runtimeState().firmwareScrollPaused;
+        wasGrp = runtimeState().groupTimed;
+        wasIdx = runtimeState().scrollFrameIndex;
+        wasCount = runtimeState().scrollFrameCount;
+        strlcpy(wasTl, runtimeScrollMeta().timelineId, sizeof(wasTl));
         resetFirmwareScrollStateLocked(clearDisplay);
     });
 
     r.stopped = changed;
     if (changed)
         touchRuntimeState();
-    RLOG_INFO("SCROLL", "event=stop stopped=%d cleared=%d restoreAuto=%d",
-              changed ? 1 : 0, clearDisplay ? 1 : 0, restoreAuto ? 1 : 0);
+    // takeOverExternalFrame() calls this per streamed frame: only a real stop
+    // (or a display clear) is INFO, the idle no-op is TRACE.
+    RLOG_AT((changed || clearDisplay) ? RINA_LOG_INFO : RINA_LOG_TRACE, "SCROLL",
+            "event=stop stopped=%d cleared=%d restoreAuto=%d was_paused=%d was_grp=%d idx=%u/%u tl=%.12s origin=%.32s",
+            changed ? 1 : 0, clearDisplay ? 1 : 0, restoreAuto ? 1 : 0, wasPaused ? 1 : 0,
+            wasGrp ? 1 : 0, wasIdx, wasCount, wasTl, rinaLogOrigin());
     if (changed || clearDisplay)
         clearQueuedPackedFrames();
 
@@ -642,6 +673,10 @@ bool scrollSessionGroupStart(uint64_t atUs, uint16_t startFrame, uint16_t interv
 
     bool ok = false;
     uint8_t firstFrame[FRAME_BYTES];
+    int64_t leadMsLog = 0;
+    bool reanchorLog = false;
+    unsigned idxLogG = 0, countLogG = 0;
+    char tlLog[13] = {0};
 
     withScrollLock([&]() {
         if (runtimeState().scrollFrameCount == 0 || !runtimeScrollFrameBufferReady())
@@ -652,6 +687,8 @@ bool scrollSessionGroupStart(uint64_t atUs, uint16_t startFrame, uint16_t interv
         // same way scrollSessionStart() presents frame 0 immediately, so the
         // board does not keep showing whatever it was doing before (§1.5).
         const bool isReanchor = runtimeState().groupTimed;
+        reanchorLog = isReanchor;
+        strlcpy(tlLog, runtimeScrollMeta().timelineId, sizeof(tlLog));
         runtimeState().groupTimed = true;
         runtimeState().groupAtUs = atUs;
         runtimeState().groupStartFrame = startFrame;
@@ -667,8 +704,10 @@ bool scrollSessionGroupStart(uint64_t atUs, uint16_t startFrame, uint16_t interv
         runtimeState().playback = "scroll";
         ok = true;
 
+        const uint64_t nowUsLog = static_cast<uint64_t>(esp_timer_get_time());
+        leadMsLog = (static_cast<int64_t>(atUs) - static_cast<int64_t>(nowUsLog)) / 1000;
         const group_math::GroupCursor cursor = group_math::groupCursorAt(
-            static_cast<uint64_t>(esp_timer_get_time()), atUs, startFrame, intervalMs,
+            nowUsLog, atUs, startFrame, intervalMs,
             runtimeState().scrollFrameCount, loop);
         const uint16_t cursorFrame = static_cast<uint16_t>(cursor.frame);
 
@@ -688,13 +727,19 @@ bool scrollSessionGroupStart(uint64_t atUs, uint16_t startFrame, uint16_t interv
                 applyPackedFrameImmediate(firstFrame, "firmware_group_start", &ctx);
             }
         }
+        idxLogG = runtimeState().scrollFrameIndex;
+        countLogG = runtimeState().scrollFrameCount;
     });
     if (ok) {
         setRuntimeOutputMode("text");
         touchRuntimeState();
-        RLOG_INFO("SCROLL", "event=group_start atUs=%llu startFrame=%u intervalMs=%u loop=%d",
-                  static_cast<unsigned long long>(atUs), static_cast<unsigned>(startFrame),
-                  static_cast<unsigned>(intervalMs), loop ? 1 : 0);
+        RLOG_INFO("GROUP",
+                  "event=start reanchor=%d at_us=%llu lead_ms=%ld start=%u idx=%u/%u held=%d ivl=%u loop=%d tl=%.12s origin=%.32s",
+                  reanchorLog ? 1 : 0, static_cast<unsigned long long>(atUs),
+                  static_cast<long>(leadMsLog), static_cast<unsigned>(startFrame),
+                  static_cast<unsigned>(idxLogG), static_cast<unsigned>(countLogG),
+                  leadMsLog > 0 ? 1 : 0, static_cast<unsigned>(intervalMs), loop ? 1 : 0, tlLog,
+                  rinaLogOrigin());
     }
     return ok;
 }
@@ -792,6 +837,9 @@ bool scrollSessionTickCursorLocked(uint32_t now, uint8_t* outFrameBits) {
 
 void serviceScrollSession() {
     bool acted = false;
+    unsigned idxLog = 0, countLog = 0;
+    bool grpLog = false;
+    char tlLog[13] = {0};
     withScrollLock([&]() {
         if (!sScrollEndPausePending)
             return;
@@ -800,13 +848,17 @@ void serviceScrollSession() {
             runtimeState().paused = true;
             runtimeState().playback = "scroll_paused";
             acted = true;
+            idxLog = runtimeState().scrollFrameIndex;
+            countLog = runtimeState().scrollFrameCount;
+            grpLog = runtimeState().groupTimed;
+            strlcpy(tlLog, runtimeScrollMeta().timelineId, sizeof(tlLog));
         }
     });
 
     if (acted) {
+        RinaLogOriginScope endOrigin("scroll_end");
         touchRuntimeState();
-        RLOG_INFO("SCROLL", "event=end_pause idx=%u/%u",
-                  static_cast<unsigned>(runtimeState().scrollFrameIndex),
-                  static_cast<unsigned>(runtimeState().scrollFrameCount));
+        RLOG_INFO("SCROLL", "event=end_pause grp=%d idx=%u/%u tl=%.12s", grpLog ? 1 : 0, idxLog,
+                  countLog, tlLog);
     }
 }

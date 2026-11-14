@@ -61,9 +61,8 @@ static void markButtonComboConsumed(const char* code) {
 }
 
 static void fireHardwareButtonAction(const char* code, const char* source) {
-    if (!runButtonAction(String(code), source)) {
-        Serial.printf("button action ignored: %s\n", code);
-    }
+    // handled=0 is reported by the BUTTON action line in runButtonAction().
+    runButtonAction(String(code), source);
 }
 
 static bool finishButtonAction(const String& code, const String& source, bool handled) {
@@ -156,9 +155,39 @@ bool isBrightnessButtonCode(const String& button) {
 
 bool runButtonAction(const String& button, const String& source) {
     String code;
+#if ENABLE_SERIAL_DIAGNOSTICS
+    char parent[33];
+    snprintf(parent, sizeof(parent), "%s", rinaLogOrigin());
+    const size_t pl = strlen(parent);
+    const bool rep = pl >= 4 && strcmp(parent + pl - 4, ":rep") == 0;
+    String codeForOrigin = button;
+    codeForOrigin.trim();
+    codeForOrigin.toUpperCase();
+    RinaLogOriginScope originScope(source == "rinalink" ? "%s:%s" : (rep ? "%s:%s:rep" : "%s:%s"),
+                                   source == "rinalink" ? parent : source.c_str(),
+                                   codeForOrigin.c_str());
+    char modeBefore[12];
+    snprintf(modeBefore, sizeof(modeBefore), "%s", runtimeState().mode.c_str());
+    const unsigned briBefore = runtimeState().brightness;
+    const unsigned long ivlBefore = runtimeState().autoIntervalMs;
+    const unsigned faceBefore = runtimeState().autoFaceIndex;
+    const int scrollBefore = runtimeState().firmwareScrollActive ? 1 : 0;
+    const int grpBefore = runtimeState().groupTimed ? 1 : 0;
+#endif
     const bool handled = runButtonActionImpl(button, source, code);
-    RLOG_INFO("BUTTON", "source=%s id=%s event=action handled=%d",
-              buttonSourceLabel(source.c_str()), code.c_str(), handled ? 1 : 0);
+#if ENABLE_SERIAL_DIAGNOSTICS
+    RLOG_AT(rep ? RINA_LOG_DEBUG : RINA_LOG_INFO, "BUTTON",
+            "source=%s id=%s event=action handled=%d reason=%s mode=%s->%s bri=%u->%u ivl=%lu->%lu face=%u->%u scroll=%d->%d grp=%d->%d",
+            buttonSourceLabel(source.c_str()), code.c_str(), handled ? 1 : 0,
+            handled ? "-" : (code == "B1" || code == "B2" || code == "B3" ? "no_faces" : "unsupported"),
+            modeBefore, runtimeState().mode.c_str(), briBefore, static_cast<unsigned>(runtimeState().brightness),
+            ivlBefore, static_cast<unsigned long>(runtimeState().autoIntervalMs), faceBefore,
+            static_cast<unsigned>(runtimeState().autoFaceIndex), scrollBefore,
+            runtimeState().firmwareScrollActive ? 1 : 0, grpBefore, runtimeState().groupTimed ? 1 : 0);
+    if (handled && source != "rinalink" &&
+        (code == "B1" || code == "B2" || code == "B3" || code == "B3B1" || code == "B3B2"))
+        rinaLogNoteOwner(source == "gpio" ? "gpio" : "serial");
+#endif
     return handled;
 }
 
@@ -167,6 +196,7 @@ static void handleHardwareButtonPress(ButtonRuntime& button, uint32_t now) {
     button.lastRepeatMs = now;
     button.comboConsumed = false;
     button.longResetFired = false;
+    button.repeatCount = 0;
     const char* src = "gpio";
     const char* srcLabel = "physical";
     RLOG_INFO("BUTTON", "source=%s id=%s event=press", srcLabel, button.code);
@@ -195,7 +225,10 @@ static void handleHardwareButtonPress(ButtonRuntime& button, uint32_t now) {
 static void handleHardwareButtonRelease(ButtonRuntime& button) {
     const char* src = "gpio";
     const char* srcLabel = "physical";
-    RLOG_INFO("BUTTON", "source=%s id=%s event=release", srcLabel, button.code);
+    RLOG_INFO("BUTTON", "source=%s id=%s event=release held_ms=%lu repeats=%u combo=%d long=%d", srcLabel,
+              button.code, static_cast<unsigned long>(millis() - button.pressedAtMs),
+              static_cast<unsigned>(button.repeatCount), button.comboConsumed ? 1 : 0,
+              button.longResetFired ? 1 : 0);
     if (strcmp(button.code, "B3") == 0 && !button.comboConsumed) {
         fireHardwareButtonAction("B3", src);
     }
@@ -229,7 +262,9 @@ static void serviceHardwareButtonRepeats(uint32_t now) {
 
         button.lastRepeatMs = now;
         const char* src = "gpio";
-        RLOG_INFO("BUTTON", "source=physical id=%s event=repeat", button.code);
+        ++button.repeatCount;
+        RinaLogOriginScope repOrigin("gpio:%s:rep", button.code);
+        RLOG_DEBUG("BUTTON", "source=physical id=%s event=repeat", button.code);
         fireHardwareButtonAction(button.code, src);
     }
 }
@@ -246,6 +281,8 @@ void initHardwareButtons() {
         // A button already held at power-on never saw a press edge: keep it out
         // of the 10 s settings reset (and B1's release action) until re-pressed.
         buttons[i].longResetFired = buttons[i].pressed;
+        if (buttons[i].pressed)
+            RLOG_WARN("BUTTON", "source=physical id=%s event=held_at_boot", buttons[i].code);
     }
 }
 
