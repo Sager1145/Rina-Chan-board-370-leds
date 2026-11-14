@@ -119,7 +119,7 @@ final class ConfirmationPresenter {
         let title: String, message: String
         if switching.count == 1, let board = switching.first {
             title = String(localized: "把“\(board.name)”切换到\(mode)？")
-            message = String(localized: "它\(ModeSwitchText.activity(board.mode))。继续后会改为\(result)，原来的内容会停止。其他面板不受影响。")
+            message = String(localized: "它\(ModeSwitchText.activity(of: board))。继续后会改为\(result)，原来的内容会停止。其他面板不受影响。")
         } else {
             title = String(localized: "把 \(switching.count) 块面板切换到\(mode)？")
             let facts = switching.map(ModeSwitchText.fact).joined(separator: String(localized: "，"))

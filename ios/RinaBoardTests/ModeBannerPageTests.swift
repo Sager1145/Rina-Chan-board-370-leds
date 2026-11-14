@@ -175,4 +175,16 @@ final class ModeBannerPageTests: XCTestCase {
             XCTAssertEqual(rig.scope.previewKind(for: page), page == .text ? .stitched : .single, "stitched, \(page)")
         }
     }
+
+    // MARK: A2: one wording table
+
+    func testConfirmationAndSettingsWordingSeparatesTheScrollStatesLikeTheBanner() {
+        let words = [OutputArbitration.BoardMode.textScroll, .syncedText, .observedTimeline,
+                     .stitched(slot: 0, phase: .playing)].map { ModeSwitchText.activity($0) }
+        XCTAssertEqual(Set(words).count, words.count, "\(words)")
+        XCTAssertEqual(ModeSwitchText.activity(.textScroll), ModeSwitchText.sentence(.textScroll))
+        XCTAssertEqual(ModeSwitchText.activity(.offline), "")
+        XCTAssertEqual(ModeSwitchText.activity(.auto, isSyncedCycle: true),
+                       ModeSwitchText.sentence(.syncedCycle(intervalMs: nil)))
+    }
 }

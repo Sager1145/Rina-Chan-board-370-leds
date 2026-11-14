@@ -161,4 +161,17 @@ final class OnBoardFrameRefreshTests: XCTestCase {
         rig.editor.clear(connection: rig.current)
         XCTAssertNotEqual(rig.editor.syncStatus(connection: rig.current).state, .synced)
     }
+
+    func testADraftTakenFromTheBoardsOwnReadCountsAsMatchingItNotAsNeverSent() async throws {
+        let rig = PageRig(defaults: makeIsolatedDefaults())
+        self.rig = rig
+        await rig.boards.connect("AAAA")
+        rig.look(at: "AAAA")
+        let connection = rig.current
+        rig.editor.connectionChanged(generation: connection.connectionGeneration)
+        XCTAssertFalse(rig.editor.wasSent(in: connection))
+        rig.editor.adoptBoardFrameIfUntouched(ledFrame(3))
+        XCTAssertEqual(rig.editor.draftFrame, ledFrame(3))
+        XCTAssertTrue(rig.editor.wasSent(in: connection), "the editor shows exactly what the board showed")
+    }
 }

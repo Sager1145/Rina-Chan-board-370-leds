@@ -78,21 +78,23 @@ enum ModeSwitchText {
         }
     }
 
-    /// "正在滚动文字": what a board is doing now.
-    static func activity(_ mode: OutputArbitration.BoardMode) -> String {
+    /// "正在滚动文字": what a board is doing now, in the one wording table
+    /// (`sentence`). Empty for a board that is away or unread: it is not in
+    /// another mode.
+    static func activity(_ mode: OutputArbitration.BoardMode, isSyncedCycle: Bool = false,
+                         stitchSize: Int? = nil, autoIntervalMs: Int? = nil) -> String {
         switch mode {
-        case .idle, .manualFace: return String(localized: "正在显示表情")
-        case .auto: return String(localized: "正在自动轮播表情")
-        case .liveStream: return String(localized: "正在显示编辑器的实时预览")
-        case .textScroll, .syncedText, .observedTimeline: return String(localized: "正在滚动文字")
-        case .stitched: return String(localized: "正在拼接播放")
-        case .lipSync: return String(localized: "正在口型同步")
-        case .performance: return String(localized: "正在演出")
-        case .video: return String(localized: "正在播放视频")
-        case .debug: return String(localized: "正在调试输出")
-        // Never asked: a board that is away or unread is not in another mode.
         case .unknown, .offline: return ""
+        default:
+            return sentence(BoardActivity(mode: mode, isSyncedCycle: isSyncedCycle, stitchSize: stitchSize,
+                                          autoIntervalMs: autoIntervalMs))
         }
+    }
+
+    /// The same, with what the board's runtime knows beyond its mode.
+    static func activity(of board: PageScope.Board) -> String {
+        activity(board.mode, isSyncedCycle: board.isSyncedCycle, stitchSize: board.stitchSize,
+                 autoIntervalMs: board.autoIntervalMs)
     }
 
     // MARK: One wording table for every state (A2)
@@ -161,7 +163,7 @@ enum ModeSwitchText {
 
     /// "面板 B 正在显示表情".
     static func fact(_ board: PageScope.Board) -> String {
-        String(localized: "\(board.name) \(activity(board.mode))")
+        String(localized: "\(board.name) \(activity(of: board))")
     }
 
     /// The short chip for a board's activity: "表情", "拼接 1/2", "自动 3 秒".

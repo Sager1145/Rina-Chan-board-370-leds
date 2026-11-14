@@ -1379,9 +1379,11 @@ final class ControlViewModel {
             editingBoardID = nil
             editingBoardGeneration = nil
             editingFaceCanOverwrite = false
-            sentGeneration = nil
             resetUndoHistory()
         }
+        // The draft is the board's own picture, read on this connection: as
+        // matching as a draft that was just sent (A10).
+        sentGeneration = currentBoardGeneration
         if !fromParts || library?.compose(call: selectedCall) != frame {
             if let call = library?.matchingCall(for: frame) {
                 selectedCall = call

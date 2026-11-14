@@ -33441,6 +33441,29 @@
           }
         }
       }
+    },
+    "这些面板正在播放另一台设备发起的同步时间线。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "These boards are playing a synced timeline started by another device."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這些面板正在播放另一台裝置發起的同步時間軸。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "これらのボードは、別のデバイスが開始した同期タイムラインを再生中です。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

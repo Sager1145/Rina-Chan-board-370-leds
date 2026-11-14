@@ -107,6 +107,21 @@ final class ModeBannerTests: XCTestCase {
     func testNoBoardsIsNotConnected() {
         XCTAssertEqual(ModeBanner.resolve(page: .text, boards: []).tone, .notConnected)
     }
+
+    func testEachBoardGetsALineOnlyWhenTheBoardsDifferOrOneIsAwayOrStitched() {
+        typealias B = PageModeStatus.Board
+        let manual = B(id: "A", name: "A", mode: .manualFace)
+        let manualB = B(id: "B", name: "B", mode: .manualFace)
+        let text = B(id: "B", name: "B", mode: .textScroll)
+        let away = B(id: "B", name: "B", mode: .offline)
+        let stitched = B(id: "B", name: "B", mode: .stitched(slot: 1, phase: .playing), stitchSize: 2)
+        XCTAssertFalse(ModeBanner.resolve(page: .control, boards: [manual]).listsEachBoard, "one board")
+        XCTAssertFalse(ModeBanner.resolve(page: .control, boards: [manual, manualB]).listsEachBoard, "same mode")
+        XCTAssertTrue(ModeBanner.resolve(page: .control, boards: [manual, text]).listsEachBoard, "mixed")
+        XCTAssertTrue(ModeBanner.resolve(page: .control, boards: [manual, away]).listsEachBoard, "one away")
+        XCTAssertTrue(ModeBanner.resolve(page: .control, boards: [manual, stitched]).listsEachBoard, "one stitched")
+        XCTAssertFalse(ModeBanner.resolve(page: .control, boards: [away, away]).listsEachBoard, "none connected")
+    }
 }
 
 /// A9: only the text page draws the boards of a stitched set side by side.

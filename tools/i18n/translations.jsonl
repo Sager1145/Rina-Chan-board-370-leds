@@ -1449,3 +1449,4 @@
 {"k": "要接管，请使用下方的“接管控制”。", "en": "To take over, use “Take Over” below.", "hant": "要接管，請使用下方的「接管控制」。", "ja": "引き継ぐには、下の「引き継ぐ」を使ってください。"}
 {"k": "读取面板现在显示的画面，不会改动面板", "en": "Reads what the board shows now; nothing on the board is changed", "hant": "讀取面板現在顯示的畫面，不會改動面板", "ja": "ボードが今表示している画面を読み取ります。ボードは変更されません"}
 {"k": "连接面板", "en": "Connect a Board", "hant": "連線面板", "ja": "ボードに接続"}
+{"k": "这些面板正在播放另一台设备发起的同步时间线。", "en": "These boards are playing a synced timeline started by another device.", "hant": "這些面板正在播放另一台裝置發起的同步時間軸。", "ja": "これらのボードは、別のデバイスが開始した同期タイムラインを再生中です。"}

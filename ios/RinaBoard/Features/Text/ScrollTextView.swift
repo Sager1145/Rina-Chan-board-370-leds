@@ -142,11 +142,10 @@ struct ScrollTextView: View {
 
     @ViewBuilder
     private var previewBoard: some View {
-        // Only a stitched set is drawn board beside board (A9); a mirror
-        // group sends the same text to every board, so one board shows it.
-        if let group = targetedGroup,
-           PagePreviewKind.resolve(page: .text, targetIsStitched: group.mode == .stitched
-                                    && group.members.count >= EngagedStitch.minMembers) == .stitched {
+        // The text page is the only page that draws boards side by side (A9);
+        // a group's playback, mirror or stitched, is drawn from the group
+        // coordinator, which the page's own model does not follow.
+        if let group = targetedGroup {
             GroupScrollPreview(
                 group: group,
                 onMove: { sourceID, targetID in

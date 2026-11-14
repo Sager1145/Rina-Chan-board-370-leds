@@ -43,9 +43,10 @@ struct BoardStateCard: View {
     var body: some View {
         if let scope {
             let banner = scope.banner(for: page)
-            // One line per board is the mixed banner's own content, so the
-            // name-and-mode row would say the same again.
-            let listsBoards = banner.tone == .mixed && statusOwner == .page
+            // One line per board when the boards differ (mixed, or one is away
+            // or in a stitch) is the banner's own content, so the name-and-mode
+            // row would say the same again (A3).
+            let listsBoards = banner.listsEachBoard
             Section {
                 // The control centre beside the page owns the board's name
                 // and mode row; the page keeps what is about its own action.
@@ -137,6 +138,11 @@ private struct BoardModeBanner: View {
                     .statusProbe("notice")
             } else {
                 headline
+                if listsBoards {
+                    ForEach(banner.lines) { line in
+                        BoardModeBannerLine(line: line) { EmptyView() }
+                    }
+                }
                 if banner.tone == .notConnected, let launcher {
                     Button("连接面板") { launcher.open() }
                         .font(.footnote)
@@ -165,23 +171,16 @@ private struct BoardModeBanner: View {
     private var headlineText: String {
         switch banner.tone {
         case .neutral:
-            let connected = banner.lines.filter { $0.relation != .offline }
-            if connected.count == 1, let line = connected.first {
-                return ModeSwitchText.line(name: line.name, activity: line.activity)
-            }
-            return ModeSwitchText.summary(count: connected.count, activities: connected.map(\.activity))
+            // The name and count are the mode line's (or the control centre's);
+            // the banner says only what the boards are doing.
+            return banner.activity.map(ModeSwitchText.sentence) ?? ""
         case .notConnected: return String(localized: "未连接面板")
         case .reading: return String(localized: "正在读取面板状态…")
         case .lockedByOtherDevice: return String(localized: "另一台设备正在控制面板")
         case .mixed:
             return String(localized: "\(banner.lines.filter { $0.relation != .offline }.count) 块面板处于不同模式")
         case .switchNeeded:
-            let others = banner.switching
-            guard let activity = banner.activity else { return "" }
-            if others.count == 1, let board = others.first {
-                return ModeSwitchText.line(name: board.name, activity: activity)
-            }
-            return ModeSwitchText.summary(count: others.count, activities: others.map(\.activity))
+            return banner.activity.map(ModeSwitchText.sentence) ?? ""
         }
     }
 
@@ -194,7 +193,7 @@ private struct BoardModeBanner: View {
                                              takesOver: banner.takesOver)
                 : String(localized: "在本页操作会把其中 \(others.count) 块切换到\(ModeSwitchText.modeName(page))；本页的内容还没有发送。")
         case .lockedByOtherDevice where others.isEmpty:
-            return String(localized: "要接管，请使用下方的“接管控制”。")
+            return String(localized: "这些面板正在播放另一台设备发起的同步时间线。")
         default:
             return ModeSwitchText.consequence(page, count: others.count, leavesStitch: banner.leavesStitch,
                                               takesOver: banner.takesOver)
@@ -313,13 +312,18 @@ struct BoardPagePreview<Draft: View>: View {
 
     @Environment(PageScope.self) private var scope: PageScope?
     @State private var ownChoice: Bool?
+    /// Whether the draft was empty when the page opened on this scope: the
+    /// board's picture is the default then (C7). Fixed at entry, so clearing
+    /// the draft to start a new face does not swap the editor away.
+    @State private var openedOnEmptyDraft: Bool?
 
     private var selection: Binding<Bool?> { choice ?? $ownChoice }
 
     var body: some View {
         if PagePreviewChoice.offersBoardView(page: page, scope: scope) {
             let showsDraft = PagePreviewChoice.showsDraft(choice: selection.wrappedValue, page: page,
-                                                          scope: scope, draftIsEmpty: draftIsEmpty)
+                                                          scope: scope,
+                                                          draftIsEmpty: openedOnEmptyDraft ?? draftIsEmpty)
             Group {
                 if showsDraft { draft } else { OnBoardPreview(boards: PagePreviewChoice.connectedBoards(scope)) }
             }
@@ -335,7 +339,11 @@ struct BoardPagePreview<Draft: View>: View {
             }
             // Offline boards drop out of `connectedBoards`, so the scope's
             // own list decides when the scope is a new one.
-            .onChange(of: scope?.boards.map(\.id) ?? []) { _, _ in selection.wrappedValue = nil }
+            .onAppear { if openedOnEmptyDraft == nil { openedOnEmptyDraft = draftIsEmpty } }
+            .onChange(of: scope?.boards.map(\.id) ?? []) { _, _ in
+                selection.wrappedValue = nil
+                openedOnEmptyDraft = draftIsEmpty
+            }
         } else {
             draft
         }
