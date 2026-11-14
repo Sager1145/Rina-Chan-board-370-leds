@@ -53,6 +53,8 @@ final class ControlDraftBoardSwitchTests: XCTestCase {
         model.editingFaceId = "face_on_A"
         let drawn = model.draftFrame
 
+        model.boardDidChange(to: "ble:B")
+
         XCTAssertEqual(model.draftBoardID, "ble:A", "the draft keeps the board it was claimed for")
         XCTAssertEqual(model.draftFrame, drawn)
         XCTAssertTrue(model.canUndo)
@@ -121,7 +123,10 @@ final class ControlDraftBoardSwitchTests: XCTestCase {
         XCTAssertEqual(relaunched.draftBoardID, "wifi:10.0.0.5")
         XCTAssertEqual(relaunched.saveName, "unsaved")
 
+        relaunched.boardDidChange(to: "ble:B")
+        XCTAssertEqual(relaunched.draftBoardID, "wifi:10.0.0.5")
         XCTAssertEqual(relaunched.saveName, "unsaved")
+        XCTAssertTrue(relaunched.hasUnsentChanges)
     }
 
     // MARK: Edit-baseline guard (face_upsert `expect`)

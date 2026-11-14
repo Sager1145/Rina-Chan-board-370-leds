@@ -361,8 +361,8 @@ final class DualBoardHostStressTests: XCTestCase {
         XCTAssertEqual(model.draftFrame, drawn)
         XCTAssertTrue(model.canUndo)
 
-        // Viewing B keeps it, and nothing reaches B by itself (the coordinator
-        // no longer tells the editor; ViewingDoesNotClaimTests runs that path).
+        // Viewing B keeps it, and nothing reaches B by itself.
+        model.boardDidChange(to: keyB)
         XCTAssertEqual(model.draftBoardID, keyA)
         XCTAssertEqual(model.draftFrame, drawn)
         XCTAssertTrue(model.canUndo)
