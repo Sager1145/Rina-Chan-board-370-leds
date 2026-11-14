@@ -127,6 +127,12 @@ final class BoardRuntimeStore {
         return engaged
     }
 
+    /// The groups `engagedStitches()` names, for labelling their boards.
+    func engagedGroups() -> [BoardGroup] {
+        let ids = engagedStitches().map(\.id)
+        return ids.compactMap { id in groups.groups.first { $0.id == id } }
+    }
+
     func stopStitch(_ id: UUID) async {
         guard let group = groups.groups.first(where: { $0.id == id }) else { return }
         await coordinator.stop(group: group)

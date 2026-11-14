@@ -155,10 +155,14 @@ final class PageScope {
         let active = sessions.active
         let members = sessions.arbiter.members(around: active.connection, limited: false)
         let group = selection.targetedGroup
+        let engaged = runtimes.engagedGroups()
         let current = members.map { member -> Board in
             let connection = member.connection()
             let name = group?.members.first { $0.physicalBoardID == member.id }?.displayName
-            return board(id: member.id, name: connection?.deviceName ?? name ?? active.name, connection: connection)
+            let boardName = connection?.deviceName ?? name ?? active.name
+            // F1: a board of the targeted or a running group says which.
+            let label = BoardGroupLabel.membership(ofBoard: member.id, target: group, engaged: engaged)
+            return board(id: member.id, name: label?.text(boardName: boardName) ?? boardName, connection: connection)
         }
         if current != boards { boards = current }
         trackUnread(current)
