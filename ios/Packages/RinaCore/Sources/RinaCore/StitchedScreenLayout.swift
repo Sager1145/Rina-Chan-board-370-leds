@@ -5,11 +5,19 @@ import Foundation
 /// (22); a "gap" is the number of blank virtual columns between one board's
 /// right edge and the next board's left edge.
 ///
-/// Given `slotCount` in `1...5` and `gapsAfter` each in `0...8`,
+/// Given `slotCount` in `1...5` and `gapsAfter` each in `0...maxGap` (22, one
+/// board width: 5 boards with four maximum gaps are exactly 198 wide),
 /// `virtualWidth` is always in `22...200`, matching the `get_info`/
 /// `scroll_bitmap` `virtualWidth` bound (BOARD_GROUP_SPEC.md §1.1/§1.4) — no
 /// extra clamping is needed here.
 public struct StitchedScreenLayout: Sendable, Equatable {
+    /// Largest gap between two adjacent boards. 22 is one board width and the
+    /// largest per-gap value that is valid with 5 boards (5*22 + 4*22 = 198,
+    /// under the 200 column firmware limit; 23 would give 202).
+    public static let maxGap = 22
+    /// Gap a new stitched group puts between boards.
+    public static let defaultGap = 10
+
     /// Number of boards in the stitched screen.
     public let slotCount: Int
     /// Gap (in virtual columns) after slot `i`, for `i` in `0..<slotCount-1`.
@@ -32,7 +40,7 @@ public struct StitchedScreenLayout: Sendable, Equatable {
         guard gapsAfter.count == slotCount - 1 else {
             throw LayoutError.invalidGapsCount(expected: slotCount - 1, got: gapsAfter.count)
         }
-        for (index, gap) in gapsAfter.enumerated() where !(0...8).contains(gap) {
+        for (index, gap) in gapsAfter.enumerated() where !(0...Self.maxGap).contains(gap) {
             throw LayoutError.invalidGap(index: index, value: gap)
         }
 
@@ -75,8 +83,8 @@ extension StitchedScreenLayout.LayoutError: LocalizedError {
             )
         case .invalidGap(let index, let value):
             return String(
-                format: NSLocalizedString("拼接屏第 %lld 个间隔无效：%lld（应在 0 到 8 之间）", comment: "stitched screen gap out of range: 1-based gap position, value"),
-                index + 1, value
+                format: NSLocalizedString("拼接屏第 %lld 个间隔无效：%lld（应在 0 到 %lld 之间）", comment: "stitched screen gap out of range: 1-based gap position, value, maximum"),
+                index + 1, value, StitchedScreenLayout.maxGap
             )
         }
     }

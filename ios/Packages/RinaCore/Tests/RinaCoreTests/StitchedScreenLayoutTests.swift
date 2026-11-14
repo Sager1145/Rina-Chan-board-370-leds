@@ -15,10 +15,14 @@ final class StitchedScreenLayoutTests: XCTestCase {
     }
 
     func testFiveBoardsMaxGaps() throws {
-        let layout = try StitchedScreenLayout(slotCount: 5, gapsAfter: [8, 8, 8, 8])
-        // 22*5 + 8*4 = 142, within the 22...200 virtualWidth bound (§1.1/§1.4).
-        XCTAssertEqual(layout.virtualWidth, 142)
-        XCTAssertEqual((0..<5).map { layout.viewportX(slot: $0) }, [0, 30, 60, 90, 120])
+        let gap = StitchedScreenLayout.maxGap
+        XCTAssertEqual(gap, 22)
+        let layout = try StitchedScreenLayout(slotCount: 5, gapsAfter: [gap, gap, gap, gap])
+        // 22*5 + 22*4 = 198, within the 22...200 virtualWidth bound (§1.1/§1.4).
+        XCTAssertEqual(layout.virtualWidth, 198)
+        XCTAssertEqual((0..<5).map { layout.viewportX(slot: $0) }, [0, 44, 88, 132, 176])
+        // The last viewport still satisfies viewportX <= virtualWidth - 22.
+        XCTAssertLessThanOrEqual(layout.viewportX(slot: 4), layout.virtualWidth - 22)
     }
 
     func testMixedGaps() throws {
@@ -33,7 +37,7 @@ final class StitchedScreenLayoutTests: XCTestCase {
     /// wire bound (22...200, §1.1/§1.4) with no extra clamping needed.
     func testVirtualWidthAlwaysWithinWireBounds() throws {
         for slotCount in 1...5 {
-            for gap in [0, 8] {
+            for gap in [0, StitchedScreenLayout.maxGap] {
                 let gaps = [Int](repeating: gap, count: max(0, slotCount - 1))
                 let layout = try StitchedScreenLayout(slotCount: slotCount, gapsAfter: gaps)
                 XCTAssertGreaterThanOrEqual(layout.virtualWidth, 22)
@@ -61,8 +65,8 @@ final class StitchedScreenLayoutTests: XCTestCase {
     }
 
     func testOutOfRangeGapThrows() {
-        XCTAssertThrowsError(try StitchedScreenLayout(slotCount: 2, gapsAfter: [9])) { error in
-            XCTAssertEqual(error as? StitchedScreenLayout.LayoutError, .invalidGap(index: 0, value: 9))
+        XCTAssertThrowsError(try StitchedScreenLayout(slotCount: 2, gapsAfter: [23])) { error in
+            XCTAssertEqual(error as? StitchedScreenLayout.LayoutError, .invalidGap(index: 0, value: 23))
         }
         XCTAssertThrowsError(try StitchedScreenLayout(slotCount: 2, gapsAfter: [-1])) { error in
             XCTAssertEqual(error as? StitchedScreenLayout.LayoutError, .invalidGap(index: 0, value: -1))

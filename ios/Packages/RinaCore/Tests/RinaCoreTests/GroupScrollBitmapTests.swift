@@ -35,6 +35,19 @@ final class GroupScrollBitmapTests: XCTestCase {
         XCTAssertGreaterThan(rawWidth, 0)
     }
 
+    /// Five boards at the maximum gap stay inside the wire limits
+    /// (V <= 200, width <= 3093, frames <= 3072).
+    func testFiveBoardsAtMaximumGapBuildWithinWireLimits() throws {
+        let font = try loadFont()
+        let gap = StitchedScreenLayout.maxGap
+        let layout = try StitchedScreenLayout(slotCount: 5, gapsAfter: [gap, gap, gap, gap])
+        XCTAssertLessThanOrEqual(layout.virtualWidth, 200)
+        let bitmap = try GroupScrollBitmap.build(text: "Rina", font: font, virtualWidth: layout.virtualWidth)
+        XCTAssertLessThanOrEqual(bitmap.width, GroupScrollBitmap.maxWidth)
+        let frames = GroupScrollBitmap.frameCount(bitmapWidth: bitmap.width, virtualWidth: layout.virtualWidth)
+        XCTAssertLessThanOrEqual(frames, GroupScrollBitmap.maxFrameCount)
+    }
+
     func testEmptyTextThrows() throws {
         let font = try loadFont()
         XCTAssertThrowsError(try GroupScrollBitmap.build(text: "   ", font: font, virtualWidth: 30)) { error in
