@@ -244,7 +244,7 @@ void logStateLines() {
         sc.firmwareScrollSystemPaused ? 1 : 0, sc.groupTimed ? 1 : 0,
         static_cast<unsigned>(sc.scrollFrameIndex), static_cast<unsigned>(sc.scrollFrameCount),
         static_cast<unsigned>(sc.scrollIntervalMs), static_cast<unsigned long>(rs.autoIntervalMs),
-        static_cast<unsigned>(rs.autoFaceIndex), static_cast<unsigned>(runtimeAutoFaceCount()),
+        static_cast<unsigned>(rs.autoFaceIndex + 1), static_cast<unsigned>(runtimeAutoFaceCount()),
         static_cast<unsigned>(f.brightness), color);
     unsigned long dropUsb = 0, dropUart = 0;
     rinaLogDropStats(dropUsb, dropUart);

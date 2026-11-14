@@ -188,12 +188,13 @@ bool runButtonAction(const String& button, const String& source) {
     if (streamStopped)
         rinaLogNoteStreamStop("button:%s", codeTok);
     RLOG_AT(rep ? RINA_LOG_DEBUG : RINA_LOG_INFO, "BUTTON",
-            "source=%s id=%.16s event=action handled=%d reason=%s mode=%s->%s bri=%u->%u ivl=%lu->%lu face=%u->%u scroll=%d->%d grp=%d->%d stream=%s",
+            "source=%s id=%.16s event=action handled=%d reason=%s mode=%s->%s bri=%u->%u ivl=%lu->%lu face=%u>%u/%u scroll=%d->%d grp=%d->%d stream=%s",
             buttonSourceLabel(source.c_str()), codeTok, handled ? 1 : 0,
             handled ? "-" : (code == "B1" || code == "B2" || code == "B3" ? "no_faces" : "unsupported"),
             modeBefore, runtimeState().mode.c_str(), briBefore, static_cast<unsigned>(runtimeState().brightness),
-            ivlBefore, static_cast<unsigned long>(runtimeState().autoIntervalMs), faceBefore,
-            static_cast<unsigned>(runtimeState().autoFaceIndex), scrollBefore,
+            ivlBefore, static_cast<unsigned long>(runtimeState().autoIntervalMs), faceBefore + 1U,
+            static_cast<unsigned>(runtimeState().autoFaceIndex + 1), static_cast<unsigned>(runtimeAutoFaceCount()),
+            scrollBefore,
             runtimeState().firmwareScrollActive ? 1 : 0, grpBefore, runtimeState().groupTimed ? 1 : 0,
             streamStopped ? "active>stopped" : (streamBefore ? "active" : "-"));
     if (handled && source != "rinalink" &&
@@ -238,11 +239,12 @@ static void handleHardwareButtonRelease(ButtonRuntime& button) {
     const char* src = "gpio";
     const char* srcLabel = "physical";
     RLOG_INFO("BUTTON",
-              "source=%s id=%s event=release held_ms=%lu repeats=%u combo=%d long=%d bri=%u face=%u ivl=%lu",
+              "source=%s id=%s event=release held_ms=%lu repeats=%u combo=%d long=%d bri=%u face=%u/%u ivl=%lu",
               srcLabel, button.code, static_cast<unsigned long>(millis() - button.pressedAtMs),
               static_cast<unsigned>(button.repeatCount), button.comboConsumed ? 1 : 0,
               button.longResetFired ? 1 : 0, static_cast<unsigned>(runtimeState().brightness),
               static_cast<unsigned>(runtimeState().autoFaceIndex + 1),
+              static_cast<unsigned>(runtimeAutoFaceCount()),
               static_cast<unsigned long>(runtimeState().autoIntervalMs));
     if (strcmp(button.code, "B3") == 0 && !button.comboConsumed) {
         fireHardwareButtonAction("B3", src);

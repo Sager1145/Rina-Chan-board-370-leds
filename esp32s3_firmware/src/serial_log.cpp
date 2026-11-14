@@ -327,7 +327,7 @@ static void flushDropNotice() {
             sDropLines[port] -= lines;
             sDropBytes[port] -= bytes;
             if (port == 0)
-                sDetachedLines -= detached;
+                sDetachedLines -= detached < sDetachedLines ? detached : sDetachedLines;
             portEXIT_CRITICAL(&sSerialTxMux);
         }
     }

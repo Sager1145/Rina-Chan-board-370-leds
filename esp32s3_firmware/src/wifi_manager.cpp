@@ -921,8 +921,10 @@ void wifiManagerFactoryReset() {
         // alone keeps same-SSID AP clients and their previous DHCP leases.
         // AP.end removes only the AP bit; station erasure below keeps its
         // existing factory-reset behavior.
-        if (WiFi.AP.end())
+        if (WiFi.AP.end()) {
             g_apActive = false;
+            RLOG_INFO("WIFI", "event=ap state=stop reason=factory_reset");
+        }
     }
     const bool cleared = prefs.clear();
     g_homeSsid = "";
@@ -968,6 +970,7 @@ bool wifiManagerSetAp(const String& ssid, const String& password, const char* ip
         if (!WiFi.AP.end())
             return false;
         g_apActive = false;
+        RLOG_INFO("WIFI", "event=ap state=stop reason=subnet_edit");
     }
     const auto restorePreviousAp = [&]() {
         g_apSsid = previousSsid;

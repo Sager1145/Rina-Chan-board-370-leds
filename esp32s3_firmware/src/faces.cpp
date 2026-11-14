@@ -160,8 +160,9 @@ bool applySavedFaceIndex(uint16_t index, const String& reason, const char* playb
     String error;
     if (!applyPackedFrameQueued(runtimeAutoFaces()[runtimeState().autoFaceIndex].frameBits, reason, error)) {
         char errTok[61];
-        RLOG_ERROR("FACE", "event=apply_failed idx=%u err=%.60s",
-                   static_cast<unsigned>(runtimeState().autoFaceIndex),
+        RLOG_ERROR("FACE", "event=apply_failed idx=%u/%u err=%.60s",
+                   static_cast<unsigned>(runtimeState().autoFaceIndex + 1),
+                   static_cast<unsigned>(runtimeAutoFaceCount()),
                    rinaLogToken(errTok, sizeof(errTok), error.c_str()));
         return false;
     }
@@ -375,8 +376,9 @@ void serviceAutoPlayback() {
     String error;
     if (!applyPackedFrameQueued(runtimeAutoFaces()[runtimeState().autoFaceIndex].frameBits, "firmware_auto_saved_face", error)) {
         char errTok[61];
-        RLOG_ERROR("AUTO", "event=step_failed idx=%u err=%.60s",
-                   static_cast<unsigned>(runtimeState().autoFaceIndex),
+        RLOG_ERROR("AUTO", "event=step_failed idx=%u/%u err=%.60s",
+                   static_cast<unsigned>(runtimeState().autoFaceIndex + 1),
+                   static_cast<unsigned>(runtimeAutoFaceCount()),
                    rinaLogToken(errTok, sizeof(errTok), error.c_str()));
     } else {
         // One INFO line per step. Only intervals under 1 s can exceed the 1 line/s limit; the
