@@ -282,7 +282,8 @@ final class SettingsConnectionRowTests: XCTestCase {
                 .environment(sessions.active.connection)
                 .environment(boards)
                 .environment(groups)
-                .environment(coordinator))
+                .environment(coordinator)
+                .environment(AppRouter()))
             let window = UIWindow(windowScene: scene)
             window.rootViewController = host
             window.isHidden = false

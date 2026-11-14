@@ -131,7 +131,7 @@ final class SettingsColumnStabilityTests: XCTestCase {
             .environment(selection).environment(runtimes).environment(workspace)
             .environment(store).environment(sessions).environment(sessions.active.connection)
             .environment(boards).environment(groups).environment(coordinator)
-            .environment(BootLoaderModel()))
+            .environment(AppRouter()).environment(BootLoaderModel()))
         window.isHidden = true
         window.isHidden = false
         addTeardownBlock { @MainActor in window.isHidden = true }
