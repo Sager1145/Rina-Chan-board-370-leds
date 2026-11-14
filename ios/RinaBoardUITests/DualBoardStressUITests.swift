@@ -219,7 +219,7 @@ final class DualBoardStressUITests: XCTestCase {
             let start = Date()
             app.terminate()
             app.launch()
-            XCTAssertTrue(tabButton("设定").waitForExistence(timeout: 15),
+            XCTAssertTrue(tabButton("设置").waitForExistence(timeout: 15),
                           "The app tabs did not appear after relaunch (round \(round))")
             waitForBootOverlayToFinish()
             let online = try connectAllDiscovered(step: round)
@@ -244,7 +244,7 @@ final class DualBoardStressUITests: XCTestCase {
 
     private func launchApp() {
         app.launch()
-        XCTAssertTrue(tabButton("设定").waitForExistence(timeout: 10),
+        XCTAssertTrue(tabButton("设置").waitForExistence(timeout: 10),
                       "The boot animation did not reveal the app tabs")
         waitForBootOverlayToFinish()
     }
@@ -253,7 +253,7 @@ final class DualBoardStressUITests: XCTestCase {
     /// is `.isModal`, so XCTest reports it as an alert ("页面加载中", then
     /// "页面加载完成") interrupting any tap underneath, and when it finishes
     /// mid-tap the interruption handler loses the element: "No matches found
-    /// for Descendants matching type Alert" on the first 设定 tap of any test
+    /// for Descendants matching type Alert" on the first 设置 tap of any test
     /// in this class (2026-09-17: one of four at load 18, all four at load
     /// 234). SnapshotAcceptanceUITests waits on the same labels.
     private func waitForBootOverlayToFinish(file: StaticString = #filePath, line: UInt = #line) {
@@ -264,13 +264,13 @@ final class DualBoardStressUITests: XCTestCase {
                       "The boot overlay was still up after 15 s", file: file, line: line)
     }
 
-    /// 设定 → 连接 (SettingsView category list → ConnectionView).
+    /// 设置 → 连接 (SettingsView category list → ConnectionView).
     @discardableResult
     private func openConnectionScreen() -> Bool {
         openSettingsCategory("connection", title: "连接")
     }
 
-    /// 设定 → 连接 → 添加璃奈板… (ConnectionView's last row → AddBoardView
+    /// 设置 → 连接 → 添加璃奈板… (ConnectionView's last row → AddBoardView
     /// in a sheet).
     @discardableResult
     private func openAddBoardScreen() -> Bool {
@@ -289,11 +289,11 @@ final class DualBoardStressUITests: XCTestCase {
     }
 
     private func openSettingsCategory(_ rawValue: String, title: String) -> Bool {
-        let settingsTab = tabButton("设定")
+        let settingsTab = tabButton("设置")
         let reachable = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "exists == true AND hittable == true"), object: settingsTab)
         XCTAssertEqual(XCTWaiter.wait(for: [reachable], timeout: 10), .completed,
-                       "The 设定 tab was not hittable within 10 s")
+                       "The 设置 tab was not hittable within 10 s")
         settingsTab.tap()
         // The iPad split layout has no navigation bars to wait on.
         let row = app.buttons["settings.category.\(rawValue)"]
@@ -312,7 +312,7 @@ final class DualBoardStressUITests: XCTestCase {
         if accessory.waitForExistence(timeout: 2) {
             accessory.tap()
         } else {
-            tabButton("设定").tap()
+            tabButton("设置").tap()
             let link = app.buttons["settings.category.controlCenter"]
             XCTAssertTrue(link.waitForExistence(timeout: 5))
             XCTAssertTrue(scrollToElement(link), "面板控制中心 entry not reachable")

@@ -156,6 +156,7 @@ private struct BoardModeBanner: View {
 
     @Environment(AppRouter.self) private var router: AppRouter?
     @Environment(\.boardControlCenterLauncher) private var launcher
+    @Environment(\.boardConnectEntry) private var connectEntry
     @Environment(\.boardStatusOwner) private var statusOwner
     @Environment(\.controlCenterSharesPageList) private var sharesPageList
     @Environment(ConfirmationPresenter.self) private var confirmations: ConfirmationPresenter?
@@ -203,10 +204,11 @@ private struct BoardModeBanner: View {
                         BoardModeBannerLine(line: line) { joinButton(line.id) }
                     }
                 }
-                if presentation.showsConnect, let launcher {
-                    Button("连接面板") { launcher.open() }
+                if presentation.showsConnect, let open = launcher.map({ launcher in { launcher.open() } }) ?? connectEntry {
+                    Button("连接面板") { open() }
                         .font(.footnote)
                         .accessibilityIdentifier("board.banner.connect")
+                        .statusProbe("connectEntry")
                 }
             }
         }

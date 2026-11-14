@@ -124,6 +124,9 @@ struct PillToggleStyle: ToggleStyle {
 /// so four chips share one row without clipping at larger Dynamic Type sizes.
 struct CommandChip: View {
     static let minHeight: CGFloat = 22
+    /// Set by `ChipRow` when it wraps its chips: each then has the room for a
+    /// whole title on up to two lines, and a 44-point tap target.
+    @Environment(\.commandChipsWrap) private var wraps
 
     private let title: LocalizedStringKey
     private let systemImage: String
@@ -139,12 +142,12 @@ struct CommandChip: View {
                 .symbolRenderingMode(.hierarchical)
                 .imageScale(.small)
             Text(title)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
+                .lineLimit(wraps ? 2 : 1)
+                .minimumScaleFactor(wraps ? 1 : 0.7)
                 .contentTransition(.opacity)
         }
         .font(.footnote)
-        .frame(maxWidth: .infinity, minHeight: Self.minHeight)
+        .frame(maxWidth: .infinity, minHeight: wraps ? 32 : Self.minHeight)
         .contentShape(Capsule())
         .accessibilityLabel(Text(title))
         // Icon and title can each change on their own, so both are tracked.
@@ -210,4 +213,87 @@ extension ButtonStyle where Self == PillButtonStyle {
 
 extension ToggleStyle where Self == PillToggleStyle {
     static var pill: PillToggleStyle { PillToggleStyle() }
+}
+
+
+private struct CommandChipsWrapKey: EnvironmentKey { static let defaultValue = false }
+
+extension EnvironmentValues {
+    var commandChipsWrap: Bool {
+        get { self[CommandChipsWrapKey.self] }
+        set { self[CommandChipsWrapKey.self] = newValue }
+    }
+}
+
+/// How many chips share a line. A phone's width fits two or three chips with
+/// a whole title each; four or five squeezed into one line shrank their
+/// titles until they were cut ("Board Expressions").
+enum ChipRowPolicy {
+    static func columns(chipCount: Int, isCompactWidth: Bool, isLargeType: Bool) -> Int {
+        guard chipCount > 0 else { return 1 }
+        if isLargeType { return min(chipCount, 2) }
+        guard isCompactWidth else { return chipCount }
+        return min(chipCount, chipCount <= 4 ? 2 : 3)
+    }
+}
+
+/// Equal-width chips in as many lines as the policy asks for; every line is
+/// as tall as its tallest chip, at least a 44-point tap target when wrapped.
+struct ChipRow<Content: View>: View {
+    let count: Int
+    @ViewBuilder var content: Content
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        let columns = ChipRowPolicy.columns(chipCount: count, isCompactWidth: horizontalSizeClass == .compact,
+                                            isLargeType: dynamicTypeSize >= .xLarge)
+        ChipRowLayout(columns: columns, minRowHeight: columns < count ? 44 : 0) { content }
+            .environment(\.commandChipsWrap, columns < count)
+    }
+}
+
+private struct ChipRowLayout: Layout {
+    var columns: Int
+    var minRowHeight: CGFloat
+    var spacing: CGFloat = 8
+
+    private func rows(_ subviews: Subviews) -> [Range<Int>] {
+        stride(from: 0, to: subviews.count, by: max(1, columns)).map {
+            $0..<min($0 + max(1, columns), subviews.count)
+        }
+    }
+
+    private func cellWidth(_ total: CGFloat) -> CGFloat {
+        let n = CGFloat(max(1, columns))
+        return max(0, (total - spacing * (n - 1)) / n)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? 320
+        let cell = cellWidth(width)
+        var height: CGFloat = 0
+        let lines = rows(subviews)
+        for line in lines {
+            let tallest = line.map { subviews[$0].sizeThatFits(ProposedViewSize(width: cell, height: nil)).height }.max() ?? 0
+            height += max(tallest, minRowHeight)
+        }
+        height += spacing * CGFloat(max(0, lines.count - 1))
+        return CGSize(width: width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let cell = cellWidth(bounds.width)
+        var y = bounds.minY
+        for line in rows(subviews) {
+            let tallest = line.map { subviews[$0].sizeThatFits(ProposedViewSize(width: cell, height: nil)).height }.max() ?? 0
+            let height = max(tallest, minRowHeight)
+            for (offset, index) in line.enumerated() {
+                subviews[index].place(at: CGPoint(x: bounds.minX + CGFloat(offset) * (cell + spacing), y: y),
+                                      anchor: .topLeading,
+                                      proposal: ProposedViewSize(width: cell, height: height))
+            }
+            y += height + spacing
+        }
+    }
 }

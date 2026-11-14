@@ -218,6 +218,26 @@ final class BoardStatusOwnerTests: XCTestCase {
         }
     }
 
+    /// A phone has no launcher on its pages, yet the grey banner of a board
+    /// that is not connected still offers 连接面板, through the card's entry.
+    func testTheOfflineBannerOffersConnectOnAPhoneThroughTheCardEntry() async throws {
+        #if !targetEnvironment(macCatalyst)
+        for offersEntry in [true, false] {
+            let rig = PageRig(defaults: makeIsolatedDefaults())
+            self.rig = rig
+            await rig.boards.connect("AAAA")
+            rig.look(at: "AAAA")
+            rig.boards.connection("AAAA").disconnect()
+            BoardStatusProbe.reset()
+            let entry: (@MainActor () -> Void)? = offersEntry ? { @MainActor in } : nil
+            try rig.mount(ControlView().environment(\.boardConnectEntry, entry))
+            await rig.settle()
+            XCTAssertEqual(BoardStatusProbe.count("connectEntry"), offersEntry ? 1 : 0)
+            rig.unmount()
+        }
+        #endif
+    }
+
     /// Settings: the sidebar's row is the one config-board picker; without
     /// the sidebar the page's header carries it.
     func testSettingsHeaderLeavesThePickerToTheSidebarWhenItIsVisible() async throws {

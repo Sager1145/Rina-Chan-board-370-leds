@@ -136,6 +136,35 @@ struct BoardSplitPage<Board: View, Status: View, Controls: View>: View {
                 .environment(\.boardStatusOwner, .controlCenter)
             }
         } else {
+            singleColumn
+        }
+    }
+
+    #if targetEnvironment(macCatalyst)
+    private var singleColumn: some View {
+        List {
+            Group {
+                Section {
+                    board
+                } footer: {
+                    status
+                }
+                controls
+                BoardControlCenterView(isEmbedded: true)
+            }
+            .rinaTranslucentRows()
+        }
+        .environment(\.controlCenterSharesPageList, true)
+    }
+    #else
+    /// The phone page: the board takes about 30% of the screen, and the end
+    /// of the list clears the floating Control Center card (the card's own
+    /// inset stops at the tab's navigation stack).
+    private var singleColumn: some View {
+        GeometryReader { proxy in
+            // Size plus the safe-area insets is the whole screen height, and
+            // stays the same while the keyboard takes its share of both.
+            let screen = proxy.size.height + proxy.safeAreaInsets.top + proxy.safeAreaInsets.bottom
             List {
                 Group {
                     Section {
@@ -144,17 +173,14 @@ struct BoardSplitPage<Board: View, Status: View, Controls: View>: View {
                         status
                     }
                     controls
-                    #if targetEnvironment(macCatalyst)
-                    BoardControlCenterView(isEmbedded: true)
-                    #endif
                 }
                 .rinaTranslucentRows()
             }
-            #if targetEnvironment(macCatalyst)
-            .environment(\.controlCenterSharesPageList, true)
-            #endif
+            .environment(\.boardPreviewMaximumHeight, PhonePreviewHeight.cap(screenHeight: screen))
+            .modifier(ControlCenterCardClearance())
         }
     }
+    #endif
 
     #if !targetEnvironment(macCatalyst)
     @available(iOS 27.1, *)
@@ -365,5 +391,24 @@ private struct ScrollViewLink: UIViewRepresentable {
         private static func sameFrame(_ a: CGRect, _ b: CGRect) -> Bool {
             abs(a.minX - b.minX) < 1 && abs(a.minY - b.minY) < 1 && abs(a.width - b.width) < 1
         }
+    }
+}
+
+/// The tallest the board picture may be on a phone: about 30% of the screen,
+/// so the controls under it are in reach. Rounded to whole points.
+enum PhonePreviewHeight {
+    static func cap(screenHeight: CGFloat) -> CGFloat {
+        (screenHeight * 0.30).rounded()
+    }
+}
+
+/// The page has no navigation bar, so the list's default top margin only
+/// pushed the board away from the status bar; but none at all leaves the
+/// board and its stars touching it. A phone gets a small one.
+struct BoardPageTopMargin: ViewModifier {
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+
+    func body(content: Content) -> some View {
+        content.contentMargins(.top, horizontalSizeClass == .compact ? 8 : 0, for: .scrollContent)
     }
 }

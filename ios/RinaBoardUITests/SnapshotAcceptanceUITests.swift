@@ -161,7 +161,7 @@ final class SnapshotAcceptanceUITests: XCTestCase {
 
     func testFiveTabsAndOfflineSendGate() {
         launch("control")
-        for label in ["文字滚动", "口型识别", "演出", "设定", "表情显示"] {
+        for label in ["文字滚动", "口型识别", "演出", "设置", "表情显示"] {
             let tab = app.tabBars.buttons[label]
             tab.tap()
             XCTAssertTrue(tab.isSelected)

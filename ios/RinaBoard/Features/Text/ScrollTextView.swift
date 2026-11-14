@@ -116,7 +116,7 @@ struct ScrollTextView: View {
             .rinaScrollBackground()
             .errorAlert(Bindable(model).errorMessage)
             .modifier(FoldedControlCenterToolbar())
-            .contentMargins(.top, 0, for: .scrollContent)
+            .modifier(BoardPageTopMargin())
         }
         .onAppear {
             model.loadDefaultsIfNeeded()

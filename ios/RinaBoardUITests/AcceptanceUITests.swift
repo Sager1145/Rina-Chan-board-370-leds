@@ -65,7 +65,7 @@ final class AcceptanceUITests: XCTestCase {
             ["文字滚动", "文字滾動", "Text", "文字スクロール"],
             ["口型识别", "嘴形识别", "嘴型辨識", "Speak", "口形認識"],
             ["演出", "Live", "ライブ"],
-            ["设定", "設定", "Settings"]
+            ["设置", "設定", "Settings"]
         ]
         return app.buttons.matching(NSPredicate(format: "label IN %@", labels[index])).firstMatch
     }

@@ -4,7 +4,7 @@ import RinaCore
 /// The config board's link, on "连接方式与网络": its state, the carrier it
 /// uses, and connecting or disconnecting it. With the rows of the 连接 list
 /// this is the only place in Settings that dials or drops a board, and the
-/// page the Control Center's "在设定中连接" link lands on.
+/// page the Control Center's "在设置中连接" link lands on.
 struct BoardLinkSection: View {
     @Environment(SettingsWorkspace.self) private var workspace
     @Environment(SettingsBoardStore.self) private var settingsBoard

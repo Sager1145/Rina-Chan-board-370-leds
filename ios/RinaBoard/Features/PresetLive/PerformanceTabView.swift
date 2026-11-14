@@ -78,7 +78,7 @@ struct PerformanceTabView: View {
             .listSectionSpacing(.compact)
             .rinaScrollBackground()
             .modifier(FoldedControlCenterToolbar())
-            .contentMargins(.top, 0, for: .scrollContent)
+            .modifier(BoardPageTopMargin())
             .errorAlert(Bindable(presetLive).errorMessage)
         }
         .errorAlert(Bindable(video).errorMessage)

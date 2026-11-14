@@ -47,8 +47,15 @@ struct ControlCenterMenuCard: ViewModifier {
             foldedDuo: foldedDuo) == .menuCard
     }
 
+    private var connectEntry: (@MainActor () -> Void)? {
+        guard isEnabled else { return nil }
+        let stop = $stop
+        return { stop.wrappedValue = .half }
+    }
+
     func body(content: Content) -> some View {
         content
+            .environment(\.boardConnectEntry, connectEntry)
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if #available(iOS 26.0, *), isEnabled {
                     Color.clear.frame(height: ControlCenterCardStop.collapsed.height(in: 84))

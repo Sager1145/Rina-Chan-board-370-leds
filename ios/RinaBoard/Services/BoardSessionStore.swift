@@ -282,7 +282,7 @@ public final class BoardSessionStore {
     }
 
     public static func tooManyBoardsMessage(name: String) -> String {
-        String(format: String(localized: "最多同时连接 %lld 块面板。请先在设定中断开一块，再连接“%@”。"),
+        String(format: String(localized: "最多同时连接 %lld 块面板。请先在设置中断开一块，再连接“%@”。"),
                Int64(maxLiveBoards), name)
     }
 

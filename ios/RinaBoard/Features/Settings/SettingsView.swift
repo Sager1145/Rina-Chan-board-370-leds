@@ -213,9 +213,8 @@ private struct SettingsStackLayout: View {
         }
         .listSectionSpacing(.compact)
         .rinaScrollBackground()
-        .modifier(ControlCenterCardClearance())
         .modifier(FoldedControlCenterToolbar(hidesNavigationBar: false))
-        .navigationTitle("设置")
+        .navigationTitle(Text(AppTab.settingsTitle))
         .toolbarTitleDisplayMode(.inline)
     }
 

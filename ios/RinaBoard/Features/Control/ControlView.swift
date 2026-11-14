@@ -101,7 +101,7 @@ struct ControlView: View {
             .modifier(FoldedControlCenterToolbar())
             // No navigation bar, so the list's default top margin only pushes
             // the board away from the status bar.
-            .contentMargins(.top, 0, for: .scrollContent)
+            .modifier(BoardPageTopMargin())
             .sheet(item: $facesSave) { controller in
                 let _ = saveBridge.adopt = { await adoptOriginMultiSaveResult() }
                 FaceSaveSheet(controller: controller)
@@ -320,10 +320,11 @@ struct ControlView: View {
     @ViewBuilder
     private var fileCommandSection: some View {
         Section {
-            HStack(spacing: 8) {
+            ChipRow(count: 4) {
                 Button(action: requestSend) {
                     CommandChip("发送", systemImage: "paperplane.fill")
                 }
+                .accessibilityIdentifier("control.send")
                 .disabled(!isConnected || model.isSending || !model.canSend || scope?.isReading(for: .control) == true)
                 // The chip has no room for the long title; the state card
                 // above carries the same action under it in full.
@@ -342,6 +343,7 @@ struct ControlView: View {
                 Button { isShowingSavedFaces = true } label: {
                     CommandChip("板上表情", systemImage: "list.bullet.rectangle")
                 }
+                .accessibilityIdentifier("control.savedFaces")
                 .disabled(!isConnected)
 
                 Button {
@@ -349,6 +351,7 @@ struct ControlView: View {
                 } label: {
                     CommandChip("保存", systemImage: "square.and.arrow.down.fill")
                 }
+                .accessibilityIdentifier("control.save")
                 .disabled(!canSaveToBoard || faceLibrary.isSaving || multiSave.isRunning)
             }
             .buttonStyle(.pill)
@@ -409,7 +412,7 @@ struct ControlView: View {
         Section {
             // One row of equal-width chips, like the two rows above: the
             // five commands share the width they are given at any size.
-            HStack(spacing: 8) {
+            ChipRow(count: 5) {
                 Button {
                     model.clear(connection: connection)
                 } label: {

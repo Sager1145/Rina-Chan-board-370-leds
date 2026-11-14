@@ -64,7 +64,6 @@ struct DebugLogView: View {
                     .accessibilityIdentifier("debugLog.backToNewest")
                 }
             }
-            .modifier(ControlCenterCardClearance())
         }
         .safeAreaInset(edge: .top, spacing: 0) {
             DebugLogControls(store: store)

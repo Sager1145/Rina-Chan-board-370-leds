@@ -49,7 +49,7 @@ struct LipSyncView: View {
             .errorAlert($model.errorMessage)
             .navigationTitle("口型同步")
             .modifier(FoldedControlCenterToolbar())
-            .contentMargins(.top, 0, for: .scrollContent)
+            .modifier(BoardPageTopMargin())
         }
     }
 

@@ -5,6 +5,10 @@ import RinaCore
 enum AppTab: String, CaseIterable {
     case control, text, lipSync, presetLive, settings
 
+    /// The one name of the Settings tab: its label and its page title both
+    /// read this, so the two can never differ again.
+    static let settingsTitle = LocalizedStringResource("设置")
+
     /// Accepts the older `-initialTab` values used by automated simulator
     /// runs, mapping the retired tabs onto their new homes.
     init(launchArgument raw: String) {
@@ -114,7 +118,7 @@ struct RootTabView: View {
                     resumeGeneration: resumeGeneration, isBackgrounded: scenePhase == .background,
                     scenePhase: { liveScenePhase },
                     showControlCenter: Binding(
-                        get: { showControlCenter || controlCenterCardStop != .collapsed },
+                        get: { showControlCenter || (controlCenterCardStop != .collapsed && selectedTab != .settings) },
                         set: { presented in
                             showControlCenter = presented
                             if !presented { controlCenterCardStop = .collapsed }
@@ -263,8 +267,7 @@ struct RootTabView: View {
                 .tag(AppTab.presetLive)
 
             SettingsView()
-                .modifier(ControlCenterMenuCard(stop: $controlCenterCardStop, namespace: controlCenterNamespace))
-                .tabItem { Label("设定", image: "TabRinaSettings").accessibilityIdentifier("tab.settings") }
+                .tabItem { Label(AppTab.settingsTitle, image: "TabRinaSettings").accessibilityIdentifier("tab.settings") }
                 .tag(AppTab.settings)
         }
         .environment(controlCenterColumnScroll)
@@ -445,6 +448,12 @@ enum ControlCenterPlacement {
     /// persistent system bottom surface exists and the guide forbids faking
     /// one (§2).
     case settingsLink
+
+    /// Whether the floating card is drawn on a tab. Settings has its own
+    /// board picker and keeps the whole screen to itself.
+    static func showsCard(on tab: AppTab, placement: ControlCenterPlacement) -> Bool {
+        placement == .menuCard && tab != .settings
+    }
 
     static func resolve(splitLayout: Bool, foldedDuo: Bool = false) -> ControlCenterPlacement {
         #if targetEnvironment(macCatalyst)

@@ -1419,7 +1419,7 @@
 {"k": "在本页操作会把它切换到%@；本页的内容还没有发送。", "en": "Acting on this page will switch it to %@; this page's content has not been sent yet.", "hant": "在本頁操作會把它切換到%@；本頁的內容還沒有傳送。", "ja": "このページで操作すると、それを%@に切り替えます。このページの内容はまだ送信されていません。"}
 {"k": "拼接 %lld 块", "en": "Stitched, %lld boards", "hant": "拼接 %lld 塊", "ja": "連結 %lld 枚"}
 {"k": "混合", "en": "Mixed", "hant": "混合", "ja": "混在"}
-{"k": "最多同时连接 %lld 块面板。请先在设定中断开一块，再连接“%@”。", "en": "At most %lld boards can be connected at once. Disconnect one in Settings first, then connect “%@”.", "hant": "最多同時連接 %lld 塊面板。請先在設定中中斷一塊，再連接「%@」。", "ja": "同時に接続できるボードは最大 %lld 枚です。設定で 1 枚切断してから「%@」に接続してください。"}
+{"k": "最多同时连接 %lld 块面板。请先在设置中断开一块，再连接“%@”。", "en": "At most %lld boards can be connected at once. Disconnect one in Settings first, then connect “%@”.", "hant": "最多同時連接 %lld 塊面板。請先在設定中中斷一塊，再連接「%@」。", "ja": "同時に接続できるボードは最大 %lld 枚です。設定で 1 枚切断してから「%@」に接続してください。"}
 {"k": "已达连接上限，请先断开一块", "en": "Connection limit reached. Disconnect a board first", "hant": "已達連線上限，請先中斷一塊", "ja": "接続数の上限です。先にボードを1台切断してください"}
 {"k": "还没有多板组。用上面的“新建多板组”，把 2–5 块已连接的面板拼成一块大屏。", "en": "No board groups yet. Use “New board group” above to join 2–5 connected boards into one large display.", "hant": "還沒有多板組。用上方的「新增多板組」，把 2–5 塊已連線的面板拼成一塊大螢幕。", "ja": "ボードグループはまだありません。上の「新しいボードグループ」で、接続済みのボード 2〜5 台を 1 枚の大きな画面にまとめましょう。"}
 {"k": "拼接屏第 %lld 个间隔无效：%lld（应在 0 到 %lld 之间）", "en": "Stitched-display gap %lld is invalid: %lld (must be between 0 and %lld)", "hant": "拼接螢幕第 %lld 個間隔無效：%lld（應介於 0 到 %lld 之間）", "ja": "連結ディスプレイの %lld 番目の間隔が無効です：%lld（0〜%lld である必要があります）"}

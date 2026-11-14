@@ -510,7 +510,7 @@ public final class ConnectionViewModel {
         // Joining moves the phone's Wi-Fi onto the new board's network and
         // drops every board on home Wi-Fi, so a sixth board is refused first.
         guard sessions.liveBoardCount < BoardSessionStore.maxLiveBoards else {
-            lastErrorMessage = BoardSessionStore.tooManyBoardsMessage(name: "璃奈板")
+            lastErrorMessage = BoardSessionStore.tooManyBoardsMessage(name: String(localized: "璃奈板"))
             return
         }
         directAPStage = .joiningPhoneToBoardAP
