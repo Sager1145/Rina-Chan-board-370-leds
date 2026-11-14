@@ -101,7 +101,9 @@ final class OutputLeaseCallSiteTests: XCTestCase {
         let enumerator = try XCTUnwrap(FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil),
                                        "cannot read the app sources at \(root.path)")
         var code: [String: String] = [:]
-        for case let file as URL in enumerator where file.pathExtension == "swift" {
+        // iCloud conflict copies ("Name 2.swift") are excluded from the build, so
+        // they are not app code.
+        for case let file as URL in enumerator where file.pathExtension == "swift" && !file.lastPathComponent.hasSuffix(" 2.swift") {
             let path = String(file.path.dropFirst(root.path.count + 1))
             code[path] = try String(contentsOf: file, encoding: .utf8)
                 .split(separator: "\n", omittingEmptySubsequences: false)
