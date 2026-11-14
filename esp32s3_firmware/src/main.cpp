@@ -72,7 +72,7 @@ static void logBootSummary() {
     rinaLogEmitForced(RINA_LOG_INFO, "SYS",
         "event=boot fw=%s build=%.8s built=%s idf=%s reset=%s rst_code=%d board=%.12s boot_id=%s replay=%d",
         FIRMWARE_VERSION, sha, built, ESP.getSdkVersion(), resetReasonName(rr), static_cast<int>(rr),
-        boardId(), boardBootId(), replay);
+        boardId(), boardBootIdPeek(), replay);
     rinaLogEmitForced(RINA_LOG_INFO, "SYS",
         "event=boot_mem heap=%u heap_min=%u int_blk=%u psram=%u psram_free=%u flash=%u cpu_mhz=%u rev=%u",
         static_cast<unsigned>(ESP.getFreeHeap()), static_cast<unsigned>(ESP.getMinFreeHeap()),
@@ -158,8 +158,8 @@ void setup() {
     bleTransportBegin();
 
     RLOG_INFO("SYS",
-              "event=boot stage=ready faces=%u mode=%s ivl=%lu bri=%u fs=%d sync=%d render_task=%d level=%s boot_ms=%lu heap=%u",
-              static_cast<unsigned>(runtimeAutoFaceCount()), runtimeState().mode.c_str(),
+              "event=boot stage=ready boot_id=%s faces=%u mode=%s ivl=%lu bri=%u fs=%d sync=%d render_task=%d level=%s boot_ms=%lu heap=%u",
+              boardBootId(), static_cast<unsigned>(runtimeAutoFaceCount()), runtimeState().mode.c_str(),
               static_cast<unsigned long>(runtimeState().autoIntervalMs),
               static_cast<unsigned>(runtimeState().brightness), runtimeFsMounted() ? 1 : 0, g_syncReady ? 1 : 0,
               g_renderTaskReady ? 1 : 0, rinaLogLevelName(rinaLogLevel()),

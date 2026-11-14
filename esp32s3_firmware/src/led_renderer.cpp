@@ -505,9 +505,16 @@ bool setColor(const String& input, String& error) {
         touchRuntimeStateSlow();
         showCurrentFrameNoLock();
     });
-    if (colorChanged)
-        RLOG_INFO("LED", "event=color from=%s to=%s origin=%.32s", oldColor, colorHex.c_str(),
-                  rinaLogOrigin());
+    if (colorChanged) {
+        // Colour drags arrive at ~8 Hz: 1 INFO line/s, the PROTO result logs the final value.
+        static uint32_t sColorLast = 0;
+        static uint32_t sColorSup = 0;
+        if (rinaLogRateReadyCount(sColorLast, 1000, sColorSup)) {
+            RLOG_INFO("LED", "event=color from=%s to=%s origin=%.32s sup=%lu", oldColor, colorHex.c_str(),
+                      rinaLogOrigin(), static_cast<unsigned long>(sColorSup));
+            sColorSup = 0;
+        }
+    }
     return true;
 }
 
@@ -595,7 +602,7 @@ void setBrightness(int raw) {
     if (briFrom != static_cast<unsigned>(raw)) {
         static uint32_t sBriLast = 0;
         static uint32_t sBriSuppressed = 0;
-        if (rinaLogRateReadyCount(sBriLast, 200, sBriSuppressed)) {
+        if (rinaLogRateReadyCount(sBriLast, 1000, sBriSuppressed)) {
             const char* o = rinaLogOrigin();
             const size_t ol = strlen(o);
             const bool rep = ol >= 4 && strcmp(o + ol - 4, ":rep") == 0;

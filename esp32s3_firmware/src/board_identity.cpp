@@ -36,9 +36,16 @@ String boardServiceInstanceName() {
     return String(BOARD_NAME_PREFIX) + boardId();
 }
 
+static char s_bootId[9] = {0};
+static bool s_bootIdResolved = false;
+
+const char* boardBootIdPeek() {
+    return s_bootIdResolved ? s_bootId : "pending";
+}
+
 const char* boardBootId() {
-    static char id[9] = {0};
-    static bool resolved = false;
+    char* id = s_bootId;
+    bool& resolved = s_bootIdResolved;
     if (!resolved) {
         snprintf(id, sizeof(id), "%08x", static_cast<unsigned int>(esp_random()));
         resolved = true;

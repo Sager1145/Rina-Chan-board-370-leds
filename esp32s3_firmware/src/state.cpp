@@ -259,9 +259,19 @@ void setRuntimeOutputMode(const char* mode, const char* streamID, uint32_t posit
     state.outputPositionMs = positionMs;
     touchRuntimeState();
 #if ENABLE_SERIAL_DIAGNOSTICS
-    if (modeOrStream)
-        RLOG_INFO("OUTPUT", "event=change from=%s to=%s from_stream=%.8s stream=%.8s origin=%.32s",
-                  oldMode, state.outputMode.c_str(), oldStream, state.outputStreamID, rinaLogOrigin());
+    if (modeOrStream) {
+        // Mode transitions always log. A stream-id-only change (clients alternating
+        // SET_FRAME) is limited to 1 line/s with a suppressed count.
+        static uint32_t sStreamChgLast = 0;
+        static uint32_t sStreamChgSup = 0;
+        const bool modeChanged = oldMode[0] == 0 || strcmp(oldMode, state.outputMode.c_str()) != 0;
+        if (modeChanged || rinaLogRateReadyCount(sStreamChgLast, 1000, sStreamChgSup)) {
+            RLOG_INFO("OUTPUT", "event=change from=%s to=%s from_stream=%.8s stream=%.8s origin=%.32s sup=%lu",
+                      oldMode, state.outputMode.c_str(), oldStream, state.outputStreamID, rinaLogOrigin(),
+                      static_cast<unsigned long>(sStreamChgSup));
+            sStreamChgSup = 0;
+        }
+    }
 #else
     (void)modeOrStream;
 #endif

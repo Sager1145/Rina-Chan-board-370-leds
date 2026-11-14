@@ -447,17 +447,18 @@ static bool isSliderCmd(const char* c) {
 }
 
 // Resulting board value for the commands that set one (read after the handler ran).
-static void cmdValueText(const char* cmd, char* out, size_t n) {
+static void cmdValueText(const char* cmd, char* key, size_t kn, char* out, size_t n) {
+    snprintf(key, kn, "-");
     if (strcmp(cmd, "set_brightness") == 0)
-        snprintf(out, n, "bri=%u", static_cast<unsigned>(runtimeState().brightness));
+        snprintf(key, kn, "bri"), snprintf(out, n, "%u", static_cast<unsigned>(runtimeState().brightness));
     else if (strcmp(cmd, "set_color") == 0)
-        snprintf(out, n, "color=%.8s", runtimeState().colorHex.c_str());
+        snprintf(key, kn, "color"), snprintf(out, n, "%.8s", runtimeState().colorHex.c_str());
     else if (strcmp(cmd, "set_auto_interval") == 0)
-        snprintf(out, n, "ivl=%lu", static_cast<unsigned long>(runtimeState().autoIntervalMs));
+        snprintf(key, kn, "ivl"), snprintf(out, n, "%lu", static_cast<unsigned long>(runtimeState().autoIntervalMs));
     else if (strcmp(cmd, "set_mode") == 0)
-        snprintf(out, n, "mode=%.12s", runtimeState().mode.c_str());
+        snprintf(key, kn, "mode"), snprintf(out, n, "%.12s", runtimeState().mode.c_str());
     else if (strcmp(cmd, "apply_saved_face") == 0)
-        snprintf(out, n, "face=%u", static_cast<unsigned>(runtimeState().autoFaceIndex + 1));
+        snprintf(key, kn, "face"), snprintf(out, n, "%u", static_cast<unsigned>(runtimeState().autoFaceIndex + 1));
     else
         snprintf(out, n, "-");
 }
@@ -473,18 +474,22 @@ static struct {
 } g_sliderLog;
 
 static void emitSliderResult() {
+    char vk[8];
     char val[24];
-    cmdValueText(g_sliderLog.cmd, val, sizeof(val));
-    RLOG_INFO("PROTO", "event=cmd client=%s seq=%u cmd=%.24s res=ok us=%lu %s sup=%lu", g_sliderLog.client,
-              (unsigned)g_sliderLog.seq, g_sliderLog.cmd, g_sliderLog.us, val,
+    cmdValueText(g_sliderLog.cmd, vk, sizeof(vk), val, sizeof(val));
+    RLOG_INFO("PROTO", "event=cmd client=%s seq=%u cmd=%.24s res=ok us=%lu err=- vk=%s val=%s sup=%lu",
+              g_sliderLog.client,
+              (unsigned)g_sliderLog.seq, g_sliderLog.cmd, g_sliderLog.us, vk, val,
               static_cast<unsigned long>(g_sliderLog.suppressed));
     g_sliderLog.pending = false;
     g_sliderLog.suppressed = 0;
     g_sliderLog.lastMs = millis();
 }
 
-static void flushSliderResult() {
-    if (g_sliderLog.pending && millis() - g_sliderLog.lastMs >= 1000)
+// force: also flush a pending result younger than 1 s (used before any other log line
+// that must not overtake it, and when a different client/command arrives).
+static void flushSliderResult(bool force = false) {
+    if (g_sliderLog.pending && (force || millis() - g_sliderLog.lastMs >= 1000))
         emitSliderResult();
 }
 #endif
@@ -497,7 +502,11 @@ static bool sendJsonReply(ClientSlot& c, uint8_t reqType, uint8_t seq, JsonDocum
             const bool ok = doc["ok"] | false;
 #if ENABLE_SERIAL_DIAGNOSTICS
             if (ok && isSliderCmd(g_req.cmd)) {
-                snprintf(g_sliderLog.client, sizeof(g_sliderLog.client), "%s#%u", CL_ARGS(c));
+                char who[sizeof(g_sliderLog.client)];
+                snprintf(who, sizeof(who), "%s#%u", CL_ARGS(c));
+                if (strcmp(who, g_sliderLog.client) != 0 || strcmp(g_req.cmd, g_sliderLog.cmd) != 0)
+                    flushSliderResult(true);
+                memcpy(g_sliderLog.client, who, sizeof(who));
                 strlcpy(g_sliderLog.cmd, g_req.cmd, sizeof(g_sliderLog.cmd));
                 g_sliderLog.seq = seq;
                 g_sliderLog.us = reqElapsedUs();
@@ -509,15 +518,16 @@ static bool sendJsonReply(ClientSlot& c, uint8_t reqType, uint8_t seq, JsonDocum
                 }
                 return sent;
             }
-            flushSliderResult();
+            flushSliderResult(true);
+            char vk[8];
             char val[24];
-            cmdValueText(g_req.cmd, val, sizeof(val));
+            cmdValueText(g_req.cmd, vk, sizeof(vk), val, sizeof(val));
 #endif
             char err[61];
             rinaLogToken(err, sizeof(err), ok ? "-" : (doc["error"] | "-"));
             RLOG_AT(ok ? cmdLogLevel(g_req.cmd) : RINA_LOG_WARN, "PROTO",
-                    "event=cmd client=%s#%u seq=%u cmd=%.24s res=%s us=%lu err=%.60s val=%s",
-                    CL_ARGS(c), (unsigned)seq, g_req.cmd, ok ? "ok" : "fail", reqElapsedUs(), err, val);
+                    "event=cmd client=%s#%u seq=%u cmd=%.24s res=%s us=%lu err=%.60s vk=%s val=%s",
+                    CL_ARGS(c), (unsigned)seq, g_req.cmd, ok ? "ok" : "fail", reqElapsedUs(), err, vk, val);
         }
     }
     return sent;

@@ -40,9 +40,9 @@ BUTTON, STORE, BLE, TCP, WIFI, ADC, CONSOLE.
 
 ### SYS / LOG
 
-    [  412 ms] [INFO] [SYS] event=boot fw=rinalink-2.0.0 build=a1b2c3d4 built=Nov_13_2026_10:11:12 idf=v5.5.1 reset=poweron rst_code=1 board=80B54EF48E09 boot_id=a91c33e0 replay=0
+    [  412 ms] [INFO] [SYS] event=boot fw=rinalink-2.0.0 build=a1b2c3d4 built=Nov_13_2026_10:11:12 idf=v5.5.1 reset=poweron rst_code=1 board=80B54EF48E09 boot_id=pending replay=0
     [  412 ms] [INFO] [SYS] event=boot_mem heap=221044 heap_min=221044 int_blk=110580 psram=8388608 psram_free=8100000 flash=16777216 cpu_mhz=240 rev=2
-    [ 2210 ms] [INFO] [SYS] event=boot stage=ready faces=12 mode=auto ivl=3000 bri=60 fs=1 sync=1 render_task=1 level=INFO boot_ms=1998 heap=190000
+    [ 2210 ms] [INFO] [SYS] event=boot stage=ready boot_id=a91c33e0 faces=12 mode=auto ivl=3000 bri=60 fs=1 sync=1 render_task=1 level=INFO boot_ms=1998 heap=190000
     [ 2210 ms] [INFO] [SYS] event=scroll_buffer ok=1 bytes=1048576 where=psram text_buf=1
     [ 9000 ms] [WARN] [LOG] event=dropped port=usb lines=4 bytes=520 detached=0
     [ 9100 ms] [INFO] [LOG] event=usb_attached missed=12  (boot lines are replayed with replay=1; replay only on first attach or after loss, at most every 5 s)
@@ -57,8 +57,8 @@ BUTTON, STORE, BLE, TCP, WIFI, ADC, CONSOLE.
     [10000 ms] [INFO] [PROTO] event=client_connect client=ble#0 conn=3 clients=1
     [10010 ms] [INFO] [PROTO] event=subscribe client=ble#0 preview=1 status=1 power=1 log=0
     [10100 ms] [DEBUG] [PROTO] event=cmd_rx client=ble#0 seq=7 cmd=group_start bytes=96
-    [10102 ms] [INFO] [PROTO] event=cmd client=ble#0 seq=7 cmd=group_start res=ok us=1800 err=- val=-
-    [10200 ms] [WARN] [PROTO] event=cmd client=tcp#2 seq=9 cmd=group_start res=err code=409 err=boot_mismatch xoff=-1 suppressed=0
+    [10102 ms] [INFO] [PROTO] event=cmd client=ble#0 seq=7 cmd=group_start res=ok us=1800 err=- vk=- val=-
+    [10200 ms] [WARN] [PROTO] event=cmd client=tcp#2 seq=9 cmd=group_start res=fail us=900 err=boot_mismatch vk=- val=-
     [10300 ms] [WARN] [PROTO] event=reply client=tcp#2 seq=12 type=set_frame cmd=- res=err code=400 err=invalid_frame xoff=-1 suppressed=14
     [10400 ms] [WARN] [PROTO] event=cmd client=ble#0 seq=3 cmd=x res=noreply us=40
     [10500 ms] [TRACE] [PROTO] event=reply client=ble#0 type=get_status seq=4 res=ok us=900
@@ -72,7 +72,7 @@ BUTTON, STORE, BLE, TCP, WIFI, ADC, CONSOLE.
 
     [11000 ms] [INFO] [STREAM] event=start client=tcp#2 kind=video stream=1a2b3c4d playback=idle prev_out=control prev_owner=ble#0
     [11000 ms] [INFO] [OUTPUT] event=owner from=ble#0 to=tcp#2 origin=tcp#2:set_frame
-    [11000 ms] [INFO] [OUTPUT] event=change from=control to=video from_stream=- stream=1a2b3c4d origin=tcp#2:set_frame
+    [11000 ms] [INFO] [OUTPUT] event=change from=control to=video from_stream=- stream=1a2b3c4d origin=tcp#2:set_frame sup=0
     [12000 ms] [INFO] [STREAM] event=stats client=tcp#2 kind=video fps=30 frames=30 drop=+0 rej=+0 q=0 pos_ms=1000
     [14500 ms] [INFO] [STREAM] event=stop client=tcp#2 kind=video frames=90 dur_ms=3000 avg_fps=30 drop=0 rej=0 reason=idle
 
@@ -106,7 +106,7 @@ BUTTON, STORE, BLE, TCP, WIFI, ADC, CONSOLE.
     [17040 ms] [DEBUG] [AUTO] event=step idx=4/12 id=face_4 ivl=3000 late_ms=2
     [17050 ms] [INFO] [FACE] event=apply idx=4/12 prev=3 req=3 id=face_4 playback=idle origin=gpio:B1
     [17060 ms] [INFO] [LED] event=brightness from=60 to=70 req=70 origin=gpio:B5 suppressed=0
-    [17070 ms] [INFO] [LED] event=color from=#f971d4 to=#ff0000 origin=ble#0:set_color
+    [17070 ms] [INFO] [LED] event=color from=#f971d4 to=#ff0000 origin=ble#0:set_color sup=0
     [17080 ms] [INFO] [LED] event=overlay_start kind=battery expires_ms=2500 paused_scroll=1 grp=1 origin=gpio:B6
     [17090 ms] [INFO] [LED] event=overlay_end kind=battery reason=expired resumed_scroll=1
     [17100 ms] [INFO] [BUTTON] source=physical id=B2 event=press
@@ -153,8 +153,8 @@ BLE link_stats/reply_dropped, TCP link_stats, several SCROLL detail lines
 
 ## Rate limits and resulting values (repair round)
 
-- `boot_id` is the protocol `bootId` (`boardBootId()`), so it can be compared with `group_start`/`clock_sample` values. `fs=` in `stage=ready` reflects the real LittleFS mount result.
-- Slider commands (`set_brightness`, `set_color`, `set_auto_interval`, `set_scroll_interval`, `scroll_seek`): `cmd_rx` is DEBUG; the OK result is at most one INFO line per second with `val=` (the board value after the command: `bri=`, `color=`, `ivl=`) and `sup=` (suppressed results). A pending suppressed result is always flushed within 1 s, so the final value is logged. `set_mode` and `apply_saved_face` results also carry `val=mode=...` / `val=face=...`.
+- `boot_id` is the protocol `bootId`, so it can be compared with `group_start`/`clock_sample` values. The logger never generates it: the early `event=boot` line (and `log boot` replay before any client asked) prints `boot_id=pending`; `stage=ready` (after the radios are up) resolves and prints it, and later replays show the real value. `fs=` in `stage=ready` reflects the real LittleFS mount result.
+- Slider commands (`set_brightness`, `set_color`, `set_auto_interval`, `set_scroll_interval`, `scroll_seek`): `cmd_rx` is DEBUG; the OK result is at most one INFO line per second with `err=-`, `vk=` (value key: `bri`, `color`, `ivl`) and `val=` (the board value after the command) and `sup=` (suppressed results). A pending suppressed result is flushed within 1 s, immediately when a different client or command arrives, and before any non-slider `cmd` result, so the final value per client/command is logged in order. All `event=cmd` lines share the layout `... err=<code|-> vk=<key|-> val=<value|->`; `set_mode` and `apply_saved_face` results carry `vk=mode`/`vk=face`. `event=color` (LED) and stream-id-only `OUTPUT event=change` lines are limited to 1/s with `sup=`; mode transitions always log. Brightness change lines are limited to 1/s.
 - Held buttons (B1/B2/B4/B5 auto-repeat): `LED overlay_start`, `FACE apply` and brightness lines are DEBUG when the origin ends in `:rep`; the `BUTTON release` INFO line carries the final `bri=`, `face=`, `ivl=`.
 - `AUTO event=interval` and `STORE event=write path=/resources/runtime_settings.json` are limited to 1/s with `sup=`; `STORE settings_saved` is DEBUG.
 - Two clients alternating SET_FRAME: instead of stop/start/owner per frame, one `[WARN] [STREAM] event=contended a=<client> b=<client> kind=.. switches=N` line per second (a change within 1 s of the previous one counts as contention; the owner label is still updated silently).
