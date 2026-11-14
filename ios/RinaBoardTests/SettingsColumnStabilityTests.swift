@@ -31,7 +31,7 @@ final class SettingsColumnStabilityTests: XCTestCase {
     func testMacDetailContentIsCentredAndCapped() {
         var previous: CGFloat = 0
         for width: CGFloat in [724, 800, 900, 1000, 1200, 1500, 2000] {
-            let margin = SettingsColumnMetrics.detailMargin(detailWidth: width, isMac: true)
+            let margin = SettingsColumnMetrics.detailMargin(detailWidth: width, isMac: true, capsContent: true)
             XCTAssertGreaterThanOrEqual(margin, SettingsColumnMetrics.macMinimumMargin)
             XCTAssertEqual(margin, margin.rounded(), "whole points")
             let content = width - 2 * margin
@@ -40,7 +40,19 @@ final class SettingsColumnStabilityTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(content, previous)
             previous = content
         }
-        XCTAssertEqual(SettingsColumnMetrics.detailMargin(detailWidth: 1500, isMac: false), 12)
+        XCTAssertEqual(SettingsColumnMetrics.detailMargin(detailWidth: 1500, isMac: false, capsContent: true), 12)
+    }
+
+    // The log's one-line rows use the whole column, whatever its width.
+    func testLogPageIsNotCappedToTheReadableWidth() {
+        for width: CGFloat in [724, 1000, 1448, 2000] {
+            XCTAssertEqual(SettingsColumnMetrics.detailMargin(detailWidth: width, isMac: true, capsContent: false),
+                           SettingsColumnMetrics.macMinimumMargin, "\(width)")
+        }
+        XCTAssertFalse(SettingsColumnMetrics.capsContent(.log))
+        for category in SettingsCategory.allCases where category != .log {
+            XCTAssertTrue(SettingsColumnMetrics.capsContent(category), "\(category)")
+        }
     }
 
     func testMacSplitHasHysteresisAroundItsThreshold() {

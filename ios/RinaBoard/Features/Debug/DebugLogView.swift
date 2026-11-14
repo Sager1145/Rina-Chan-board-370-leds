@@ -159,7 +159,8 @@ private struct DebugLogControls: View {
                         .accessibilityIdentifier("debugLog.level.\(level.letter)")
                 }
                 filterMenu
-                if store.boards.count > 1 { boardFilter }
+                // Always there, so a second board does not rewrap the bar.
+                boardFilter.disabled(store.boards.count <= 1)
                 Toggle("固件日志", systemImage: "dot.radiowaves.left.and.right", isOn: firmwareLog)
                     .accessibilityIdentifier("debugLog.firmware")
             }
@@ -168,12 +169,13 @@ private struct DebugLogControls: View {
             .controlSize(.small)
             .lineLimit(1)
 
-            if let status {
-                Text(status)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .accessibilityIdentifier("debugLog.status")
-            }
+            // A reserved slot: a status arriving does not move the lines below.
+            Text(status ?? " ")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(2, reservesSpace: true)
+                .accessibilityIdentifier(status == nil ? "debugLog.statusSlot" : "debugLog.status")
+                .accessibilityHidden(status == nil)
         }
         .modifier(SettingsInsetPadding())
         .padding(.vertical, 8)

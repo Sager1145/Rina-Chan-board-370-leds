@@ -111,7 +111,10 @@ struct BoardNetworkSettingsView: View {
         } header: {
             Text("\(boardName) 的 Wi-Fi").smallSectionHeading()
         } footer: {
-            if !isConnected {
+            // Always one line, so the link state does not move the page.
+            if isConnected {
+                Text(verbatim: " ")
+            } else {
                 Text("连接璃奈板后可修改这些设置。")
             }
         }
@@ -167,9 +170,7 @@ struct BoardNetworkSettingsView: View {
     @ViewBuilder
     private var joinNetworkSection: some View {
         Section {
-            if let wifi = connection.wifi {
-                LabeledContent("家庭网络", value: wifi.homeSsid ?? "—")
-            }
+            LabeledContent("家庭网络", value: connection.wifi?.homeSsid ?? "—")
 
             Button {
                 let connection = connection
@@ -244,9 +245,7 @@ struct BoardNetworkSettingsView: View {
     @ViewBuilder
     private var boardHotspotSection: some View {
         Section {
-            if let apSsid = connection.wifi?.apSsid {
-                LabeledContent("热点名称", value: apSsid)
-            }
+            LabeledContent("热点名称", value: connection.wifi?.apSsid ?? "—")
             TextField("SSID", text: $workspace.apSSID)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()

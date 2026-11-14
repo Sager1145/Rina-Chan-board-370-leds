@@ -216,10 +216,15 @@ enum SettingsColumnMetrics {
 
     /// The same margin on both sides of every page, so the content edge does
     /// not move between a Form, a List and a ScrollView.
-    static func detailMargin(detailWidth: CGFloat, isMac: Bool) -> CGFloat {
+    static func detailMargin(detailWidth: CGFloat, isMac: Bool, capsContent: Bool) -> CGFloat {
         guard isMac else { return phoneMargin }
+        guard capsContent else { return macMinimumMargin }
         return max(macMinimumMargin, ((detailWidth - macContentMaxWidth) / 2).rounded(.down))
     }
+
+    /// Whether the page reads best at a capped width. The log's one-line rows
+    /// use the whole column; the margin reaches every scroll view under it.
+    static func capsContent(_ category: SettingsCategory) -> Bool { category != .log }
 
     /// The detail column's own navigation bar is only a blank band beside the
     /// category list. A Mac hides it for every page, so the first section

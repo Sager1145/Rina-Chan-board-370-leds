@@ -41,24 +41,35 @@ struct BoardLinkSection: View {
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("connection.currentBoard")
 
-            if let error = connection.lastError, !isConnected {
-                Text(error)
+            // The reason and the retry row are there in every state; a state
+            // change replaces their text and shows or hides the buttons, and
+            // nothing below them moves.
+            let reason = connection.lastError.flatMap { isConnected ? nil : $0 }
+            let isFailed: Bool = { if case .failed = connection.connectionState { true } else { false } }()
+            let retryApplies = board != nil && connection.canRetry && !isConnected
+            let stoppedShown = retryApplies && !connection.isAutomaticReconnectEnabled
+            VStack(alignment: .leading, spacing: 2) {
+                Text(reason ?? " ")
                     .font(.footnote)
                     .foregroundStyle(.red)
-                    .accessibilityIdentifier("connection.failureReason")
-                // Secondary encouragement directly under the concrete
-                // failure reason above — it never stands in for that
-                // reason, and only appears once one is already shown.
-                // Only once the app has given up: while it is still
+                    .lineLimit(2, reservesSpace: true)
+                    .accessibilityIdentifier(reason == nil ? "connection.failureReasonSlot" : "connection.failureReason")
+                // Secondary encouragement under the concrete failure reason,
+                // only once the app has given up: while it is still
                 // retrying on its own, lastError is set too.
-                if case .failed = connection.connectionState {
-                    Text("请重新尝试连接")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
+                Text(reason != nil && isFailed ? String(localized: "请重新尝试连接") : " ")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1, reservesSpace: true)
+                Text(stoppedShown ? String(localized: "自动重试已停止") : " ")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1, reservesSpace: true)
+                    .accessibilityIdentifier(stoppedShown ? "connection.automaticRetryStopped" : "connection.automaticRetrySlot")
             }
+            .accessibilityElement(children: .combine)
 
-            if board != nil, connection.canRetry, !isConnected {
+            if board != nil {
                 HStack {
                     Button("立即重试") {
                         let target = connection
@@ -70,20 +81,18 @@ struct BoardLinkSection: View {
                     .accessibilityIdentifier("connection.retryNow")
 
                     // Not destructive: "立即重试" takes it back.
-                    if connection.isAutomaticReconnectEnabled {
-                        Button("停止自动重试") {
-                            connection.stopAutomaticReconnect()
-                        }
-                        .accessibilityIdentifier("connection.stopAutomaticRetry")
+                    Button("停止自动重试") {
+                        connection.stopAutomaticReconnect()
                     }
+                    .opacity(connection.isAutomaticReconnectEnabled ? 1 : 0)
+                    .allowsHitTesting(connection.isAutomaticReconnectEnabled)
+                    .accessibilityHidden(!connection.isAutomaticReconnectEnabled)
+                    .accessibilityIdentifier("connection.stopAutomaticRetry")
                 }
                 .buttonStyle(.borderless)
-                if !connection.isAutomaticReconnectEnabled {
-                    Text("自动重试已停止")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .accessibilityIdentifier("connection.automaticRetryStopped")
-                }
+                .opacity(retryApplies ? 1 : 0)
+                .allowsHitTesting(retryApplies)
+                .accessibilityHidden(!retryApplies)
             }
 
             // A board not dialled since launch has no session, and so no

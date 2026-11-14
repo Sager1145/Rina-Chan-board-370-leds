@@ -194,6 +194,11 @@ final class SettingsConnectionRowTests: XCTestCase {
         _ = await connectBoard("a.local", name: "A")
         let online = try XCTUnwrap(store.current)
         XCTAssertNil(SettingsBoardHeaderSection.offlineBoard(on: .board, current: online))
+        // The line itself stays, so a link change only replaces its text.
+        XCTAssertTrue(SettingsBoardHeaderSection.hasLinkLine(on: .board, current: offline))
+        XCTAssertTrue(SettingsBoardHeaderSection.hasLinkLine(on: .debug, current: online))
+        XCTAssertFalse(SettingsBoardHeaderSection.hasLinkLine(on: .network, current: online))
+        XCTAssertFalse(SettingsBoardHeaderSection.hasLinkLine(on: .board, current: nil))
     }
 
     // MARK: Add-board sheet across the layouts

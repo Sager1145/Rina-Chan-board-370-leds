@@ -244,18 +244,34 @@ struct SettingsBoardHeaderSection: View {
                 }
                 .accessibilityIdentifier("settings.configBoard.mode")
             }
-            if let board = Self.offlineBoard(on: page, current: settingsBoard.current) {
+            if Self.hasLinkLine(on: page, current: settingsBoard.current), let current = settingsBoard.current {
+                // One row for every link state: only its text and button change.
+                let offline = Self.offlineBoard(on: page, current: current) != nil
                 HStack {
-                    Text("\(board.name) 未连接")
-                        .foregroundStyle(.secondary)
-                        .accessibilityIdentifier("settings.configBoard.offline")
+                    Group {
+                        if offline {
+                            Text("\(current.name) 未连接")
+                        } else {
+                            Text(verbatim: "\(current.name) ") + Text("已连接")
+                        }
+                    }
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier(offline ? "settings.configBoard.offline" : "settings.configBoard.online")
                     Spacer()
                     Button(SettingsCategory.network.title) { workspace.selection = .network }
                         .buttonStyle(.borderless)
+                        .opacity(offline ? 1 : 0)
+                        .allowsHitTesting(offline)
+                        .accessibilityHidden(!offline)
                         .accessibilityIdentifier("settings.configBoard.openLink")
                 }
             }
         }
+    }
+
+    /// Whether the page has the link line at all: it does not depend on the link.
+    static func hasLinkLine(on page: SettingsCategory, current: SettingsBoard?) -> Bool {
+        page != .network && current != nil
     }
 
     /// The board the "未连接" line is about, or `nil` for no line.

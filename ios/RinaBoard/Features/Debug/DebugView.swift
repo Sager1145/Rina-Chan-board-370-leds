@@ -309,6 +309,8 @@ struct DebugView: View {
     private var packedFrameLab: some View {
         Section {
             TextEditor(text: $vm.packedLabText)
+                // The page's scroll margin is for its rows, not this editor.
+                .contentMargins(.horizontal, 0, for: .scrollContent)
                 .frame(minHeight: 96)
                 .font(.system(.caption, design: .monospaced))
                 .overlay(alignment: .topLeading) {

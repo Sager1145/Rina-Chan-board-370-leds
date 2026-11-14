@@ -116,7 +116,8 @@ private struct SettingsSplitLayout: View {
                 let detailWidth = SettingsColumnPlacement(size: proxy.size, division: activeDivision,
                                                           sidebarWidth: sidebarWidth).panes[1].width
                 let margin = SettingsColumnMetrics.detailMargin(detailWidth: detailWidth,
-                                                                isMac: SettingsColumnMetrics.isMac)
+                                                                isMac: SettingsColumnMetrics.isMac,
+                                                                capsContent: SettingsColumnMetrics.capsContent(shown))
                 SettingsColumnPlacement(
                     size: proxy.size, division: activeDivision,
                     sidebarWidth: sidebarWidth
