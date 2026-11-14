@@ -22,6 +22,7 @@ struct SettingsBoardPickerRow: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("settings.configBoardPicker")
+        .statusProbe("configBoardPicker")
         .popover(isPresented: $isPicking) {
             SettingsBoardPickerList()
                 .frame(minWidth: 300, minHeight: 320)
