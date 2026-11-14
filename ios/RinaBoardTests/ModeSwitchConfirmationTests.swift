@@ -294,9 +294,16 @@ final class ModeSwitchConfirmationTests: XCTestCase {
         XCTAssertFalse(conflict.options.contains(.onlyTheseBoardsLeave))
         // What confirming does is a restart of the whole stitch, and the
         // dialog says so: it names the board that left, not "leave" (D-k).
+        // As in the real case, the board that left scrolls this app's own text.
+        rig.boards.transport("AAAA").rendererFields = [
+            "firmwareScrollActive": true, "scrollTimelineId": "MINE", "scrollFrameCount": 40,
+        ]
+        _ = try await rig.boards.connection("AAAA").getStatus()
+        rig.scope.refresh()
         sendText(rig) { }
         let pending = try XCTUnwrap(rig.confirmations.pending)
         XCTAssertEqual(pending.title, String(localized: "重新开始拼接？"))
+        XCTAssertFalse(pending.message.contains("BBBB"), pending.message)
         XCTAssertEqual(pending.proceedTitle, String(localized: "重新开始拼接"))
         XCTAssertTrue(pending.message.contains("AAAA"), pending.message)
         XCTAssertNil(pending.leaveTitle)
@@ -336,6 +343,21 @@ final class ModeSwitchConfirmationTests: XCTestCase {
         ]
         _ = try await rig.boards.connection("AAAA").getStatus()
         XCTAssertFalse(rig.boards.coordinator.joinTakesOverAnotherDevice(boardID: "AAAA"))
+        // The text this app itself sent after "only this board leaves" is its own.
+        let key = "textOwnedTimelineIDs"
+        let saved = UserDefaults.standard.stringArray(forKey: key)
+        UserDefaults.standard.set((saved ?? []) + ["MINE"], forKey: key)
+        defer { UserDefaults.standard.set(saved, forKey: key) }
+        rig.boards.transport("AAAA").rendererFields = [
+            "firmwareScrollActive": true, "scrollTimelineId": "MINE", "scrollFrameCount": 40,
+        ]
+        _ = try await rig.boards.connection("AAAA").getStatus()
+        XCTAssertFalse(rig.boards.coordinator.joinTakesOverAnotherDevice(boardID: "AAAA"),
+                       "the board scrolls this app's own text: one tap rejoins")
+        rig.boards.transport("AAAA").rendererFields = [
+            "firmwareScrollActive": false, "firmwareScrollPaused": false, "scrollTimelineId": "OTHER",
+        ]
+        _ = try await rig.boards.connection("AAAA").getStatus()
         // The question the row asks, through the one presenter.
         var joined = false
         rig.confirmations.requestJoinOverAnotherDevice(boardID: "AAAA") { joined = true }

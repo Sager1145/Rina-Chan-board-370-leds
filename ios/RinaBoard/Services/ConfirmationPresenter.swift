@@ -165,7 +165,13 @@ final class ConfirmationPresenter {
         let protected = boards.filter { conflict.protectedBoards.contains($0.id) }
         let offersLeave = conflict.options.contains(.onlyTheseBoardsLeave)
         let stopsStitch = conflict.reason == .stitchPlaying
-        let restartsStitch = stopsStitch && !offersLeave && page == .text
+        // Members of the stitch that are not part of the question have left it
+        // (a text send took them out); only then is confirming a restart.
+        let engaged = scope.engagedStitches().filter { conflict.stitches.contains($0.id) }
+        let gone = boards.filter { board in
+            !conflict.protectedBoards.contains(board.id) && engaged.contains { $0.memberIDs.contains(board.id) }
+        }
+        let restartsStitch = stopsStitch && !offersLeave && page == .text && !gone.isEmpty
         if conflict.reason == .stitchPlaying || conflict.reason == .observedTimeline {
             let facts = protected.map(ModeSwitchText.fact).joined(separator: String(localized: "，"))
             if conflict.reason == .observedTimeline {
@@ -177,7 +183,6 @@ final class ConfirmationPresenter {
                 // The text goes to a stitch a board has left: nobody can "leave"
                 // it any more, and confirming stops it and plays it again, so
                 // the whole stitch restarts (D-k).
-                let gone = switching.isEmpty ? protected : switching
                 let names = gone.map(\.name).joined(separator: String(localized: "，"))
                 title = String(localized: "重新开始拼接？")
                 message = String(localized: "“\(names)”已离开拼接。继续后整个拼接会停止，并带着所有面板重新开始。想只让它回到拼接，请先在它所在的行点“重新加入”。")

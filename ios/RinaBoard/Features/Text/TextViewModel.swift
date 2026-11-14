@@ -137,9 +137,12 @@ final class TextViewModel {
         UserDefaults.standard.set(Array(ids.suffix(Self.ownedTimelinesLimit)), forKey: Self.ownedTimelinesKey)
     }
 
-    private func ownsTimeline(_ id: String?) -> Bool {
+    private func ownsTimeline(_ id: String?) -> Bool { Self.isOwnTimeline(id) }
+
+    /// Whether this app uploaded the timeline `id`.
+    static func isOwnTimeline(_ id: String?) -> Bool {
         guard let id else { return false }
-        return (UserDefaults.standard.stringArray(forKey: Self.ownedTimelinesKey) ?? []).contains(id)
+        return (UserDefaults.standard.stringArray(forKey: ownedTimelinesKey) ?? []).contains(id)
     }
 
     func releaseOutput() {
@@ -676,7 +679,13 @@ final class TextViewModel {
 
     /// The person's explicit takeover of the scroll running on `connection`.
     func takeOverControl(connection: BoardConnection) {
-        guard boundTimelineId != nil, connection.connectionState == .connected else { return }
+        guard connection.connectionState == .connected else { return }
+        // A group-timed scroll from another device is never bound for display;
+        // taking it over binds the timeline the board reports.
+        if boundTimelineId == nil {
+            guard let id = connection.status?.renderer?.scrollTimelineId, !id.isEmpty else { return }
+            boundTimelineId = id
+        }
         connection.arbiter.request(.text, on: connection, by: .user, continuing: true, onLeave: outputLeft)
         outputConnection = connection
         activeConnection = connection

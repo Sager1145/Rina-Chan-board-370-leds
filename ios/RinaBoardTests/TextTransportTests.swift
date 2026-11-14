@@ -1045,6 +1045,23 @@ final class TextTransportTests: XCTestCase {
         XCTAssertEqual(transport.scrollCommands.map(\.name).last, "scroll_step")
     }
 
+    /// The blue banner's 接管…: a group-timed scroll is never bound for display,
+    /// so taking it over must bind the timeline the board reports and claim it.
+    func testTakingOverAGroupTimedScrollBindsItAndClaimsTheBoard() async throws {
+        let (connection, transport) = try await connectedBoard()
+        transport.pushStatus(#"{"ok":true,"renderer":{"mode":"manual","firmwareScrollActive":true,"groupTimed":true,"scrollFrameCount":40,"scrollTimelineId":"OTHER-GROUP"}}"#)
+        try await Task.sleep(for: .milliseconds(300))
+        let model = TextViewModel()
+        await model.restoreOnConnect(connection: connection)
+        model.suspendPreviewLoop()
+        XCTAssertFalse(model.controlsScroll(on: connection), "a group-timed scroll is not bound")
+        XCTAssertNil(connection.output.source)
+
+        model.takeOverControl(connection: connection)
+        assertOutputGranted(.text, by: .user, on: connection)
+        XCTAssertTrue(model.controlsScroll(on: connection))
+    }
+
     func testAScrollThisAppUploadedIsClaimedAgainAfterARelaunch() async throws {
         let (connection, transport) = try await connectedBoard()
         let first = TextViewModel()

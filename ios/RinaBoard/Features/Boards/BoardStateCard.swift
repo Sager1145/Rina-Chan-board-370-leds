@@ -16,9 +16,12 @@ extension PageScope {
         let takesOver = banner.takesOver || banner.lines.contains { $0.activity == .otherDeviceTimeline }
         let leavesStitch = banner.leavesStitch || (page == .text && holdsPartOfAStitch)
         guard !banner.switching.isEmpty || takesOver || leavesStitch else { return nil }
+        // The boards that leave are the stitch members in scope, not the ones
+        // another mode would switch.
+        let stitched = boards.filter { if case .stitched = $0.mode { true } else { false } }.count
         return ModeSwitchText.switchTitle(page, asks: connectedBoardCount > 1 || takesOver || leavesStitch,
                                           leavesStitch: leavesStitch, takesOver: takesOver,
-                                          count: max(1, banner.switching.count))
+                                          count: max(1, leavesStitch ? stitched : banner.switching.count))
     }
 }
 
@@ -46,6 +49,7 @@ struct BoardStateCard: View {
 
     @Environment(PageScope.self) private var scope: PageScope?
     @Environment(\.boardStatusOwner) private var statusOwner
+    @Environment(\.controlCenterSharesPageList) private var sharesPageList
 
     var body: some View {
         if let scope {
@@ -55,7 +59,10 @@ struct BoardStateCard: View {
             // row would say the same again (A3).
             // Beside the control centre its own rows list each board, so the
             // page's notice does not repeat them.
-            let listsBoards = banner.listsEachBoard && statusOwner == .page
+            // On the narrow Mac's one list the control centre below owns the
+            // boards' lines, their actions and the offline state, so the page's
+            // card keeps the mode and the notice only.
+            let listsBoards = banner.listsEachBoard && statusOwner == .page && !sharesPageList
             // Beside the control centre the page keeps only the notice that
             // is about its own action; the boards' modes (neutral, mixed
             // inside the page's group, away, reading) are the control
@@ -70,8 +77,11 @@ struct BoardStateCard: View {
                 if statusOwner == .page, !listsBoards {
                     BoardModeLine(page: page)
                 }
-                BoardModeBanner(page: page, banner: banner, scope: scope, listsBoards: listsBoards,
-                                isEnabled: isEnabled, disabledReason: disabledReason, action: action)
+                // The narrow Mac's list keeps only the mode line for what is not a notice.
+                if !(sharesPageList && !BoardStateCard.isNotice(banner)) {
+                    BoardModeBanner(page: page, banner: banner, scope: scope, listsBoards: listsBoards,
+                                    isEnabled: isEnabled, disabledReason: disabledReason, action: action)
+                }
             }
             }
         }
@@ -135,6 +145,7 @@ private struct BoardModeBanner: View {
     @Environment(AppRouter.self) private var router: AppRouter?
     @Environment(\.boardControlCenterLauncher) private var launcher
     @Environment(\.boardStatusOwner) private var statusOwner
+    @Environment(\.controlCenterSharesPageList) private var sharesPageList
     @Environment(ConfirmationPresenter.self) private var confirmations: ConfirmationPresenter?
     @Environment(TextViewModel.self) private var textModel: TextViewModel?
     @Environment(BoardConnection.self) private var viewedConnection: BoardConnection?
@@ -143,7 +154,7 @@ private struct BoardModeBanner: View {
     /// owns it, so it is shown once per window.
     @ViewBuilder
     private func joinButton(_ boardID: String) -> some View {
-        if statusOwner == .page { JoinStitchButton(boardID: boardID) }
+        if statusOwner == .page, !sharesPageList { JoinStitchButton(boardID: boardID) }
     }
 
     private var isWarning: Bool {
@@ -261,7 +272,16 @@ private struct BoardModeBanner: View {
             if banner.tone == .lockedByOtherDevice, page == .text, let textModel, let viewedConnection {
                 Button("接管…") {
                     let ids = banner.lines.filter { $0.activity == .otherDeviceTimeline }.map(\.id)
-                    confirmations.requestTakeOver(boards: ids) { textModel.takeOverControl(connection: viewedConnection) }
+                    confirmations.requestTakeOver(boards: ids) {
+                        // Every listed board is claimed; the viewed one last, so the
+                        // page's controls end up on it.
+                        for id in ids {
+                            if let connection = scope.connection(of: id), connection !== viewedConnection {
+                                textModel.takeOverControl(connection: connection)
+                            }
+                        }
+                        textModel.takeOverControl(connection: viewedConnection)
+                    }
                 }
                 .buttonStyle(.borderedProminent)
                 .accessibilityIdentifier("board.stateCard.takeOver")

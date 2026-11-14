@@ -1491,7 +1491,7 @@ public final class BoardGroupCoordinator {
         guard let playState,
               let renderer = sessions.session(matchingGroupMember: boardID)?.connection.status?.renderer,
               let timeline = renderer.scrollTimelineId, !timeline.isEmpty,
-              timeline != playState.timelineId else { return false }
+              timeline != playState.timelineId, !TextViewModel.isOwnTimeline(timeline) else { return false }
         return renderer.firmwareScrollActive == true || renderer.firmwareScrollPaused == true
     }
 
