@@ -99,7 +99,8 @@ final class PageScope {
 
     /// How `page` draws the boards in scope (A9).
     func previewKind(for page: ContentPage) -> PagePreviewKind {
-        PagePreviewKind.resolve(page: page, targetIsGroup: targetsGroup || viewedBoardPlaysAStitch)
+        PagePreviewKind.resolve(page: page, targetIsStitched: selection.targetedGroup?.mode == .stitched
+                                    || viewedBoardPlaysAStitch)
     }
 
     /// Sending text to the scope would take some, not all, of the members out

@@ -158,15 +158,15 @@ public struct ModeBanner: Equatable, Sendable {
 }
 
 /// How a page draws the boards it looks at (A9): one board, or the boards
-/// of a targeted group side by side as one wide display. Only the text page
-/// draws them side by side (each board scrolls its part); the others send
-/// the same content to every board, so one board stands for all and the
-/// per-board lines carry each board's state.
+/// of a stitched set side by side as one wide display. Only the text page
+/// draws a stitch that way (each board scrolls its part); a mirror group, and
+/// every other page, show the same content on every board, so one board
+/// stands for all and the per-board lines carry each board's state.
 public enum PagePreviewKind: Equatable, Sendable {
     case single, sideBySide
 
-    public static func resolve(page: ContentPage, targetIsGroup: Bool) -> PagePreviewKind {
-        page == .text && targetIsGroup ? .sideBySide : .single
+    public static func resolve(page: ContentPage, targetIsStitched: Bool) -> PagePreviewKind {
+        page == .text && targetIsStitched ? .sideBySide : .single
     }
 }
 

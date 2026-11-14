@@ -11,6 +11,9 @@ struct GroupScrollPreview: View {
     /// `nil` follows the Control Center draft, like `BoardPreviewRow`.
     var color: Color? = nil
     var brightness: Int? = nil
+    /// A mirror group shows the same on every board: one board stands for
+    /// them all, drawn from the group's playback.
+    var showsOneBoard = false
     /// Commits one insertion move after the local drag preview settles.
     let onMove: (String, String) async throws -> Void
 
@@ -94,7 +97,7 @@ struct GroupScrollPreview: View {
                 }
             }
         }
-        .statusProbe("previewSideBySide")
+        .statusProbe(showsOneBoard ? "previewGroupOneBoard" : "previewSideBySide")
         .safeAreaInset(edge: .bottom, spacing: 4) {
             if showsLockedNote && isLocked {
                 Text("播放中不能修改布局，请先停止。")
@@ -158,7 +161,8 @@ struct GroupScrollPreview: View {
     // MARK: - Shared row layout
 
     @ViewBuilder
-    private func boardRow(members: [BoardGroup.Member], frame: @escaping (Int) -> PackedFrame) -> some View {
+    private func boardRow(members allMembers: [BoardGroup.Member], frame: @escaping (Int) -> PackedFrame) -> some View {
+        let members = showsOneBoard ? Array(allMembers.prefix(1)) : allMembers
         let usePhoto = LEDBoardPreview.drawsPhoto(showBoardImage: showBoardPhoto)
         let layout = BoardRowLayout(
             gapColumns: group.mode == .mirror ? [] : group.gapsAfter,

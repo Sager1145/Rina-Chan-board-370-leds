@@ -172,7 +172,9 @@ final class ModeBannerPageTests: XCTestCase {
             try rig.boards.target(["AAAA", "BBBB"], mode: mode)
             rig.scope.refresh()
             for page in ContentPage.allCases {
-                XCTAssertEqual(rig.scope.previewKind(for: page), page == .text ? .sideBySide : .single,
+                // Only a stitched set is drawn as one wide display; a mirror
+                // group shows one board, on the text page too (D-a).
+                XCTAssertEqual(rig.scope.previewKind(for: page), page == .text && mode == .stitched ? .sideBySide : .single,
                                "\(mode), \(page)")
             }
         }

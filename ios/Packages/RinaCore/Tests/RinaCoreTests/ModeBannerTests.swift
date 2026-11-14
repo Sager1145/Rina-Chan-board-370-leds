@@ -137,12 +137,12 @@ final class ModeBannerTests: XCTestCase {
 
 /// A9: only the text page draws the boards of a group side by side.
 final class PagePreviewKindTests: XCTestCase {
-    func testOnlyTheTextPageWithAGroupTargetIsSideBySide() {
+    func testOnlyTheTextPageWithAStitchedTargetIsSideBySide() {
         for page in ContentPage.allCases {
-            XCTAssertEqual(PagePreviewKind.resolve(page: page, targetIsGroup: true),
-                           page == .text ? .sideBySide : .single, "\(page), group target")
-            XCTAssertEqual(PagePreviewKind.resolve(page: page, targetIsGroup: false), .single,
-                           "\(page), single target")
+            XCTAssertEqual(PagePreviewKind.resolve(page: page, targetIsStitched: true),
+                           page == .text ? .sideBySide : .single, "\(page), stitched target")
+            XCTAssertEqual(PagePreviewKind.resolve(page: page, targetIsStitched: false), .single,
+                           "\(page), single or mirror target")
         }
     }
 }

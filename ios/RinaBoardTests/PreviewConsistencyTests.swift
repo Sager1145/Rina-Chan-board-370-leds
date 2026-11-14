@@ -107,6 +107,19 @@ final class PreviewConsistencyTests: XCTestCase {
         XCTAssertEqual(BoardStatusProbe.count("previewSideBySide"), 1)
     }
 
+    /// D-a: a mirror group on the text page draws one board of the group's
+    /// playback, not boards side by side.
+    func testTheTextPageDrawsOneBoardForAMirrorGroup() async throws {
+        let rig = try await makeRig(["AAAA", "BBBB"])
+        let group = try rig.boards.target(["AAAA", "BBBB"], mode: .mirror)
+        rig.scope.refresh()
+        XCTAssertEqual(rig.scope.previewKind(for: .text), .single)
+        try rig.mount(GroupScrollPreview(group: group, showsOneBoard: true, onMove: { _, _ in }))
+        await rig.settle()
+        XCTAssertEqual(BoardStatusProbe.count("previewGroupOneBoard"), 1)
+        XCTAssertEqual(BoardStatusProbe.count("previewSideBySide"), 0)
+    }
+
     // MARK: A4: a dark side-by-side row says what the boards do
 
     func testADarkGroupRowOverBoardsInAnotherModeNamesWhatTheyDo() async throws {
