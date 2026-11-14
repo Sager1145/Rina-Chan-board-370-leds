@@ -58,7 +58,7 @@ final class PreviewConsistencyTests: XCTestCase {
 
         XCTAssertEqual(BoardStatusProbe.count("previewBoard"), 1)
         XCTAssertEqual(BoardStatusProbe.count("controlStatusBoard"), 1, "the line describes the board picture")
-        // A line removed before it appeared counts -1; none on screen is all that matters.
+        // None on screen is all that matters.
         XCTAssertLessThanOrEqual(BoardStatusProbe.count("controlStatusDraft"), 0)
     }
 
@@ -81,6 +81,20 @@ final class PreviewConsistencyTests: XCTestCase {
                 await rig.settle()
             }
         }
+    }
+
+    /// The preview of the previous mount can go away after the next mount's
+    /// reset (a Mac Catalyst window is torn down late). It must not count
+    /// against the views on screen now: the page above read 0 instead of 1.
+    func testAViewThatAppearedBeforeAResetDoesNotCountAgainstTheNextMount() {
+        let earlier = BoardStatusProbe.appear("previewBoard")
+        BoardStatusProbe.reset()
+        let now = BoardStatusProbe.appear("previewDraft")
+        BoardStatusProbe.disappear("previewBoard", appearedIn: earlier)
+        XCTAssertEqual(BoardStatusProbe.count("previewBoard"), 0)
+        XCTAssertEqual(BoardStatusProbe.count("previewDraft"), 1)
+        BoardStatusProbe.disappear("previewDraft", appearedIn: now)
+        XCTAssertEqual(BoardStatusProbe.count("previewDraft"), 0)
     }
 
     func testTheTextPageDrawsAGroupSideBySideAndOtherPagesNever() async throws {

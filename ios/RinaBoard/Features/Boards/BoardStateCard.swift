@@ -651,11 +651,39 @@ struct BoardModeLine: View {
     /// Every appearance since `reset()`, including ones that were undone: a
     /// view that is re-created shows up here twice, a stable one once.
     private(set) static var appearances: [String: Int] = [:]
-    static func appear(_ name: String) { live[name, default: 0] += 1; appearances[name, default: 0] += 1 }
+    /// Bumped by `reset()`. A view counts its disappearance only against the
+    /// generation it appeared in: a window torn down before the reset (Mac
+    /// Catalyst runs that teardown late, after the next test has mounted)
+    /// must not subtract from the views on screen now.
+    private(set) static var generation = 0
+    @discardableResult
+    static func appear(_ name: String) -> Int {
+        live[name, default: 0] += 1
+        appearances[name, default: 0] += 1
+        return generation
+    }
     static func appearanceCount(_ name: String) -> Int { appearances[name] ?? 0 }
-    static func disappear(_ name: String) { live[name, default: 0] -= 1 }
+    static func disappear(_ name: String, appearedIn appearedGeneration: Int) {
+        guard appearedGeneration == generation else { return }
+        live[name, default: 0] -= 1
+    }
     static func count(_ name: String) -> Int { live[name] ?? 0 }
-    static func reset() { live.removeAll(); appearances.removeAll() }
+    static func reset() { live.removeAll(); appearances.removeAll(); generation += 1 }
+}
+
+/// Counts its view in `BoardStatusProbe` from appearance to disappearance.
+private struct StatusProbeModifier: ViewModifier {
+    let name: String
+    @State private var appearedIn: Int?
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear { appearedIn = BoardStatusProbe.appear(name) }
+            .onDisappear {
+                if let appearedIn { BoardStatusProbe.disappear(name, appearedIn: appearedIn) }
+                appearedIn = nil
+            }
+    }
 }
 #endif
 
@@ -663,8 +691,7 @@ extension View {
     /// Counts this view in `BoardStatusProbe` while it is on screen (DEBUG).
     @ViewBuilder func statusProbe(_ name: String) -> some View {
         #if DEBUG
-        onAppear { BoardStatusProbe.appear(name) }
-            .onDisappear { BoardStatusProbe.disappear(name) }
+        modifier(StatusProbeModifier(name: name))
         #else
         self
         #endif
