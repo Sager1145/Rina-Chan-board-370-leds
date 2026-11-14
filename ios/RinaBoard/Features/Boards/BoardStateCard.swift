@@ -17,7 +17,8 @@ extension PageScope {
         let leavesStitch = banner.leavesStitch || (page == .text && holdsPartOfAStitch)
         guard !banner.switching.isEmpty || takesOver || leavesStitch else { return nil }
         return ModeSwitchText.switchTitle(page, asks: connectedBoardCount > 1 || takesOver || leavesStitch,
-                                          leavesStitch: leavesStitch, takesOver: takesOver)
+                                          leavesStitch: leavesStitch, takesOver: takesOver,
+                                          count: max(1, banner.switching.count))
     }
 }
 
@@ -211,7 +212,7 @@ private struct BoardModeBanner: View {
         case .neutral:
             // The name and count are the mode line's (or the control centre's);
             // the banner says only what the boards are doing.
-            return banner.activity.map(ModeSwitchText.sentence)
+            return banner.activity.map(ModeSwitchText.headline)
                 ?? String(localized: "\(banner.lines.filter { $0.relation != .offline }.count) 块面板处于不同模式")
         case .notConnected: return String(localized: "未连接面板")
         case .reading: return String(localized: "正在读取面板状态…")
@@ -219,7 +220,7 @@ private struct BoardModeBanner: View {
         case .mixed:
             return String(localized: "\(banner.lines.filter { $0.relation != .offline }.count) 块面板处于不同模式")
         case .switchNeeded:
-            return banner.activity.map(ModeSwitchText.sentence) ?? ""
+            return banner.activity.map(ModeSwitchText.headline) ?? ""
         }
     }
 
@@ -559,7 +560,7 @@ struct OnBoardPlaceholderText: View {
         let activity = BoardActivity(mode: board.mode, isSyncedCycle: board.isSyncedCycle,
                                      stitchSize: board.stitchSize, autoIntervalMs: board.autoIntervalMs)
         VStack(spacing: 4) {
-            Text(verbatim: ModeSwitchText.sentence(activity))
+            Text(verbatim: ModeSwitchText.headline(activity))
                 .font(.headline)
                 .multilineTextAlignment(.center)
             if let progress {

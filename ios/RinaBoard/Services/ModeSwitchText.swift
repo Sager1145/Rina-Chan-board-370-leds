@@ -21,17 +21,35 @@ enum ModeSwitchText {
     /// "切换到…" for a board in another mode, "让此面板离开拼接并…" for one in a
     /// stitch (A5), "接管并…" for one on another device's timeline.
     static func switchTitle(_ page: ContentPage, asks: Bool, leavesStitch: Bool = false,
-                            takesOver: Bool = false) -> String {
+                            takesOver: Bool = false, count: Int = 1) -> String {
         let title: String
-        if takesOver || leavesStitch {
-            let then: String
+        // Whole titles, one per page and consequence: a verb spliced into a
+        // sentence reads wrongly once translated.
+        if takesOver {
             switch page {
-            case .control: then = String(localized: "显示")
-            case .text: then = String(localized: "发送")
-            case .lipSync: then = String(localized: "开始")
-            case .performance, .video: then = String(localized: "播放")
+            case .control: title = String(localized: "接管并显示")
+            case .text: title = String(localized: "接管并发送")
+            case .lipSync: title = String(localized: "接管并开始")
+            case .performance, .video: title = String(localized: "接管并播放")
             }
-            title = takesOver ? String(localized: "接管并\(then)") : String(localized: "让此面板离开拼接并\(then)")
+            return asks ? title + "…" : title
+        }
+        if leavesStitch {
+            if count > 1 {
+                switch page {
+                case .control: title = String(localized: "让这些面板离开拼接并显示")
+                case .text: title = String(localized: "让这些面板离开拼接并发送")
+                case .lipSync: title = String(localized: "让这些面板离开拼接并开始")
+                case .performance, .video: title = String(localized: "让这些面板离开拼接并播放")
+                }
+            } else {
+                switch page {
+                case .control: title = String(localized: "让此面板离开拼接并显示")
+                case .text: title = String(localized: "让此面板离开拼接并发送")
+                case .lipSync: title = String(localized: "让此面板离开拼接并开始")
+                case .performance, .video: title = String(localized: "让此面板离开拼接并播放")
+                }
+            }
             return asks ? title + "…" : title
         }
         switch page {
@@ -135,16 +153,14 @@ enum ModeSwitchText {
         (Double(ms) / 1000).formatted(.number.precision(.fractionLength(0...1)))
     }
 
-    /// "面板 B 正在显示表情 · 手动": the sentence with its subject.
-    static func line(name: String, activity: BoardActivity) -> String {
-        String(localized: "\(name) \(sentence(activity))")
-    }
-
-    /// "2 块面板 · 文字" for several boards doing the same thing, "混合" as
-    /// the chip when they differ.
-    static func summary(count: Int, activities: [BoardActivity]) -> String {
-        let chip = Set(activities.map(\.kind)).count == 1 ? activities.first.map(chip) ?? "" : String(localized: "混合")
-        return String(localized: "\(count) 块面板 · \(chip)")
+    /// The sentence with its subject, for a place that stands alone (a
+    /// headline, the placeholder over a board): "面板正在滚动文字". `sentence`
+    /// itself is the predicate that follows a board's name.
+    static func headline(_ activity: BoardActivity) -> String {
+        switch activity {
+        case .offline, .reading: return sentence(activity)
+        default: return String(localized: "面板\(sentence(activity))")
+        }
     }
 
     /// What this page's action does to the board(s) the banner warns about.

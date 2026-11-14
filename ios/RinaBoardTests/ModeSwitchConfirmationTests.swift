@@ -261,6 +261,15 @@ final class ModeSwitchConfirmationTests: XCTestCase {
             return XCTFail("a member that left was taken back without a question")
         }
         XCTAssertFalse(conflict.options.contains(.onlyTheseBoardsLeave))
+        // What confirming does is a restart of the whole stitch, and the
+        // dialog says so: it names the board that left, not "leave" (D-k).
+        sendText(rig) { }
+        let pending = try XCTUnwrap(rig.confirmations.pending)
+        XCTAssertEqual(pending.title, String(localized: "重新开始拼接？"))
+        XCTAssertEqual(pending.proceedTitle, String(localized: "重新开始拼接"))
+        XCTAssertTrue(pending.message.contains("AAAA"), pending.message)
+        XCTAssertNil(pending.leaveTitle)
+        rig.confirmations.cancel()
         // A single member in view still leaves with a question.
         rig.boards.selection.target = .single
         rig.look(at: "BBBB")

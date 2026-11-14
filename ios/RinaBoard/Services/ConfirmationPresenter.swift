@@ -125,6 +125,7 @@ final class ConfirmationPresenter {
         let protected = boards.filter { conflict.protectedBoards.contains($0.id) }
         let offersLeave = conflict.options.contains(.onlyTheseBoardsLeave)
         let stopsStitch = conflict.reason == .stitchPlaying
+        let restartsStitch = stopsStitch && !offersLeave && page == .text
         if conflict.reason == .stitchPlaying || conflict.reason == .observedTimeline {
             let facts = protected.map(ModeSwitchText.fact).joined(separator: String(localized: "，"))
             if conflict.reason == .observedTimeline {
@@ -132,6 +133,14 @@ final class ConfirmationPresenter {
                     ? String(localized: "接管这块面板的滚动？")
                     : String(localized: "接管 \(protected.count) 块面板的滚动？")
                 message = String(localized: "\(facts)。继续后它们会改为\(result)，对方的播放会被打断。")
+            } else if restartsStitch {
+                // The text goes to a stitch a board has left: nobody can "leave"
+                // it any more, and confirming stops it and plays it again, so
+                // the whole stitch restarts (D-k).
+                let gone = switching.isEmpty ? protected : switching
+                let names = gone.map(\.name).joined(separator: String(localized: "，"))
+                title = String(localized: "重新开始拼接？")
+                message = String(localized: "“\(names)”已离开拼接。继续后整个拼接会停止，并带着所有面板重新开始。想只让它回到拼接，请先在它所在的行点“重新加入”。")
             } else if protected.count == 1, let board = protected.first {
                 title = String(localized: "让“\(board.name)”离开拼接？")
                 message = offersLeave
@@ -156,7 +165,9 @@ final class ConfirmationPresenter {
         }
         let offersOthers = canLimit && conflict.options.contains(.onlyOtherBoards)
         let proceedTitle: String
-        if stopsStitch {
+        if restartsStitch {
+            proceedTitle = String(localized: "重新开始拼接")
+        } else if stopsStitch {
             proceedTitle = String(localized: "停止整个拼接")
         } else if conflict.reason == .observedTimeline {
             proceedTitle = ModeSwitchText.switchTitle(page, asks: false, takesOver: true)
@@ -166,7 +177,8 @@ final class ConfirmationPresenter {
         return Pending(
             title: title, message: message, proceedTitle: proceedTitle,
             onlyOthersTitle: offersOthers ? ModeSwitchText.onlyOwnTitle(page, count: staying.count) : nil,
-            leaveTitle: offersLeave ? String(localized: "仅此面板离开") : nil,
+            leaveTitle: offersLeave
+                ? (protected.count > 1 ? String(localized: "仅这些面板离开") : String(localized: "仅此面板离开")) : nil,
             stopsStitch: stopsStitch,
             page: page, request: request, conflict: conflict, action: action
         )
