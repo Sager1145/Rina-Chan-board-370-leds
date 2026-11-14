@@ -344,7 +344,7 @@ struct FaceSaveSheet: View {
                 .pickerStyle(.segmented)
                 .labelsHidden()
             }
-            if form.showsBoardList || showsResults {
+            if showsResults ? !rows.isEmpty : form.showsBoardList {
                 FaceSaveBoardList(rows: rows, isInteractive: controller.phase == .form) { id in
                     form.set(id, selected: !form.selectedIDs.contains(id))
                 }
@@ -368,8 +368,11 @@ struct FaceSaveSheet: View {
     }
 
     private var rows: [FaceSaveBoardRow] {
-        if showsResults, let targets = multiSave.operation?.targets {
-            return targets.map {
+        // Results come from the operation's own record. With none (an
+        // unreadable journal, or the save not yet recorded) the connected boards
+        // are not shown as a checklist they never went through.
+        if showsResults {
+            return (multiSave.operation?.targets ?? []).map {
                 FaceSaveBoardRow(id: $0.id, name: $0.name, note: nil, isSelected: true,
                                  status: $0.status, message: $0.message, replaced: !$0.createOnly)
             }
@@ -394,8 +397,10 @@ struct FaceSaveSheet: View {
     @ViewBuilder private var feedback: some View {
         if let message = controller.errorMessage ?? (controller.phase == .form ? nil : multiSave.errorMessage) {
             Text(message).font(.footnote).foregroundStyle(.red)
-        } else if controller.phase == .form, let reason = form.blockingReason {
-            Text(reason).font(.footnote).foregroundStyle(.secondary)
+        } else if controller.phase == .form {
+            // Always one line, blank when there is no reason: a reason coming
+            // and going while the name is typed must not resize the sheet.
+            Text(form.blockingReason ?? " ").font(.footnote).foregroundStyle(.secondary)
         }
         if controller.confirmingEnd {
             Text("已确认的面板会保留新表情。未完成的面板不会再重试，也不会撤回；其中可能已写入，请稍后在该面板的表情列表中检查。")

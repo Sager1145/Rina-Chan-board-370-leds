@@ -395,11 +395,16 @@ final class RinaStarfieldTests: XCTestCase {
         window.rootViewController = UIHostingController(rootView: Rig())
         window.isHidden = false
         defer { window.isHidden = true }
-        try await Task.sleep(nanoseconds: 1_500_000_000)
-        let before = RinaStarfieldFrameProbe.totalFrames
+        // Only this rig's own starfield counts: the host app draws its own.
+        func frames() -> Int { RinaStarfieldFrameProbe.framesByTag["rig"] ?? 0 }
+        // The sheet is up and the scene inactive from the start.
+        try await Task.sleep(nanoseconds: 550_000_000)
+        XCTAssertGreaterThan(frames(), 0, "no frames under the sheet in an inactive scene")
+        // The tab covers the starfield for a moment, then comes back.
+        try await Task.sleep(nanoseconds: 950_000_000)
+        let before = frames()
         try await Task.sleep(nanoseconds: 500_000_000)
-        XCTAssertGreaterThan(RinaStarfieldFrameProbe.totalFrames, before + 5,
-                             "the star timeline must keep producing frames")
+        XCTAssertGreaterThan(frames(), before + 5, "no frames after returning to the starfield's tab")
         XCTAssertTrue(RinaStarClock.shared.isRunning)
         #else
         throw XCTSkip("frame probe is DEBUG-only")
