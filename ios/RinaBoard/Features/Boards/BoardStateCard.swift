@@ -25,6 +25,14 @@ extension PageScope {
     }
 }
 
+extension PageScope {
+    /// What the page's banner says and offers now (A8).
+    func presentation(for page: ContentPage, hasAction: Bool) -> ModeBannerPresentation {
+        ModeBannerPresentation.make(banner: banner(for: page), page: page, hasAction: hasAction,
+                                    switchTitle: switchTitle(for: page))
+    }
+}
+
 /// The banner every page shows at the top of its controls (A1): what the
 /// boards the page looks at are doing, always. Neutral when that is what
 /// the page shows; orange with the page's own action under its explicit
@@ -114,6 +122,8 @@ struct BoardModeBannerLine<Trailing: View>: View {
                     Text(verbatim: line.name)
                         .font(.subheadline.weight(.semibold))
                         .lineLimit(1)
+                        // The group a board belongs to is at the end: keep it.
+                        .truncationMode(.middle)
                     Text(verbatim: ModeSwitchText.sentence(line.activity))
                         .font(.caption)
                         .foregroundStyle(line.relation == .other ? .orange : .secondary)
@@ -223,41 +233,13 @@ private struct BoardModeBanner: View {
         .foregroundStyle(tint ?? .secondary)
     }
 
-    private var connectedCount: Int { banner.lines.filter { $0.relation != .offline }.count }
-
-    private var headlineText: String {
-        switch banner.tone {
-        case .neutral:
-            // The name and count are the mode line's (or the control centre's);
-            // the banner says only what the boards are doing.
-            return banner.activity.map { ModeSwitchText.headline($0, boards: connectedCount) }
-                ?? String(localized: "\(banner.lines.filter { $0.relation != .offline }.count) 块面板处于不同模式")
-        case .notConnected: return String(localized: "未连接面板")
-        case .reading: return String(localized: "正在读取面板状态…")
-        // The status carries no device or app name, so it is "另一台设备".
-        case .lockedByOtherDevice: return String(localized: "另一台设备正在播放同步时间线")
-        case .mixed:
-            return String(localized: "\(banner.lines.filter { $0.relation != .offline }.count) 块面板处于不同模式")
-        case .switchNeeded:
-            return banner.activity.map { ModeSwitchText.headline($0, boards: connectedCount) } ?? ""
-        }
+    private var presentation: ModeBannerPresentation {
+        scope.presentation(for: page, hasAction: action != nil)
     }
 
-    private var consequence: String {
-        let others = banner.switching
-        switch banner.tone {
-        case .mixed:
-            return banner.takesOver || banner.leavesStitch
-                ? ModeSwitchText.consequence(page, count: others.count, leavesStitch: banner.leavesStitch,
-                                             takesOver: banner.takesOver)
-                : String(localized: "在本页操作会把其中 \(others.count) 块切换到\(ModeSwitchText.modeName(page))；本页的内容还没有发送。")
-        case .lockedByOtherDevice where others.isEmpty:
-            return String(localized: "这些面板正在播放另一台设备发起的同步时间线。")
-        default:
-            return ModeSwitchText.consequence(page, count: others.count, leavesStitch: banner.leavesStitch,
-                                              takesOver: banner.takesOver)
-        }
-    }
+    private var headlineText: String { presentation.headline }
+
+    private var consequence: String { presentation.consequence }
 
     @ViewBuilder
     private var warning: some View {
@@ -291,8 +273,8 @@ private struct BoardModeBanner: View {
                 .accessibilityIdentifier("board.stateCard.takeOver")
                 .statusProbe("takeOverButton")
             }
-            if let action, !banner.switching.isEmpty {
-                Button(scope.switchTitle(for: page) ?? "", action: action)
+            if let action, let title = presentation.switchTitle {
+                Button(title, action: action)
                     .buttonStyle(.borderedProminent)
                     .disabled(!isEnabled || scope.isReading(for: page))
                     .accessibilityIdentifier("board.stateCard.switch")
