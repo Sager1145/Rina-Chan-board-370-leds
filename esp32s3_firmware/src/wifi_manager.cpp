@@ -84,16 +84,50 @@ void restoreScanMode() {
     if (!g_scanRestorePending)
         return;
     g_scanRestorePending = false;
-    RLOG_INFO("WIFI", "event=scan_lifecycle stage=restore_begin mode=%u elapsed_ms=%lu",
+    RLOG_DEBUG("WIFI", "event=scan_lifecycle stage=restore_begin mode=%u elapsed_ms=%lu",
               static_cast<unsigned>(g_scanRestoreMode),
               static_cast<unsigned long>(millis() - g_scanStartedAtMs));
     const bool restored = WiFi.mode(g_scanRestoreMode);
-    RLOG_INFO("WIFI", "event=scan_lifecycle stage=restore_end mode=%u result=%d elapsed_ms=%lu",
+    RLOG_DEBUG("WIFI", "event=scan_lifecycle stage=restore_end mode=%u result=%d elapsed_ms=%lu",
               static_cast<unsigned>(g_scanRestoreMode), restored ? 1 : 0,
               static_cast<unsigned long>(millis() - g_scanStartedAtMs));
 }
 
 void markChanged() { g_stateChanged = true; }
+
+#if ENABLE_SERIAL_DIAGNOSTICS
+// --- Logging only (never read for behaviour) ---------------------------------------
+// Last station disconnect reason from the driver (written by the WiFi event task).
+volatile uint8_t g_logStaReason = 0;
+
+const char* staReasonName(unsigned r) {
+    switch (r) {
+    case 0: return "none";
+    case 2: return "auth_expire";
+    case 8: return "assoc_leave";
+    case 15: return "4way_timeout";
+    case 200: return "beacon_timeout";
+    case 201: return "no_ap_found";
+    case 202: return "auth_fail";
+    case 203: return "assoc_fail";
+    case 204: return "handshake_timeout";
+    case 205: return "connection_fail";
+    default: return "other";
+    }
+}
+
+#ifdef ARDUINO_ARCH_ESP32
+void onStaDisconnected(arduino_event_id_t, arduino_event_info_t info) {
+    g_logStaReason = info.wifi_sta_disconnected.reason;
+}
+#endif
+
+// WIFI event=mode line. `origin` is rinaLogOrigin() on the loop task.
+void logWifiMode(const char* from, const char* to, bool deferRadio) {
+    RLOG_INFO("WIFI", "event=mode from=%s to=%s defer=%d origin=%.32s", from, to, deferRadio ? 1 : 0,
+              rinaLogOrigin());
+}
+#endif
 
 // Preferences::getString(key, default) logs an [E] line when the key (or the
 // whole namespace) doesn't exist yet, which is the normal state on a fresh
@@ -159,6 +193,15 @@ bool startSoftAp() {
     // A rejected driver configuration can leave the previous AP serving. Keep
     // that recovery surface available, while reporting the update's failure.
     g_apActive = applied || (wasActive && WiFi.AP.started());
+#if ENABLE_SERIAL_DIAGNOSTICS
+    {
+        char apTok[33];
+        RLOG_AT(applied ? RINA_LOG_INFO : RINA_LOG_ERROR, "WIFI",
+                "event=ap state=%s ssid=%.32s ip=%s secured=%d kept_previous=%d", applied ? "start" : "start_failed",
+                rinaLogToken(apTok, sizeof(apTok), g_apSsid.c_str()), apIP().toString().c_str(),
+                g_apPass.length() > 0 ? 1 : 0, (!applied && g_apActive) ? 1 : 0);
+    }
+#endif
     return applied;
 }
 
@@ -300,6 +343,16 @@ void beginProfile(const String& profile, const String& ssid, const String& pass)
 #ifdef ARDUINO_ARCH_ESP32
     WiFi.setAutoReconnect(true); // stopStationJoin() turns it off between attempts
 #endif
+#if ENABLE_SERIAL_DIAGNOSTICS
+    {
+        char ssidTok[33];
+        RLOG_INFO("WIFI", "event=sta_join stage=begin profile=%s ssid=%.32s fails=%u mode=%s",
+                  profile.c_str(), rinaLogToken(ssidTok, sizeof(ssidTok), ssid.c_str()),
+                  static_cast<unsigned>(profile == "home" ? g_homeFailCount : g_hotspotFailCount),
+                  g_mode.c_str());
+        g_logStaReason = 0;
+    }
+#endif
     WiFi.begin(ssid.c_str(), pass.c_str());
     g_connectingProfile = profile;
     g_staTrying = true;
@@ -365,6 +418,8 @@ void evaluateScanResults() {
     } else {
         // Nothing configured is visible: sta_or_ap keeps the SoftAP up, sta
         // just keeps retrying; both cases wait for the retry timer below.
+        RLOG_INFO("WIFI", "event=sta_select result=none_visible mode=%s ap=%d retry_ms=%lu", g_mode.c_str(),
+                  g_apActive ? 1 : 0, static_cast<unsigned long>(WIFI_STA_RETRY_MS));
         g_lastStaRetryMs = millis();
         // A still-associated station is reconciled by wifiManagerService():
         // one scan that missed the joined network must not blank its profile.
@@ -411,10 +466,19 @@ void applyMode() {
     g_scanRestorePending = false;
     g_staTrying = false;
     g_staSelectionPending = false;
+#if ENABLE_SERIAL_DIAGNOSTICS
+    const bool apWasActive = g_apActive;
+    RLOG_INFO("WIFI", "event=mode_apply mode=%s ap_was=%d origin=%.32s", g_mode.c_str(), apWasActive ? 1 : 0,
+              rinaLogOrigin());
+#endif
     g_apActive = false;
     setActiveProfile("none");
     // DHCP hostname must be set before the interface (re)starts below.
     WiFi.setHostname(boardHostname().c_str());
+#if ENABLE_SERIAL_DIAGNOSTICS
+    if (apWasActive && g_mode != "ap" && g_mode != "sta_or_ap")
+        RLOG_INFO("WIFI", "event=ap state=stop reason=mode_%s", g_mode.c_str());
+#endif
     if (g_mode == "off") {
         WiFi.softAPdisconnect(true);
         WiFi.disconnect(true);
@@ -491,6 +555,13 @@ void wifiManagerBegin() {
         g_mode = (g_homeSsid.length() || g_hotspotSsid.length()) ? "sta_or_ap" : "ap";
     }
     g_prevMode = g_mode;
+#if ENABLE_SERIAL_DIAGNOSTICS
+#ifdef ARDUINO_ARCH_ESP32
+    WiFi.onEvent(static_cast<WiFiEventFuncCb>(onStaDisconnected), ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
+#endif
+    RLOG_INFO("WIFI", "event=boot_config mode=%s home=%d hotspot=%d ap_secured=%d", g_mode.c_str(),
+              g_homeSsid.length() ? 1 : 0, g_hotspotSsid.length() ? 1 : 0, g_apPass.length() ? 1 : 0);
+#endif
     applyMode();
 }
 
@@ -523,6 +594,16 @@ void wifiManagerService() {
             if (WiFi.status() == WL_CONNECTED &&
                 WiFi.SSID() == profileSsid(g_connectingProfile)) {
                 g_staTrying = false;
+#if ENABLE_SERIAL_DIAGNOSTICS
+                {
+                    char ssidTok[33];
+                    RLOG_INFO("WIFI", "event=sta_join stage=ok profile=%s ssid=%.32s ip=%s rssi=%d dur_ms=%lu",
+                              g_connectingProfile.c_str(),
+                              rinaLogToken(ssidTok, sizeof(ssidTok), profileSsid(g_connectingProfile).c_str()),
+                              WiFi.localIP().toString().c_str(), static_cast<int>(WiFi.RSSI()),
+                              static_cast<unsigned long>(millis() - g_staAttemptStartMs));
+                }
+#endif
                 if (g_connectingProfile == "home")
                     g_homeFailCount = 0;
                 else if (g_connectingProfile == "hotspot")
@@ -536,6 +617,23 @@ void wifiManagerService() {
                     g_homeFailCount++;
                 else if (g_connectingProfile == "hotspot" && g_hotspotFailCount < 255)
                     g_hotspotFailCount++;
+#if ENABLE_SERIAL_DIAGNOSTICS
+                {
+                    char ssidTok[33];
+                    const unsigned reason = g_logStaReason;
+                    RLOG_WARN("WIFI",
+                              "event=sta_join stage=fail profile=%s ssid=%.32s reason=%u reason_name=%s dur_ms=%lu fails=%u",
+                              g_connectingProfile.c_str(),
+                              rinaLogToken(ssidTok, sizeof(ssidTok), profileSsid(g_connectingProfile).c_str()),
+                              reason, staReasonName(reason),
+                              static_cast<unsigned long>(millis() - g_staAttemptStartMs),
+                              static_cast<unsigned>(g_connectingProfile == "home" ? g_homeFailCount
+                                                                                   : g_hotspotFailCount));
+                    if (g_mode == "sta_or_ap" && g_apActive)
+                        RLOG_INFO("WIFI", "event=fallback from=sta to=ap reason=join_timeout retry_ms=%lu",
+                                  static_cast<unsigned long>(WIFI_STA_RETRY_MS));
+                }
+#endif
                 // Stop the driver too (its stored config is kept): its own
                 // reconnect loop would otherwise keep retrying the failed join
                 // on the radio the fallback SoftAP shares. The manager owns
@@ -560,6 +658,17 @@ void wifiManagerService() {
 
         bool staConnected = WiFi.status() == WL_CONNECTED;
         if (staConnected != g_prevStaConnected || g_apActive != g_prevApActive || g_mode != g_prevMode) {
+#if ENABLE_SERIAL_DIAGNOSTICS
+            if (staConnected != g_prevStaConnected) {
+                if (staConnected)
+                    RLOG_INFO("WIFI", "event=sta_link state=up profile=%s ip=%s rssi=%d", g_activeProfile.c_str(),
+                              WiFi.localIP().toString().c_str(), static_cast<int>(WiFi.RSSI()));
+                else
+                    RLOG_WARN("WIFI", "event=sta_link state=down profile=%s reason=%u reason_name=%s",
+                              g_activeProfile.c_str(), static_cast<unsigned>(g_logStaReason),
+                              staReasonName(g_logStaReason));
+            }
+#endif
             g_prevStaConnected = staConnected;
             g_prevApActive = g_apActive;
             g_prevMode = g_mode;
@@ -572,7 +681,7 @@ void wifiManagerService() {
     if (g_scanInProgress) {
         int n = WiFi.scanComplete();
         if (n >= 0 || n == WIFI_SCAN_FAILED) {
-            RLOG_INFO("WIFI", "event=scan_lifecycle stage=driver_complete count=%d elapsed_ms=%lu",
+            RLOG_DEBUG("WIFI", "event=scan_lifecycle stage=driver_complete count=%d elapsed_ms=%lu",
                       n, static_cast<unsigned long>(millis() - g_scanStartedAtMs));
             g_homeVisibleInScan = false;
             g_hotspotVisibleInScan = false;
@@ -610,7 +719,7 @@ void wifiManagerService() {
             WiFi.scanDelete();
             g_scanInProgress = false;
             g_scanResultReady = true;
-            RLOG_INFO("WIFI", "event=scan_lifecycle stage=cache_ready count=%u elapsed_ms=%lu",
+            RLOG_INFO("WIFI", "event=scan_done stage=cache_ready count=%u elapsed_ms=%lu",
                       static_cast<unsigned>(g_scanResultCount),
                       static_cast<unsigned long>(millis() - g_scanStartedAtMs));
             restoreScanMode();
@@ -657,32 +766,32 @@ bool wifiManagerStartScan() {
     if (g_scanInProgress)
         return true;
     g_scanStartedAtMs = millis();
-    RLOG_INFO("WIFI", "event=scan_lifecycle stage=start_begin");
+    RLOG_INFO("WIFI", "event=scan_start reason=%s", g_staSelectionPending ? "sta_select" : "request");
     wifi_mode_t m = WiFi.getMode();
-    RLOG_INFO("WIFI", "event=scan_lifecycle stage=mode_read mode=%u",
+    RLOG_DEBUG("WIFI", "event=scan_lifecycle stage=mode_read mode=%u",
               static_cast<unsigned>(m));
     g_scanRestoreMode = m;
     g_scanRestorePending = m == WIFI_AP || m == WIFI_OFF;
     if (m == WIFI_AP) {
         // Add the STA bit without dropping the SoftAP (Arduino-ESP32 keeps AP
         // running when enableSTA(true) is called while mode is WIFI_AP).
-        RLOG_INFO("WIFI", "event=scan_lifecycle stage=sta_enable_begin mode=%u",
+        RLOG_DEBUG("WIFI", "event=scan_lifecycle stage=sta_enable_begin mode=%u",
                   static_cast<unsigned>(m));
         const bool enabled = WiFi.enableSTA(true);
-        RLOG_INFO("WIFI", "event=scan_lifecycle stage=sta_enable_end result=%d elapsed_ms=%lu",
+        RLOG_DEBUG("WIFI", "event=scan_lifecycle stage=sta_enable_end result=%d elapsed_ms=%lu",
                   enabled ? 1 : 0, static_cast<unsigned long>(millis() - g_scanStartedAtMs));
     } else if (m == WIFI_OFF) {
-        RLOG_INFO("WIFI", "event=scan_lifecycle stage=sta_enable_begin mode=%u",
+        RLOG_DEBUG("WIFI", "event=scan_lifecycle stage=sta_enable_begin mode=%u",
                   static_cast<unsigned>(m));
         const bool enabled = WiFi.mode(WIFI_STA);
-        RLOG_INFO("WIFI", "event=scan_lifecycle stage=sta_enable_end result=%d elapsed_ms=%lu",
+        RLOG_DEBUG("WIFI", "event=scan_lifecycle stage=sta_enable_end result=%d elapsed_ms=%lu",
                   enabled ? 1 : 0, static_cast<unsigned long>(millis() - g_scanStartedAtMs));
     }
     WiFi.setSleep(false);
-    RLOG_INFO("WIFI", "event=scan_lifecycle stage=driver_start_begin elapsed_ms=%lu",
+    RLOG_DEBUG("WIFI", "event=scan_lifecycle stage=driver_start_begin elapsed_ms=%lu",
               static_cast<unsigned long>(millis() - g_scanStartedAtMs));
     int res = WiFi.scanNetworks(true /*async*/, false, false, 300);
-    RLOG_INFO("WIFI", "event=scan_lifecycle stage=driver_start_end result=%d elapsed_ms=%lu",
+    RLOG_DEBUG("WIFI", "event=scan_lifecycle stage=driver_start_end result=%d elapsed_ms=%lu",
               res, static_cast<unsigned long>(millis() - g_scanStartedAtMs));
     if (res == WIFI_SCAN_FAILED) {
         restoreScanMode();
@@ -782,6 +891,9 @@ void wifiManagerClearHotspotCredentials(bool deferRadio) {
 bool wifiManagerSetMode(const String& mode, bool deferRadio) {
     if (mode != "off" && mode != "ap" && mode != "sta" && mode != "sta_or_ap")
         return false;
+#if ENABLE_SERIAL_DIAGNOSTICS
+    logWifiMode(g_mode.c_str(), mode.c_str(), deferRadio);
+#endif
     g_mode = mode;
     prefs.putString("mode", g_mode);
     g_deferredModeApply = deferRadio;

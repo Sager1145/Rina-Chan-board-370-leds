@@ -15,6 +15,7 @@ struct InboundFrameResult {
     size_t frameBytes = 0;
     bool oversized = false;
     uint8_t rejectedSeq = 0;
+    size_t skippedBytes = 0; // bytes dropped while hunting for the next frame magic (logging)
 };
 
 // Caller holds its inbound lock. Once an oversized header is accepted, every byte
@@ -43,6 +44,7 @@ inline InboundFrameResult popInboundFrame(uint8_t* inbound, size_t& length,
     while (length - offset >= FRAME_HEADER_BYTES) {
         if (inbound[offset] != FRAME_MAGIC) {
             ++offset;
+            ++result.skippedBytes;
             continue;
         }
         const size_t payloadBytes = static_cast<size_t>(inbound[offset + 4]) |

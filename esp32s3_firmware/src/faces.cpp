@@ -43,8 +43,12 @@ bool setMode(const char* input, bool persistSettings, bool takeOutputControl) {
                                   (runtimeState().deferredFaceRestoreActive &&
                                    runtimeState().deferredFaceRestoreAutoMode));
     bool changed = false;
-    if (mode != "auto" && mode != "manual")
+    if (mode != "auto" && mode != "manual") {
+        char inTok[25];
+        RLOG_WARN("MODE", "event=reject input=%.24s origin=%.32s",
+                  rinaLogToken(inTok, sizeof(inTok), mode.c_str()), rinaLogOrigin());
         return false;
+    }
     if (takeOutputControl)
         setRuntimeOutputMode("control");
     cancelDeferredFaceRestore();
@@ -87,20 +91,42 @@ bool setMode(const char* input, bool persistSettings, bool takeOutputControl) {
         touchRuntimeState();
     if (persistSettings && (settingsChanged || endsPendingAuto))
         scheduleRuntimeSettingsSave();
-    if (settingsChanged)
-        RLOG_INFO("MODE", "event=change from=%s to=%s persist=%d", oldMode.c_str(), mode.c_str(), persistSettings ? 1 : 0);
+    if (settingsChanged) {
+        char pbTok[17];
+        RLOG_INFO("MODE",
+                  "event=change from=%s to=%s origin=%.32s persist=%d take_output=%d playback=%.16s ends_pending_auto=%d",
+                  oldMode.c_str(), mode.c_str(), rinaLogOrigin(), persistSettings ? 1 : 0,
+                  takeOutputControl ? 1 : 0,
+                  rinaLogToken(pbTok, sizeof(pbTok), runtimeState().playback.c_str()),
+                  endsPendingAuto ? 1 : 0);
+    }
     return true;
 }
 
 void setAutoInterval(uint32_t ms, bool persistSettings) {
     const uint32_t nextInterval = constrain(ms, MIN_AUTO_INTERVAL_MS, MAX_AUTO_INTERVAL_MS);
-    if (runtimeState().autoIntervalMs == nextInterval)
+    if (runtimeState().autoIntervalMs == nextInterval) {
+        RLOG_DEBUG("AUTO", "event=interval_unchanged value=%lu req=%lu origin=%.32s",
+                   static_cast<unsigned long>(nextInterval), static_cast<unsigned long>(ms),
+                   rinaLogOrigin());
         return;
+    }
+    const uint32_t prevInterval = runtimeState().autoIntervalMs;
     runtimeState().autoIntervalMs = nextInterval;
     touchRuntimeState();
     if (persistSettings)
         saveRuntimeSettings();
-    RLOG_INFO("AUTO", "event=interval_change interval_ms=%lu persist=%d", static_cast<unsigned long>(nextInterval), persistSettings ? 1 : 0);
+    // Slider drags change this ~8x/s: one line per second; the PROTO cmd line
+    // carries the final ivl= value.
+    static uint32_t sIvlLast = 0;
+    static uint32_t sIvlSuppressed = 0;
+    if (rinaLogRateReadyCount(sIvlLast, 1000, sIvlSuppressed)) {
+        RLOG_INFO("AUTO", "event=interval from=%lu to=%lu req=%lu clamped=%d persist=%d sup=%lu origin=%.32s",
+                  static_cast<unsigned long>(prevInterval), static_cast<unsigned long>(nextInterval),
+                  static_cast<unsigned long>(ms), nextInterval != ms ? 1 : 0, persistSettings ? 1 : 0,
+                  static_cast<unsigned long>(sIvlSuppressed), rinaLogOrigin());
+        sIvlSuppressed = 0;
+    }
 }
 
 static bool lastReasonStartsWith(const char* prefix) {
@@ -122,22 +148,35 @@ static bool playbackIsNonFaceActivity() {
 
 bool applySavedFaceIndex(uint16_t index, const String& reason, const char* playback) {
     if (!ensureSavedFacesLoaded()) {
-        Serial.println("No saved faces available for button action");
+        RLOG_WARN("FACE", "event=apply_failed reason=no_faces");
         return false;
     }
     cancelDeferredFaceRestore();
     clearQueuedPackedFrames();
+    const unsigned prevFace = runtimeState().autoFaceIndex;
     runtimeState().autoFaceIndex = index % runtimeAutoFaceCount();
     if (playback)
         runtimeState().playback = playback;
     String error;
     if (!applyPackedFrameQueued(runtimeAutoFaces()[runtimeState().autoFaceIndex].frameBits, reason, error)) {
-        Serial.printf("saved face apply failed: %s\n", error.c_str());
+        char errTok[61];
+        RLOG_ERROR("FACE", "event=apply_failed idx=%u err=%.60s",
+                   static_cast<unsigned>(runtimeState().autoFaceIndex),
+                   rinaLogToken(errTok, sizeof(errTok), error.c_str()));
         return false;
     }
     setRuntimeOutputMode("control");
-    LOGV("Applied saved face %u/%u via %s: %s\n", runtimeState().autoFaceIndex + 1, runtimeAutoFaceCount(), reason.c_str(), runtimeAutoFaces()[runtimeState().autoFaceIndex].id.c_str());
-    RLOG_INFO("FACE", "event=apply idx=%u/%u id=%s reason=%s", static_cast<unsigned>(runtimeState().autoFaceIndex + 1), static_cast<unsigned>(runtimeAutoFaceCount()), runtimeAutoFaces()[runtimeState().autoFaceIndex].id.c_str(), reason.c_str());
+    {
+        char faceId[25];
+        char pbTok[17];
+        rinaLogToken(faceId, sizeof(faceId), runtimeAutoFaces()[runtimeState().autoFaceIndex].id.c_str());
+        RLOG_AT(rinaLogOriginIsRepeat() ? RINA_LOG_DEBUG : RINA_LOG_INFO, "FACE", "event=apply idx=%u/%u prev=%u req=%u id=%.24s playback=%.16s origin=%.32s",
+                  static_cast<unsigned>(runtimeState().autoFaceIndex + 1),
+                  static_cast<unsigned>(runtimeAutoFaceCount()), prevFace + 1U,
+                  static_cast<unsigned>(index), faceId,
+                  rinaLogToken(pbTok, sizeof(pbTok), runtimeState().playback.c_str()),
+                  rinaLogOrigin());
+    }
     return true;
 }
 
@@ -165,6 +204,8 @@ static bool applyCurrentSavedFaceForMode(const String& reason, bool autoMode) {
 bool toggleModeFromButtonAction(const String& source) {
     const bool targetAuto = !isAutoMode();
     const bool hadOtherPlayback = playbackIsNonFaceActivity();
+    RLOG_INFO("MODE", "event=toggle origin=%.32s target=%s path=%s", rinaLogOrigin(),
+              targetAuto ? "auto" : "manual", hadOtherPlayback ? "blank_then_restore" : "direct");
     stopFirmwareScroll(false, false, false);
     scrollSessionSetRestoreAuto(false);
     if (!setMode(targetAuto ? "auto" : "manual", true))
@@ -177,7 +218,7 @@ bool toggleModeFromButtonAction(const String& source) {
     }
     const bool faceApplied = applyCurrentSavedFaceForMode(restoreReason, targetAuto);
     if (!faceApplied)
-        Serial.println("B3/M-A switched mode but no saved face was available to apply");
+        RLOG_WARN("FACE", "event=apply_failed reason=no_faces");
     return true;
 }
 
@@ -199,7 +240,7 @@ static bool applyStartupDefaultFaceAfterScrollStop(bool restoreAutoMode) {
     runtimeState().paused = false;
     const int16_t defaultIndex = findStartupDefaultFaceIndex();
     if (defaultIndex < 0) {
-        Serial.println("No saved default face available after text scroll stop; leaving blank frame");
+        RLOG_WARN("FACE", "event=restore_failed reason=no_default_face");
         runtimeState().playback = DEFAULT_PLAYBACK;
         return false;
     }
@@ -228,6 +269,9 @@ static void scheduleDeferredFaceRestore(uint8_t kind, bool autoMode, const Strin
     runtimeState().deferredFaceRestoreDueMs = millis() + LED_STOP_CLEAR_BLANK_HOLD_MS;
     runtimeState().deferredFaceRestoreReason = reason;
     touchRuntimeState();
+    RLOG_DEBUG("FACE", "event=restore_scheduled kind=%s due_in_ms=%u",
+               kind == DEFERRED_RESTORE_STARTUP_DEFAULT ? "startup_default" : "current_face",
+               static_cast<unsigned>(LED_STOP_CLEAR_BLANK_HOLD_MS));
 }
 
 static void scheduleStartupDefaultFaceRestoreAfterBlank(bool autoMode) { scheduleDeferredFaceRestore(DEFERRED_RESTORE_STARTUP_DEFAULT, autoMode, "firmware_text_scroll_stop_default_saved_face"); }
@@ -243,14 +287,17 @@ void serviceDeferredFaceRestore() {
     const bool autoMode = runtimeState().deferredFaceRestoreAutoMode;
     const String reason = runtimeState().deferredFaceRestoreReason;
     cancelDeferredFaceRestore();
-    if (runtimeState().firmwareScrollActive || runtimeState().firmwareScrollPaused)
+    RinaLogOriginScope restoreOrigin("restore_timer");
+    if (runtimeState().firmwareScrollActive || runtimeState().firmwareScrollPaused) {
+        RLOG_INFO("FACE", "event=restore_skipped reason=scroll_active");
         return;
+    }
     if (kind == DEFERRED_RESTORE_STARTUP_DEFAULT)
         applyStartupDefaultFaceAfterScrollStop(autoMode);
     else if (kind == DEFERRED_RESTORE_CURRENT_FACE) {
         const bool faceApplied = applyCurrentSavedFaceForMode(reason, autoMode);
         if (!faceApplied)
-            Serial.println("Deferred saved-face restore failed: no saved face available");
+            RLOG_WARN("FACE", "event=restore_failed reason=no_faces");
     }
 }
 
@@ -280,15 +327,38 @@ void takeOverExternalFrame() {
 bool startFirmwareScroll(uint16_t intervalMs, uint8_t uiFps) {
     cancelDeferredFaceRestore();
     const ScrollStartResult r = scrollSessionStart(intervalMs, isAutoMode(), uiFps);
-    if (r.engagedRestoreAuto)
+    if (r.engagedRestoreAuto) {
         runtimeState().mode = "manual";
+        RLOG_INFO("MODE", "event=change from=auto to=manual origin=%.32s reason=scroll_start restore_auto=1 persist=0",
+                  rinaLogOrigin());
+    }
     return r.started;
 }
 
 void serviceAutoPlayback() {
-    if (!isAutoMode() || runtimeState().paused || runtimeState().firmwareScrollActive ||
-        runtimeState().firmwareScrollPaused || runtimeState().deferredFaceRestoreActive ||
-        runtimeAutoFaceCount() == 0)
+    // Edge-only hold/run line: 0 not auto, 1 paused, 2 scroll, 3 deferred, 4 no_faces, 5 run.
+    static uint8_t sBlock = 0;
+    uint8_t block = 5;
+    if (!isAutoMode()) block = 0;
+    else if (runtimeState().paused) block = 1;
+    else if (runtimeState().firmwareScrollActive || runtimeState().firmwareScrollPaused) block = 2;
+    else if (runtimeState().deferredFaceRestoreActive) block = 3;
+    else if (runtimeAutoFaceCount() == 0) block = 4;
+    if (block != sBlock) {
+        sBlock = block;
+        static const char* const kWhy[] = {"", "paused", "scroll", "deferred", "no_faces"};
+        if (block == 5)
+            RLOG_INFO("AUTO", "event=run reason=resumed ivl=%lu idx=%u/%u",
+                      static_cast<unsigned long>(runtimeState().autoIntervalMs),
+                      static_cast<unsigned>(runtimeState().autoFaceIndex + 1),
+                      static_cast<unsigned>(runtimeAutoFaceCount()));
+        else if (block != 0)
+            RLOG_INFO("AUTO", "event=hold reason=%s ivl=%lu idx=%u/%u", kWhy[block],
+                      static_cast<unsigned long>(runtimeState().autoIntervalMs),
+                      static_cast<unsigned>(runtimeState().autoFaceIndex + 1),
+                      static_cast<unsigned>(runtimeAutoFaceCount()));
+    }
+    if (block != 5)
         return;
     const uint32_t now = millis();
     if (runtimeState().lastAutoSwitchMs == 0) {
@@ -297,13 +367,31 @@ void serviceAutoPlayback() {
     }
     if (now - runtimeState().lastAutoSwitchMs < runtimeState().autoIntervalMs)
         return;
+    RinaLogOriginScope autoOrigin("auto_timer");
+    const uint32_t lateMs = now - runtimeState().lastAutoSwitchMs - runtimeState().autoIntervalMs;
     runtimeState().lastAutoSwitchMs = now;
     runtimeState().autoFaceIndex = (runtimeState().autoFaceIndex + 1) % runtimeAutoFaceCount();
     runtimeState().playback = "auto_saved_face";
-    RLOG_INFO("FACE", "event=auto_change idx=%u/%u reason=firmware_auto_saved_face", static_cast<unsigned>(runtimeState().autoFaceIndex + 1), static_cast<unsigned>(runtimeAutoFaceCount()));
     String error;
     if (!applyPackedFrameQueued(runtimeAutoFaces()[runtimeState().autoFaceIndex].frameBits, "firmware_auto_saved_face", error)) {
-        Serial.printf("auto face apply failed: %s\n", error.c_str());
-        RLOG_ERROR("FACE", "event=auto_change_failed err=%s", error.c_str());
+        char errTok[61];
+        RLOG_ERROR("AUTO", "event=step_failed idx=%u err=%.60s",
+                   static_cast<unsigned>(runtimeState().autoFaceIndex),
+                   rinaLogToken(errTok, sizeof(errTok), error.c_str()));
+    } else {
+        // One INFO line per step. Only intervals under 1 s can exceed the 1 line/s limit; the
+        // suppressed steps are counted in sup=.
+        static uint32_t sStepLast = 0;
+        static uint32_t sStepSup = 0;
+        if (rinaLogRateReadyCount(sStepLast, 1000, sStepSup)) {
+            char faceId[25];
+            rinaLogToken(faceId, sizeof(faceId), runtimeAutoFaces()[runtimeState().autoFaceIndex].id.c_str());
+            RLOG_INFO("AUTO", "event=step idx=%u/%u id=%.24s ivl=%lu late_ms=%lu sup=%lu",
+                      static_cast<unsigned>(runtimeState().autoFaceIndex + 1),
+                      static_cast<unsigned>(runtimeAutoFaceCount()), faceId,
+                      static_cast<unsigned long>(runtimeState().autoIntervalMs),
+                      static_cast<unsigned long>(lateMs), static_cast<unsigned long>(sStepSup));
+            sStepSup = 0;
+        }
     }
 }

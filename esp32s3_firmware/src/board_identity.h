@@ -23,3 +23,5 @@ String boardServiceInstanceName();
 // spec §1.1). Changes on every boot / deep-sleep wake; used by the app to
 // detect a reboot mid-session (`group_start`'s bootId check, §1.5).
 const char* boardBootId();
+// Logging only: never generates the id; returns "pending" until a client path resolved it.
+const char* boardBootIdPeek();

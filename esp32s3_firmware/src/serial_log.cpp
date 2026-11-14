@@ -109,15 +109,50 @@ static void pumpSerialQueue(SerialTxQueue& queue, Port& port) {
     portEXIT_CRITICAL(&sSerialTxMux);
 }
 
+// Drop accounting (log lines only; console replies are never counted).
+static uint32_t sDropLines[2] = {0, 0}; // [0]=usb [1]=uart0
+static uint32_t sDropBytes[2] = {0, 0};
+static uint32_t sDetachedLines = 0;
+static void (*sBootSummary)() = nullptr;
+
+// Counters are bumped from any task: every access goes through sSerialTxMux.
+static void noteDrop(int port, size_t len) {
+    portENTER_CRITICAL(&sSerialTxMux);
+    ++sDropLines[port];
+    sDropBytes[port] += static_cast<uint32_t>(len);
+    portEXIT_CRITICAL(&sSerialTxMux);
+}
+[[maybe_unused]] static void noteDetached() {
+    portENTER_CRITICAL(&sSerialTxMux);
+    ++sDetachedLines;
+    portEXIT_CRITICAL(&sSerialTxMux);
+}
+[[maybe_unused]] static uint32_t takeDetached() {
+    portENTER_CRITICAL(&sSerialTxMux);
+    const uint32_t n = sDetachedLines;
+    sDetachedLines = 0;
+    portEXIT_CRITICAL(&sSerialTxMux);
+    return n;
+}
+
 static void enqueueMirrored(const uint8_t* data, size_t len, bool consolePriority) {
     const size_t reserve = consolePriority ? 0 : SERIAL_TX_CONSOLE_RESERVE;
 #if ENABLE_SERIAL_UART0_MIRROR
-    enqueueSerialBytes(sUart0Tx, data, len, reserve);
+    if (!enqueueSerialBytes(sUart0Tx, data, len, reserve) && !consolePriority) {
+        noteDrop(1, len);
+    }
 #endif
 #if ARDUINO_USB_CDC_ON_BOOT
-    if (Serial)
+    if (Serial) {
 #endif
-        enqueueSerialBytes(sUsbTx, data, len, reserve);
+        if (!enqueueSerialBytes(sUsbTx, data, len, reserve) && !consolePriority) {
+            noteDrop(0, len);
+        }
+#if ARDUINO_USB_CDC_ON_BOOT
+    } else if (!consolePriority) {
+        noteDetached();
+    }
+#endif
 }
 
 static void pumpMirrored() {
@@ -208,13 +243,98 @@ void rinaSerialInit() {
 #endif
 }
 
+void rinaLogSetBootSummary(void (*fn)()) { sBootSummary = fn; }
+void rinaLogRunBootSummary() {
+    if (sBootSummary)
+        sBootSummary();
+}
+void rinaLogDropStats(unsigned long& usbLines, unsigned long& uart0Lines) {
+    portENTER_CRITICAL(&sSerialTxMux);
+    usbLines = sDropLines[0];
+    uart0Lines = sDropLines[1];
+    portEXIT_CRITICAL(&sSerialTxMux);
+}
+
 void rinaSerialWrite(const uint8_t* data, size_t len) {
     if (data && len > 0)
         enqueueMirrored(data, len, true);
     pumpMirrored();
+#if ARDUINO_USB_CDC_ON_BOOT
+    // Detect a host opening the CDC port so boot lines lost before attach can
+    // be reprinted. Called every loop with (nullptr, 0).
+    static bool sWasAttached = false;
+    const bool attached = static_cast<bool>(Serial);
+    static unsigned long sLastAttachMs = 0;
+    static unsigned long sLastReplayMs = 0;
+    static bool sFirstAttach = true;
+    if (attached && !sWasAttached) {
+        const unsigned long now = millis();
+        // CDC "connected" can flap on a healthy link. The boot summary is replayed
+        // on the first attach, or when lines were lost and the last replay is at
+        // least 5 s old. The usb_attached line follows the same gate (or a 5 s
+        // heartbeat), so a flapping link cannot flood the log.
+        portENTER_CRITICAL(&sSerialTxMux);
+        const uint32_t detached = sDetachedLines;
+        portEXIT_CRITICAL(&sSerialTxMux);
+        const bool lost = detached > 0;
+        const bool replayDue = sFirstAttach || (lost && now - sLastReplayMs >= 5000UL);
+        if (replayDue || now - sLastAttachMs >= 5000UL) {
+            rinaLogEmitForced(RINA_LOG_INFO, "LOG", "event=usb_attached missed=%lu replay=%d",
+                              static_cast<unsigned long>(takeDetached()), replayDue ? 1 : 0);
+            if (replayDue) {
+                rinaLogRunBootSummary();
+                sLastReplayMs = now;
+            }
+            sLastAttachMs = now;
+        }
+        sFirstAttach = false;
+    }
+    sWasAttached = attached;
+#endif
 }
 
-void rinaLogEmit(RinaLogLevel level, const char* category, const char* fmt, ...) {
+static void flushDropNotice() {
+    for (int port = 0; port < 2; ++port) {
+        portENTER_CRITICAL(&sSerialTxMux);
+        const uint32_t lines = sDropLines[port];
+        const uint32_t bytes = sDropBytes[port];
+        const uint32_t detached = port == 0 ? sDetachedLines : 0;
+        portEXIT_CRITICAL(&sSerialTxMux);
+        if (lines == 0)
+            continue;
+        char note[112];
+        const int n = snprintf(note, sizeof(note),
+                               "[%lu ms] [WARN] [LOG] event=dropped port=%s lines=%lu bytes=%lu detached=%lu\n",
+                               static_cast<unsigned long>(millis()), port == 0 ? "usb" : "uart0",
+                               static_cast<unsigned long>(lines), static_cast<unsigned long>(bytes),
+                               static_cast<unsigned long>(detached));
+        if (n <= 0)
+            continue;
+        bool ok = false;
+        if (port == 0) {
+            ok = enqueueSerialBytes(sUsbTx, reinterpret_cast<const uint8_t*>(note),
+                                    static_cast<size_t>(n), SERIAL_TX_CONSOLE_RESERVE);
+        }
+#if ENABLE_SERIAL_UART0_MIRROR
+        else {
+            ok = enqueueSerialBytes(sUart0Tx, reinterpret_cast<const uint8_t*>(note),
+                                    static_cast<size_t>(n), SERIAL_TX_CONSOLE_RESERVE);
+        }
+#endif
+        if (ok) {
+            // Subtract what was reported; drops that arrived meanwhile stay counted.
+            portENTER_CRITICAL(&sSerialTxMux);
+            sDropLines[port] -= lines;
+            sDropBytes[port] -= bytes;
+            if (port == 0)
+                sDetachedLines -= detached;
+            portEXIT_CRITICAL(&sSerialTxMux);
+        }
+    }
+}
+
+static void emitLine(RinaLogLevel level, const char* category, const char* fmt, va_list args,
+                     bool forced) {
     char buf[LOG_LINE_MAX];
 
     // Header: "[<ms> ms] [<LEVEL>] [<CAT>] "
@@ -229,11 +349,12 @@ void rinaLogEmit(RinaLogLevel level, const char* category, const char* fmt, ...)
 
     // Body.
     const int headerLen = n;
-    va_list args;
-    va_start(args, fmt);
+    bool truncated = false;
     int m = vsnprintf(buf + n, sizeof(buf) - static_cast<size_t>(n), fmt, args);
-    va_end(args);
     if (m > 0) {
+        // vsnprintf wrote at most sizeof(buf)-n-1 bytes; m larger than that was cut.
+        if (static_cast<size_t>(n + m) >= sizeof(buf))
+            truncated = true;
         n += m;
         if (static_cast<size_t>(n) >= sizeof(buf))
             n = sizeof(buf) - 1;
@@ -241,9 +362,13 @@ void rinaLogEmit(RinaLogLevel level, const char* category, const char* fmt, ...)
 
     // vsnprintf always null-terminates within its bounds, so buf+headerLen is
     // a valid C string here regardless of truncation. Callable from any task.
-    if (sLogSink)
+    if (!forced && sLogSink)
         sLogSink(levelChar(level), category ? category : "?", buf + headerLen);
 
+    if (truncated && n >= 4) {
+        // Mark an incomplete key=value list so parsers can tell.
+        memcpy(buf + n - 3, " ~T", 3);
+    }
     // Trailing newline inside the same buffer -> one write, no interleave.
     if (static_cast<size_t>(n) < sizeof(buf) - 1) {
         buf[n++] = '\n';
@@ -251,10 +376,26 @@ void rinaLogEmit(RinaLogLevel level, const char* category, const char* fmt, ...)
         buf[sizeof(buf) - 1] = '\n';
         n = sizeof(buf);
     }
+    if (!forced)
+        flushDropNotice();
     // Logs are best-effort. Keep a reserve for command replies, and pump only
     // bytes that each transport reports writable right now.
-    enqueueMirrored(reinterpret_cast<const uint8_t*>(buf), static_cast<size_t>(n), false);
+    enqueueMirrored(reinterpret_cast<const uint8_t*>(buf), static_cast<size_t>(n), forced);
     pumpMirrored();
+}
+
+void rinaLogEmit(RinaLogLevel level, const char* category, const char* fmt, ...) {
+    va_list args;
+    va_start(args, fmt);
+    emitLine(level, category, fmt, args, false);
+    va_end(args);
+}
+
+void rinaLogEmitForced(RinaLogLevel level, const char* category, const char* fmt, ...) {
+    va_list args;
+    va_start(args, fmt);
+    emitLine(level, category, fmt, args, true);
+    va_end(args);
 }
 
 bool rinaLogRateReady(uint32_t& lastMs, uint32_t intervalMs) {

@@ -27,6 +27,7 @@
 #include "wifi_manager.h"
 #include "scroll_session.h"
 #include "utils.h"
+#include "protocol.h"
 
 namespace {
 constexpr uint16_t SERIAL_CMD_MAX = 192;
@@ -207,7 +208,51 @@ void printHelp() {
     sout("  bright <10..200>");
     sout("  log on|off");
     sout("  log level <lvl>");
+    sout("  log mark <w1> [w2..w4]");
+    sout("  log state");
+    sout("  log boot");
     sout("Packed frame format: 47 bytes, logical LED index, LSB-first within each byte.");
+}
+
+void logConsoleCmd(const char* cmd, const char* arg, bool ok, const char* err) {
+    char a[25];
+    char e[49];
+    RLOG_INFO("CONSOLE", "event=cmd cmd=%s arg=%.24s res=%s err=%.48s", cmd,
+              rinaLogToken(a, sizeof(a), arg ? arg : "-"), ok ? "ok" : "fail",
+              rinaLogToken(e, sizeof(e), (err && *err) ? err : "-"));
+}
+
+void logStateLines() {
+    const FrameStateSnapshot f = readFrameStateSnapshot();
+    const ScrollSessionSnapshot sc = scrollSessionSnapshot();
+    const RuntimeState& rs = runtimeState();
+    char links[48];
+    char stream[16];
+    unsigned fps = 0;
+    unsigned long conns = 0;
+    protocolDescribeLinks(links, sizeof(links), stream, sizeof(stream), fps, conns);
+    char mode[16], out[16], playback[17];
+    snprintf(mode, sizeof(mode), "%s", rs.mode.c_str());
+    snprintf(out, sizeof(out), "%s", rs.outputMode.c_str());
+    rinaLogToken(playback, sizeof(playback), rs.playback.c_str()); // client-supplied text
+    char color[12];
+    snprintf(color, sizeof(color), "%s", f.colorHex);
+    rinaLogEmitForced(RINA_LOG_INFO, "LOG",
+        "event=state mode=%s out=%s stream=%.8s playback=%.16s paused=%d owner=%.16s scroll=%d up=%d sp=%d grp=%d idx=%u/%u ivl=%u auto_ivl=%lu face=%u/%u bri=%u color=%s",
+        mode, out, stream, playback, rs.paused ? 1 : 0, rinaLogOwner(),
+        sc.firmwareScrollActive ? 1 : 0, sc.firmwareScrollUserPaused ? 1 : 0,
+        sc.firmwareScrollSystemPaused ? 1 : 0, sc.groupTimed ? 1 : 0,
+        static_cast<unsigned>(sc.scrollFrameIndex), static_cast<unsigned>(sc.scrollFrameCount),
+        static_cast<unsigned>(sc.scrollIntervalMs), static_cast<unsigned long>(rs.autoIntervalMs),
+        static_cast<unsigned>(rs.autoFaceIndex), static_cast<unsigned>(runtimeAutoFaceCount()),
+        static_cast<unsigned>(f.brightness), color);
+    unsigned long dropUsb = 0, dropUart = 0;
+    rinaLogDropStats(dropUsb, dropUart);
+    rinaLogEmitForced(RINA_LOG_INFO, "LOG",
+        "event=state_link clients=%s conns=%lu stream=%s fps=%u level=%s on=%d drop_usb=%lu drop_uart0=%lu heap=%u up_ms=%lu",
+        links, conns, stream, fps, rinaLogLevelName(rinaLogLevel()), rinaLogEnabled() ? 1 : 0,
+        dropUsb, dropUart, static_cast<unsigned>(ESP.getFreeHeap()),
+        static_cast<unsigned long>(millis()));
 }
 
 void runLine(char* line) {
@@ -215,6 +260,7 @@ void runLine(char* line) {
     const int argc = tokenize(line, argv, 6);
     if (argc == 0)
         return;
+    RinaLogOriginScope originScope("serial:%.24s", argv[0]);
     if (strcasecmp(argv[0], "help") == 0) {
         printHelp();
         return;
@@ -228,52 +274,75 @@ void runLine(char* line) {
             takeOverExternalFrame();
             applyBlankFrame("serial_frame_clear");
             clearHintLed();
+            rinaLogNoteOwner("serial");
+            logConsoleCmd("frame", "clear", true, nullptr);
             sout("OK frame clear");
             return;
         }
         if (strcasecmp(argv[1], "hex") == 0 && argc >= 3) {
             uint8_t packed[FRAME_BYTES];
             if (!parsePackedHex(argv[2], packed)) {
+                logConsoleCmd("frame", "hex", false, "invalid_hex");
                 sout("ERR frame invalid packed hex");
                 return;
             }
             takeOverExternalFrame();
             String error;
             if (!applyPackedFrameQueued(packed, "serial_frame_hex", error)) {
+                logConsoleCmd("frame", "hex", false, error.c_str());
                 sout("ERR frame %s", error.c_str());
                 return;
             }
+            rinaLogNoteOwner("serial");
+            logConsoleCmd("frame", "hex", true, nullptr);
             sout("OK frame hex bytes=%u", static_cast<unsigned>(FRAME_BYTES));
             return;
         }
     }
     if (strcasecmp(argv[0], "btn") == 0 && argc >= 2) {
-        if (runButtonAction(String(argv[1]), "serial"))
+        if (runButtonAction(String(argv[1]), "serial")) {
+            logConsoleCmd("btn", argv[1], true, nullptr);
             sout("OK btn %s", argv[1]);
-        else
+        } else {
+            logConsoleCmd("btn", argv[1], false, "invalid");
             sout("ERR btn invalid");
+        }
         return;
     }
     if (strcasecmp(argv[0], "color") == 0 && argc >= 2) {
         String error;
-        if (setColor(String(argv[1]), error))
+        if (setColor(String(argv[1]), error)) {
+            logConsoleCmd("color", argv[1], true, nullptr);
             sout("OK color %s", runtimeState().colorHex.c_str());
-        else
+        } else {
+            logConsoleCmd("color", argv[1], false, error.c_str());
             sout("ERR color %s", error.c_str());
+        }
         return;
     }
     if (strcasecmp(argv[0], "bright") == 0 && argc >= 2) {
+        const unsigned from = runtimeState().brightness;
         setBrightness(atoi(argv[1]));
+        char argTok[25];
+        RLOG_INFO("CONSOLE", "event=cmd cmd=bright arg=%.24s res=ok from=%u to=%u",
+                  rinaLogToken(argTok, sizeof(argTok), argv[1]), from,
+                  static_cast<unsigned>(runtimeState().brightness));
         sout("OK bright %u", runtimeState().brightness);
         return;
     }
     if (strcasecmp(argv[0], "log") == 0 && argc >= 2) {
         if (strcasecmp(argv[1], "on") == 0) {
+            const int was = rinaLogEnabled() ? 1 : 0;
             rinaLogSetEnabled(true);
+            rinaLogEmitForced(RINA_LOG_WARN, "LOG", "event=config on=%d->1 level=%s->%s origin=serial",
+                              was, rinaLogLevelName(rinaLogLevel()), rinaLogLevelName(rinaLogLevel()));
             sout("OK log on");
             return;
         }
         if (strcasecmp(argv[1], "off") == 0) {
+            rinaLogEmitForced(RINA_LOG_WARN, "LOG", "event=config on=%d->0 level=%s->%s origin=serial",
+                              rinaLogEnabled() ? 1 : 0, rinaLogLevelName(rinaLogLevel()),
+                              rinaLogLevelName(rinaLogLevel()));
             rinaLogSetEnabled(false);
             sout("OK log off");
             return;
@@ -284,8 +353,33 @@ void runLine(char* line) {
                 sout("ERR log level invalid");
                 return;
             }
+            const RinaLogLevel was = rinaLogLevel();
             rinaLogSetLevel(level);
+            rinaLogEmitForced(RINA_LOG_WARN, "LOG", "event=config on=%d->%d level=%s->%s origin=serial",
+                              rinaLogEnabled() ? 1 : 0, rinaLogEnabled() ? 1 : 0,
+                              rinaLogLevelName(was), rinaLogLevelName(level));
             sout("OK log level %s", rinaLogLevelName(level));
+            return;
+        }
+        if (strcasecmp(argv[1], "mark") == 0 && argc >= 3) {
+            char text[81];
+            size_t n = 0;
+            for (int i = 2; i < argc && n + 1 < sizeof(text); ++i) {
+                if (i > 2 && n + 1 < sizeof(text))
+                    text[n++] = '_';
+                for (const char* c = argv[i]; *c && n + 1 < sizeof(text); ++c)
+                    text[n++] = (*c == '=' || *c == '"' || static_cast<unsigned char>(*c) < 0x21) ? '_' : *c;
+            }
+            text[n] = '\0';
+            rinaLogEmitForced(RINA_LOG_INFO, "LOG", "event=mark text=%.80s", text);
+            return;
+        }
+        if (strcasecmp(argv[1], "state") == 0) {
+            logStateLines();
+            return;
+        }
+        if (strcasecmp(argv[1], "boot") == 0) {
+            rinaLogRunBootSummary();
             return;
         }
     }

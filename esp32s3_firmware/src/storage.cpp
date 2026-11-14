@@ -8,6 +8,7 @@
 #include "psram_json.h"
 #include "expression_parts.h"
 #include "scroll_session.h"
+#include "serial_log.h"
 #include <algorithm>
 #include <new>
 #include <utility>
@@ -15,8 +16,11 @@
 
 bool mountFilesystem() {
     runtimeFsMounted() = LittleFS.begin(false, LITTLEFS_BASE_PATH, 10, LITTLEFS_PARTITION_LABEL);
-    if (!runtimeFsMounted())
-        Serial.println("LittleFS mount failed. Upload data with: pio run -t uploadfs");
+    if (!runtimeFsMounted()) {
+        RLOG_ERROR("STORE", "event=mount ok=0 partition=%s", LITTLEFS_PARTITION_LABEL);
+    } else {
+        RLOG_INFO("STORE", "event=mount ok=1");
+    }
     return runtimeFsMounted();
 }
 
@@ -97,6 +101,8 @@ uint32_t g_runtimeSettingsSaveDueMs = 0;
 void scheduleRuntimeSettingsSave() {
     g_runtimeSettingsSavePending = true;
     g_runtimeSettingsSaveDueMs = millis() + RUNTIME_SETTINGS_SAVE_DEBOUNCE_MS;
+    RLOG_DEBUG("STORE", "event=settings_save_scheduled due_in_ms=%u",
+               static_cast<unsigned>(RUNTIME_SETTINGS_SAVE_DEBOUNCE_MS));
 }
 
 void serviceRuntimeSettingsSave() {
@@ -145,8 +151,10 @@ bool readBufferFromFileLocked(const char* path, char*& outBuf, size_t& outSize) 
 
 bool writeJsonFileAtomic(const char* path, JsonVariant document, size_t& written, String& error) {
     written = 0;
+    const uint32_t writeStartMs = millis();
     if (!runtimeFsMounted()) {
         error = "LittleFS is not mounted";
+        RLOG_ERROR("STORE", "event=write path=%s ok=0 err=not_mounted", path);
         return false;
     }
     const size_t expected = measureJson(document);
@@ -154,21 +162,36 @@ bool writeJsonFileAtomic(const char* path, JsonVariant document, size_t& written
     char* serialized = static_cast<char*>(allocator.allocate(expected + 1));
     if (!serialized) {
         error = "failed to allocate JSON serialization buffer";
+        RLOG_ERROR("STORE", "event=write path=%s ok=0 err=alloc need=%u", path, static_cast<unsigned>(expected));
         return false;
     }
     const size_t serializedBytes = serializeJson(document, serialized, expected + 1);
     if (serializedBytes != expected) {
         allocator.deallocate(serialized);
         error = "failed to serialize JSON document";
+        RLOG_ERROR("STORE", "event=write path=%s ok=0 err=serialize", path);
         return false;
     }
     const bool committed = writeBytesToFileAtomic(path, reinterpret_cast<const uint8_t*>(serialized), expected);
     allocator.deallocate(serialized);
     if (!committed) {
         error = String("failed to write/commit file: ") + path;
+        RLOG_ERROR("STORE", "event=write path=%s ok=0 err=commit bytes=%u", path, static_cast<unsigned>(expected));
         return false;
     }
     written = expected;
+    {
+        // Settings are rewritten on every slider tick; rate-limit that path only.
+        static uint32_t sSetLast = 0;
+        static uint32_t sSetSuppressed = 0;
+        const bool isSettings = strcmp(path, SETTINGS_PATH) == 0;
+        if (!isSettings || rinaLogRateReadyCount(sSetLast, 1000, sSetSuppressed)) {
+            RLOG_INFO("STORE", "event=write path=%s bytes=%u ok=1 dur_ms=%lu sup=%lu", path,
+                      static_cast<unsigned>(expected), static_cast<unsigned long>(millis() - writeStartMs),
+                      static_cast<unsigned long>(isSettings ? sSetSuppressed : 0));
+            if (isSettings) sSetSuppressed = 0;
+        }
+    }
     return true;
 }
 
@@ -176,7 +199,7 @@ bool saveRuntimeSettings() {
     if (!runtimeFsMounted())
         return false;
     if (!ensureResourcesDirectory()) {
-        Serial.println("Failed to ensure /resources for runtime settings");
+        RLOG_ERROR("STORE", "event=settings_save_failed err=resources_dir");
         return false;
     }
     DynamicJsonDocument doc(512);
@@ -198,9 +221,13 @@ bool saveRuntimeSettings() {
     size_t written = 0;
     String error;
     if (!writeJsonFileAtomic(SETTINGS_PATH, doc.as<JsonVariant>(), written, error)) {
-        Serial.printf("Failed to write runtime_settings.json: %s\n", error.c_str());
+        char errTok[61];
+        RLOG_ERROR("STORE", "event=settings_save_failed err=%.60s", rinaLogToken(errTok, sizeof(errTok), error.c_str()));
         return false;
     }
+    RLOG_DEBUG("STORE", "event=settings_saved mode=%s ivl=%lu custom_name=%d", runtimeState().mode.c_str(),
+               static_cast<unsigned long>(runtimeState().autoIntervalMs),
+               runtimeState().deviceName.length() ? 1 : 0);
     ++runtimeState().settingsWrites;
     g_runtimeSettingsSavePending = false;
     touchRuntimeState();
@@ -212,15 +239,16 @@ bool loadRuntimeSettings() {
         return false;
     String fileContent;
     if (!readStringFromFileLocked(SETTINGS_PATH, fileContent)) {
-        Serial.println("runtime_settings.json not found or open failed; writing defaults");
+        RLOG_WARN("STORE", "event=settings_missing action=write_defaults");
         saveRuntimeSettings();
         return false;
     }
     DynamicJsonDocument doc(1024);
     DeserializationError err = deserializeJson(doc, fileContent, DeserializationOption::NestingLimit(8));
     if (err) {
-        Serial.printf("runtime_settings.json parse failed: %s\n", err.c_str());
-        Serial.println("Rewriting runtime_settings.json with defaults");
+        char errTok[61];
+        RLOG_ERROR("STORE", "event=settings_parse_failed err=%.60s action=write_defaults",
+                   rinaLogToken(errTok, sizeof(errTok), err.c_str()));
         saveRuntimeSettings();
         return false;
     }
@@ -234,10 +262,9 @@ bool loadRuntimeSettings() {
     runtimeState().deviceName = doc["deviceName"] | "";
     if (runtimeState().deviceName.length() > MAX_DEVICE_NAME_BYTES)
         runtimeState().deviceName = "";
-    Serial.printf("Runtime settings loaded: mode=%s autoIntervalMs=%lu deviceName=%s\n",
-                  runtimeState().mode.c_str(),
-                  static_cast<unsigned long>(runtimeState().autoIntervalMs),
-                  runtimeState().deviceName.length() ? runtimeState().deviceName.c_str() : "<default>");
+    RLOG_INFO("STORE", "event=settings_loaded mode=%s ivl=%lu custom_name=%d", runtimeState().mode.c_str(),
+              static_cast<unsigned long>(runtimeState().autoIntervalMs),
+              runtimeState().deviceName.length() ? 1 : 0);
     return true;
 }
 
@@ -501,7 +528,9 @@ public:
             if (!metadataValid || !materializeSavedFace(face, packed, faceError)) {
                 if (faceError.isEmpty()) faceError = "invalid face identity/order";
                 if (!skipInvalid) { error = faceError; return false; }
-                Serial.printf("Skipping invalid saved face %u: %s\n", jsonIndex, faceError.c_str());
+                char errTok[49];
+                RLOG_WARN("FACE", "event=library_skip json_idx=%u err=%.48s", static_cast<unsigned>(jsonIndex),
+                          rinaLogToken(errTok, sizeof(errTok), faceError.c_str()));
                 ++jsonIndex;
                 continue;
             }
@@ -590,6 +619,9 @@ size_t writeSavedFaces(JsonVariant document, String& error) {
     ++runtimeState().savedFacesWrites;
     ++g_savedFacesGeneration;
     touchRuntimeState();
+    RLOG_INFO("FACE", "event=library_write ok=1 faces=%u bytes=%u gen=%lu",
+              static_cast<unsigned>(runtimeAutoFaceCount()), static_cast<unsigned>(written),
+              static_cast<unsigned long>(g_savedFacesGeneration));
     return written;
 }
 
@@ -605,18 +637,23 @@ static bool installSavedFacesDocument(JsonVariant document, bool applyStartupFac
     PreparedSavedFaces prepared;
     String error;
     if (!prepared.prepare(document, true, error)) {
-        Serial.printf("Failed to prepare saved faces: %s\n", error.c_str());
+        char errTok[49];
+        RLOG_ERROR("FACE", "event=library_load_failed stage=prepare err=%.48s", rinaLogToken(errTok, sizeof(errTok), error.c_str()));
         return false;
     }
     prepared.publish(document, applyStartupFace);
-    Serial.printf("Loaded %u saved faces for firmware auto mode\n", runtimeAutoFaceCount());
+    RLOG_INFO("FACE", "event=library_loaded count=%u idx=%u startup=%d",
+              static_cast<unsigned>(runtimeAutoFaceCount()),
+              static_cast<unsigned>(runtimeState().autoFaceIndex), applyStartupFace ? 1 : 0);
     if (applyStartupFace) {
         runtimeState().brightness = DEFAULT_BRIGHTNESS;
         runtimeState().playback = isAutoMode() ? "auto_saved_face" : DEFAULT_PLAYBACK;
         if (isAutoMode()) runtimeState().lastAutoSwitchMs = millis();
         runtimeState().paused = false;
         if (!applyPackedFrameQueued(runtimeAutoFaces()[runtimeState().autoFaceIndex].frameBits, STARTUP_FACE_REASON, error)) {
-            Serial.printf("startup packed frame failed: %s\n", error.c_str());
+            char errTok[49];
+            RLOG_ERROR("FACE", "event=library_load_failed stage=startup_frame err=%.48s",
+                       rinaLogToken(errTok, sizeof(errTok), error.c_str()));
             return false;
         }
     }
@@ -625,13 +662,13 @@ static bool installSavedFacesDocument(JsonVariant document, bool applyStartupFac
 
 bool loadSavedFaces(bool applyStartupFace) {
     if (!runtimeFsMounted()) {
-        Serial.println("LittleFS not mounted; saved faces cannot be loaded");
+        RLOG_ERROR("FACE", "event=library_load_failed stage=fs err=not_mounted");
         return false;
     }
     size_t savedFacesSize = 0;
     char* contentBuf = nullptr;
     if (!readBufferFromFileLocked(SAVED_FACES_PATH, contentBuf, savedFacesSize)) {
-        Serial.println("No saved_faces.json or failed to read; LED output starts blank");
+        RLOG_WARN("FACE", "event=library_load_failed stage=read err=missing_or_unreadable");
         return false;
     }
 
@@ -642,7 +679,8 @@ bool loadSavedFaces(bool applyStartupFace) {
     DeserializationError err = deserializeJson(doc, static_cast<const char*>(contentBuf), DeserializationOption::NestingLimit(32));
     free(contentBuf);
     if (err) {
-        Serial.printf("saved_faces.json parse failed: %s\n", err.c_str());
+        char errTok[49];
+        RLOG_ERROR("FACE", "event=library_load_failed stage=parse err=%.48s", rinaLogToken(errTok, sizeof(errTok), err.c_str()));
         return false;
     }
 

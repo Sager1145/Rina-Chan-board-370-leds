@@ -417,8 +417,18 @@ bool applyPackedFrameQueued(const uint8_t* packedBits, const String& reason, Str
         return false;
     }
     enqueuePackedFrame(packedBits, reason);
-    const uint16_t lit = countLitLeds(packedBits);
-    RLOG_INFO("LED", "event=apply_packed reason=%s lit=%u bytes=%u brightness=%u", reason.c_str(), lit, static_cast<unsigned>(FRAME_BYTES), runtimeState().brightness);
+    // Per-frame path: TRACE only, rate-limited, and countLitLeds only when printed.
+    if (rinaLogShouldEmit(RINA_LOG_TRACE)) {
+        static uint32_t sLast = 0;
+        static uint32_t sSuppressed = 0;
+        if (rinaLogRateReadyCount(sLast, 1000, sSuppressed)) {
+            char reasonTok[41];
+            RLOG_TRACE("LED", "event=apply_packed reason=%.40s lit=%u brightness=%u suppressed=%lu",
+                       rinaLogToken(reasonTok, sizeof(reasonTok), reason.c_str()), static_cast<unsigned>(countLitLeds(packedBits)),
+                       runtimeState().brightness, static_cast<unsigned long>(sSuppressed));
+            sSuppressed = 0;
+        }
+    }
     return true;
 }
 
@@ -434,8 +444,12 @@ void applyPackedFrameImmediate(const uint8_t* packedBits, const String& reason,
     // always carries the right frame index.
     clearQueuedPackedFrames();
     publishPackedFrameNow(packedBits, reason.c_str(), ctx);
-    const uint16_t lit = countLitLeds(packedBits);
-    RLOG_INFO("LED", "event=apply_immediate_packed reason=%s lit=%u bytes=%u brightness=%u", reason.c_str(), lit, static_cast<unsigned>(FRAME_BYTES), runtimeState().brightness);
+    if (rinaLogShouldEmit(RINA_LOG_DEBUG)) {
+        char reasonTok[41];
+        RLOG_DEBUG("LED", "event=apply_immediate reason=%.40s lit=%u brightness=%u",
+                   rinaLogToken(reasonTok, sizeof(reasonTok), reason.c_str()),
+                   static_cast<unsigned>(countLitLeds(packedBits)), runtimeState().brightness);
+    }
 }
 
 void applyBlankFrame(const String& reason) {
@@ -443,7 +457,9 @@ void applyBlankFrame(const String& reason) {
     uint8_t blank[FRAME_BYTES] = {};
     clearQueuedPackedFrames();
     publishPackedFrameNow(blank, reason.c_str());
-    RLOG_INFO("LED", "event=clear reason=%s lit=0 bytes=%u", reason.c_str(), static_cast<unsigned>(FRAME_BYTES));
+    char reasonTok[41];
+    RLOG_INFO("LED", "event=clear reason=%.40s lit=0 bytes=%u", rinaLogToken(reasonTok, sizeof(reasonTok), reason.c_str()),
+              static_cast<unsigned>(FRAME_BYTES));
 }
 
 void servicePackedFrameQueue() {
@@ -484,6 +500,11 @@ bool setColor(const String& input, String& error) {
         return false;
     }
     const String colorHex = formatColorHex(r, g, b);
+#if ENABLE_SERIAL_DIAGNOSTICS
+    const bool colorChanged = runtimeState().colorHex != colorHex;
+    char oldColor[12];
+    snprintf(oldColor, sizeof(oldColor), "%s", runtimeState().colorHex.c_str());
+#endif
     withFrameLock([&]() {
         runtimeState().colorHex = colorHex;
         runtimeState().colorR = r;
@@ -492,7 +513,18 @@ bool setColor(const String& input, String& error) {
         touchRuntimeStateSlow();
         showCurrentFrameNoLock();
     });
-    RLOG_INFO("LED", "event=color value=%s", colorHex.c_str());
+#if ENABLE_SERIAL_DIAGNOSTICS
+    if (colorChanged) {
+        // Colour drags arrive at ~8 Hz: 1 INFO line/s, the PROTO result logs the final value.
+        static uint32_t sColorLast = 0;
+        static uint32_t sColorSup = 0;
+        if (rinaLogRateReadyCount(sColorLast, 1000, sColorSup)) {
+            RLOG_INFO("LED", "event=color from=%s to=%s origin=%.32s sup=%lu", oldColor, colorHex.c_str(),
+                      rinaLogOrigin(), static_cast<unsigned long>(sColorSup));
+            sColorSup = 0;
+        }
+    }
+#endif
     return true;
 }
 
@@ -569,13 +601,30 @@ int16_t hintMirrorLedForDiagnostics() {
 }
 
 void setBrightness(int raw) {
+#if ENABLE_SERIAL_DIAGNOSTICS
+    const int req = raw;
+#endif
     raw = constrain(raw, MIN_BRIGHTNESS, MAX_BRIGHTNESS);
+#if ENABLE_SERIAL_DIAGNOSTICS
+    const unsigned briFrom = runtimeState().brightness;
+#endif
     withFrameLock([&]() {
         runtimeState().brightness = static_cast<uint8_t>(raw);
         touchRuntimeStateSlow();
         showCurrentFrameNoLock();
     });
-    RLOG_INFO("LED", "event=brightness value=%d", raw);
+#if ENABLE_SERIAL_DIAGNOSTICS
+    if (briFrom != static_cast<unsigned>(raw)) {
+        static uint32_t sBriLast = 0;
+        static uint32_t sBriSuppressed = 0;
+        if (rinaLogRateReadyCount(sBriLast, 1000, sBriSuppressed)) {
+            RLOG_AT(rinaLogOriginIsRepeat() ? RINA_LOG_DEBUG : RINA_LOG_INFO, "LED",
+                    "event=brightness from=%u to=%d req=%d origin=%.32s suppressed=%lu", briFrom, raw,
+                    req, rinaLogOrigin(), static_cast<unsigned long>(sBriSuppressed));
+            sBriSuppressed = 0;
+        }
+    }
+#endif
 }
 
 // Diagnostic pattern shown at boot when LittleFS fails to mount.

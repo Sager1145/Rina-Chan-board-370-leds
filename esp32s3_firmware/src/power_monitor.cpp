@@ -210,7 +210,8 @@ static bool loadBatteryCalibration(uint32_t now) {
         file.close();
     });
     if (err) {
-        Serial.printf("battery_calib.json parse failed: %s\n", err.c_str());
+        char errTok[49];
+        RLOG_ERROR("ADC", "event=calib_parse_failed err=%.48s", rinaLogToken(errTok, sizeof(errTok), err.c_str()));
         publishBatteryCalibToStatus();
         return false;
     }
@@ -241,9 +242,8 @@ static bool loadBatteryCalibration(uint32_t now) {
     }
     batteryCalibSanitize(sCalib);
     publishBatteryCalibToStatus();
-    Serial.printf("Battery calibration loaded: v_min=%.3f v_max=%.3f\n",
-                  powerStatus.batteryCalibMinV,
-                  powerStatus.batteryCalibMaxV);
+    RLOG_INFO("ADC", "event=calib_loaded v_min=%.3f v_max=%.3f", powerStatus.batteryCalibMinV,
+              powerStatus.batteryCalibMaxV);
     return true;
 }
 
@@ -255,7 +255,7 @@ static bool saveBatteryCalibration(uint32_t now) {
         resourcesOk = LittleFS.exists("/resources") || LittleFS.mkdir("/resources");
     });
     if (!resourcesOk) {
-        Serial.println("Failed to ensure /resources for battery calibration");
+        RLOG_ERROR("ADC", "event=calib_save_failed err=resources_dir");
         return false;
     }
 
@@ -275,7 +275,8 @@ static bool saveBatteryCalibration(uint32_t now) {
     size_t written = 0;
     String error;
     if (!writeJsonFileAtomic(BATTERY_CALIB_PATH, doc.as<JsonVariant>(), written, error)) {
-        Serial.printf("Failed to write battery_calib.json: %s\n", error.c_str());
+        char errTok[49];
+        RLOG_ERROR("ADC", "event=calib_save_failed err=%.48s", rinaLogToken(errTok, sizeof(errTok), error.c_str()));
         return false;
     }
     powerStatus.batteryCalibDirty = false;
