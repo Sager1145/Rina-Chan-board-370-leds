@@ -9,6 +9,13 @@ struct BoardGroupListView: View {
     @Environment(\.duoWorkspace) private var duoWorkspace
     @Environment(\.foldedDuo) private var foldedDuo
 
+    /// A Mac page beside the category list has no navigation bar to hold a
+    /// create button (a bar on this page alone would move its content), so
+    /// the button is the list's first row.
+    private var createsInList: Bool {
+        SettingsColumnMetrics.isMac && workspace != nil && !keepsActionsInMenu
+    }
+
     private var keepsActionsInMenu: Bool { duoWorkspace || foldedDuo || workspace?.usesDuoMenuRouting == true }
 
     /// Where the open editor's group is kept. Settings passes its workspace
@@ -57,9 +64,12 @@ struct BoardGroupListView: View {
                     }
                 }
             }
+            if createsInList {
+                Section { createButton }
+            }
             if store.groups.isEmpty {
                 Section {
-                    if keepsActionsInMenu {
+                    if keepsActionsInMenu || createsInList {
                         Text("暂无").foregroundStyle(.secondary)
                     } else {
                         Text("还没有多板组。点击右上角的加号创建一个，把 2–5 块已连接的面板拼成一块大屏。")
@@ -101,7 +111,7 @@ struct BoardGroupListView: View {
             if let id = editingGroupID.wrappedValue, !ids.contains(id) { editingGroupID.wrappedValue = nil }
         }
         .toolbar {
-            if !keepsActionsInMenu {
+            if !keepsActionsInMenu && !createsInList {
                 MenuToolbarItem(placement: .primaryAction) { createButton }
             }
         }

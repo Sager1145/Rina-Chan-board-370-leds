@@ -184,3 +184,55 @@ enum SettingsLayoutPolicy {
         }
     }
 }
+
+/// How the two Settings columns are laid out, as pure functions of the window
+/// (never of the selected category, the link state or loaded data), so that
+/// nothing the page does can move a column.
+enum SettingsColumnMetrics {
+    /// A Mac window crosses into two columns at this width and falls back to
+    /// one only below `macLeaveSplitWidth`; the band keeps a drag across the
+    /// edge from swapping the layout on every point.
+    static let macEnterSplitWidth: CGFloat = 1024
+    static let macLeaveSplitWidth: CGFloat = 1004
+    /// The page's readable width on a Mac; a wider detail column centres it.
+    static let macContentMaxWidth: CGFloat = 680
+    static let macMinimumMargin: CGFloat = 20
+    static let phoneMargin: CGFloat = 12
+
+    static var isMac: Bool {
+        #if targetEnvironment(macCatalyst)
+        true
+        #else
+        false
+        #endif
+    }
+
+    static func macSizeClass(forWidth width: CGFloat,
+                             previous: UserInterfaceSizeClass?) -> UserInterfaceSizeClass {
+        previous == .regular
+            ? (width >= macLeaveSplitWidth ? .regular : .compact)
+            : (width >= macEnterSplitWidth ? .regular : .compact)
+    }
+
+    static func panes(windowWidth: CGFloat, height: CGFloat,
+                      dynamicTypeSize: DynamicTypeSize) -> (sidebar: CGRect, detail: CGRect) {
+        let sidebar = SettingsLayoutPolicy.sidebarWidth(dynamicTypeSize: dynamicTypeSize, duoWorkspace: false) ?? 280
+        let width = max(0, min(sidebar, windowWidth / 2))
+        return (CGRect(x: 0, y: 0, width: width, height: height),
+                CGRect(x: width, y: 0, width: windowWidth - width, height: height))
+    }
+
+    /// The same margin on both sides of every page, so the content edge does
+    /// not move between a Form, a List and a ScrollView.
+    static func detailMargin(detailWidth: CGFloat, isMac: Bool) -> CGFloat {
+        guard isMac else { return phoneMargin }
+        return max(macMinimumMargin, ((detailWidth - macContentMaxWidth) / 2).rounded(.down))
+    }
+
+    /// The detail column's own navigation bar is only a blank band beside the
+    /// category list. A Mac hides it for every page, so the first section
+    /// never moves between pages; elsewhere the groups page keeps its toolbar.
+    static func hidesDetailBar(category: SettingsCategory, isDuo: Bool, isMac: Bool) -> Bool {
+        isMac || category != .groups || isDuo
+    }
+}

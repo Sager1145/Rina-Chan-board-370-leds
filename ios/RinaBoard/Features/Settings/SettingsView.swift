@@ -34,7 +34,12 @@ struct SettingsView: View {
 
     private var layoutSizeClass: UserInterfaceSizeClass? {
         #if targetEnvironment(macCatalyst)
-        windowWidth.map { MacWindowLayoutPolicy.sizeClass(forWidth: $0) } ?? horizontalSizeClass
+        // The band keeps a drag across the threshold from swapping layouts
+        // on every point.
+        windowWidth.map {
+            SettingsColumnMetrics.macSizeClass(
+                forWidth: $0, previous: workspace.layoutMode == .split ? .regular : .compact)
+        } ?? horizontalSizeClass
         #else
         horizontalSizeClass
         #endif
@@ -54,7 +59,10 @@ struct SettingsView: View {
                 case .compact: SettingsStackLayout()
                 }
             }
-            .animation(duoWorkspace || foldedDuo ? nil : .easeOut(duration: reduceMotion ? 0.15 : 0.25), value: mode)
+            // A Mac window changes layout only by being resized; fading two
+            // whole layouts under the drag is what reads as flicker.
+            .animation(duoWorkspace || foldedDuo || SettingsColumnMetrics.isMac
+                       ? nil : .easeOut(duration: reduceMotion ? 0.15 : 0.25), value: mode)
             // Only a change of layout writes anything; a resize within one
             // layout is not a navigation, a reload or a reconnect.
             .onChange(of: mode, initial: true) { _, mode in
@@ -103,10 +111,15 @@ private struct SettingsSplitLayout: View {
         NavigationStack {
             GeometryReader { proxy in
                 let activeDivision = division(in: proxy)
+                let sidebarWidth = SettingsLayoutPolicy.sidebarWidth(dynamicTypeSize: dynamicTypeSize,
+                                                                     duoWorkspace: duoWorkspace)
+                let detailWidth = SettingsColumnPlacement(size: proxy.size, division: activeDivision,
+                                                          sidebarWidth: sidebarWidth).panes[1].width
+                let margin = SettingsColumnMetrics.detailMargin(detailWidth: detailWidth,
+                                                                isMac: SettingsColumnMetrics.isMac)
                 SettingsColumnPlacement(
                     size: proxy.size, division: activeDivision,
-                    sidebarWidth: SettingsLayoutPolicy.sidebarWidth(dynamicTypeSize: dynamicTypeSize,
-                                                                    duoWorkspace: duoWorkspace)
+                    sidebarWidth: sidebarWidth
                 ) {
                     List(selection: shownCategory) {
                         SettingsCategoryRows(presentation: .selection)
@@ -117,6 +130,7 @@ private struct SettingsSplitLayout: View {
                     .contentMargins(.top, 0, for: .scrollContent)
                     .contentMargins(.horizontal, 12, for: .scrollContent)
                     .accessibilityIdentifier("settings.sidebar")
+                    .statusProbe("settingsSidebarColumn")
 
                     // Keep pushed editors in the detail column. Only the
                     // outer stack owns the window's control toolbar, so its
@@ -125,13 +139,13 @@ private struct SettingsSplitLayout: View {
                         SettingsDetail(category: shown, isPassive: workspace.selection == nil,
                                        hidesBar: true)
                     }
-                    .contentMargins(.leading, 12, for: .scrollContent)
+                    .contentMargins(.leading, margin, for: .scrollContent)
                     // Scroll views extend beneath the native trailing bar.
                     // Preserve its measured exclusion when setting margins.
-                    .contentMargins(.trailing, 12 + proxy.safeAreaInsets.trailing, for: .scrollContent)
+                    .contentMargins(.trailing, margin + proxy.safeAreaInsets.trailing, for: .scrollContent)
                     .environment(\.boardControlCenterLauncher, nil)
                     .environment(\.settingsSidebarIsVisible, true)
-                    .id(shown)
+                    .statusProbe("settingsDetailColumn")
                 }
                 .transaction(value: proxy.size) { $0.animation = nil }
                 .animation(reduceMotion ? nil : .smooth(duration: 0.35), value: activeDivision != nil)
@@ -146,7 +160,14 @@ private struct SettingsSplitLayout: View {
     /// selection is not a navigation: the page stays.
     private var shownCategory: Binding<SettingsCategory?> {
         Binding(get: { workspace.selection ?? workspace.lastVisited },
-                set: { if let category = $0 { workspace.selection = category } })
+                set: {
+                    // The page swaps inside a column that stays; a group
+                    // editor the old page had pushed is dropped, not slid out.
+                    guard let category = $0 else { return }
+                    var transaction = Transaction()
+                    transaction.disablesAnimations = true
+                    withTransaction(transaction) { workspace.selection = category }
+                })
     }
 
     private func division(in proxy: GeometryProxy) -> CGRect? {
@@ -301,6 +322,7 @@ private struct SettingsCategoryRows: View {
             if let value = value(for: category) {
                 Spacer()
                 Text(value)
+                    .monospacedDigit()
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
@@ -350,7 +372,10 @@ private struct SettingsDetail: View {
     @Environment(SettingsWorkspace.self) private var workspace
     @Environment(\.duoWorkspace) private var duoWorkspace
     @Environment(\.foldedDuo) private var foldedDuo
-    private var hidesDetailBar: Bool { hidesBar && (category != .groups || duoWorkspace || foldedDuo) }
+    private var hidesDetailBar: Bool {
+        hidesBar && SettingsColumnMetrics.hidesDetailBar(category: category, isDuo: duoWorkspace || foldedDuo,
+                                                         isMac: SettingsColumnMetrics.isMac)
+    }
 
     var body: some View {
         Group {

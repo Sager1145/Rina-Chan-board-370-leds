@@ -334,10 +334,14 @@ struct BoardModeLine: View {
 /// a window shows each once. Compiled out of Release.
 @MainActor enum BoardStatusProbe {
     private(set) static var live: [String: Int] = [:]
-    static func appear(_ name: String) { live[name, default: 0] += 1 }
+    /// Every appearance since `reset()`, including ones that were undone: a
+    /// view that is re-created shows up here twice, a stable one once.
+    private(set) static var appearances: [String: Int] = [:]
+    static func appear(_ name: String) { live[name, default: 0] += 1; appearances[name, default: 0] += 1 }
+    static func appearanceCount(_ name: String) -> Int { appearances[name] ?? 0 }
     static func disappear(_ name: String) { live[name, default: 0] -= 1 }
     static func count(_ name: String) -> Int { live[name] ?? 0 }
-    static func reset() { live.removeAll() }
+    static func reset() { live.removeAll(); appearances.removeAll() }
 }
 #endif
 

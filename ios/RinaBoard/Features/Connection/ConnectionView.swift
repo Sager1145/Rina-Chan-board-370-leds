@@ -20,6 +20,9 @@ struct ConnectionView: View {
     @Environment(BoardGroupCoordinator.self) private var coordinator
     @Environment(BoardRuntimeStore.self) private var runtimes
     @Environment(\.settingsSidebarIsVisible) private var sidebarIsVisible
+    /// What a row's action (spinner, 在线, 重试, 连接) is given on a Mac, so
+    /// the row's name keeps its width as the link changes state.
+    @ScaledMetric private var actionSlotWidth: CGFloat = 64
     @Bindable private var viewModel: ConnectionViewModel
 
     @State private var pendingForget: ForgetRequest?
@@ -102,7 +105,7 @@ struct ConnectionView: View {
                 .accessibilityIdentifier("connection.addBoard")
         } header: {
             // The sidebar's 连接 row already says how many are online.
-            (sidebarIsVisible ? Text("璃奈板") : Text("璃奈板 · \(onlineCount) 块在线")).smallSectionHeading()
+            (sidebarIsVisible ? Text("璃奈板") : Text("璃奈板 · \(onlineCount) 块在线").monospacedDigit()).smallSectionHeading()
         } footer: {
             Text("可连接多块璃奈板。点一块板查看并修改它的设置，不改变其他页面控制的对象。多板 Wi-Fi 连接需处于同一网络；热点直连仅适用于当前加入的热点。")
         }
@@ -147,6 +150,7 @@ struct ConnectionView: View {
                         HStack(spacing: 6) {
                             Text(rowSubtitle(row, link: link))
                                 .font(.caption)
+                                .monospacedDigit()
                                 .foregroundStyle(.secondary)
                             if let boardID { BoardModeBadge(boardID: boardID) }
                         }
@@ -155,6 +159,7 @@ struct ConnectionView: View {
                 }
                 .contentShape(Rectangle())
             }
+            .hoverEffect(SettingsColumnMetrics.isMac ? .highlight : .automatic)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(name)
             // The whole state the subtitle and the spinner show: a board
@@ -167,6 +172,17 @@ struct ConnectionView: View {
             // The row's one action is what gets an offline board back; the
             // rest, and disconnecting, are in the menu. The spinner and
             // "在线" are hidden from VoiceOver: the row's value says both.
+            // In a slot of one width, so the name and subtitle beside it keep
+            // theirs as the board goes connecting, online or failed.
+            trailingAction(link: link, row: row, name: name)
+        }
+        .buttonStyle(.borderless)
+    }
+
+    @ViewBuilder
+    private func trailingAction(link: BoardRowLink, row: SettingsBoard, name: String) -> some View {
+        HStack {
+            Group {
             switch link.action {
             case .progress:
                 ProgressView()
@@ -194,6 +210,8 @@ struct ConnectionView: View {
             case .none:
                 EmptyView()
             }
+            }
+            .frame(minWidth: SettingsColumnMetrics.isMac ? actionSlotWidth : nil, alignment: .trailing)
 
             // Actions only, and what takes the board away last, set apart.
             Menu {
@@ -238,7 +256,6 @@ struct ConnectionView: View {
             .accessibilityLabel(Text("\(name) 的更多操作"))
             .accessibilityIdentifier("connection.boardMore.\(row.id)")
         }
-        .buttonStyle(.borderless)
     }
 
     /// Redials the row's own connection, whichever board Settings is
@@ -255,7 +272,10 @@ struct ConnectionView: View {
     /// other pages keep controlling what they controlled.
     private func open(_ row: SettingsBoard) {
         settingsBoard.choose(row)
-        workspace.selection = .board
+        // A page swap inside the column that stays, not an animation.
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { workspace.selection = .board }
     }
 
     private var forgetTitle: String {

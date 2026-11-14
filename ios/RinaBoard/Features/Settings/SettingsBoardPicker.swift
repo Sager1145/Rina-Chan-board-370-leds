@@ -17,10 +17,12 @@ struct SettingsBoardPickerRow: View {
         Button { isPicking = true } label: {
             SettingsBoardPickerLabel(title: String(localized: "正在设置"),
                                      boardName: settingsBoard.current?.name ?? String(localized: "还没有璃奈板"),
-                                     systemImage: inCategoryList ? "rectangle.badge.checkmark" : nil)
+                                     systemImage: inCategoryList ? "rectangle.badge.checkmark" : nil,
+                                     fixedHeight: inCategoryList && SettingsColumnMetrics.isMac)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .hoverEffect(SettingsColumnMetrics.isMac ? .highlight : .automatic)
         .accessibilityIdentifier("settings.configBoardPicker")
         // The category list's row (the split layout's sidebar) and the page
         // header's are counted apart: the stack keeps its list under the page.
@@ -46,6 +48,10 @@ struct SettingsBoardPickerLabel: View {
     let boardName: String
     /// The icon the row carries in the category list, like the rows around it.
     var systemImage: String?
+    /// Always the two-line form with room for two lines of name, so the row's
+    /// height does not depend on which board is chosen and the rows below it
+    /// stay where they are. The Mac category column uses it.
+    var fixedHeight = false
 
     var body: some View {
         HStack {
@@ -61,7 +67,25 @@ struct SettingsBoardPickerLabel: View {
         }
     }
 
+    @ViewBuilder
     private var texts: some View {
+        if fixedHeight {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                Text(boardName)
+                    .lineLimit(2, reservesSpace: true)
+                    .truncationMode(.middle)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            flexibleTexts
+        }
+    }
+
+    private var flexibleTexts: some View {
         ViewThatFits(in: .horizontal) {
             HStack {
                 Text(title)
