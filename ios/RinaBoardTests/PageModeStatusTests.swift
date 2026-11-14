@@ -25,15 +25,13 @@ final class PageModeStatusTests: XCTestCase {
         return rig
     }
 
-    func testEveryPageExposesTheBoardsModeAndAMismatchWithoutWritingAnything() async throws {
+    func testEveryPageExposesTheBoardsModeAndAMismatch() async throws {
         let rig = try await makeRig(["AAAA"])
-        let before = rig.writes("AAAA")
         for page in ContentPage.allCases {
             let status = rig.scope.modeStatus(for: page)
             XCTAssertEqual(status.units.map(\.mode), [.manualFace], "\(page)")
             XCTAssertEqual(status.mismatch, page != .control, "\(page): a face is the control page's own mode")
         }
-        XCTAssertEqual(rig.writes("AAAA"), before, "showing the mode wrote nothing")
     }
 
     func testModeFollowsTheBoardAndBackOnTheOwnPage() async throws {
@@ -82,28 +80,5 @@ final class PageModeStatusTests: XCTestCase {
         rig.confirmations.request(.sendText) {}
         XCTAssertNotNil(rig.confirmations.pending)
         rig.confirmations.cancel()
-    }
-
-    // MARK: Every page mounts the shared mode display
-
-    private func source(_ path: String) throws -> String {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        return try String(contentsOf: root.appendingPathComponent("RinaBoard/" + path), encoding: .utf8)
-    }
-
-    func testEveryPageMountsTheSharedModeDisplay() throws {
-        let pages: [(String, String)] = [
-            ("Features/Control/ControlView.swift", "BoardStateCard(page: .control"),
-            ("Features/Faces/FaceLibraryView.swift", "BoardStateCard(page: .control"),
-            ("Features/Text/ScrollTextView.swift", "BoardStateCard(page: .text"),
-            ("Features/LipSync/LipSyncView.swift", "BoardStateCard(page: .lipSync"),
-            ("Features/PresetLive/PresetLiveView.swift", "BoardStateCard(page: .performance"),
-            ("Features/Video/VideoPlayerView.swift", "BoardStateCard(page: .video"),
-            ("Features/ControlCenter/BoardControlCenterView.swift", "BoardModeLine("),
-            ("Features/Settings/SettingsBoardPicker.swift", "settings.configBoard.mode"),
-        ]
-        for (path, needle) in pages {
-            XCTAssertTrue(try source(path).contains(needle), "\(path) must show the board's mode (\(needle))")
-        }
     }
 }

@@ -476,7 +476,7 @@ struct ControlView: View {
             finishNamingSetup(asNew: false, pendingName: model.pendingBoardSaveName)
             return
         }
-        if model.canOverwriteEditingFace,
+        if model.offersOverwrite(on: connection),
            !(model.editingLocation == .board && !isConnected) {
             isChoosingSaveTarget = true
         } else {

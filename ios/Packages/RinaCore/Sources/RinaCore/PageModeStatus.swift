@@ -26,7 +26,7 @@ public struct PageModeStatus: Equatable, Sendable {
         /// A stitch's members' ids in slot order, otherwise just the board.
         public var boardIDs: [String]
         public var isStitch: Bool
-        /// The unit's mode. A stitch's is its first member's, with the slot
+        /// The unit's mode. A stitch's is its first linked member's, with the slot
         /// dropped so equal stitches compare equal.
         public var mode: OutputArbitration.BoardMode
         public var autoIntervalMs: Int?
@@ -69,16 +69,22 @@ public struct PageModeStatus: Equatable, Sendable {
                 members = [board]
             }
             placed.formUnion(members.map(\.id))
-            let first = members[0]
+            // A member that dropped says nothing about the set: its mode is
+            // the first member that is still linked, and the page's action
+            // switches the set if it would switch any linked member.
+            let first = members.first { $0.mode != .offline } ?? members[0]
             var mode = first.mode
             if set != nil, case .stitched(_, let phase) = mode { mode = .stitched(slot: 0, phase: phase) }
-            let access = PageRelation.access(to: mode, from: page)
+            let willSwitch = members.contains {
+                let access = PageRelation.access(to: $0.mode, from: page)
+                return access == .modeSwitch || access == .stitchConfirm
+            }
             units.append(Unit(
                 id: set.map { $0.stitch.id.uuidString } ?? board.id,
                 name: set?.name ?? board.name,
                 boardIDs: members.map(\.id), isStitch: set != nil, mode: mode,
                 autoIntervalMs: first.autoIntervalMs,
-                willSwitch: access == .modeSwitch || access == .stitchConfirm))
+                willSwitch: willSwitch))
         }
         let summary: Summary
         switch units.count {

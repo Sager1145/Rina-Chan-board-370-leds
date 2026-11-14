@@ -28,13 +28,13 @@ final class ModeSwitchUITests: XCTestCase {
         }
     }
 
-    private func launch(boards: Int) throws -> XCUIApplication {
+    private func launch(boards: Int, tab: String = "text") throws -> XCUIApplication {
         try XCTSkipUnless(FileManager.default.fileExists(atPath: "\(logDirectory)/rina-simulator-board-1.log"),
                           "Run tools/run_simulator_group_boards.py first")
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = [
-            "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN", "-initialTab", "text",
+            "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN", "-initialTab", tab,
             "-disableStarAnimation", "YES", "-seedTestGroups", "YES", "-connectTestBoards", "YES",
             "-testBoardPort", "15370", "-testBoardCount", "\(boards)", "-testControlTarget", "single",
             "-playTestGroup", "NO",
@@ -75,6 +75,17 @@ final class ModeSwitchUITests: XCTestCase {
         XCTAssertTrue(modeLine.exists, "the mode stays shown once the notice is gone")
         XCTAssertGreaterThan(try writes(board: 1).count, before.count)
         XCTAssertEqual(try writes(board: 2), otherBefore, "the board out of scope was written nothing")
+    }
+
+    /// R1: the mode of the selected board is on every page, with or without
+    /// a notice (so the line is checked, not the card).
+    func testEveryContentPageShowsTheSelectedBoardsMode() throws {
+        for tab in ["control", "text", "lipSync", "presetLive"] {
+            let app = try launch(boards: 1, tab: tab)
+            let modeLine = app.descendants(matching: .any)["board.modeLine"]
+            XCTAssertTrue(modeLine.waitForExistence(timeout: 20), "\(tab) shows no mode line")
+            app.terminate()
+        }
     }
 
     func testWithOneConnectedBoardTheLabelledButtonSwitchesWithoutADialog() throws {

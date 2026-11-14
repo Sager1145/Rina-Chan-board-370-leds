@@ -86,6 +86,40 @@ final class ViewingDoesNotClaimTests: XCTestCase {
         XCTAssertEqual(snapshot(rig), before, "looking sent nothing")
     }
 
+    func testDraftSentToABoardKeepsThatOwnerWhileAnotherBoardIsLookedAt() async throws {
+        let rig = try await makeRig()
+        await rig.lookAndSync(at: "AAAA")
+        rig.editor.livePreview = false
+        rig.editor.toggle(led: 0, connection: rig.current)
+        await rig.editor.send(connection: rig.current)
+        let owner = try XCTUnwrap(rig.current.boardKey)
+        XCTAssertEqual(rig.editor.draftBoardID, owner, "an explicit send puts the draft on that board")
+        let drawn = rig.editor.draftFrame
+
+        await rig.lookAndSync(at: "BBBB")
+        XCTAssertEqual(rig.editor.draftBoardID, owner, "looking at B does not move or drop it")
+        XCTAssertEqual(rig.editor.draftFrame, drawn)
+        XCTAssertTrue(rig.editor.canUndo)
+    }
+
+    func testOverwriteIsOfferedOnlyOnTheBoardTheFaceCameFrom() async throws {
+        let rig = try await makeRig()
+        await rig.lookAndSync(at: "AAAA")
+        let a = rig.current
+        let keyA = try XCTUnwrap(a.boardKey)
+        let face = SavedFace(id: "face_on_A", name: "on A", type: .custom,
+                             frameBytes: PackedFrame().bytes.map(Int.init), order: 1,
+                             editable: true, deletable: true, locked: false)
+        rig.editor.loadForEditing(FaceEditRequest(id: 1, face: face, location: .board, asCopy: false,
+                                                  boardID: keyA, boardGeneration: a.connectionGeneration))
+        XCTAssertTrue(rig.editor.offersOverwrite(on: a))
+
+        await rig.lookAndSync(at: "BBBB")
+        XCTAssertFalse(rig.editor.offersOverwrite(on: rig.current),
+                       "the original is on A: B is only a place to save a new copy")
+        XCTAssertEqual(rig.editor.editingFaceId, "face_on_A", "the draft and its target are kept")
+    }
+
     // MARK: A page appearing, switching tabs
 
     func testEveryPageAppearingAndEveryTabSwitchSendsNothingAndTakesNoBoard() async throws {

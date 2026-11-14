@@ -104,6 +104,17 @@ final class ControlViewModel {
     /// True when「保存」has a real choice to offer: overwrite the face being
     /// edited, or save the draft as a new one.
     var canOverwriteEditingFace: Bool { editingFaceId != nil && editingFaceCanOverwrite }
+    /// Overwrite is a real choice only where the face lives: a board face
+    /// can be replaced only on the board it came from, and the draft is kept
+    /// while another board is looked at (M13), so that link is not
+    /// necessarily the current one.
+    func offersOverwrite(on connection: BoardConnection) -> Bool {
+        guard canOverwriteEditingFace else { return false }
+        guard editingLocation == .board else { return true }
+        return FaceLibraryModel.sameBoard(sourceBoardID: editingBoardID, sourceGeneration: editingBoardGeneration,
+                                          currentBoardID: connection.boardKey,
+                                          currentGeneration: connection.connectionGeneration)
+    }
     /// Latest link session observed by RootTabView. It is only an identity
     /// fallback for firmware/transports that cannot identify the board.
     private var currentBoardGeneration: UUID?
@@ -380,10 +391,13 @@ final class ControlViewModel {
         displayRefreshTrigger?.yield()
     }
 
-    /// A draft drawn before any board was seen belongs to the first one.
-    /// Looking at another board keeps the draft, its undo history and its
-    /// save target (M13): only an explicit send, or turning 即时预览 on,
-    /// puts it on a board.
+    /// Only an explicit send, or an edit under 即时预览, puts the draft on a
+    /// board: the first one it reaches owns it. Looking at another board
+    /// keeps the draft, its undo history and its save target (M13).
+    private func claimDraft(for connection: BoardConnection) {
+        if let key = connection.boardKey { boardDidChange(to: key) }
+    }
+
     func boardDidChange(to boardID: String) {
         guard draftBoardID == nil else { return }
         draftBoardID = boardID
@@ -649,6 +663,7 @@ final class ControlViewModel {
             errorMessage = NSLocalizedString("设备未连接", comment: "not connected")
             return
         }
+        claimDraft(for: connection)
         clearSendConfirmation()
         isSending = true
         defer { isSending = false }
@@ -722,6 +737,7 @@ final class ControlViewModel {
 
     private func submitLive(connection: BoardConnection) {
         guard let output = liveOutput else { return }
+        claimDraft(for: connection)
         liveSender?.submit(LiveFrameSubmission(frame: draftFrame, owner: draftBoardID, output: output,
                                                generation: connection.connectionGeneration,
                                                connection: connection))

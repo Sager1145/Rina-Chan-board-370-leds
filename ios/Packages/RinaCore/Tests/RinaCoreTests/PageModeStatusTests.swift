@@ -56,6 +56,19 @@ final class PageModeStatusTests: XCTestCase {
         XCTAssertTrue(status.units[0].isStitch)
     }
 
+    func testAStitchWhoseFirstMemberIsOfflineTakesItsModeFromTheLinkedMembers() {
+        let stitch = EngagedStitch(id: UUID(), memberIDs: ["A", "B", "C"])
+        let boards = [board("A", .offline),
+                      board("B", .stitched(slot: 1, phase: .standby)),
+                      board("C", .stitched(slot: 2, phase: .standby))]
+        let status = S.resolve(page: .text, boards: boards, stitches: [(stitch, "Stage")])
+        XCTAssertEqual(status.units.count, 1)
+        XCTAssertEqual(status.units[0].mode, .stitched(slot: 0, phase: .standby))
+        let linked = S.resolve(page: .text, boards: [boards[1]])
+        XCTAssertEqual(status.mismatch, linked.mismatch)
+        XCTAssertEqual(status.units[0].willSwitch, linked.units[0].willSwitch)
+    }
+
     func testAStitchWithAMemberOutOfScopeIsNotGrouped() {
         let stitch = EngagedStitch(id: UUID(), memberIDs: ["A", "B"])
         let status = S.resolve(page: .control, boards: [board("A", .idle)], stitches: [(stitch, "Stage")])
