@@ -39,8 +39,7 @@ final class RinaStarLayout {
 
 /// The star animation's time base, shared by every backdrop on screen.
 ///
-/// Counts only time spent running, so a pause (boot loader, an inactive
-/// scene) resumes where the stars stopped instead of jumping them ahead by
+/// Counts only time spent running, so a pause (Reduce Motion toggled) resumes where the stars stopped instead of jumping them ahead by
 /// the paused duration; being shared, a pushed screen's stars still line up
 /// with the ones under it.
 @MainActor
@@ -60,6 +59,8 @@ final class RinaStarClock {
         }
     }
 
+    var isRunning: Bool { runningSince != nil }
+
     func time(at date: Date) -> TimeInterval {
         guard let since = runningSince else { return accumulated }
         return accumulated + max(0, date.timeIntervalSince(since))
@@ -72,36 +73,32 @@ final class RinaStarClock {
 /// https://lovelive-as.bushimo.jp/member/rina/, drawn by one `Canvas` per
 /// frame rather than one animated view per star.
 struct RinaStarfield: View {
-    /// Holds the stars where they are (e.g. while the boot loader animates).
-    var isPaused = false
     /// Draws the fixed-seed, fixed-time layout instead of the live one — for
     /// pixel-stable screenshots (`-disableStarAnimation YES`).
     var isFrozen = false
-    /// Whether the hosting page is actually on screen (not covered by a
-    /// `NavigationStack` push). Only stops this instance's own frames — it
-    /// does not feed into `RinaStarClock`, which stays governed by the
-    /// existing `isRunning` conditions below (scenePhase, Reduce Motion,
-    /// screenshot freeze) shared by every mounted instance alike. `true` by
-    /// default so previews and other callers that do not track visibility
-    /// keep drawing.
-    var isPageVisible = true
     /// Identifies which page hosts this instance, for the DEBUG-only
     /// per-second frame probe (PR-12 energy investigation). Never read in a
     /// Release build.
     var debugTag: String = "unknown"
 
-    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     #if DEBUG
     @State private var frameProbe = RinaStarfieldFrameProbe()
     #endif
 
+    /// The stars always move while the app is on screen, whatever the board,
+    /// page, sheet or window state. Only the system Reduce Motion setting and
+    /// the `-disableStarAnimation` screenshot switch hold them still.
+    nonisolated static func isAnimating(reduceMotion: Bool, isFrozen: Bool) -> Bool {
+        !isFrozen && !reduceMotion
+    }
+
     var body: some View {
-        let isRunning = !isFrozen && !reduceMotion && !isPaused && scenePhase == .active
+        let isRunning = Self.isAnimating(reduceMotion: reduceMotion, isFrozen: isFrozen)
         GeometryReader { proxy in
             let elements = RinaStarLayout.shared.elements(viewportWidth: proxy.size.width, seeded: isFrozen)
-            TimelineView(.animation(minimumInterval: 1.0 / 60, paused: !(isRunning && isPageVisible))) { timeline in
+            TimelineView(.animation(minimumInterval: 1.0 / 60, paused: !isRunning)) { timeline in
                 let time: TimeInterval = isFrozen
                     ? RinaStarfieldSourceSpec.snapshotTime
                     : (reduceMotion ? 0 : RinaStarClock.shared.time(at: timeline.date))
