@@ -156,10 +156,15 @@ enum ModeSwitchText {
     /// The sentence with its subject, for a place that stands alone (a
     /// headline, the placeholder over a board): "面板正在滚动文字". `sentence`
     /// itself is the predicate that follows a board's name.
-    static func headline(_ activity: BoardActivity) -> String {
+    /// For several boards the predicate would need its own plural form in
+    /// every language, so the line names the shared mode instead.
+    static func headline(_ activity: BoardActivity, boards: Int = 1) -> String {
         switch activity {
         case .offline, .reading: return sentence(activity)
-        default: return String(localized: "面板\(sentence(activity))")
+        default:
+            return boards > 1
+                ? String(localized: "所有面板：\(chip(activity))")
+                : String(localized: "面板\(sentence(activity))")
         }
     }
 
@@ -170,7 +175,9 @@ enum ModeSwitchText {
             return String(localized: "接管会停止另一台设备的播放，并切换到\(mode)；本页的内容还没有发送。")
         }
         if leavesStitch {
-            return String(localized: "在本页操作会让它离开拼接，并切换到\(mode)；本页的内容还没有发送。")
+            return count == 1
+                ? String(localized: "在本页操作会让它离开拼接，并切换到\(mode)；本页的内容还没有发送。")
+                : String(localized: "在本页操作会让它们离开拼接，并切换到\(mode)；本页的内容还没有发送。")
         }
         return count == 1
             ? String(localized: "在本页操作会把它切换到\(mode)；本页的内容还没有发送。")

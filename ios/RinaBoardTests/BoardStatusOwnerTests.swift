@@ -125,6 +125,53 @@ final class BoardStatusOwnerTests: XCTestCase {
         self.rig = nil
     }
 
+    private func mountSharedControlCentre(on tab: AppTab) async throws {
+        let rig = PageRig(defaults: makeIsolatedDefaults())
+        self.rig = rig
+        await rig.boards.connect("AAAA")
+        rig.text.text = "Rina"
+        try await rig.scrollText(on: "AAAA")
+        rig.look(at: "AAAA")
+        try rig.mount(BoardControlCenterView(isEmbedded: true)
+            .environment(\.controlCenterSharesPageList, true))
+        await rig.settle()
+        // Something on the way (the text send) selects the text tab.
+        rig.router.selectedTab = tab
+        await rig.settle()
+        XCTAssertEqual(BoardStatusProbe.count("controlCenterModeLine"), 0, "the page's card carries the mode row")
+    }
+
+    /// The narrow Mac's list leaves the control centre's mode row to the
+    /// page's card, but the warning that 上一个/下一个/自动 switch a board
+    /// that scrolls text stays on every page but 表情 (whose card has it).
+    func testSharedListKeepsTheControlCentreWarningOnTheTextPage() async throws {
+        try await mountSharedControlCentre(on: .text)
+        XCTAssertEqual(BoardStatusProbe.count("controlCenterModeLineNotice"), 1)
+    }
+
+    func testSharedListLeavesTheWarningToTheFacePageCard() async throws {
+        try await mountSharedControlCentre(on: .control)
+        XCTAssertEqual(BoardStatusProbe.count("controlCenterModeLineNotice"), 0)
+    }
+
+    /// An offline board is stated at the top of the narrow Mac's list, by the
+    /// page's own card, not only by the control centre's row at the bottom.
+    func testNarrowWindowStatesAnOfflineBoardInThePageCard() async throws {
+        let rig = PageRig(defaults: makeIsolatedDefaults())
+        self.rig = rig
+        await rig.boards.connect("AAAA")
+        rig.look(at: "AAAA")
+        rig.boards.connection("AAAA").disconnect()
+        let page = ScrollTextView()
+        #if targetEnvironment(macCatalyst)
+        try rig.mount(page.environment(\.macWindowWidth, 800))
+        #else
+        try rig.mount(page.environment(\.duoWorkspace, false))
+        #endif
+        await rig.settle()
+        XCTAssertEqual(BoardStatusProbe.count("banner"), 1)
+    }
+
     /// Beside the control centre a mismatch is one notice and no per-board
     /// list: the control centre's own rows list each board.
     func testWideWindowWithAMixedScopeKeepsTheNoticeAndDropsThePageBoardLines() async throws {

@@ -1546,3 +1546,7 @@
 {"k": "让“%@”加入这个拼接？", "en": "Add “%@” to this stitch?", "hant": "讓「%@」加入這個拼接？", "ja": "「%@」をこの連結に参加させますか？"}
 {"k": "它正在播放另一台设备的时间线。加入后，那边的播放会被打断。", "en": "It is playing another device's timeline. Joining interrupts that playback.", "hant": "它正在播放另一台裝置的時間軸。加入後，那邊的播放會被打斷。", "ja": "別のデバイスのタイムラインを再生中です。参加すると、そちらの再生が中断されます。"}
 {"k": "加入并接管", "en": "Join and take over", "hant": "加入並接管", "ja": "参加して引き継ぐ"}
+{"k": "所有面板：%@", "en": "All boards: %@", "hant": "所有面板：%@", "ja": "すべてのボード：%@"}
+{"k": "在本页操作会让它们离开拼接，并切换到%@；本页的内容还没有发送。", "en": "Acting on this page will take them out of the stitch and switch them to %@; this page's content has not been sent yet.", "hant": "在本頁操作會讓它們離開拼接，並切換到%@；本頁的內容還沒有傳送。", "ja": "このページで操作すると、連結から外して%@に切り替えます。このページの内容はまだ送信されていません。"}
+{"k": "它们正在滚动另一台设备发来的文字。接管后，这里的暂停、步进和速度会作用于它们。", "en": "They are scrolling text sent from another device. After you take over, pause, step and speed here act on them.", "hant": "它們正在捲動另一台裝置傳來的文字。接管後，這裡的暫停、步進與速度會作用於它們。", "ja": "他のデバイスから送られた文字をスクロール中です。引き継ぐと、ここでの一時停止・コマ送り・速度がすべてに反映されます。"}
+{"k": "“%@”已离开拼接。继续后整个拼接会停止，并带着所有面板重新开始。想只让它们回到拼接，请先在它们所在的行点“重新加入”。", "en": "%@ have left the stitch. Continuing stops the whole stitch and restarts it with every board. To bring just those boards back, tap Rejoin on their rows first.", "hant": "「%@」已離開拼接。繼續後整個拼接會停止，並帶著所有面板重新開始。想只讓它們回到拼接，請先在它們所在的行點「重新加入」。", "ja": "%@ が連結から外れました。続けると連結全体が停止し、すべてのボードで最初からやり直します。外れたボードだけを戻すには、先にそれぞれの行で「再参加」をタップしてください。"}

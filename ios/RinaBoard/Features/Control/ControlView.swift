@@ -42,7 +42,10 @@ struct ControlView: View {
     @State private var openedOnEmptyDraft: Bool?
     @State private var isSyncing = false
     /// How many boards the last 同步 could not read.
-    @State private var syncFailures = 0
+    /// The boards the last 同步 could not read, and when. A later read of a
+    /// board clears it.
+    @State private var syncFailedAt: [String: Date] = [:]
+    private var syncFailures: Int { syncFailedAt.count }
 
     private var isConnected: Bool { connection.connectionState == .connected }
     private var canSaveToBoard: Bool { !FrozenFaceSaveDestination.connected(in: sessions).isEmpty }
@@ -84,8 +87,14 @@ struct ControlView: View {
                 model.syncBoardHint(connection: connection)
             }
             // A failure count belongs to the boards it was counted for.
-            .onChange(of: scope?.boards.map(\.id) ?? []) { _, _ in syncFailures = 0 }
-            .onChange(of: isConnected) { _, _ in syncFailures = 0 }
+            .onChange(of: scope?.boards.map(\.id) ?? []) { _, _ in syncFailedAt = [:] }
+            .onChange(of: isConnected) { _, _ in syncFailedAt = [:] }
+            .onChange(of: frameReadTimes) { _, _ in
+                syncFailedAt = syncFailedAt.filter { id, failedAt in
+                    guard let read = scope?.connection(of: id)?.currentFrameReadAt else { return true }
+                    return read <= failedAt
+                }
+            }
             .onChange(of: ObjectIdentifier(connection)) { _, _ in
                 model.syncBoardHint(connection: connection)
             }
@@ -164,6 +173,11 @@ struct ControlView: View {
         )
     }
 
+    /// When each board in scope last had a frame read or sent.
+    private var frameReadTimes: [Date?] {
+        (scope?.boards ?? []).map { scope?.connection(of: $0.id)?.currentFrameReadAt }
+    }
+
     /// Sending the draft is the page's explicit output. Over boards in
     /// another mode it asks first, under the labelled "switch" title.
     private func requestSend() {
@@ -181,7 +195,8 @@ struct ControlView: View {
         isSyncing = true
         Task {
             let outcome = await OnBoardFrameSync.refresh(scope: scope)
-            syncFailures = outcome.failed
+            let now = Date()
+            syncFailedAt = Dictionary(uniqueKeysWithValues: outcome.failedBoards.map { ($0, now) })
             isSyncing = false
         }
     }

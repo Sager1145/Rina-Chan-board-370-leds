@@ -78,7 +78,9 @@ struct BoardStateCard: View {
                     BoardModeLine(page: page)
                 }
                 // The narrow Mac's list keeps only the mode line for what is not a notice.
-                if !(sharesPageList && !BoardStateCard.isNotice(banner)) {
+                // An offline board is stated here too: the control centre's
+                // connection row is at the bottom of that list.
+                if !(sharesPageList && !BoardStateCard.isNotice(banner) && banner.tone != .notConnected) {
                     BoardModeBanner(page: page, banner: banner, scope: scope, listsBoards: listsBoards,
                                     isEnabled: isEnabled, disabledReason: disabledReason, action: action)
                 }
@@ -221,12 +223,14 @@ private struct BoardModeBanner: View {
         .foregroundStyle(tint ?? .secondary)
     }
 
+    private var connectedCount: Int { banner.lines.filter { $0.relation != .offline }.count }
+
     private var headlineText: String {
         switch banner.tone {
         case .neutral:
             // The name and count are the mode line's (or the control centre's);
             // the banner says only what the boards are doing.
-            return banner.activity.map(ModeSwitchText.headline)
+            return banner.activity.map { ModeSwitchText.headline($0, boards: connectedCount) }
                 ?? String(localized: "\(banner.lines.filter { $0.relation != .offline }.count) 块面板处于不同模式")
         case .notConnected: return String(localized: "未连接面板")
         case .reading: return String(localized: "正在读取面板状态…")
@@ -235,7 +239,7 @@ private struct BoardModeBanner: View {
         case .mixed:
             return String(localized: "\(banner.lines.filter { $0.relation != .offline }.count) 块面板处于不同模式")
         case .switchNeeded:
-            return banner.activity.map(ModeSwitchText.headline) ?? ""
+            return banner.activity.map { ModeSwitchText.headline($0, boards: connectedCount) } ?? ""
         }
     }
 
@@ -489,6 +493,8 @@ enum OnBoardFrameSync {
     struct Outcome: Equatable {
         var read = 0
         var failed = 0
+        /// Which boards failed, so a later successful read of one clears it.
+        var failedBoards: [String] = []
     }
 
     /// How often the boards' reported status versions are compared. Local
@@ -507,6 +513,7 @@ enum OnBoardFrameSync {
                 outcome.read += 1
             } catch {
                 outcome.failed += 1
+                outcome.failedBoards.append(board.id)
             }
         }
         return outcome
@@ -632,6 +639,10 @@ struct BoardModeLine: View {
     /// "连接状态"): the line then reads "模式" and says nothing for a board
     /// that is not connected.
     var namesBoard = true
+    /// False where another line of the window already states the mode (the
+    /// narrow Mac's page card): only the notice about the page's buttons
+    /// remains.
+    var showsModeRow = true
     /// What `BoardStatusProbe` counts this line as, so a window with the line
     /// in the page and another in the control centre tells them apart.
     var probeName = "modeLine"
@@ -641,7 +652,7 @@ struct BoardModeLine: View {
     var body: some View {
         if let scope {
             let status = scope.modeStatus(for: page)
-            switch status.summary {
+            switch showsModeRow ? status.summary : .empty {
             case .empty:
                 EmptyView()
             case .single:
@@ -689,6 +700,7 @@ struct BoardModeLine: View {
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.orange)
                     .accessibilityIdentifier("board.modeLine.notice")
+                    .statusProbe("\(probeName)Notice")
             }
         }
     }

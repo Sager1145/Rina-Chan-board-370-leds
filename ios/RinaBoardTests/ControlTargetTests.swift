@@ -53,4 +53,19 @@ final class ControlTargetTests: XCTestCase {
 
         XCTAssertEqual(selected, first.id)
     }
+
+    /// A connected board whose saved record has another id (here the physical
+    /// board's) is that record's row, not an extra unsaved line.
+    func testConnectedBoardWithASavedRecordOfTheSamePhysicalBoardIsNotListedTwice() async {
+        let rig = PageRig(defaults: makeIsolatedDefaults())
+        await rig.boards.connect("AAAA")
+        rig.look(at: "AAAA")
+        XCTAssertEqual(rig.targetSwitcher.entries.filter { $0.choice == .currentSingle }.count, 1,
+                       "an unsaved connected board is one line")
+
+        rig.knownBoards.upsert(KnownBoard(id: "saved-a", name: "Saved A", preferredTransport: "wifi",
+                                          physicalBoardID: "AAAA"))
+        XCTAssertTrue(rig.targetSwitcher.entries.filter { $0.choice == .currentSingle }.isEmpty)
+        XCTAssertEqual(rig.targetSwitcher.entries.filter { $0.title == "Saved A" }.count, 1)
+    }
 }

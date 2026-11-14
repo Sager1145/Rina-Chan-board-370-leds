@@ -271,12 +271,12 @@ struct BoardControlCenterView: View {
                 controlTargetRow
             }
             // The mode is stated once per window: on the narrow Mac's one list
-            // the page's card above carries it, and beside the 表情 page its
-            // own card carries the notice about the page's buttons.
-            if !sharesPageList {
-                BoardModeLine(page: .control, noticeForActions: !(isEmbedded && router.selectedTab == .control),
-                              namesBoard: false, probeName: "controlCenterModeLine")
-            }
+            // the page's card above carries the mode row, and beside the 表情
+            // page its own card carries the notice about the page's buttons.
+            // The warning that the buttons below switch the board stays here
+            // on every other page.
+            BoardModeLine(page: .control, noticeForActions: !(isEmbedded && router.selectedTab == .control),
+                          namesBoard: false, showsModeRow: !sharesPageList, probeName: "controlCenterModeLine")
             if let group = targetedGroup {
                 // Group mode: one row per member (name, connection
                 // state + a per-member "连接" retry, battery) replaces the
@@ -358,7 +358,7 @@ struct BoardControlCenterView: View {
         ControlTargetBoardRows.selectedRowID(
             in: controlTargetBoardRows,
             activeSessionID: sessions.active.boardID == nil ? nil : sessions.active.id,
-            currentBoardID: currentBoardID
+            currentBoardID: switcher.currentSavedBoardID
         )
     }
 
@@ -615,28 +615,11 @@ struct BoardControlCenterView: View {
             return board.name
         }
         return connection.deviceName
-            ?? boardStore.boards.first(where: { $0.id == currentBoardID })?.name
+            ?? boardStore.boards.first(where: { $0.id == switcher.currentSavedBoardID })?.name
             ?? bleTransport.connectedPeripheralName
             ?? connection.wifi?.hostname
             ?? (sessions.active.boardID != nil ? sessions.active.name : nil)
             ?? "Rina-Chan Board"
-    }
-
-    private var currentBoardID: String? {
-        switch connection.transportKind {
-        case .bluetooth: return bleTransport.connectedPeripheralID?.uuidString
-        case .wifi(let host, _):
-            return boardStore.boards.first(where: { $0.lastHost == host || $0.id == host })?.id
-        case .hotspot:
-            // No apIP fallback: an unresolved/stale SSID must not silently
-            // resolve to some other board's legacy shared-IP record. Prefer
-            // this session's own expected SSID over the process-global
-            // `lastJoinedSSID`, which a second board's session could have
-            // overwritten since this one connected.
-            let ssid = connection.expectedHotspotSSID ?? HotspotJoiner.lastJoinedSSID
-            return ssid.map(KnownBoard.hotspotStorageID)
-        case nil: return nil
-        }
     }
 
     /// Only a switch this menu started locks it. The selected board being

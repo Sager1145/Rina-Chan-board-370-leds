@@ -84,15 +84,19 @@ final class GroupSheetStabilityTests: XCTestCase {
         rig.faceLibrary.errorMessage = "后台错误"
         try await check("a face library error")
         rig.faceLibrary.errorMessage = nil
-        rig.targetSwitcher.lastErrorMessage = "切换失败"
-        XCTAssertEqual(rig.targetSwitcher.lastErrorMessage, "切换失败", "the switch error was never raised")
+        // A real failed switch: every live slot is taken, so a sixth saved
+        // board is refused with the too-many-boards message.
+        for id in ["CCCC", "DDDD", "EEEE"] { await rig.boards.connect(id) }
+        rig.knownBoards.upsert(KnownBoard(id: "FFFF", name: "第六块", preferredTransport: "bluetooth"))
+        rig.targetSwitcher.select(.board("FFFF"))
+        await waitUntilTrue("the switch error was never raised", timeout: 10) {
+            rig.targetSwitcher.lastErrorMessage != nil
+        }
         try await check("a board switch error")
         rig.targetSwitcher.lastErrorMessage = nil
+        XCTAssertNil(rig.targetSwitcher.lastErrorMessage)
 
-        await rig.boards.connect("CCCC")
-        rig.scope.refresh()
-        try await check("a third board connecting")
-        rig.boards.connection("CCCC").disconnect()
+        rig.boards.connection("EEEE").disconnect()
         rig.scope.refresh()
         try await check("a board leaving")
     }

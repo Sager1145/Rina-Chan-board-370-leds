@@ -89,7 +89,9 @@ final class ConfirmationPresenter {
                                                   observedBoards: ids, otherBoards: [], options: [.proceed])
         var asked = Pending(
             title: title,
-            message: String(localized: "它正在滚动另一台设备发来的文字。接管后，这里的暂停、步进和速度会作用于它。"),
+            message: ids.count == 1
+                ? String(localized: "它正在滚动另一台设备发来的文字。接管后，这里的暂停、步进和速度会作用于它。")
+                : String(localized: "它们正在滚动另一台设备发来的文字。接管后，这里的暂停、步进和速度会作用于它们。"),
             proceedTitle: String(localized: "接管控制"), onlyOthersTitle: nil, leaveTitle: nil, stopsStitch: false,
             page: .text, request: .content(.text, boards: ids), conflict: conflict, action: action)
         asked.runsDirectly = true
@@ -185,7 +187,9 @@ final class ConfirmationPresenter {
                 // the whole stitch restarts (D-k).
                 let names = gone.map(\.name).joined(separator: String(localized: "，"))
                 title = String(localized: "重新开始拼接？")
-                message = String(localized: "“\(names)”已离开拼接。继续后整个拼接会停止，并带着所有面板重新开始。想只让它回到拼接，请先在它所在的行点“重新加入”。")
+                message = gone.count == 1
+                    ? String(localized: "“\(names)”已离开拼接。继续后整个拼接会停止，并带着所有面板重新开始。想只让它回到拼接，请先在它所在的行点“重新加入”。")
+                    : String(localized: "“\(names)”已离开拼接。继续后整个拼接会停止，并带着所有面板重新开始。想只让它们回到拼接，请先在它们所在的行点“重新加入”。")
             } else if protected.count == 1, let board = protected.first {
                 title = String(localized: "让“\(board.name)”离开拼接？")
                 message = offersLeave

@@ -62,7 +62,9 @@ final class ControlTargetSwitcher {
 
     var lastErrorMessage: String? {
         get { connecting?.lastErrorMessage }
-        set { connectingModel.lastErrorMessage = newValue }
+        // Dismissing an alert must not build the model (and start its
+        // Bonjour browse); only a switch does.
+        set { if newValue == nil { connecting?.lastErrorMessage = nil } }
     }
 
     private var connectingModel: ConnectionViewModel {
@@ -72,13 +74,34 @@ final class ControlTargetSwitcher {
         return model
     }
 
+    /// The saved record the active connection is on, by the id the saved
+    /// boards use (a BLE UUID, a host, a hotspot storage id).
+    var currentSavedBoardID: String? {
+        let connection = sessions.active.connection
+        let bleTransport = sessions.active.bleTransport
+        switch connection.transportKind {
+        case .bluetooth: return bleTransport.connectedPeripheralID?.uuidString
+        case .wifi(let host, _):
+            return boardStore.boards.first(where: { $0.lastHost == host || $0.id == host })?.id
+        case .hotspot:
+            // No apIP fallback: an unresolved/stale SSID must not silently
+            // resolve to some other board's legacy shared-IP record. Prefer
+            // this session's own expected SSID over the process-global
+            // `lastJoinedSSID`, which a second board's session could have
+            // overwritten since this one connected.
+            let ssid = connection.expectedHotspotSSID ?? HotspotJoiner.lastJoinedSSID
+            return ssid.map(KnownBoard.hotspotStorageID)
+        case nil: return nil
+        }
+    }
+
     /// The choice that is the target now.
     var checkedChoice: ControlTargetChoice {
         if case .group(let id) = selection.resolvedTarget { return .group(id) }
         let rowID = ControlTargetBoardRows.selectedRowID(
             in: boardRows,
             activeSessionID: sessions.active.boardID == nil ? nil : sessions.active.id,
-            currentBoardID: sessions.active.connection.boardKey
+            currentBoardID: currentSavedBoardID
         )
         return rowID.map { .board($0) } ?? .currentSingle
     }
@@ -88,7 +111,11 @@ final class ControlTargetSwitcher {
     private var unsavedConnectedBoardName: String? {
         let connection = sessions.active.connection
         guard connection.connectionState == .connected,
-              !boardRows.contains(where: { $0.sessionID == sessions.active.id }) else { return nil }
+              !boardRows.contains(where: { $0.sessionID == sessions.active.id }),
+              // A saved record of the same physical board is that board's row.
+              !(connection.boardIdentity.map { identity in
+                  boardRows.contains { $0.records.contains { $0.physicalBoardID == identity } }
+              } ?? false) else { return nil }
         return connection.deviceName ?? String(localized: "当前面板")
     }
 
