@@ -393,7 +393,7 @@ struct ScrollTextView: View {
     /// it asks first; a group plays as a whole, so it cannot be narrowed to
     /// the boards already scrolling.
     private func requestSend() {
-        confirmations.perform(.text, on: .text, canLimit: false) {
+        confirmations.request(.sendText) {
             Task { await sendOrPlayGroup() }
         }
     }

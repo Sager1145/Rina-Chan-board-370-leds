@@ -300,7 +300,7 @@ final class MultiBoardFaceSaveCoordinator {
     /// saves can start again. Nothing is sent: confirmed targets keep their
     /// face, and a target that may already have been written is not rolled
     /// back. An unreadable journal is kept aside as evidence. `beforeEnding`
-    /// (adopting the primary result) runs inside the same busy window, so a
+    /// (adopting the origin board's result) runs inside the same busy window, so a
     /// retry cannot start and rewrite the journal while this suspends.
     @discardableResult
     func endOperation(beforeEnding: () async -> Void = {}) async -> Bool {

@@ -34,7 +34,7 @@ final class ModeSwitchConfirmationTests: XCTestCase {
     /// What the text page's send button and its state card's button run.
     private func sendText(_ rig: PageRig, onSent: @escaping @MainActor () -> Void = {}) {
         let connection = rig.current
-        rig.confirmations.perform(.text, on: .text, canLimit: false) {
+        rig.confirmations.request(.sendText) {
             Task {
                 await rig.text.send(connection: connection)
                 onSent()
@@ -191,7 +191,7 @@ final class ModeSwitchConfirmationTests: XCTestCase {
 
         // A second request that would ask too is dropped while the first waits.
         var second = false
-        rig.confirmations.perform(.lipSync, on: .lipSync) { second = true }
+        rig.confirmations.request(.startLipSync) { second = true }
         XCTAssertEqual(rig.confirmations.pending?.id, first.id)
         XCTAssertFalse(second)
 
@@ -231,12 +231,20 @@ final class ModeSwitchConfirmationTests: XCTestCase {
         let before = ["AAAA", "BBBB"].map(rig.writes)
         let lease = rig.current.output.session
 
-        let actions: [(ContentPage, OutputArbitration.Content)] = [
-            (.control, .face), (.control, .liveStream), (.control, .auto), (.control, .faceStep),
-            (.lipSync, .lipSync), (.performance, .performance), (.video, .video),
-        ]
-        for (page, content) in actions {
-            XCTAssertNotNil(rig.scope.switchTitle(for: page), "\(page)")
+        // The requests the pages' buttons make, not copies of them: a page
+        // that stops asking is a case that stops being listed here.
+        // A scrolls text, so sending text is no mode switch for it; that
+        // request is the one `testTextPageOnABoardShowingAFace...` runs.
+        for action in PageAction.allCases where action != .sendText {
+            XCTAssertNotNil(rig.scope.switchTitle(for: action.page), "\(action)")
+            var ran = false
+            rig.confirmations.request(action) { ran = true }
+            XCTAssertNotNil(rig.confirmations.pending, "\(action) must ask")
+            rig.confirmations.cancel()
+            XCTAssertFalse(ran, "\(action)")
+        }
+        // The two requests the models make themselves.
+        for (content, page) in [(OutputArbitration.Content.liveStream, ContentPage.control), (.auto, .control)] {
             var ran = false
             rig.confirmations.perform(content, on: page) { ran = true }
             XCTAssertNotNil(rig.confirmations.pending, "\(content) on \(page) must ask")
@@ -253,7 +261,7 @@ final class ModeSwitchConfirmationTests: XCTestCase {
         let rig = try await makeRig(["AAAA", "BBBB"])
         let connection = rig.current
         func start() {
-            rig.confirmations.perform(.lipSync, on: .lipSync) {
+            rig.confirmations.request(.startLipSync) {
                 Task { await rig.lipSync.start(connection: connection) }
             }
         }

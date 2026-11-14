@@ -134,21 +134,21 @@ final class MultiBoardFaceSaveTests: XCTestCase {
         XCTAssertEqual(selection.selectedIDs, [db.id])
     }
 
-    func testOfflinePrimaryCanChooseSoleOtherBoardAndRemoteResultCannotRetargetEditor() async throws {
-        let (primary, _) = await connected("offline-primary.local")
+    func testOfflineOriginBoardCanChooseSoleOtherBoardAndRemoteResultCannotRetargetEditor() async throws {
+        let (originBoard, _) = await connected("offline-origin.local")
         let (remote, _) = await connected("only-online.local")
-        defer { primary.disconnect(); remote.disconnect() }
-        let originalKey = try XCTUnwrap(primary.boardKey)
+        defer { originBoard.disconnect(); remote.disconnect() }
+        let originalKey = try XCTUnwrap(originBoard.boardKey)
         let editor = ControlViewModel(draftStorage: DraftStorage(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)))
         editor.livePreview = false
-        editor.connectionChanged(generation: primary.connectionGeneration)
+        editor.connectionChanged(generation: originBoard.connectionGeneration)
         editor.boardDidChange(to: originalKey)
         let original = face("source-face", "Original", led: 4, order: 1)
         editor.loadForEditing(FaceEditRequest(id: 1, face: original, location: .board, asCopy: false,
-                                              boardID: originalKey, boardGeneration: primary.connectionGeneration))
-        primary.disconnect()
+                                              boardID: originalKey, boardGeneration: originBoard.connectionGeneration))
+        originBoard.disconnect()
         let destination = try XCTUnwrap(FrozenFaceSaveDestination(name: "Online", connection: remote))
-        XCTAssertTrue(FaceSaveDestinationSelection.requiresPicker([destination], activeConnection: primary))
+        XCTAssertTrue(FaceSaveDestinationSelection.requiresPicker([destination], activeConnection: originBoard))
         var selection = FaceSaveDestinationSelection(destinations: [destination], currentID: originalKey)
         XCTAssertTrue(selection.selectedIDs.isEmpty)
         selection.setAll(true)
@@ -160,7 +160,7 @@ final class MultiBoardFaceSaveTests: XCTestCase {
                             payload: .init(id: "remote-copy", name: "Remote copy", type: "custom", frameHex: snapshot.frameHex),
                             source: .init(boardID: destination.id, generation: destination.generation),
                             createOnly: true, status: .confirmed)])
-        let adopted = await editor.adoptMultiBoardSave(operation, connection: primary)
+        let adopted = await editor.adoptMultiBoardSave(operation, connection: originBoard)
         XCTAssertFalse(adopted)
         XCTAssertEqual(editor.editingFaceId, original.id)
         XCTAssertEqual(editor.editingBaseline?.name, original.name)

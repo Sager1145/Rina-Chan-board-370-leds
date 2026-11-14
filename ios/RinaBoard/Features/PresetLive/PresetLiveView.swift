@@ -63,7 +63,7 @@ struct PresetLiveView: View {
     /// Playing is the page's explicit output. Over boards in another mode
     /// it asks first.
     private func requestPlay() {
-        confirmations.perform(.performance, on: .performance) {
+        confirmations.request(.playPerformance) {
             _ = model.play(connection: connection)
         }
     }

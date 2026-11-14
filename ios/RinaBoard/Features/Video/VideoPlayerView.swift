@@ -112,7 +112,7 @@ struct VideoPlayerView: View {
     /// Playing is the page's explicit output. Over boards in another mode
     /// it asks first.
     private func requestPlay() {
-        confirmations.perform(.video, on: .video) {
+        confirmations.request(.playVideo) {
             model.play(connection: connection)
         }
     }
@@ -224,7 +224,7 @@ struct VideoPlayerView: View {
 
             if model.needsBoardResume && isConnected {
                 Button {
-                    confirmations.perform(.video, on: .video) {
+                    confirmations.request(.playVideo) {
                         model.resumeBoardOutput(connection: connection)
                     }
                 } label: {

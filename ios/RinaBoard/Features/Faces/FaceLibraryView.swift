@@ -403,7 +403,7 @@ struct FaceLibraryView: View {
         let source = location; let link = connection
         // Showing a face is an explicit output: over boards in another
         // mode it asks first.
-        confirmations.perform(.face, on: .control) {
+        confirmations.request(.showFace) {
             perform { await model.apply(face, from: source, connection: link) }
         }
     }

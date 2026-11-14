@@ -147,3 +147,51 @@ extension Optional where Wrapped == ConfirmationPresenter {
         if let self { self.perform(content, on: page, canLimit: canLimit, action: action) } else { action() }
     }
 }
+
+/// The pages' explicit output actions, each with the content it puts on a
+/// board and the page whose mode it needs. A page asks the presenter with
+/// one of these instead of spelling out the pair, so the test of "every page
+/// asks first" runs the same request the page's button runs.
+enum PageAction: CaseIterable {
+    case sendText, startLipSync, playVideo, playPerformance, showFace, stepFace
+
+    var content: OutputArbitration.Content {
+        switch self {
+        case .sendText: .text
+        case .startLipSync: .lipSync
+        case .playVideo: .video
+        case .playPerformance: .performance
+        case .showFace: .face
+        case .stepFace: .faceStep
+        }
+    }
+
+    var page: ContentPage {
+        switch self {
+        case .sendText: .text
+        case .startLipSync: .lipSync
+        case .playVideo: .video
+        case .playPerformance: .performance
+        case .showFace, .stepFace: .control
+        }
+    }
+
+    /// A group plays text as a whole, so it cannot be narrowed to the boards
+    /// already scrolling.
+    var canLimit: Bool { self != .sendText }
+}
+
+extension ConfirmationPresenter {
+    /// The page's button: asks first when boards in scope are in another
+    /// mode, then runs `run`.
+    func request(_ action: PageAction, run: @escaping @MainActor () -> Void) {
+        perform(action.content, on: action.page, canLimit: action.canLimit, action: run)
+    }
+}
+
+extension Optional where Wrapped == ConfirmationPresenter {
+    @MainActor
+    func request(_ action: PageAction, run: @escaping @MainActor () -> Void) {
+        perform(action.content, on: action.page, canLimit: action.canLimit, action: run)
+    }
+}

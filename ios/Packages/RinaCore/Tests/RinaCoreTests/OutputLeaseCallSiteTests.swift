@@ -252,6 +252,21 @@ final class OutputLeaseCallSiteTests: XCTestCase {
         }
     }
 
+    /// A page's button asks the presenter through its `PageAction`, which
+    /// the confirmation tests run too: a view that spelled out its own
+    /// `perform` could stop asking with every test still green, and a
+    /// listed action no view uses is a page that stopped asking.
+    func testEveryPageActionIsAskedThroughTheSharedRequest() throws {
+        let code = try appCode()
+        for (path, text) in code where path.hasPrefix("Features/") && path.hasSuffix("View.swift") {
+            XCTAssertEqual(try count(#"\.perform\s*\(\s*\."#, in: text), 0, "\(path) asks with its own perform")
+        }
+        let views = code.filter { $0.key.hasPrefix("Features/") }.map(\.value).joined(separator: "\n")
+        for action in ["sendText", "startLipSync", "playVideo", "playPerformance", "showFace", "stepFace"] {
+            XCTAssertGreaterThan(try count("\\.request\\(\\.\(action)\\)", in: views), 0, "no page asks for \(action)")
+        }
+    }
+
     /// A user's disconnect on a Settings page goes through the stitch
     /// confirmation (rows 15 and 16): the page's button never drops a link
     /// by itself.

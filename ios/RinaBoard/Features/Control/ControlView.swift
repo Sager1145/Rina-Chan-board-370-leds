@@ -151,7 +151,7 @@ struct ControlView: View {
             }
             .sheet(item: $saveResults) { results in
                 MultiBoardFaceSaveResultsSheet(coordinator: multiSave, startPrepared: results.startPrepared) {
-                    await adoptPrimaryMultiSaveResult()
+                    await adoptOriginMultiSaveResult()
                 }
             }
         }
@@ -159,7 +159,7 @@ struct ControlView: View {
         .onAppear { bootLoader.beginWaterfall(count: 3) }
         .task {
             await multiSave.restore()
-            await adoptPrimaryMultiSaveResult()
+            await adoptOriginMultiSaveResult()
         }
         .onChange(of: isConnected) { _, connected in
             if !connected {
@@ -226,7 +226,7 @@ struct ControlView: View {
     /// Sending the draft is the page's explicit output. Over boards in
     /// another mode it asks first, under the labelled "switch" title.
     private func requestSend() {
-        confirmations.perform(.face, on: .control) {
+        confirmations.request(.showFace) {
             Task { await model.send(connection: connection) }
         }
     }
@@ -520,7 +520,7 @@ struct ControlView: View {
             snapshot: saveMultiSnapshot, destinations: selectedSaveBoards)
     }
 
-    private func adoptPrimaryMultiSaveResult() async {
+    private func adoptOriginMultiSaveResult() async {
         guard let operation = multiSave.operation, adoptedMultiOperationID != operation.id,
               adoptingMultiOperationID != operation.id else { return }
         let current = connection

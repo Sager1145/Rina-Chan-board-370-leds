@@ -153,7 +153,7 @@ struct BoardControlCenterView: View {
     /// boards are controlled, so every one receives the identical frame. Falls back to the ordinary single-board path otherwise (H1).
     /// Like the mode control, it asks before taking boards out of another mode.
     private func stepFace(direction: Int) async {
-        confirmations.perform(.faceStep, on: .control) {
+        confirmations.request(.stepFace) {
             Task { await model.step(face: direction, connection: connection, groupSynced: groupControlSynced, cycler: groupAutoCycler) }
         }
     }

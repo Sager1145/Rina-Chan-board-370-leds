@@ -1092,7 +1092,7 @@ final class ControlViewModel {
                                            expectation: overwrite != nil ? baseline : nil)
     }
 
-    /// Only the original primary editor can adopt its own confirmed result.
+    /// Only the origin board's editor can adopt its own confirmed result.
     /// Remote-only saves never change its overwrite target or conflict baseline.
     @discardableResult
     func adoptMultiBoardSave(_ operation: MultiBoardFaceSaveCoordinator.Operation,

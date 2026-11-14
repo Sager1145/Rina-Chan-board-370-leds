@@ -76,7 +76,7 @@ struct LipSyncView: View {
     /// frames go out only from here. Over boards in another mode it asks
     /// first.
     private func requestStart() {
-        confirmations.perform(.lipSync, on: .lipSync) {
+        confirmations.request(.startLipSync) {
             Task { await model.start(connection: connection) }
         }
     }

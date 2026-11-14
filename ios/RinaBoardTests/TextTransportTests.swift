@@ -697,7 +697,7 @@ final class TextTransportTests: XCTestCase {
     }
 
     /// A group-timed scroll is BoardGroupCoordinator's: binding it here would
-    /// claim `.text` on the primary and block the group from rejoining it.
+    /// claim `.text` on the origin board and block the group from rejoining it.
     func testReconnectLeavesGroupTimedScrollToGroupCoordinator() async throws {
         let (connection, transport) = try await connectedBoard()
         let boardText = "Group scroll"
