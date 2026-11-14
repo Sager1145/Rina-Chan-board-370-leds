@@ -33007,28 +33007,6 @@
         }
       }
     },
-    "接管并%@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Take Over and %@"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "引き継いで%@"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "接管並%@"
-          }
-        }
-      }
-    },
     "有 %lld 块面板读取失败" : {
       "localizations" : {
         "en" : {
@@ -33379,28 +33357,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "要接管，請使用下方的「接管控制」。"
-          }
-        }
-      }
-    },
-    "让此面板离开拼接并%@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Take This Board Out of the Stitch and %@"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "このボードを連結から外して%@"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "讓此面板離開拼接並%@"
           }
         }
       }

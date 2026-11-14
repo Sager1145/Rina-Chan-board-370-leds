@@ -1432,8 +1432,6 @@
 {"k": "开始", "en": "Start", "hant": "開始", "ja": "開始"}
 {"k": "拼接滚动文字已暂停", "en": "is paused in a stitched scroll", "hant": "拼接滾動文字已暫停", "ja": "連結スクロールを一時停止中です"}
 {"k": "接管会停止另一台设备的播放，并切换到%@；本页的内容还没有发送。", "en": "Taking over stops the other device's playback and switches to %@; this page's content has not been sent yet.", "hant": "接管會停止另一台裝置的播放，並切換到%@；本頁的內容還沒有傳送。", "ja": "引き継ぐと、別のデバイスの再生を止めて%@に切り替えます。このページの内容はまだ送信されていません。"}
-{"k": "接管并%@", "en": "Take Over and %@", "hant": "接管並%@", "ja": "引き継いで%@"}
-{"k": "让此面板离开拼接并%@", "en": "Take This Board Out of the Stitch and %@", "hant": "讓此面板離開拼接並%@", "ja": "このボードを連結から外して%@"}
 {"k": "有 %lld 块面板读取失败", "en_plural": {"one": "%lld board could not be read", "other": "%lld boards could not be read"}, "hant": "有 %lld 塊面板讀取失敗", "ja": "%lld 枚のボードの読み取りに失敗しました"}
 {"k": "未同步", "en": "Not synced", "hant": "未同步", "ja": "未同期"}
 {"k": "正在与其他面板同步滚动文字", "en": "is scrolling text in sync with the other boards", "hant": "正在與其他面板同步滾動文字", "ja": "他のボードと同期して文字をスクロール中です"}
