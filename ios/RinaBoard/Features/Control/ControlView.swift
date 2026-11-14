@@ -103,12 +103,12 @@ struct ControlView: View {
         .onChange(of: isConnected) { _, connected in
             if !connected {
                 isShowingSavedFaces = false
-                if facesSave?.presentation.usesCoordinator == false { facesSave = nil }
+                if facesSave?.presentation.closesOnReconnect == true { facesSave = nil }
             }
         }
         .onChange(of: connection.connectionGeneration) { _, _ in
             isShowingSavedFaces = false
-            if facesSave?.presentation.usesCoordinator == false { facesSave = nil }
+            if facesSave?.presentation.closesOnReconnect == true { facesSave = nil }
         }
         .task(id: isConnected && scenePhase == .active ? connection.connectionGeneration : nil) {
             guard isConnected, scenePhase == .active else { return }
@@ -468,7 +468,7 @@ struct ControlView: View {
     /// and the edited face's identity, so a reconnect or board switch while
     /// it is open can never redirect this save.
     private func beginSave() {
-        guard canSaveToBoard else { return }
+        guard canSaveToBoard || multiSave.hasRetainedResult else { return }
         var pendingName: String?
         if !multiSave.hasRetainedResult, model.hasPendingBoardSave {
             guard isConnected else {

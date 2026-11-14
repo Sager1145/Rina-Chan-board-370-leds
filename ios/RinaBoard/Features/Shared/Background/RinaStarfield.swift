@@ -76,6 +76,11 @@ struct RinaStarfield: View {
     /// Draws the fixed-seed, fixed-time layout instead of the live one — for
     /// pixel-stable screenshots (`-disableStarAnimation YES`).
     var isFrozen = false
+    /// Whether the hosting page is on screen (not covered by a
+    /// `NavigationStack` push). Only stops this instance's own frames; the
+    /// shared `RinaStarClock` never reads it, so no visible stars stand still
+    /// and the clock never jumps.
+    var isPageVisible = true
     /// Identifies which page hosts this instance, for the DEBUG-only
     /// per-second frame probe (PR-12 energy investigation). Never read in a
     /// Release build.
@@ -98,7 +103,7 @@ struct RinaStarfield: View {
         let isRunning = Self.isAnimating(reduceMotion: reduceMotion, isFrozen: isFrozen)
         GeometryReader { proxy in
             let elements = RinaStarLayout.shared.elements(viewportWidth: proxy.size.width, seeded: isFrozen)
-            TimelineView(.animation(minimumInterval: 1.0 / 60, paused: !isRunning)) { timeline in
+            TimelineView(.animation(minimumInterval: 1.0 / 60, paused: !(isRunning && isPageVisible))) { timeline in
                 let time: TimeInterval = isFrozen
                     ? RinaStarfieldSourceSpec.snapshotTime
                     : (reduceMotion ? 0 : RinaStarClock.shared.time(at: timeline.date))

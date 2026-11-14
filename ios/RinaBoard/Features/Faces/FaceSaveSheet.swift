@@ -29,6 +29,9 @@ struct FaceSavePresentation: Identifiable {
     let usesCoordinator: Bool
     /// A retained multi-board result is shown instead of a new save.
     let opensInResults: Bool
+    /// A single-board form is closed by a reconnect; the coordinator form and
+    /// the retained results survive it.
+    var closesOnReconnect: Bool { !usesCoordinator && !opensInResults }
 
     static func make(model: ControlViewModel, faceLibrary: FaceLibraryModel,
                      multiSave: MultiBoardFaceSaveCoordinator, sessions: BoardSessionStore,
@@ -319,12 +322,8 @@ struct FaceSaveSheet: View {
                 Text(presentation.title).font(.headline)
             }
             if controller.phase != .results || !presentation.opensInResults {
-                TextField("名称", text: $form.name)
-                    .textFieldStyle(.roundedBorder)
-                    .focused($nameFocused)
-                    .disabled(controller.phase != .form)
-                    .submitLabel(.done)
-                    .onSubmit { controller.submit(form) }
+                SaveNameField(name: $form.name, focused: $nameFocused,
+                              isEnabled: controller.phase == .form) { controller.submit(form) }
             }
             if form.offersOverwrite, controller.phase == .form {
                 Picker("保存表情", selection: $form.asNew) {
@@ -409,7 +408,7 @@ struct FaceSaveSheet: View {
                 Text("正在保存并核对").foregroundStyle(.secondary)
                 Spacer()
             } else if controller.phase == .results {
-                Button("关闭", role: .cancel) { dismiss() }
+                Button("关闭窗口", role: .cancel) { dismiss() }
                 Spacer()
                 if multiSave.allConfirmed {
                     Button("完成") { Task { await controller.finish() } }
@@ -428,6 +427,42 @@ struct FaceSaveSheet: View {
                 }
             }
         }
+    }
+}
+
+/// The name field: focused when the sheet opens with its text selected, so
+/// typing replaces the prefilled name. Selection needs the iOS 18 API; older
+/// systems only focus it.
+private struct SaveNameField: View {
+    @Binding var name: String
+    var focused: FocusState<Bool>.Binding
+    let isEnabled: Bool
+    let submit: () -> Void
+    @State private var selection: Any?
+
+    var body: some View {
+        if #available(iOS 18.0, *) {
+            field(TextField("名称", text: $name, selection: selectionBinding))
+                .task {
+                    selection = TextSelection(range: name.startIndex..<name.endIndex)
+                }
+        } else {
+            field(TextField("名称", text: $name))
+        }
+    }
+
+    @available(iOS 18.0, *)
+    private var selectionBinding: Binding<TextSelection?> {
+        Binding(get: { selection as? TextSelection }, set: { selection = $0 })
+    }
+
+    private func field(_ field: some View) -> some View {
+        field
+            .textFieldStyle(.roundedBorder)
+            .focused(focused)
+            .disabled(!isEnabled)
+            .submitLabel(.done)
+            .onSubmit(submit)
     }
 }
 

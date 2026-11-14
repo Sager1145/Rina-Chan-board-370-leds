@@ -362,7 +362,7 @@ final class RinaStarfieldTests: XCTestCase {
             guard let text = try? String(contentsOf: dir.appendingPathComponent(name), encoding: .utf8) else {
                 throw XCTSkip("sources are not readable from this test host")
             }
-            for banned in ["scenePhase", "isPaused", "isPageVisible", "bootLoader"] {
+            for banned in ["scenePhase", "isPaused", "bootLoader"] {
                 XCTAssertFalse(text.contains(banned), "\(name) must not pause stars on \(banned)")
             }
         }
@@ -377,6 +377,27 @@ final class RinaStarfieldTests: XCTestCase {
         let host = UIHostingController(rootView:
             RinaStarfield().environment(\.scenePhase, .inactive)
                 .frame(width: 200, height: 200))
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 200, height: 200))
+        window.rootViewController = host
+        window.isHidden = false
+        defer { window.isHidden = true }
+        for _ in 0..<20 where !clock.isRunning {
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        XCTAssertTrue(clock.isRunning)
+        let t0 = clock.time(at: .now)
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertGreaterThan(clock.time(at: .now), t0 + 0.25)
+    }
+
+    /// A page covered by a push stops its own frames only: the shared clock
+    /// keeps running for the pages that are visible.
+    @MainActor
+    func testCoveredPageDoesNotStopTheSharedClock() async throws {
+        let clock = RinaStarClock.shared
+        clock.setRunning(false)
+        let host = UIHostingController(rootView:
+            RinaStarfield(isPageVisible: false).frame(width: 200, height: 200))
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 200, height: 200))
         window.rootViewController = host
         window.isHidden = false

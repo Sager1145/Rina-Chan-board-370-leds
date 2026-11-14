@@ -9,6 +9,9 @@ import SwiftUI
 /// under it.
 struct RinaAppBackdrop: View {
     @Environment(\.colorScheme) private var colorScheme
+    /// A page covered by a push stays mounted but draws no frames; starts
+    /// `false` so a freshly pushed page waits for its own `onAppear`.
+    @State private var isPageVisible = false
     /// Identifies the hosting page for the DEBUG-only starfield frame probe
     /// (PR-12 measurement only); forwarded to `RinaStarfield`. Defaults to
     /// the caller's source location so call sites never need to pass it.
@@ -29,11 +32,13 @@ struct RinaAppBackdrop: View {
             // A cooler second glow keeps the ground from going uniformly pink.
             RadialGradient(colors: [palette.ambientLavender.opacity(palette.ambientLavenderOpacity), .clear],
                            center: .bottomLeading, startRadius: 0, endRadius: 580)
-            RinaStarfield(isFrozen: Self.isFrozen, debugTag: debugTag)
+            RinaStarfield(isFrozen: Self.isFrozen, isPageVisible: isPageVisible, debugTag: debugTag)
         }
         .ignoresSafeArea()
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+        .onAppear { isPageVisible = true }
+        .onDisappear { isPageVisible = false }
     }
 }
 

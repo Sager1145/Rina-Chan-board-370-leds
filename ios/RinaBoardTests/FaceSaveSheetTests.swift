@@ -47,6 +47,18 @@ final class FaceSaveSheetTests: XCTestCase {
         XCTAssertNil(form.blockingReason)
     }
 
+    func testOnlyASingleBoardFormClosesOnReconnect() async throws {
+        let d = try await destination("a.local")
+        XCTAssertTrue(presentation([d], origin: nil, coordinator: false).closesOnReconnect)
+        XCTAssertFalse(presentation([d], origin: nil, coordinator: true).closesOnReconnect)
+        let retained = FaceSavePresentation(
+            title: "t", initialName: "Face", frame: PackedFrame(), faceID: nil, boardSource: nil,
+            connection: d.connection, destinations: [d], originID: nil, offersOverwrite: false,
+            isReconciling: false, snapshotNew: nil, snapshotOverwrite: nil,
+            usesCoordinator: false, opensInResults: true)
+        XCTAssertFalse(retained.closesOnReconnect)
+    }
+
     func testNameReasons() async throws {
         let a = try await destination("name-a.local")
         var form = FaceSaveForm(presentation: presentation([a], origin: a.id, coordinator: false))
