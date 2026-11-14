@@ -19,6 +19,11 @@ final class ConfirmationPresenter {
         /// "Only the boards already in this mode"; nil when there is none
         /// or the action cannot be narrowed.
         let onlyOthersTitle: String?
+        /// "Only this board leaves the stitch"; nil unless the boards asked
+        /// about are part of a stitch whose other members would go on.
+        let leaveTitle: String?
+        /// Going ahead stops a whole stitch first (the destructive choice).
+        let stopsStitch: Bool
         fileprivate let page: ContentPage
         fileprivate let request: OutputArbitration.Request
         fileprivate let conflict: OutputArbitration.Conflict
@@ -77,6 +82,17 @@ final class ConfirmationPresenter {
             notice = String(localized: "状态已变化，请重试")
             return
         }
+        // A board that leaves a stitch by its own output simply takes its
+        // lease: the others keep playing. Stopping the whole stitch first
+        // is the other way out.
+        guard plan.stopsPlayback.isEmpty else {
+            let stitches = plan.stopsPlayback
+            Task { @MainActor [scope] in
+                for id in stitches { await scope.stopStitch(id) }
+                asked.action()
+            }
+            return
+        }
         guard option == .onlyOtherBoards else { return asked.action() }
         // Boards that had not reported were never part of the question.
         let unread = scope.boards.filter { $0.mode == .unknown }.map(\.id)
@@ -95,18 +111,14 @@ final class ConfirmationPresenter {
         .content(content, boards: scope.boards.filter { $0.mode != .unknown }.map(\.id))
     }
 
-    /// Until stitch protection lands, a scrolling stitch is an ordinary
-    /// board in the text mode: the mode switch is the one thing asked.
+    /// The boards' modes as they are: a stitch this app plays and a
+    /// timeline another device runs are protected, so they ask even with one
+    /// connected board.
     private func context(for page: ContentPage) -> OutputArbitration.Context {
         var modes: [String: OutputArbitration.BoardMode] = [:]
-        for board in scope.boards where board.mode != .unknown {
-            switch board.mode {
-            case .stitched(_, let phase): modes[board.id] = phase.locksOutput ? .syncedText : .idle
-            case .observedTimeline: modes[board.id] = .syncedText
-            default: modes[board.id] = board.mode
-            }
-        }
-        return OutputArbitration.Context(modes: modes, connectedBoardCount: scope.connectedBoardCount)
+        for board in scope.boards where board.mode != .unknown { modes[board.id] = board.mode }
+        return OutputArbitration.Context(modes: modes, stitches: scope.engagedStitches(),
+                                         connectedBoardCount: scope.connectedBoardCount)
     }
 
     private func presentation(of conflict: OutputArbitration.Conflict, request: OutputArbitration.Request,
@@ -117,7 +129,28 @@ final class ConfirmationPresenter {
         let mode = ModeSwitchText.modeName(page)
         let result = ModeSwitchText.result(page)
         let title: String, message: String
-        if switching.count == 1, let board = switching.first {
+        let protected = boards.filter { conflict.protectedBoards.contains($0.id) }
+        let offersLeave = conflict.options.contains(.onlyTheseBoardsLeave)
+        let stopsStitch = conflict.reason == .stitchPlaying
+        if conflict.reason == .stitchPlaying || conflict.reason == .observedTimeline {
+            let facts = protected.map(ModeSwitchText.fact).joined(separator: String(localized: "，"))
+            if conflict.reason == .observedTimeline {
+                title = protected.count == 1
+                    ? String(localized: "接管这块面板的滚动？")
+                    : String(localized: "接管 \(protected.count) 块面板的滚动？")
+                message = String(localized: "\(facts)。继续后它们会改为\(result)，对方的播放会被打断。")
+            } else if protected.count == 1, let board = protected.first {
+                title = String(localized: "让“\(board.name)”离开拼接？")
+                message = offersLeave
+                    ? String(localized: "它\(ModeSwitchText.activity(of: board))。仅此面板离开：它改为\(result)，其他面板继续拼接。停止整个拼接：所有面板都会停止。")
+                    : String(localized: "它\(ModeSwitchText.activity(of: board))。继续后拼接会停止，它改为\(result)。")
+            } else {
+                title = String(localized: "让 \(protected.count) 块面板离开拼接？")
+                message = offersLeave
+                    ? String(localized: "\(facts)。仅这些面板离开：它们改为\(result)，其余面板继续拼接。停止整个拼接：所有面板都会停止。")
+                    : String(localized: "\(facts)。继续后拼接会停止，它们改为\(result)。")
+            }
+        } else if switching.count == 1, let board = switching.first {
             title = String(localized: "把“\(board.name)”切换到\(mode)？")
             message = String(localized: "它\(ModeSwitchText.activity(of: board))。继续后会改为\(result)，原来的内容会停止。其他面板不受影响。")
         } else {
@@ -129,10 +162,19 @@ final class ConfirmationPresenter {
             conflict.otherBoards.contains(board.id) && board.mode.modeGroup == page.modeGroup
         }
         let offersOthers = canLimit && conflict.options.contains(.onlyOtherBoards)
+        let proceedTitle: String
+        if stopsStitch {
+            proceedTitle = String(localized: "停止整个拼接")
+        } else if conflict.reason == .observedTimeline {
+            proceedTitle = ModeSwitchText.switchTitle(page, asks: false, takesOver: true)
+        } else {
+            proceedTitle = ModeSwitchText.confirmTitle(page, all: switching.count > 1)
+        }
         return Pending(
-            title: title, message: message,
-            proceedTitle: ModeSwitchText.confirmTitle(page, all: switching.count > 1),
+            title: title, message: message, proceedTitle: proceedTitle,
             onlyOthersTitle: offersOthers ? ModeSwitchText.onlyOwnTitle(page, count: staying.count) : nil,
+            leaveTitle: offersLeave ? String(localized: "仅此面板离开") : nil,
+            stopsStitch: stopsStitch,
             page: page, request: request, conflict: conflict, action: action
         )
     }

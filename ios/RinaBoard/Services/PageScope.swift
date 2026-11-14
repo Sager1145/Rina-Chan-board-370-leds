@@ -88,12 +88,36 @@ final class PageScope {
         ModeBanner.resolve(page: page, boards: statusBoards)
     }
 
+    /// The stitch this app is preparing, playing or holding paused.
+    func engagedStitches() -> [EngagedStitch] { runtimes.engagedStitches() }
+
+    /// Stops the whole stitch `id` (the confirmation's "停止整个拼接").
+    func stopStitch(_ id: UUID) async { await runtimes.stopStitch(id) }
+
     /// Whether the target is a group (mirror or stitched).
     var targetsGroup: Bool { selection.targetedGroup != nil }
 
     /// How `page` draws the boards in scope (A9).
     func previewKind(for page: ContentPage) -> PagePreviewKind {
-        PagePreviewKind.resolve(page: page, targetIsGroup: targetsGroup)
+        PagePreviewKind.resolve(page: page, targetIsGroup: targetsGroup || viewedBoardPlaysAStitch)
+    }
+
+    /// The scope holds some, not all, of the members of a stitch this app
+    /// plays: sending to it takes those boards out of that stitch.
+    var holdsPartOfAStitch: Bool {
+        boards.contains { board in
+            guard case .stitched(_, let phase) = board.mode, phase.locksOutput, let size = board.stitchSize else { return false }
+            return boards.filter { if case .stitched = $0.mode { return true } else { return false } }.count < size
+        }
+    }
+
+    /// The one board in view is a member of a stitch this app plays: the
+    /// text page then shows that stitch (B8) instead of an empty single board.
+    private var viewedBoardPlaysAStitch: Bool {
+        boards.contains { board in
+            if case .stitched(_, let phase) = board.mode { return phase.locksOutput }
+            return false
+        }
     }
 
     /// At least one board of the scope has a link: the pages' output

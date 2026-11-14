@@ -65,7 +65,7 @@ enum SimulatorBoardGroupFixtures {
                 // The timeline begins with a blank entrance. Pause after the
                 // first glyph enters, so the fixture tests a visible held frame.
                 let deadline = Date().addingTimeInterval(3)
-                while (coordinator.previewFrame() ?? 0) < 12, Date() < deadline {
+                while (coordinator.currentFrame() ?? 0) < 12, Date() < deadline {
                     try await Task.sleep(for: .milliseconds(50))
                 }
                 await coordinator.pause(group: group)

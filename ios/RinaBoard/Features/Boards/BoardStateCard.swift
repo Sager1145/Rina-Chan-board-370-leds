@@ -5,13 +5,19 @@ extension PageScope {
     /// The title of the page's main button while it would take a board in
     /// scope out of another mode; nil while it acts on the page's own mode.
     /// With one connected board the button is its own confirmation, so it
-    /// carries no ellipsis. It names the consequence: leaving a stitch, or
+    /// carries no ellipsis, except for a stitch member or another device's run,
+    /// which always ask. It names the consequence: leaving a stitch, or
     /// taking over another device's run.
     func switchTitle(for page: ContentPage) -> String? {
         let banner = banner(for: page)
-        guard !banner.switching.isEmpty else { return nil }
-        return ModeSwitchText.switchTitle(page, asks: connectedBoardCount > 1,
-                                          leavesStitch: banner.leavesStitch, takesOver: banner.takesOver)
+        // Another device's run and a stitch member are protected: the page's
+        // own button then takes over / leaves, with a question (B4, A5), also
+        // on the text page where they count as the page's own mode.
+        let takesOver = banner.takesOver || banner.lines.contains { $0.activity == .otherDeviceTimeline }
+        let leavesStitch = banner.leavesStitch || (page == .text && holdsPartOfAStitch)
+        guard !banner.switching.isEmpty || takesOver || leavesStitch else { return nil }
+        return ModeSwitchText.switchTitle(page, asks: connectedBoardCount > 1 || takesOver || leavesStitch,
+                                          leavesStitch: leavesStitch, takesOver: takesOver)
     }
 }
 
@@ -121,6 +127,14 @@ private struct BoardModeBanner: View {
 
     @Environment(AppRouter.self) private var router: AppRouter?
     @Environment(\.boardControlCenterLauncher) private var launcher
+    @Environment(\.boardStatusOwner) private var statusOwner
+
+    /// The board's own action on its line. Beside the control centre its row
+    /// owns it, so it is shown once per window.
+    @ViewBuilder
+    private func joinButton(_ boardID: String) -> some View {
+        if statusOwner == .page { JoinStitchButton(boardID: boardID) }
+    }
 
     private var isWarning: Bool {
         switch banner.tone {
@@ -158,7 +172,7 @@ private struct BoardModeBanner: View {
                 headline
                 if listsBoards {
                     ForEach(banner.lines) { line in
-                        BoardModeBannerLine(line: line) { EmptyView() }
+                        BoardModeBannerLine(line: line) { joinButton(line.id) }
                     }
                 }
                 if banner.tone == .notConnected, let launcher {
@@ -225,7 +239,7 @@ private struct BoardModeBanner: View {
             headline
             if listsBoards {
                 ForEach(banner.lines) { line in
-                    BoardModeBannerLine(line: line) { EmptyView() }
+                    BoardModeBannerLine(line: line) { joinButton(line.id) }
                 }
             }
             Text(verbatim: consequence)
@@ -394,8 +408,8 @@ struct GroupPreviewDarkNote: View {
     @Environment(PageScope.self) private var scope: PageScope?
 
     var body: some View {
-        if GroupPreviewPolicy.mode(snapshotGroupID: coordinator.previewSnapshot?.groupID, groupID: group.id,
-                                   isPaused: coordinator.previewIsPaused) == .dark,
+        if GroupPreviewPolicy.mode(snapshotGroupID: coordinator.playbackSnapshot?.groupID, groupID: group.id,
+                                   isPaused: coordinator.isPaused) == .dark,
            let board = PagePreviewChoice.boardDescribedWhenDark(scope),
            let connection = scope?.connection(of: board.id) {
             OnBoardPlaceholderText(board: board, connection: connection)

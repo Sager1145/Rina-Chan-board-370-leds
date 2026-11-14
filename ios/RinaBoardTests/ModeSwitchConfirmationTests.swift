@@ -147,6 +147,96 @@ final class ModeSwitchConfirmationTests: XCTestCase {
         XCTAssertNil(rig.confirmations.pending)
     }
 
+    // MARK: Stitch protection (B1, B4)
+
+    /// A and B play one stitch; the pages then look at A alone.
+    private func makePlayingStitch() async throws -> (rig: PageRig, group: BoardGroup) {
+        let rig = try await makeRig(["AAAA", "BBBB"])
+        let group = try rig.boards.target(["AAAA", "BBBB"], mode: .stitched)
+        try await rig.boards.coordinator.play(group: group, text: "AB", fps: 10, loop: true)
+        rig.boards.selection.target = .single
+        rig.look(at: "AAAA")
+        rig.scope.refresh()
+        return (rig, group)
+    }
+
+    /// B4: one connected board that plays another device's timeline still asks.
+    func testOneConnectedBoardOnAnotherDevicesTimelineStillAsks() async throws {
+        let rig = PageRig(defaults: makeIsolatedDefaults())
+        self.rig = rig
+        await rig.boards.connect("AAAA")
+        let before = rig.writes("AAAA")
+        rig.boards.transport("AAAA").rendererFields = [
+            "firmwareScrollActive": true, "groupTimed": true, "scrollTimelineId": "T", "scrollFrameCount": 40,
+        ]
+        _ = try await rig.boards.connection("AAAA").getStatus()
+        rig.look(at: "AAAA")
+        rig.text.text = "Rina"
+        XCTAssertEqual(rig.scope.connectedBoardCount, 1)
+        XCTAssertEqual(rig.scope.boards.map(\.mode), [.observedTimeline])
+        XCTAssertTrue(rig.scope.switchTitle(for: .text)?.hasSuffix("…") == true, "a dialog follows the button")
+
+        var sent = false
+        sendText(rig) { sent = true }
+        let pending = try XCTUnwrap(rig.confirmations.pending, "taking over another device's run asks even with one board")
+        XCTAssertNil(pending.leaveTitle)
+        XCTAssertFalse(pending.stopsStitch)
+        XCTAssertFalse(sent)
+        rig.confirmations.cancel()
+        XCTAssertEqual(rig.writes("AAAA"), before, "declined: nothing was written")
+    }
+
+    /// B1: a stitch member asked to leave offers "only this board leaves"
+    /// first, then "stop the whole stitch". Leaving writes to that board only.
+    func testStitchMemberLeavesAloneAndTheOthersKeepPlaying() async throws {
+        let (rig, _) = try await makePlayingStitch()
+        XCTAssertEqual(rig.scope.boards.map(\.mode), [.stitched(slot: 0, phase: .playing)])
+        XCTAssertTrue(rig.scope.switchTitle(for: .text)?.hasSuffix("…") == true)
+        let writesB = rig.writes("BBBB")
+
+        var sent = false
+        sendText(rig) { sent = true }
+        let pending = try XCTUnwrap(rig.confirmations.pending, "one connected view of a stitch member asks")
+        XCTAssertEqual(pending.leaveTitle, String(localized: "仅此面板离开"))
+        XCTAssertTrue(pending.stopsStitch)
+        rig.confirmations.cancel()
+        XCTAssertFalse(sent)
+        XCTAssertTrue(rig.boards.coordinator.isPlaying, "cancelled: the stitch plays on")
+
+        sent = false
+        sendText(rig) { sent = true }
+        rig.confirmations.confirm(.onlyTheseBoardsLeave)
+        await waitUntilTrue("the text never reached A") { sent }
+        XCTAssertEqual(rig.boards.connection("AAAA").output.source, .text)
+        XCTAssertEqual(rig.boards.connection("BBBB").output.source, .group, "B still holds its half")
+        XCTAssertEqual(rig.writes("BBBB"), writesB, "B was sent nothing")
+        XCTAssertTrue(rig.boards.coordinator.isPlaying)
+    }
+
+    func testStoppingTheWholeStitchStopsBothBoardsThenSends() async throws {
+        let (rig, _) = try await makePlayingStitch()
+        var sent = false
+        sendText(rig) { sent = true }
+        XCTAssertNotNil(rig.confirmations.pending)
+        rig.confirmations.confirm(.proceed)
+        await waitUntilTrue("the text never reached A after the stop") { sent }
+        XCTAssertFalse(rig.boards.coordinator.isPlaying)
+        XCTAssertTrue(rig.boards.transport("AAAA").receivedCmdNames.contains("stop_scroll"))
+        XCTAssertTrue(rig.boards.transport("BBBB").receivedCmdNames.contains("stop_scroll"))
+        XCTAssertEqual(rig.boards.connection("AAAA").output.source, .text)
+    }
+
+    func testRequestCoveringTheWholeStitchOffersNoLeaveOption() async throws {
+        let (rig, group) = try await makePlayingStitch()
+        rig.boards.selection.target = .group(group.id)
+        rig.scope.refresh()
+        // Resending the stitch's own text is its playback (no question); a face is not.
+        rig.confirmations.request(.showFace) {}
+        let pending = try XCTUnwrap(rig.confirmations.pending)
+        XCTAssertNil(pending.leaveTitle, "nobody would be left to go on playing")
+        XCTAssertTrue(pending.stopsStitch)
+    }
+
     // MARK: Row 27
 
     func testMixedScopeCanSendOnlyToTheBoardsAlreadyInTheMode() async throws {

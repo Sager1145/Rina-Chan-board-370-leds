@@ -41,6 +41,7 @@ struct GroupMemberStatusList: View {
             VStack(alignment: .leading, spacing: 6) {
                 header(index: index, name: name)
                 statusLine(status, connection: connection, member: member)
+                JoinStitchButton(boardID: member.physicalBoardID)
                 batteryLine(connection, member: member)
                 errorLine(error)
                 BoardSettingDifferences(boardID: member.physicalBoardID)
@@ -52,6 +53,7 @@ struct GroupMemberStatusList: View {
                     Spacer(minLength: 8)
                     statusLine(status, connection: connection, member: member)
                 }
+                JoinStitchButton(boardID: member.physicalBoardID)
                 batteryLine(connection, member: member)
                 errorLine(error)
                 BoardSettingDifferences(boardID: member.physicalBoardID)
@@ -133,5 +135,40 @@ struct GroupMemberStatusList: View {
                 .font(.caption2)
                 .foregroundStyle(.red)
         }
+    }
+}
+
+/// "加入拼接" / "重新加入" for one board while its stitch plays (B2): the
+/// board joins at the position the others show now, and nothing else is
+/// restarted. The button names what it does, so no dialog follows. Shows the
+/// upload progress while it runs, and nothing when there is nothing to offer.
+struct JoinStitchButton: View {
+    let boardID: String
+
+    @Environment(BoardGroupCoordinator.self) private var coordinator
+
+    var body: some View {
+        switch coordinator.joinOffer(boardID: boardID) {
+        case .join?:
+            button(String(localized: "加入拼接"))
+        case .rejoin?:
+            button(String(localized: "重新加入"))
+        case .joining(let progress)?:
+            Text(BoardGroupStatusFormatting.text(.uploading(progress: progress)))
+                .font(.caption)
+                .foregroundStyle(.orange)
+                .accessibilityIdentifier("board.join.progress")
+        case nil:
+            EmptyView()
+        }
+    }
+
+    private func button(_ title: String) -> some View {
+        Button(title) {
+            Task { await coordinator.join(boardID: boardID) }
+        }
+        .font(.caption)
+        .buttonStyle(.borderless)
+        .accessibilityIdentifier("board.join")
     }
 }

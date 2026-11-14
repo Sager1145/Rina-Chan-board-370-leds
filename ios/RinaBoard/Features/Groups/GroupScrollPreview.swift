@@ -47,6 +47,9 @@ struct GroupScrollPreview: View {
     @State private var drag: MemberDrag?
     @State private var dragTranslation: CGSize = .zero
     @State private var memberFrames: [String: CGRect] = [:]
+    /// A drag was refused because the text scrolls; the note under the row
+    /// says why until the layout unlocks.
+    @State private var showsLockedNote = false
 
     private struct MemberDrag {
         let sourceID: String
@@ -56,9 +59,20 @@ struct GroupScrollPreview: View {
         var released = false
     }
 
+    /// Neighbours make room like icons on the Home Screen: a lively spring.
     private var reorderAnimation: Animation? {
-        reduceMotion ? nil : .spring(response: 0.25, dampingFraction: 0.9)
+        reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.75)
     }
+
+    /// The dragged board settling into its slot, or springing back: a
+    /// little more bounce. A spring keeps the velocity of whatever
+    /// interrupts it, so a new drag can pick the board up again at once.
+    private var dropAnimation: Animation? {
+        reduceMotion ? nil : .spring(response: 0.4, dampingFraction: 0.65)
+    }
+
+    /// The text scrolls: the order waits for Stop (B6).
+    private var isLocked: Bool { coordinator.isLayoutLocked(group: group) }
 
     private static let minCellSide: CGFloat = 70
 
@@ -67,9 +81,9 @@ struct GroupScrollPreview: View {
             if router?.launchPreviewPending == true {
                 boardRow(members: group.members) { _ in PackedFrame() }
             } else {
-                let snapshot = coordinator.previewSnapshot
+                let snapshot = coordinator.playbackSnapshot
                 let mode = GroupPreviewPolicy.mode(
-                    snapshotGroupID: snapshot?.groupID, groupID: group.id, isPaused: coordinator.previewIsPaused
+                    snapshotGroupID: snapshot?.groupID, groupID: group.id, isPaused: coordinator.isPaused
                 )
                 if let snapshot, mode != .dark {
                     livePreview(snapshot: snapshot)
@@ -81,6 +95,19 @@ struct GroupScrollPreview: View {
             }
         }
         .statusProbe("previewSideBySide")
+        .safeAreaInset(edge: .bottom, spacing: 4) {
+            if showsLockedNote && isLocked {
+                Text("播放中不能修改布局，请先停止。")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("group.preview.lockedNote")
+                    .transition(.opacity)
+            }
+        }
+        .onChange(of: isLocked) { _, locked in
+            if !locked { showsLockedNote = false }
+        }
         .onChange(of: isDragging) { _, active in
             // GestureState also resets when the system cancels a drag.
             if !active, drag?.released == false { cancelDrag() }
@@ -103,13 +130,13 @@ struct GroupScrollPreview: View {
     /// uploading, not yet a participant) draws a dark placeholder frame.
     @ViewBuilder
     private func livePreview(snapshot: BoardGroupCoordinator.PlaybackSnapshot) -> some View {
-        let groupPaused = coordinator.previewIsPaused
+        let groupPaused = coordinator.isPaused
         let row = { (frameIndex: Int) in
             boardRow(members: snapshot.memberOrder) { index in
                 let member = snapshot.memberOrder[index]
                 let isLive = GroupPreviewPolicy.cellIsLive(
-                    coordinator.previewStatus(for: member),
-                    isLiveParticipant: coordinator.isLivePreviewParticipant(member),
+                    coordinator.status(for: member),
+                    isLiveParticipant: coordinator.isLiveParticipant(member),
                     groupPaused: groupPaused
                 )
                 guard isLive else { return PackedFrame() }
@@ -118,10 +145,10 @@ struct GroupScrollPreview: View {
         }
         if groupPaused {
             // A still frame; step() changes pausedFrame, which re-renders.
-            row(coordinator.previewFrame() ?? 0)
+            row(coordinator.currentFrame() ?? 0)
         } else {
             TimelineView(.animation(minimumInterval: Double(max(snapshot.intervalMs, 1)) / 1000)) { _ in
-                row(coordinator.previewFrame() ?? 0)
+                row(coordinator.currentFrame() ?? 0)
             }
         }
     }
@@ -136,7 +163,6 @@ struct GroupScrollPreview: View {
         let layout = BoardRowLayout(
             gapColumns: group.mode == .mirror ? [] : group.gapsAfter,
             columnFraction: LEDBoardLayout.columnWidthFraction(usePhoto: usePhoto),
-            matrixInsetsFraction: LEDBoardLayout.matrixSideInsetsFraction(usePhoto: usePhoto),
             minBoardWidth: Self.minCellSide
         )
         // Fit every board across the width; once they'd shrink below
@@ -170,8 +196,12 @@ struct GroupScrollPreview: View {
                         ])
                     }
                 }
+                .scaleEffect(tracksPointer ? 1.08 : 1)
+                .shadow(color: .black.opacity(tracksPointer ? 0.3 : 0), radius: tracksPointer ? 10 : 0, y: tracksPointer ? 6 : 0)
                 .offset(tracksPointer ? dragTranslation : .zero)
                 .zIndex(drag?.sourceID == member.physicalBoardID ? 1 : 0)
+                .sensoryFeedback(.impact(weight: .medium), trigger: tracksPointer) { _, lifted in lifted }
+                .sensoryFeedback(.selection, trigger: drag?.previewIDs)
                 // A short swipe remains available to the horizontal scroll
                 // view; only a completed long press activates board movement.
                 #if targetEnvironment(macCatalyst)
@@ -179,7 +209,7 @@ struct GroupScrollPreview: View {
                 #else
                 .overlay {
                     NativeMemberDragHandle(
-                        isEnabled: !coordinator.isStarting && drag?.released != true,
+                        isEnabled: !coordinator.isStarting,
                         onBegan: {
                             beginMemberDrag(memberID: member.physicalBoardID, ids: ids)
                             isNativeDragging = drag != nil
@@ -257,8 +287,7 @@ struct GroupScrollPreview: View {
                 if case .second(true, _) = value { active = true }
             }
             .onChanged { value in
-                guard !coordinator.isStarting, drag?.released != true,
-                      case .second(true, let movement) = value else { return }
+                guard !coordinator.isStarting, case .second(true, let movement) = value else { return }
                 beginMemberDrag(memberID: memberID, ids: ids)
                 guard let movement else { return }
                 updateDrag(translation: movement.translation)
@@ -275,7 +304,7 @@ struct GroupScrollPreview: View {
     }
 
     private func beginMemberDrag(memberID: String, ids: [String]) {
-        guard !coordinator.isStarting, drag == nil else { return }
+        guard !coordinator.isStarting, drag == nil || drag?.released == true else { return }
         let centers = ids.compactMap { memberFrames[$0]?.midX }
         guard centers.count == ids.count else { return }
         drag = MemberDrag(sourceID: memberID, originalIDs: ids,
@@ -288,7 +317,13 @@ struct GroupScrollPreview: View {
         // Tracking is direct; only discrete neighbour displacement gets a spring.
         var transaction = Transaction()
         transaction.disablesAnimations = true
-        withTransaction(transaction) { dragTranslation = translation }
+        // While the text scrolls the board resists like a rubber band and
+        // its neighbours stay where they are.
+        let tracked = isLocked
+            ? CGSize(width: Self.rubberBand(translation.width), height: Self.rubberBand(translation.height))
+            : translation
+        withTransaction(transaction) { dragTranslation = tracked }
+        guard !isLocked else { return }
         let center = current.slotCenters[source] + translation.width
         let target = current.slotCenters.indices.min {
             abs(current.slotCenters[$0] - center) < abs(current.slotCenters[$1] - center)
@@ -301,7 +336,25 @@ struct GroupScrollPreview: View {
         withAnimation(reorderAnimation) { drag = current }
     }
 
+    /// Resistance of a refused drag: grows with the pull but saturates.
+    private static func rubberBand(_ distance: CGFloat, limit: CGFloat = 70) -> CGFloat {
+        let pull = abs(distance)
+        let resisted = (1 - 1 / (pull * 0.55 / limit + 1)) * limit
+        return distance < 0 ? -resisted : resisted
+    }
+
+    private func announceLocked() {
+        showsLockedNote = true
+        AccessibilityNotification.Announcement(String(localized: "播放中不能修改布局，请先停止。")).post()
+    }
+
     private func finishDrag() {
+        if drag?.released == false, isLocked {
+            // Refused: the board springs back, nothing is sent (B6).
+            announceLocked()
+            cancelDrag()
+            return
+        }
         guard var current = drag, !current.released,
               let source = current.originalIDs.firstIndex(of: current.sourceID),
               let destination = current.previewIDs.firstIndex(of: current.sourceID) else {
@@ -316,7 +369,7 @@ struct GroupScrollPreview: View {
         // coordinator commits the same remove/insert operation once, on release.
         let targetID = current.originalIDs[destination]
         current.released = true
-        withAnimation(reorderAnimation) {
+        withAnimation(dropAnimation) {
             drag = current
             dragTranslation = .zero
         }
@@ -333,6 +386,10 @@ struct GroupScrollPreview: View {
 
     private func moveAccessibly(_ memberID: String, to targetID: String) {
         guard !coordinator.isStarting, drag == nil else { return }
+        guard !isLocked else {
+            announceLocked()
+            return
+        }
         Task { @MainActor in
             do { try await onMove(memberID, targetID) }
             catch { /* The caller presents the existing reorder error. */ }
@@ -341,7 +398,7 @@ struct GroupScrollPreview: View {
 
     private func cancelDrag() {
         isNativeDragging = false
-        withAnimation(reorderAnimation) {
+        withAnimation(dropAnimation) {
             drag = nil
             dragTranslation = .zero
         }
@@ -362,26 +419,25 @@ struct GroupPreviewMemberStatus: View {
     }
 }
 
-/// Boards left to right at one shared width. Adjacent boards sit one LED
-/// column apart edge to edge (photo edge, or grid edge without the photo).
-/// That already leaves `1 + matrixInsets` columns between the two LED
-/// matrices; only a configured matrix gap larger than that pushes the boards
-/// further apart, so the matrices end up exactly `gapColumns[i]` columns
-/// apart. With no width proposed (inside a horizontal scroll view) boards use
+/// Boards left to right at one shared width, spaced by the configured gap
+/// columns (see `spacing`). With no width proposed (inside a horizontal scroll view) boards use
 /// `minBoardWidth`.
-private struct BoardRowLayout: Layout {
+struct BoardRowLayout: Layout {
     let gapColumns: [Int]
     /// One LED column's width as a fraction of a board's width.
     let columnFraction: CGFloat
-    /// Photo border on both sides of the matrix, as a fraction of a board's width.
-    let matrixInsetsFraction: CGFloat
     let minBoardWidth: CGFloat
 
+    /// Space between two adjacent boards: the configured gap in LED columns
+    /// (at least one column so boards never touch). The photo border is not
+    /// subtracted, so every step of the gap is visible with the photo on.
+    static func spacing(gapColumns columns: Int, boardWidth: CGFloat, columnFraction: CGFloat) -> CGFloat {
+        boardWidth * columnFraction * CGFloat(max(1, columns))
+    }
+
     private func gap(after index: Int, boardWidth: CGFloat) -> CGFloat {
-        let column = boardWidth * columnFraction
-        let columns = index < gapColumns.count ? gapColumns[index] : 0
-        let matrixGapEdgeToEdge = CGFloat(columns) * column - boardWidth * matrixInsetsFraction
-        return max(column, matrixGapEdgeToEdge)
+        Self.spacing(gapColumns: index < gapColumns.count ? gapColumns[index] : 0,
+                     boardWidth: boardWidth, columnFraction: columnFraction)
     }
 
     private func totalWidth(boardWidth: CGFloat, count: Int) -> CGFloat {

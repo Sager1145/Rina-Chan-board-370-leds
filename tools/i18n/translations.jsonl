@@ -1193,7 +1193,7 @@
 {"k": "单次发送的数据过大：%lld 字节，上限 %lld 字节", "en": "A single message is too large: %lld bytes; the limit is %lld bytes", "hant": "單次傳送的資料過大：%lld 位元組，上限 %lld 位元組", "ja": "1 回の送信データが大きすぎます：%lld バイト、上限 %lld バイト"}
 {"k": "拼接屏需要 1 到 5 块面板，当前是 %lld 块", "en": "A stitched display needs 1 to 5 boards; there are currently %lld", "hant": "拼接螢幕需要 1 到 5 塊面板，目前是 %lld 塊", "ja": "連結ディスプレイにはボードが 1〜5 台必要ですが、現在は %lld 台です"}
 {"k": "拼接屏的间隔数量不对：需要 %lld 个，实际是 %lld 个", "en": "Wrong number of stitched-display gaps: %lld needed, %lld given", "hant": "拼接螢幕的間隔數量不正確：需要 %lld 個，實際為 %lld 個", "ja": "連結ディスプレイの間隔の数が正しくありません：必要 %lld 個、実際 %lld 個"}
-{"k": "拼接屏第 %lld 个间隔无效：%lld（应在 0 到 8 之间）", "en": "Stitched-display gap %lld is invalid: %lld (must be between 0 and 8)", "hant": "拼接螢幕第 %lld 個間隔無效：%lld（應介於 0 到 8 之間）", "ja": "連結ディスプレイの %lld 番目の間隔が無効です：%lld（0〜8 である必要があります）"}
+{"k": "拼接屏第 %lld 个间隔无效：%lld（应在 0 到 %lld 之间）", "en": "Stitched-display gap %lld is invalid: %lld (must be between 0 and %lld)", "hant": "拼接螢幕第 %lld 個間隔無效：%lld（應介於 0 到 %lld 之間）", "ja": "連結ディスプレイの %lld 番目の間隔が無効です：%lld（0〜%lld である必要があります）"}
 {"k": "表情同步数据无效：%@", "en": "Invalid expression sync data: %@", "hant": "表情同步資料無效：%@", "ja": "表情の同期データが無効です：%@"}
 {"k": "表情库不属于当前账号或资料库", "en": "The expression library does not belong to the current account or library", "hant": "表情庫不屬於目前的帳號或資料庫", "ja": "表情ライブラリが現在のアカウントまたはライブラリのものではありません"}
 {"k": "表情同步记录冲突：相同编号的内容不一致", "en": "Expression sync record conflict: the same ID has different content", "hant": "表情同步記錄衝突：相同編號的內容不一致", "ja": "表情の同期記録が競合しています：同じ番号の内容が一致しません"}
@@ -1450,3 +1450,15 @@
 {"k": "读取面板现在显示的画面，不会改动面板", "en": "Reads what the board shows now; nothing on the board is changed", "hant": "讀取面板現在顯示的畫面，不會改動面板", "ja": "ボードが今表示している画面を読み取ります。ボードは変更されません"}
 {"k": "连接面板", "en": "Connect a Board", "hant": "連線面板", "ja": "ボードに接続"}
 {"k": "这些面板正在播放另一台设备发起的同步时间线。", "en": "These boards are playing a synced timeline started by another device.", "hant": "這些面板正在播放另一台裝置發起的同步時間軸。", "ja": "これらのボードは、別のデバイスが開始した同期タイムラインを再生中です。"}
+{"k": "它%@。仅此面板离开：它改为%@，其他面板继续拼接。停止整个拼接：所有面板都会停止。", "en": "It %@. Only this panel leaves: it switches to %@ and the other panels keep stitching. Stop the whole stitch: every panel stops.", "hant": "它%@。僅此面板離開：它會改為%@，其他面板繼續拼接。停止整個拼接：所有面板都會停止。", "ja": "%@。このパネルだけ離れる：%@に切り替わり、ほかのパネルは連結を続けます。連結全体を停止：すべてのパネルが止まります。"}
+{"k": "它%@。继续后拼接会停止，它改为%@。", "en": "It %@. Going on stops the stitch, and it switches to %@.", "hant": "它%@。繼續後拼接會停止，它會改為%@。", "ja": "%@。続けると連結が止まり、%@に切り替わります。"}
+{"k": "%@。仅这些面板离开：它们改为%@，其余面板继续拼接。停止整个拼接：所有面板都会停止。", "en": "%@. Only these panels leave: they switch to %@ and the rest keep stitching. Stop the whole stitch: every panel stops.", "hant": "%@。僅這些面板離開：它們會改為%@，其餘面板繼續拼接。停止整個拼接：所有面板都會停止。", "ja": "%@。これらのパネルだけ離れる：%@に切り替わり、残りのパネルは連結を続けます。連結全体を停止：すべてのパネルが止まります。"}
+{"k": "%@。继续后拼接会停止，它们改为%@。", "en": "%@. Going on stops the stitch, and they switch to %@.", "hant": "%@。繼續後拼接會停止，它們會改為%@。", "ja": "%@。続けると連結が止まり、%@に切り替わります。"}
+{"k": "%@。继续后它们会改为%@，对方的播放会被打断。", "en": "%@. Going on switches them to %@ and interrupts the other device's playback.", "hant": "%@。繼續後它們會改為%@，對方的播放會被中斷。", "ja": "%@。続けると%@に切り替わり、相手側の再生は中断されます。"}
+{"k": "仅此面板离开", "en": "Only this panel leaves", "hant": "僅此面板離開", "ja": "このパネルだけ離れる"}
+{"k": "停止整个拼接", "en": "Stop the whole stitch", "hant": "停止整個拼接", "ja": "連結全体を停止"}
+{"k": "加入拼接", "en": "Join the stitch", "hant": "加入拼接", "ja": "連結に参加"}
+{"k": "重新加入", "en": "Rejoin", "hant": "重新加入", "ja": "再参加"}
+{"k": "接管 %lld 块面板的滚动？", "en": "Take over the scroll on %lld panels?", "hant": "接管 %lld 塊面板的滾動？", "ja": "%lld 枚のパネルのスクロールを引き継ぎますか？"}
+{"k": "让 %lld 块面板离开拼接？", "en": "Take %lld panels out of the stitch?", "hant": "讓 %lld 塊面板離開拼接？", "ja": "%lld 枚のパネルを連結から外しますか？"}
+{"k": "让“%@”离开拼接？", "en": "Take “%@” out of the stitch?", "hant": "讓「%@」離開拼接？", "ja": "「%@」を連結から外しますか？"}

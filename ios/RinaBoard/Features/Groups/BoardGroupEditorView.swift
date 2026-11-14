@@ -39,13 +39,7 @@ struct BoardGroupEditorView: View {
     /// speed/resync calls silently no-op while the boards keep the old
     /// layout (BOARD_GROUP_SPEC.md §3). Renaming and identify stay allowed.
     private func isLocked(_ group: BoardGroup) -> Bool {
-        if coordinator.activeGroupID == group.id && (coordinator.isPlaying || coordinator.isPaused) {
-            return true
-        }
-        if coordinator.isStarting && coordinator.startingGroupID == group.id {
-            return true
-        }
-        return false
+        coordinator.isLayoutLocked(group: group)
     }
 
     var body: some View {

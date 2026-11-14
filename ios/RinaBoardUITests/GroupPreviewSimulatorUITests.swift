@@ -137,13 +137,23 @@ final class GroupPreviewSimulatorUITests: XCTestCase {
             var forwardOrder = Array(initialIDs.dropFirst())
             forwardOrder.insert(firstID, at: destination)
             drag(app, source: firstID, target: forwardTargetID, immediateRelease: immediateRelease)
-            waitForOrder(cells, expected: forwardOrder)
-            assertPreview(cells, playing: plays)
-            attach(app, "\(name)-forward")
-            drag(app, source: firstID, target: initialIDs[1], immediateRelease: immediateRelease)
-            waitForOrder(cells, expected: initialIDs)
-            assertPreview(cells, playing: plays)
-            attach(app, "\(name)-restored")
+            if plays {
+                // While the text scrolls the board springs back, the order
+                // stays and an inline note says why (B6).
+                waitForOrder(cells, expected: initialIDs)
+                let note = app.descendants(matching: .any)["group.preview.lockedNote"].firstMatch
+                XCTAssertTrue(note.waitForExistence(timeout: 5), "an inline note explains why the order did not change")
+                assertPreview(cells, playing: plays)
+                attach(app, "\(name)-refused")
+            } else {
+                waitForOrder(cells, expected: forwardOrder)
+                assertPreview(cells, playing: plays)
+                attach(app, "\(name)-forward")
+                drag(app, source: firstID, target: initialIDs[1], immediateRelease: immediateRelease)
+                waitForOrder(cells, expected: initialIDs)
+                assertPreview(cells, playing: plays)
+                attach(app, "\(name)-restored")
+            }
             // Hold/release in place must not change membership or playback.
             revealSource(app, identifier: firstID)
             let point = app.descendants(matching: .any)[firstID].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25))

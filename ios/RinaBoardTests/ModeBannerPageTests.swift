@@ -178,6 +178,24 @@ final class ModeBannerPageTests: XCTestCase {
         }
     }
 
+    /// B8: one board in view that plays a stitch shows the stitched
+    /// playback on the text page (and only there).
+    func testSingleTargetThatPlaysAStitchDrawsItSideBySideOnTheTextPageOnly() async throws {
+        let rig = try await makeRig(["AAAA", "BBBB"])
+        let group = try rig.boards.target(["AAAA", "BBBB"], mode: .stitched)
+        try await rig.boards.coordinator.play(group: group, text: "AB", fps: 10, loop: true)
+        rig.boards.selection.target = .single
+        rig.look(at: "AAAA")
+        rig.scope.refresh()
+        XCTAssertEqual(rig.boards.coordinator.engagedGroup(containing: "AAAA")?.id, group.id)
+        for page in ContentPage.allCases {
+            XCTAssertEqual(rig.scope.previewKind(for: page), page == .text ? .sideBySide : .single, "\(page)")
+        }
+        await rig.boards.coordinator.stop(group: group)
+        rig.scope.refresh()
+        XCTAssertEqual(rig.scope.previewKind(for: .text), .single, "after Stop the board shows its own picture")
+    }
+
     // MARK: A2: one wording table
 
     func testConfirmationAndSettingsWordingSeparatesTheScrollStatesLikeTheBanner() {

@@ -26944,28 +26944,6 @@
         }
       }
     },
-    "拼接屏第 %lld 个间隔无效：%lld（应在 0 到 8 之间）" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Stitched-display gap %lld is invalid: %lld (must be between 0 and 8)"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "連結ディスプレイの %lld 番目の間隔が無効です：%lld（0〜8 である必要があります）"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "拼接螢幕第 %lld 個間隔無效：%lld（應介於 0 到 8 之間）"
-          }
-        }
-      }
-    },
     "拼接 %lld/%lld" : {
       "localizations" : {
         "en" : {
@@ -33451,16 +33429,302 @@
             "value" : "These boards are playing a synced timeline started by another device."
           }
         },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "これらのボードは、別のデバイスが開始した同期タイムラインを再生中です。"
+          }
+        },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "這些面板正在播放另一台裝置發起的同步時間軸。"
           }
+        }
+      }
+    },
+    "%@。仅这些面板离开：它们改为%@，其余面板继续拼接。停止整个拼接：所有面板都会停止。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@. Only these panels leave: they switch to %@ and the rest keep stitching. Stop the whole stitch: every panel stops."
+          }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "これらのボードは、別のデバイスが開始した同期タイムラインを再生中です。"
+            "value" : "%@。これらのパネルだけ離れる：%@に切り替わり、残りのパネルは連結を続けます。連結全体を停止：すべてのパネルが止まります。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@。僅這些面板離開：它們會改為%@，其餘面板繼續拼接。停止整個拼接：所有面板都會停止。"
+          }
+        }
+      }
+    },
+    "%@。继续后它们会改为%@，对方的播放会被打断。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@. Going on switches them to %@ and interrupts the other device's playback."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@。続けると%@に切り替わり、相手側の再生は中断されます。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@。繼續後它們會改為%@，對方的播放會被中斷。"
+          }
+        }
+      }
+    },
+    "%@。继续后拼接会停止，它们改为%@。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@. Going on stops the stitch, and they switch to %@."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@。続けると連結が止まり、%@に切り替わります。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@。繼續後拼接會停止，它們會改為%@。"
+          }
+        }
+      }
+    },
+    "仅此面板离开" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only this panel leaves"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このパネルだけ離れる"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "僅此面板離開"
+          }
+        }
+      }
+    },
+    "停止整个拼接" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop the whole stitch"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "連結全体を停止"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "停止整個拼接"
+          }
+        }
+      }
+    },
+    "加入拼接" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Join the stitch"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "連結に参加"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "加入拼接"
+          }
+        }
+      }
+    },
+    "它%@。仅此面板离开：它改为%@，其他面板继续拼接。停止整个拼接：所有面板都会停止。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It %@. Only this panel leaves: it switches to %@ and the other panels keep stitching. Stop the whole stitch: every panel stops."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@。このパネルだけ離れる：%@に切り替わり、ほかのパネルは連結を続けます。連結全体を停止：すべてのパネルが止まります。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "它%@。僅此面板離開：它會改為%@，其他面板繼續拼接。停止整個拼接：所有面板都會停止。"
+          }
+        }
+      }
+    },
+    "它%@。继续后拼接会停止，它改为%@。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It %@. Going on stops the stitch, and it switches to %@."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@。続けると連結が止まり、%@に切り替わります。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "它%@。繼續後拼接會停止，它會改為%@。"
+          }
+        }
+      }
+    },
+    "接管 %lld 块面板的滚动？" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Take over the scroll on %lld panels?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 枚のパネルのスクロールを引き継ぎますか？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "接管 %lld 塊面板的滾動？"
+          }
+        }
+      }
+    },
+    "让 %lld 块面板离开拼接？" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Take %lld panels out of the stitch?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 枚のパネルを連結から外しますか？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "讓 %lld 塊面板離開拼接？"
+          }
+        }
+      }
+    },
+    "让“%@”离开拼接？" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Take “%@” out of the stitch?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%@」を連結から外しますか？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "讓「%@」離開拼接？"
+          }
+        }
+      }
+    },
+    "重新加入" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rejoin"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "再参加"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新加入"
+          }
+        }
+      }
+    },
+    "拼接屏第 %lld 个间隔无效：%lld（应在 0 到 %lld 之间）" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stitched-display gap %lld is invalid: %lld (must be between 0 and %lld)"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "連結ディスプレイの %lld 番目の間隔が無効です：%lld（0〜%lld である必要があります）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拼接螢幕第 %lld 個間隔無效：%lld（應介於 0 到 %lld 之間）"
           }
         }
       }

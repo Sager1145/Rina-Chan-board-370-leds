@@ -57,8 +57,17 @@ private struct ConfirmationHost: ViewModifier {
                         if let onlyOthers = pending.onlyOthersTitle {
                             Button(onlyOthers) { presenter.confirm(.onlyOtherBoards) }
                         }
-                        Button(pending.proceedTitle) { presenter.confirm(.proceed) }
+                        if let leave = pending.leaveTitle {
+                            // "Only this board leaves" is the safe default.
+                            Button(pending.proceedTitle, role: .destructive) { presenter.confirm(.proceed) }
+                            Button(leave) { presenter.confirm(.onlyTheseBoardsLeave) }
+                                .keyboardShortcut(.defaultAction)
+                        } else {
+                            Button(pending.proceedTitle, role: pending.stopsStitch ? .destructive : nil) {
+                                presenter.confirm(.proceed)
+                            }
                             .keyboardShortcut(.defaultAction)
+                        }
                     }
                 }
                 .padding(24)
@@ -68,7 +77,12 @@ private struct ConfirmationHost: ViewModifier {
         #else
         content.alert(presenter.pending?.title ?? "", isPresented: isPresented(presenter),
                       presenting: presenter.pending) { pending in
-            Button(pending.proceedTitle) { presenter.confirm(.proceed) }
+            if let leave = pending.leaveTitle {
+                Button(leave) { presenter.confirm(.onlyTheseBoardsLeave) }
+            }
+            Button(pending.proceedTitle, role: pending.stopsStitch ? .destructive : nil) {
+                presenter.confirm(.proceed)
+            }
             if let onlyOthers = pending.onlyOthersTitle {
                 Button(onlyOthers) { presenter.confirm(.onlyOtherBoards) }
             }

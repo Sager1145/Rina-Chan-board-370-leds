@@ -113,6 +113,25 @@ final class BoardRuntimeStore {
         return nil
     }
 
+    /// The stitch this app is preparing, playing or holding paused, as the
+    /// arbitration sees it: its members in slot order.
+    func engagedStitches() -> [EngagedStitch] {
+        let starting = coordinator.isStarting ? coordinator.startingGroupID : nil
+        var engaged: [EngagedStitch] = []
+        for groupID in [starting, (coordinator.isPlaying || coordinator.isPaused) ? coordinator.activeGroupID : nil] {
+            guard let groupID, !engaged.contains(where: { $0.id == groupID }),
+                  let group = groups.groups.first(where: { $0.id == groupID }),
+                  group.mode == .stitched, group.members.count >= EngagedStitch.minMembers else { continue }
+            engaged.append(EngagedStitch(id: groupID, memberIDs: group.members.map(\.physicalBoardID)))
+        }
+        return engaged
+    }
+
+    func stopStitch(_ id: UUID) async {
+        guard let group = groups.groups.first(where: { $0.id == id }) else { return }
+        await coordinator.stop(group: group)
+    }
+
     /// Whether every connected board an output asked of `connection` would
     /// go to shows a plain face: nothing runs on it that a frame would stop.
     static func showsPlainFaces(around connection: BoardConnection) -> Bool {
