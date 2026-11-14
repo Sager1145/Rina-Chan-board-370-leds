@@ -18,6 +18,7 @@ struct ConnectionView: View {
     @Environment(BoardGroupStore.self) private var groupStore
     @Environment(BoardSelectionStore.self) private var selectionStore
     @Environment(BoardGroupCoordinator.self) private var coordinator
+    @Environment(BoardRuntimeStore.self) private var runtimes
     @Bindable private var viewModel: ConnectionViewModel
 
     @State private var pendingForget: ForgetRequest?
@@ -214,7 +215,12 @@ struct ConnectionView: View {
                 if link.canConnect || link.canRetry { Divider() }
                 if link.canDisconnect, let session = row.session {
                     Button("断开", systemImage: "xmark.circle", role: .destructive) {
-                        session.connection.disconnect(userInitiated: true)
+                        let target = session.connection
+                        workspace.breakingStitch(
+                            .disconnect, boardName: name,
+                            membership: workspace.stitchedMembership(of: target, runtimes: runtimes,
+                                                                     coordinator: coordinator, groupStore: groupStore)
+                        ) { target.disconnect(userInitiated: true) }
                     }
                 }
                 Button("忘记此璃奈板…", systemImage: "trash", role: .destructive) {
@@ -352,6 +358,10 @@ struct ConnectionPasswordSheet: View {
     let network: WifiNetwork
     @Bindable var workspace: SettingsWorkspace
     let connection: BoardConnection
+    @Environment(BoardRuntimeStore.self) private var runtimes
+    @Environment(BoardGroupStore.self) private var groupStore
+    @Environment(BoardGroupCoordinator.self) private var coordinator
+    @Environment(SettingsBoardStore.self) private var settingsBoard
 
     var body: some View {
         NavigationStack {
@@ -382,7 +392,15 @@ struct ConnectionPasswordSheet: View {
                         workspace.passwordInput = ""
                         workspace.networkForPassword = nil
                         let viewModel = workspace.connection
-                        workspace.run(from: .network) { await viewModel.connectNetwork(ssid: ssid, password: password, connection: connection) }
+                        // Joining another network drops the board's link: a
+                        // stitch member is asked about first.
+                        workspace.breakingStitch(
+                            .changeWiFi, boardName: settingsBoard.current?.name ?? String(localized: "此璃奈板"),
+                            membership: workspace.stitchedMembership(of: connection, runtimes: runtimes,
+                                                                     coordinator: coordinator, groupStore: groupStore)
+                        ) {
+                            workspace.run(from: .network) { await viewModel.connectNetwork(ssid: ssid, password: password, connection: connection) }
+                        }
                     }
                 }
             }

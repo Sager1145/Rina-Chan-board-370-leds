@@ -32479,6 +32479,160 @@
           }
         }
       }
+    },
+    "「%@」正在拼接播放" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "\"%@\" is playing in a stitch"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%@」は結合表示で再生中です"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%@」正在拼接播放"
+          }
+        }
+      }
+    },
+    "切换连接方式会让它暂时离开「%@」的拼接画面，完成后自动回到同步。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Switching how it connects takes it out of the picture of \"%@\" for a moment; it rejoins in sync when done."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "接続方法を切り替えると、一時的に「%@」の結合画面から外れます。完了後、自動的に同期に戻ります。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "切換連線方式會讓它暫時離開「%@」的拼接畫面，完成後自動回到同步。"
+          }
+        }
+      }
+    },
+    "它%@。继续后它退出这次播放，画面会缺少这一块；拼接里的其他面板继续播放。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It is %@. If you continue it leaves this playback and the picture will miss this piece; the other boards in the stitch keep playing."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このボードは%@。続けると今回の再生から外れ、画面はこの1枚分欠けます。結合内の他のボードは再生を続けます。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "它%@。繼續後它退出這次播放，畫面會缺少這一塊；拼接裡的其他面板繼續播放。"
+          }
+        }
+      }
+    },
+    "它是「%@」的一部分。断开后拼接画面会缺少这一块，其余面板继续播放；重新连接后会自动回到同步。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It is part of \"%@\". After disconnecting, the stitched picture will miss this piece and the other boards keep playing; after it reconnects it rejoins in sync automatically."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このボードは「%@」の一部です。切断すると結合画面はこの1枚分欠け、他のボードは再生を続けます。再接続すると自動的に同期に戻ります。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "它是「%@」的一部分。斷開後拼接畫面會缺少這一塊，其餘面板繼續播放；重新連線後會自動回到同步。"
+          }
+        }
+      }
+    },
+    "断开「%@」？" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Disconnect \"%@\"?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%@」を切断しますか？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "斷開「%@」？"
+          }
+        }
+      }
+    },
+    "更改 Wi-Fi 会让它暂时离开「%@」的拼接画面，完成后自动回到同步。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Changing Wi-Fi takes it out of the picture of \"%@\" for a moment; it rejoins in sync when done."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wi-Fi を変更すると、一時的に「%@」の結合画面から外れます。完了後、自動的に同期に戻ります。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更改 Wi-Fi 會讓它暫時離開「%@」的拼接畫面，完成後自動回到同步。"
+          }
+        }
+      }
+    },
+    "这个拼接" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "this stitch"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この結合"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這個拼接"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

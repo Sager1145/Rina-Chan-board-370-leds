@@ -1408,3 +1408,10 @@
 {"k": "正在其他面板上播放", "en": "Playing on other boards", "hant": "正在其他面板上播放", "ja": "他のボードで再生中"}
 {"k": "正在其他面板上同步", "en": "Syncing on other boards", "hant": "正在其他面板上同步", "ja": "他のボードで同期中"}
 {"k": "这块璃奈板是正在播放的拼接的一员。重启后它退出这次播放，画面会缺少这一块；拼接里的其他璃奈板继续播放。", "en": "This board is part of a stitch that is playing. After the restart it leaves the playback and the picture will miss this piece; the other boards in the stitch keep playing.", "hant": "這塊璃奈板是正在播放的拼接的一員。重啟後它退出這次播放，畫面會缺少這一塊；拼接裡的其他璃奈板繼續播放。", "ja": "このボードは再生中の結合表示の一部です。再起動すると再生から外れ、画面はこの1枚分欠けます。結合内の他のボードは再生を続けます。"}
+{"k": "「%@」正在拼接播放", "en": "\"%@\" is playing in a stitch", "hant": "「%@」正在拼接播放", "ja": "「%@」は結合表示で再生中です"}
+{"k": "切换连接方式会让它暂时离开「%@」的拼接画面，完成后自动回到同步。", "en": "Switching how it connects takes it out of the picture of \"%@\" for a moment; it rejoins in sync when done.", "hant": "切換連線方式會讓它暫時離開「%@」的拼接畫面，完成後自動回到同步。", "ja": "接続方法を切り替えると、一時的に「%@」の結合画面から外れます。完了後、自動的に同期に戻ります。"}
+{"k": "它%@。继续后它退出这次播放，画面会缺少这一块；拼接里的其他面板继续播放。", "en": "It is %@. If you continue it leaves this playback and the picture will miss this piece; the other boards in the stitch keep playing.", "hant": "它%@。繼續後它退出這次播放，畫面會缺少這一塊；拼接裡的其他面板繼續播放。", "ja": "このボードは%@。続けると今回の再生から外れ、画面はこの1枚分欠けます。結合内の他のボードは再生を続けます。"}
+{"k": "它是「%@」的一部分。断开后拼接画面会缺少这一块，其余面板继续播放；重新连接后会自动回到同步。", "en": "It is part of \"%@\". After disconnecting, the stitched picture will miss this piece and the other boards keep playing; after it reconnects it rejoins in sync automatically.", "hant": "它是「%@」的一部分。斷開後拼接畫面會缺少這一塊，其餘面板繼續播放；重新連線後會自動回到同步。", "ja": "このボードは「%@」の一部です。切断すると結合画面はこの1枚分欠け、他のボードは再生を続けます。再接続すると自動的に同期に戻ります。"}
+{"k": "断开「%@」？", "en": "Disconnect \"%@\"?", "hant": "斷開「%@」？", "ja": "「%@」を切断しますか？"}
+{"k": "更改 Wi-Fi 会让它暂时离开「%@」的拼接画面，完成后自动回到同步。", "en": "Changing Wi-Fi takes it out of the picture of \"%@\" for a moment; it rejoins in sync when done.", "hant": "更改 Wi-Fi 會讓它暫時離開「%@」的拼接畫面，完成後自動回到同步。", "ja": "Wi-Fi を変更すると、一時的に「%@」の結合画面から外れます。完了後、自動的に同期に戻ります。"}
+{"k": "这个拼接", "en": "this stitch", "hant": "這個拼接", "ja": "この結合"}

@@ -488,7 +488,23 @@ private struct SettingsDialogs: ViewModifier {
                 Button("取消", role: .cancel) { workspace.cancelTakeover() }
             } message: {
                 if let pending = workspace.pendingTakeover {
-                    Text("它\(pending.activity)。继续后会打断它，原来的内容会停止。其他面板不受影响。")
+                    if pending.leavesStitch {
+                        Text("它\(pending.activity)。继续后它退出这次播放，画面会缺少这一块；拼接里的其他面板继续播放。")
+                    } else {
+                        Text("它\(pending.activity)。继续后会打断它，原来的内容会停止。其他面板不受影响。")
+                    }
+                }
+            }
+            // Any page: a disconnect, a change of link or of Wi-Fi on a board
+            // that plays in a stitch takes its slot out of the picture.
+            .confirmationDialog(stitchBreakTitle, isPresented: Binding(
+                get: { workspace.pendingStitchBreak != nil },
+                set: { if !$0 { workspace.cancelStitchBreak() } }), titleVisibility: .visible) {
+                Button(stitchBreakConfirmTitle, role: .destructive) { workspace.confirmStitchBreak() }
+                Button("取消", role: .cancel) { workspace.cancelStitchBreak() }
+            } message: {
+                if let pending = workspace.pendingStitchBreak {
+                    Text(stitchBreakMessage(pending))
                 }
             }
             // Board page.
@@ -564,6 +580,39 @@ private struct SettingsDialogs: ViewModifier {
             } message: {
                 Text(verbatim: debug.monitorInput.trimmingCharacters(in: .whitespacesAndNewlines)) + takeoverNote
             }
+    }
+
+    // The board named is the one the action was started for: a row of the
+    // 连接 list can be a board other than the config board.
+    private var stitchBreakTitle: String {
+        guard let pending = workspace.pendingStitchBreak else { return "" }
+        switch pending.action {
+        case .disconnect:
+            return String(format: NSLocalizedString("断开「%@」？", comment: "disconnect a stitch member confirmation, board name"),
+                          pending.boardName)
+        case .switchLink, .changeWiFi:
+            return String(format: NSLocalizedString("「%@」正在拼接播放", comment: "a stitch member's link change confirmation, board name"),
+                          pending.boardName)
+        }
+    }
+
+    private var stitchBreakConfirmTitle: LocalizedStringKey {
+        workspace.pendingStitchBreak?.action == .disconnect ? "断开" : "继续"
+    }
+
+    private func stitchBreakMessage(_ pending: SettingsWorkspace.PendingStitchBreak) -> String {
+        let group = pending.groupName ?? String(localized: "这个拼接")
+        switch pending.action {
+        case .disconnect:
+            return String(format: NSLocalizedString("它是「%@」的一部分。断开后拼接画面会缺少这一块，其余面板继续播放；重新连接后会自动回到同步。",
+                                                    comment: "disconnect a stitch member, group name"), group)
+        case .switchLink:
+            return String(format: NSLocalizedString("切换连接方式会让它暂时离开「%@」的拼接画面，完成后自动回到同步。",
+                                                    comment: "switch a stitch member's link, group name"), group)
+        case .changeWiFi:
+            return String(format: NSLocalizedString("更改 Wi-Fi 会让它暂时离开「%@」的拼接画面，完成后自动回到同步。",
+                                                    comment: "change a stitch member's Wi-Fi, group name"), group)
+        }
     }
 
     /// A dialog title with the config board's name in it: each of these

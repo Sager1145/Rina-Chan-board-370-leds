@@ -252,6 +252,18 @@ final class OutputLeaseCallSiteTests: XCTestCase {
         }
     }
 
+    /// A user's disconnect on a Settings page goes through the stitch
+    /// confirmation (rows 15 and 16): the page's button never drops a link
+    /// by itself.
+    func testTheSettingsDisconnectButtonsAskAboutAPlayingStitchFirst() throws {
+        for (path, text) in try appCode()
+        where path.hasPrefix("Features/Settings/") || path.hasPrefix("Features/Connection/") {
+            let userDisconnects = try count(#"\.disconnect\s*\(\s*userInitiated:\s*true"#, in: text)
+            let gated = try count(#"breakingStitch\s*\(\s*\.disconnect[\s\S]{0,500}?\.disconnect\s*\(\s*userInitiated:\s*true"#, in: text)
+            XCTAssertEqual(userDisconnects, gated, "\(path) disconnects without asking about a playing stitch")
+        }
+    }
+
     /// Showing another board ends nothing on the one left behind.
     func testShowingAnotherBoardEndsNoOutput() throws {
         let store = try XCTUnwrap(try appCode()["Services/BoardSessionStore.swift"])

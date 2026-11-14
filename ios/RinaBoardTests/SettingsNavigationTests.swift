@@ -527,4 +527,65 @@ final class SettingsNavigationTests: XCTestCase {
         XCTAssertFalse(SettingsWorkspace.isPlayingStitchMember(.textScroll))
         XCTAssertFalse(SettingsWorkspace.isPlayingStitchMember(.idle))
     }
+
+    /// S4, rows 15 and 16: a disconnect, a change of link or a Wi-Fi change
+    /// on a board that plays in a stitch waits for the user, and says which
+    /// stitch it takes the board out of. Cancelling leaves the link alone.
+    func testBreakingAPlayingStitchMembersLinkAsksFirst() {
+        let workspace = SettingsWorkspace(initialSelection: .connection)
+        let group = BoardGroup(name: "舞台拼接", mode: .stitched)
+        let member = SettingsWorkspace.stitchedMembership(
+            mode: .stitched(slot: 1, phase: .playing), playingGroupID: group.id, groups: [group])
+        XCTAssertEqual(member, SettingsWorkspace.StitchedMembership(groupName: "舞台拼接"))
+
+        var ran = 0
+        for action: SettingsWorkspace.StitchBreakingAction in [.disconnect, .switchLink, .changeWiFi] {
+            workspace.breakingStitch(action, boardName: "B", membership: member) { ran += 1 }
+            XCTAssertEqual(ran, 0, "\(action) must wait")
+            XCTAssertEqual(workspace.pendingStitchBreak?.boardName, "B")
+            XCTAssertEqual(workspace.pendingStitchBreak?.groupName, "舞台拼接")
+            XCTAssertEqual(workspace.pendingStitchBreak?.action, action)
+            workspace.cancelStitchBreak()
+            XCTAssertNil(workspace.pendingStitchBreak)
+            XCTAssertEqual(ran, 0, "cancel leaves the link alone")
+        }
+        workspace.breakingStitch(.disconnect, boardName: "B", membership: member) { ran += 1 }
+        workspace.confirmStitchBreak()
+        XCTAssertEqual(ran, 1)
+        XCTAssertNil(workspace.pendingStitchBreak)
+    }
+
+    func testBreakingTheLinkOfABoardOutsideAStitchDoesNotAsk() {
+        let workspace = SettingsWorkspace(initialSelection: .connection)
+        var ran = 0
+        let others: [OutputArbitration.BoardMode] = [
+            .idle, .manualFace, .textScroll, .syncedText, .auto, .video, .offline, .unknown,
+            .stitched(slot: 0, phase: .standby),
+        ]
+        for mode in others {
+            let membership = SettingsWorkspace.stitchedMembership(mode: mode, playingGroupID: UUID(), groups: [])
+            XCTAssertNil(membership, "\(mode)")
+            workspace.breakingStitch(.disconnect, boardName: "B", membership: membership) { ran += 1 }
+            XCTAssertNil(workspace.pendingStitchBreak)
+        }
+        XCTAssertEqual(ran, others.count)
+    }
+
+    /// A member held paused is still a slot of the picture.
+    func testAPausedStitchMemberIsAskedAboutToo() {
+        let member = SettingsWorkspace.stitchedMembership(
+            mode: .stitched(slot: 0, phase: .paused), playingGroupID: nil, groups: [])
+        XCTAssertEqual(member, SettingsWorkspace.StitchedMembership(groupName: nil))
+    }
+
+    /// The takeover dialog says a stitch member's picture loses a slot, not
+    /// that the other boards are unaffected.
+    func testTheTakeoverDialogKnowsAStitchMember() {
+        let workspace = SettingsWorkspace(initialSelection: .debug)
+        workspace.takeOutput(boardName: "B", mode: .stitched(slot: 0, phase: .playing)) {}
+        XCTAssertEqual(workspace.pendingTakeover?.leavesStitch, true)
+        workspace.cancelTakeover()
+        workspace.takeOutput(boardName: "B", mode: .textScroll) {}
+        XCTAssertEqual(workspace.pendingTakeover?.leavesStitch, false)
+    }
 }

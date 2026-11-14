@@ -84,6 +84,9 @@ final class SettingsWorkspace {
     /// A settings action waiting for the user to accept that it stops what
     /// the config board is doing.
     private(set) var pendingTakeover: PendingTakeover?
+    /// A disconnect, a change of link or a Wi-Fi change waiting for the user
+    /// to accept that the config board leaves the stitch it plays in.
+    private(set) var pendingStitchBreak: PendingStitchBreak?
     var confirmBoardRestoreName = false
     /// A maintenance action that failed. The page has no log, so every
     /// failure is an alert.
@@ -235,6 +238,7 @@ final class SettingsWorkspace {
         confirmDebugAllOn = false
         confirmDebugMonitorSend = false
         pendingTakeover = nil
+        pendingStitchBreak = nil
     }
 
     // MARK: Board name
@@ -256,6 +260,8 @@ final class SettingsWorkspace {
     struct PendingTakeover {
         let boardName: String
         let activity: String
+        /// The board plays in a stitch: its slot leaves the picture.
+        let leavesStitch: Bool
         fileprivate let run: @MainActor () -> Void
     }
 
@@ -266,7 +272,8 @@ final class SettingsWorkspace {
     func takeOutput(boardName: String, mode: OutputArbitration.BoardMode,
                     then run: @escaping @MainActor () -> Void) {
         if Self.stopsActivity(mode) {
-            pendingTakeover = PendingTakeover(boardName: boardName, activity: ModeSwitchText.activity(mode), run: run)
+            pendingTakeover = PendingTakeover(boardName: boardName, activity: ModeSwitchText.activity(mode),
+                                              leavesStitch: Self.isPlayingStitchMember(mode), run: run)
         } else {
             run()
         }
@@ -278,6 +285,68 @@ final class SettingsWorkspace {
     static func isPlayingStitchMember(_ mode: OutputArbitration.BoardMode) -> Bool {
         if case .stitched(_, let phase) = mode { return phase.locksOutput }
         return false
+    }
+
+    // MARK: Actions that take a board out of a playing stitch
+
+    /// What a Settings action would do to a board that plays in a stitch.
+    enum StitchBreakingAction: Equatable {
+        /// Row 15: the user drops the member's link.
+        case disconnect
+        /// Row 16: switching how it connects, or changing its Wi-Fi.
+        case switchLink
+        case changeWiFi
+    }
+
+    /// The playing or paused stitch a board is a slot of.
+    struct StitchedMembership: Equatable {
+        /// `nil` when the group is not known by name.
+        let groupName: String?
+    }
+
+    /// The stitch `mode` says the board plays in, named from the group the
+    /// coordinator is playing or starting. Same reads as Forget: the
+    /// coordinator's group and the board's reported mode.
+    static func stitchedMembership(mode: OutputArbitration.BoardMode, playingGroupID: UUID?,
+                                   groups: [BoardGroup]) -> StitchedMembership? {
+        guard isPlayingStitchMember(mode) else { return nil }
+        return StitchedMembership(groupName: groups.first { $0.id == playingGroupID }?.name)
+    }
+
+    func stitchedMembership(of connection: BoardConnection, runtimes: BoardRuntimeStore,
+                            coordinator: BoardGroupCoordinator, groupStore: BoardGroupStore) -> StitchedMembership? {
+        Self.stitchedMembership(mode: runtimes.runtime(on: connection).mode,
+                                playingGroupID: coordinator.activeGroupID ?? coordinator.startingGroupID,
+                                groups: groupStore.groups)
+    }
+
+    /// An action waiting for the user to accept that the board leaves the
+    /// stitch it plays in.
+    struct PendingStitchBreak {
+        let boardName: String
+        let groupName: String?
+        let action: StitchBreakingAction
+        fileprivate let run: @MainActor () -> Void
+    }
+
+    /// Runs `run`, which breaks the board's place in a playing stitch, after
+    /// the user accepts it; a board that is not playing in a stitch is acted
+    /// on at once.
+    func breakingStitch(_ action: StitchBreakingAction, boardName: String,
+                        membership: StitchedMembership?, then run: @escaping @MainActor () -> Void) {
+        guard let membership else { return run() }
+        pendingStitchBreak = PendingStitchBreak(boardName: boardName, groupName: membership.groupName,
+                                                action: action, run: run)
+    }
+
+    func confirmStitchBreak() {
+        let pending = pendingStitchBreak
+        pendingStitchBreak = nil
+        pending?.run()
+    }
+
+    func cancelStitchBreak() {
+        pendingStitchBreak = nil
     }
 
     /// Whether taking a board's output in `mode` ends something the user

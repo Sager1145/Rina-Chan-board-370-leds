@@ -10,6 +10,9 @@ struct BoardLinkSection: View {
     @Environment(SettingsBoardStore.self) private var settingsBoard
     @Environment(BoardSessionStore.self) private var sessions
     @Environment(BoardStore.self) private var boardStore
+    @Environment(BoardGroupStore.self) private var groupStore
+    @Environment(BoardGroupCoordinator.self) private var coordinator
+    @Environment(BoardRuntimeStore.self) private var runtimes
 
     private var viewModel: ConnectionViewModel { workspace.connection }
     private var board: SettingsBoard? { settingsBoard.current }
@@ -104,7 +107,10 @@ struct BoardLinkSection: View {
             if isConnected || connection.connectionState.isInProgress {
                 // Also while connecting or retrying: disconnecting is how a
                 // user stops a board that is off from being redialled.
-                Button("断开", role: .destructive) { connection.disconnect(userInitiated: true) }
+                Button("断开", role: .destructive) {
+                    let target = connection
+                    breakingStitch(.disconnect) { target.disconnect(userInitiated: true) }
+                }
                     .accessibilityIdentifier("connection.disconnect")
             } else if let saved = board?.saved {
                 Button("连接") {
@@ -122,14 +128,36 @@ struct BoardLinkSection: View {
         }
     }
 
+    /// Asks first when the board plays in a stitch, which the action takes
+    /// it out of.
+    private func breakingStitch(_ action: SettingsWorkspace.StitchBreakingAction,
+                                connection target: BoardConnection? = nil,
+                                then run: @escaping @MainActor () -> Void) {
+        let target = target ?? connection
+        workspace.breakingStitch(
+            action, boardName: board?.name ?? String(localized: "此璃奈板"),
+            membership: workspace.stitchedMembership(of: target, runtimes: runtimes,
+                                                     coordinator: coordinator, groupStore: groupStore),
+            then: run)
+    }
+
     private func transportBinding(for session: BoardSession) -> Binding<ConnectionViewModel.TransportSelection> {
         Binding(
             get: { viewModel.selectedTransport(for: session) },
             set: { selection in
-                workspace.run(from: .network) { [viewModel] in
-                    await viewModel.selectTransport(
-                        selection, session: session, sessions: sessions, boardStore: boardStore,
-                        isShown: { [settingsBoard] in settingsBoard.current?.session === $0 })
+                // Only a real change of carrier takes the board away.
+                let changes = selection != viewModel.selectedTransport(for: session)
+                let run = { @MainActor in
+                    workspace.run(from: .network) { [viewModel] in
+                        await viewModel.selectTransport(
+                            selection, session: session, sessions: sessions, boardStore: boardStore,
+                            isShown: { [settingsBoard] in settingsBoard.current?.session === $0 })
+                    }
+                }
+                if changes {
+                    breakingStitch(.switchLink, connection: session.connection, then: run)
+                } else {
+                    run()
                 }
             }
         )
