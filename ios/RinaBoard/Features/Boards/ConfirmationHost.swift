@@ -79,6 +79,7 @@ private struct ConfirmationHost: ViewModifier {
                 }
                 .padding(24)
                 .frame(minWidth: 320, idealWidth: 420, maxWidth: 520)
+                .dialogSheetSizing()
             }
         }
         #else

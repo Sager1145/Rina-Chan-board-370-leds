@@ -156,6 +156,9 @@ final class PageRig {
         self.window = window
     }
 
+    /// The view controller `mount` put on screen, which presents sheets and alerts.
+    var hostController: UIViewController? { window?.rootViewController }
+
     func unmount() {
         window?.isHidden = true
         window = nil
