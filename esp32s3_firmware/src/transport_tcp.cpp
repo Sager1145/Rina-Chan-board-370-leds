@@ -33,6 +33,16 @@ WiFiServer g_server(RINALINK_TCP_PORT);
 bool g_serverStarted = false;
 static uint32_t g_droppedEvents = 0;
 
+// A scanner or a reconnect loop can hit a full server every few ms: 1 WARN/s, rest in sup=.
+void logConnectRejected(const char* reason) {
+    static uint32_t sLast = 0;
+    static uint32_t sSup = 0;
+    if (rinaLogRateReadyCount(sLast, 1000, sSup)) {
+        RLOG_WARN("TCP", "event=connect_rejected reason=%s sup=%lu", reason, static_cast<unsigned long>(sSup));
+        sSup = 0;
+    }
+}
+
 TcpSlot* findSlot(ClientId id) {
     for (auto& s : g_slots) {
         if (s.registered && s.id.slot == id.slot)
@@ -182,7 +192,7 @@ void tcpTransportService() {
             }
         }
         if (freeIdx < 0) {
-            RLOG_WARN("TCP", "event=connect_rejected reason=no_tcp_slot");
+            logConnectRejected("no_tcp_slot");
             incoming.stop(); // no room; refuse
         } else {
             TcpSlot& s = g_slots[freeIdx];
@@ -198,7 +208,7 @@ void tcpTransportService() {
                           static_cast<unsigned>(peer[1]), static_cast<unsigned>(peer[2]),
                           static_cast<unsigned>(peer[3]), static_cast<unsigned>(s.client.remotePort()));
             } else {
-                RLOG_WARN("TCP", "event=connect_rejected reason=no_protocol_slot");
+                logConnectRejected("no_protocol_slot");
                 s.client.stop();
             }
         }

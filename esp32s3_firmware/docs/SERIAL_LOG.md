@@ -35,7 +35,7 @@ format is `src/serial_log.h`; `test/host/log_contract_test.py` guards it.
 | `code=`, `err=` | ERR code and sanitized text: every `err=` value that is not a fixed literal goes through `rinaLogToken()` (firmware messages and client-supplied part or face IDs included), so it stays one token |
 | `us=` | handling time in microseconds |
 | `from=X to=Y`, `a=x->y` | transitions |
-| `idx=i/n` | frame position (faces: one-based `idx=n/count`) |
+| `idx=i/n` | frame position (faces: one-based `idx=n/count`; every face position in a log line is one-based with the count: `FACE apply`, `AUTO`, `library_loaded`, `LOG state face=n/count`, `BUTTON release face=n/count`, and `BUTTON action face=from>to/count`. Wire values and stored indexes stay zero-based; `req=` in `FACE apply` is the raw requested wire index) |
 | `at_us`, `lead_ms` | group start time in the board esp_timer clock, and (at_us - now)/1000 |
 
 ## Categories
@@ -123,8 +123,8 @@ BUTTON, STORE, BLE, TCP, WIFI, ADC, CONSOLE.
     [17080 ms] [INFO] [LED] event=overlay_start kind=battery expires_ms=2500 paused_scroll=1 grp=1 origin=gpio:B6
     [17090 ms] [INFO] [LED] event=overlay_end kind=battery reason=expired resumed_scroll=1
     [17100 ms] [INFO] [BUTTON] source=physical id=B2 event=press
-    [17110 ms] [INFO] [BUTTON] source=physical id=B2 event=action handled=1 reason=- mode=manual->manual bri=60->60 ivl=3000->3000 face=3->2 scroll=0->0 grp=0->0
-    [17400 ms] [INFO] [BUTTON] source=physical id=B2 event=release held_ms=300 repeats=0 combo=0 long=0 bri=80 face=3 ivl=3000
+    [17110 ms] [INFO] [BUTTON] source=physical id=B2 event=action handled=1 reason=- mode=manual->manual bri=60->60 ivl=3000->3000 face=3>2/12 scroll=0->0 grp=0->0
+    [17400 ms] [INFO] [BUTTON] source=physical id=B2 event=release held_ms=300 repeats=0 combo=0 long=0 bri=80 face=2/12 ivl=3000
 
 ### STORE / FACE library / ADC
 
@@ -132,7 +132,7 @@ BUTTON, STORE, BLE, TCP, WIFI, ADC, CONSOLE.
     [18000 ms] [INFO] [FACE] event=library_write ok=1 faces=12 bytes=48210 gen=7
     [18010 ms] [DEBUG] [STORE] event=settings_saved mode=auto ivl=3000 custom_name=0
     [18020 ms] [ERROR] [STORE] event=write path=/resources/x.json ok=0 err=commit bytes=10
-    [18030 ms] [INFO] [FACE] event=library_loaded count=12 idx=0 startup=1
+    [18030 ms] [INFO] [FACE] event=library_loaded idx=1/12 startup=1
     [18040 ms] [INFO] [ADC] event=calib_loaded v_min=6.200 v_max=8.400
 
 ### BLE / TCP / WIFI
@@ -145,13 +145,13 @@ BUTTON, STORE, BLE, TCP, WIFI, ADC, CONSOLE.
     [19050 ms] [INFO] [TCP] event=connect slot=2 tcp_idx=0 peer=192.168.4.2:51234
     [19060 ms] [INFO] [TCP] event=disconnect slot=2 reason=peer_closed last_rx_ago_ms=40
     [19070 ms] [INFO] [TCP] event=disconnect slot=2 reason=idle_timeout idle_ms=60000 limit_ms=60000
-    [19080 ms] [WARN] [TCP] event=connect_rejected reason=no_tcp_slot
+    [19080 ms] [WARN] [TCP] event=connect_rejected reason=no_tcp_slot sup=0
     [19090 ms] [INFO] [WIFI] event=scan_start reason=request
     [19100 ms] [INFO] [WIFI] event=scan_done stage=cache_ready count=7 elapsed_ms=2100
     [19200 ms] [INFO] [WIFI] event=mode from=sta_or_ap to=ap defer=0 origin=ble#0:wifi_set_mode
     [19201 ms] [INFO] [WIFI] event=mode_apply mode=ap ap_was=1 origin=ble#0:wifi_set_mode
     [19210 ms] [INFO] [WIFI] event=ap state=start ssid=RinaChanBoard-80B54EF48E09 ip=192.168.4.1 secured=1 kept_previous=0
-    [19220 ms] [INFO] [WIFI] event=ap state=stop reason=mode_sta
+    [19220 ms] [INFO] [WIFI] event=ap state=stop reason=mode_sta  (also reason=subnet_edit and reason=factory_reset where the AP is ended for an address change or reset)
     [19300 ms] [INFO] [WIFI] event=sta_join stage=begin profile=home ssid=MyRouter fails=0 mode=sta_or_ap
     [21000 ms] [INFO] [WIFI] event=sta_join stage=ok profile=home ssid=MyRouter ip=192.168.1.40 rssi=-52 dur_ms=1700
     [21000 ms] [INFO] [WIFI] event=sta_link state=up profile=home ip=192.168.1.40 rssi=-52
@@ -187,6 +187,7 @@ even their length); station and AP SSIDs are printed as tokens.
 
 - `boot_id` is the protocol `bootId` (8 lowercase hex chars), so it can be compared with `group_start`/`clock_sample` values. The logger never generates it (`boardBootIdPeek()`): `event=boot` and `stage=ready` print `boot_id=pending` until the first code path that needs the id (a status/info build, `clock_sample`, `group_start`, GET_FACES, ...) resolves it; later replays (`log boot`, USB re-attach) show the real value. This keeps the moment the id is generated identical to the firmware without logging. `fs=` in `stage=ready` reflects the real LittleFS mount result. Flash size and the build hash are read once at boot, so replays do no flash work.
 - Slider commands (`set_brightness`, `set_color`, `set_auto_interval`, `set_scroll_interval`, `scroll_seek`): `cmd_rx` is DEBUG; the OK result is at most one INFO line per second with `err=-`, `vk=` (value key: `bri`, `color`, `ivl`) and `val=` (the board value after the command) and `sup=` (suppressed results). The `vk=`/`val=` text is snapshotted when the reply is sent (not when the line is printed), so a late flush still shows the value that command produced. A pending suppressed result is flushed within 1 s, and before the handler of any other request runs (a different client or command, any non-slider CMD, SET_FRAME, blob and faces messages; pure polling reads and PING do not flush), so the final value per client/command is logged in order. All `event=cmd` lines share the layout `... err=<code|-> vk=<key|-> val=<value|->`; `set_mode` and `apply_saved_face` results carry `vk=mode`/`vk=face`. `event=color` (LED) and stream-id-only `OUTPUT event=change` lines are limited to 1/s with `sup=`; mode transitions always log. Brightness change lines are limited to 1/s.
+- `TCP connect_rejected` is limited to 1 WARN/s with `sup=` (rejections since the last line).
 - Held buttons (B1/B2/B4/B5 auto-repeat): `LED overlay_start`, `FACE apply` and brightness lines are DEBUG when the origin ends in `:rep`; the `BUTTON release` INFO line carries the final `bri=`, `face=`, `ivl=`.
 - `AUTO event=interval` and `STORE event=write path=/resources/runtime_settings.json` are limited to 1/s with `sup=`; `STORE settings_saved` is DEBUG.
 - Two clients alternating SET_FRAME: a single change of owner always prints `STREAM stop` (old owner, `reason=takeover origin=<new client>:set_frame`) and `STREAM start` (new owner). Only when ownership alternates back (A -> B -> A within 1 s) is it contention: instead of stop/start/owner per frame, one `[WARN] [STREAM] event=contended a=<client> b=<client> kind=.. switches=N` line per second (the owner label is still updated silently). Rejected SET_FRAMEs (`rej=`) are counted only against the stream of the client that sent them.

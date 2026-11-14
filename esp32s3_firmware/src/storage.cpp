@@ -642,9 +642,9 @@ static bool installSavedFacesDocument(JsonVariant document, bool applyStartupFac
         return false;
     }
     prepared.publish(document, applyStartupFace);
-    RLOG_INFO("FACE", "event=library_loaded count=%u idx=%u startup=%d",
-              static_cast<unsigned>(runtimeAutoFaceCount()),
-              static_cast<unsigned>(runtimeState().autoFaceIndex), applyStartupFace ? 1 : 0);
+    RLOG_INFO("FACE", "event=library_loaded idx=%u/%u startup=%d",
+              static_cast<unsigned>(runtimeState().autoFaceIndex + 1),
+              static_cast<unsigned>(runtimeAutoFaceCount()), applyStartupFace ? 1 : 0);
     if (applyStartupFace) {
         runtimeState().brightness = DEFAULT_BRIGHTNESS;
         runtimeState().playback = isAutoMode() ? "auto_saved_face" : DEFAULT_PLAYBACK;

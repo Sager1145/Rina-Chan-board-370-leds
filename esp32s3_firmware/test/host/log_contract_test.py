@@ -153,6 +153,19 @@ need("".join(files.values()), "FACE\", \"event=%s client=%s#%u id=%.24s faces=%u
 need(ss, 'exitGroupLogged("scroll_step")', 'exitGroupLogged("scroll_seek")', 'exitGroupLogged("set_scroll_interval")',
      'exitGroupLogged("start_scroll")', 'exitGroupLogged("replace_upload")', 'exitGroupLogged("stop")',
      "pu=%d sp=%d origin=%.32s")
+# 7. face positions, counters, ordering (round 3) --------------------------------
+need(files["buttons.cpp"], "face=%u>%u/%u scroll", "bri=%u face=%u/%u ivl=%lu", "faceBefore + 1U")
+assert "face=%u->%u" not in files["buttons.cpp"], "button face positions are one-based a>b/count"
+need(files["serial_console.cpp"], "face=%u/%u bri=%u", "static_cast<unsigned>(rs.autoFaceIndex + 1)")
+need(faces, "event=apply_failed idx=%u/%u", "event=step_failed idx=%u/%u", "event=hold reason=%s ivl=%lu idx=%u/%u")
+need(files["storage.cpp"] if "storage.cpp" in files else (SRC / "storage.cpp").read_text(),
+     "event=library_loaded idx=%u/%u startup=%d")
+need(files["serial_log.cpp"], "sDetachedLines -= detached < sDetachedLines ? detached : sDetachedLines;")
+assert re.search(r"g_req\.errored = true;\s*flushSliderResult\(true\);", proto), \
+    "error replies must flush a pending slider result first"
+need(files["transport_tcp.cpp"], "rinaLogRateReadyCount(sLast, 1000, sSup)", "event=connect_rejected reason=%s sup=%lu")
+assert 'RLOG_WARN("TCP", "event=connect_rejected reason=no_' not in files["transport_tcp.cpp"].replace("logConnectRejected", "")
+need(files["wifi_manager.cpp"], "event=ap state=stop reason=subnet_edit", "event=ap state=stop reason=factory_reset")
 need(files["buttons.cpp"], "stream=%s", "active>stopped", "rinaLogOriginIsRepeat()")
 assert "ol >= 4" not in files["led_renderer.cpp"], "duplicate :rep origin check"
 need(files["wifi_manager.cpp"], "event=mode from=%s to=%s", "event=sta_join stage=begin", "stage=ok",

@@ -571,6 +571,7 @@ static void sendErrorReply(ClientSlot& c, uint8_t seq, int code, const String& m
 #if ENABLE_SERIAL_DIAGNOSTICS
     {
         g_req.errored = true;
+        flushSliderResult(true); // a pending slider result must not be overtaken by an error line
         const bool hot = g_req.active && (g_req.type == msg::SET_FRAME || g_req.type == msg::BLOB_CHUNK);
         static uint32_t sErrLast = 0;
         static uint32_t sErrSuppressed = 0;
