@@ -18,7 +18,13 @@ final class PageRig {
     let router = AppRouter()
     let controlCenter = BoardControlCenterModel()
     let faceLibrary = FaceLibraryModel()
-    let editor = ControlViewModel()
+    /// Drafts of a rig live in their own folder: the shared one is the real
+    /// app's (the Mac test host has the app's bundle id).
+    let draftDirectory = FileManager.default.temporaryDirectory
+        .appendingPathComponent("PageRig-\(UUID().uuidString)", isDirectory: true)
+    var draftStorage: DraftStorage { DraftStorage(directory: draftDirectory) }
+    /// Replaced by a test that relaunches the app over the same drafts.
+    var editor: ControlViewModel
     let text = TextViewModel()
     let lipSync: LipSyncModel
     let performance = PresetLiveModel()
@@ -36,6 +42,7 @@ final class PageRig {
 
     init(defaults: UserDefaults) {
         self.defaults = defaults
+        editor = ControlViewModel(draftStorage: DraftStorage(directory: draftDirectory))
         boards = PeerOutputRig(defaults: defaults)
         knownBoards = BoardStore(defaults: defaults)
         cycle = SyncedAutoCycle(faceLibrary: faceLibrary, intervalProvider: { 60 })
@@ -164,6 +171,7 @@ final class PageRig {
     var hostController: UIViewController? { window?.rootViewController }
 
     func unmount() {
+        try? FileManager.default.removeItem(at: draftDirectory)
         window?.isHidden = true
         window = nil
         lipSync.stop()
