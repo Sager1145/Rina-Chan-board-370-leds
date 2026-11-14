@@ -14,7 +14,7 @@ final class SaveDestinationsUITests: XCTestCase {
         super.record(issue)
     }
 
-    func testFirstSaveHasConnectedDestinationsAndFreshNamingSelection() throws {
+    func testSaveSheetListsConnectedBoardsInOnePresentation() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = [
@@ -55,52 +55,35 @@ final class SaveDestinationsUITests: XCTestCase {
         XCTAssertTrue(save.isEnabled)
         save.tap()
 
-        let all = app.switches["faces.saveTargets.all"]
-        XCTAssertTrue(all.waitForExistence(timeout: 10))
-        attachHierarchy(app, name: "First save destination picker accessibility hierarchy")
-        let destinations = (1...5).map { app.switches["faces.saveTargets.board:EMU-127.0.0.\($0)"] }
-        XCTAssertEqual(app.switches.matching(NSPredicate(
-            format: "identifier BEGINSWITH %@ AND identifier != %@",
-            "faces.saveTargets.", "faces.saveTargets.all")).count, 5,
-            "The very first presentation must contain every connected board")
-        for destination in destinations { XCTAssertTrue(destination.exists) }
-        assertSelected(destinations, indices: [0])
-        assertCount(app, selected: 1)
-        XCTAssertEqual(all.value as? String, "0")
+        // One sheet: the name and every connected board are in the first
+        // presentation, with the current board selected.
+        let name = app.textFields.firstMatch
+        XCTAssertTrue(name.waitForExistence(timeout: 10))
+        attachHierarchy(app, name: "First save sheet accessibility hierarchy")
+        let rows = (1...5).map { app.buttons["faces.save.board.board:EMU-127.0.0.\($0)"] }
+        for row in rows { XCTAssertTrue(row.exists) }
+        XCTAssertFalse(app.switches["faces.saveTargets.all"].exists, "the old master toggle is gone")
+        XCTAssertFalse(app.navigationBars["保存到哪些面板"].exists)
+        assertSelected(rows, indices: [0])
+        let confirm = app.buttons["faces.save.confirm"]
+        XCTAssertTrue(confirm.isEnabled)
 
-        try tapToggle(all, to: "1")
-        assertSelected(destinations, indices: Set(0..<5))
-        assertCount(app, selected: 5)
-        XCTAssertEqual(all.value as? String, "1")
-        try tapToggle(all, to: "0")
-        assertSelected(destinations, indices: [])
-        assertCount(app, selected: 0)
-        XCTAssertFalse(app.buttons["继续"].isEnabled)
+        rows[1].tap(); rows[3].tap()
+        assertSelected(rows, indices: [0, 1, 3])
+        for index in [0, 1, 3] { rows[index].tap() }
+        assertSelected(rows, indices: [])
+        XCTAssertFalse(confirm.isEnabled)
+        XCTAssertTrue(app.staticTexts["请至少选择一块面板"].exists, "the reason is shown inline")
 
-        try tapToggle(destinations[1], to: "1")
-        try tapToggle(destinations[3], to: "1")
-        assertSelected(destinations, indices: [1, 3])
-        assertCount(app, selected: 2)
-        XCTAssertEqual(all.value as? String, "0")
-        app.buttons["继续"].tap()
-
-        let naming = app.navigationBars["保存到 2 个面板"]
-        XCTAssertTrue(naming.waitForExistence(timeout: 10),
-                      "Continue must present a fresh naming payload with the selected count")
-        XCTAssertTrue(app.textFields.firstMatch.exists)
+        // Cancelling discards the selection; a new save starts from the
+        // current board again.
         app.buttons["取消"].firstMatch.tap()
-        XCTAssertTrue(naming.waitForNonExistence(timeout: 10))
-        XCTAssertFalse(app.navigationBars["保存结果"].exists)
-
-        // Cancelling the naming form must discard that presentation's two
-        // targets; a new save starts from the current board again.
+        XCTAssertTrue(name.waitForNonExistence(timeout: 10))
         save.tap()
-        XCTAssertTrue(all.waitForExistence(timeout: 10))
-        assertSelected(destinations, indices: [0])
-        assertCount(app, selected: 1)
+        XCTAssertTrue(name.waitForExistence(timeout: 10))
+        assertSelected(rows, indices: [0])
         app.buttons["取消"].firstMatch.tap()
-        XCTAssertTrue(all.waitForNonExistence(timeout: 10))
-        XCTAssertFalse(app.navigationBars["保存结果"].exists)
+        XCTAssertTrue(name.waitForNonExistence(timeout: 10))
     }
 
     private func attachHierarchy(_ app: XCUIApplication, name: String) {
@@ -110,32 +93,12 @@ final class SaveDestinationsUITests: XCTestCase {
         add(attachment)
     }
 
-    private func tapToggle(_ row: XCUIElement, to value: String,
-                           file: StaticString = #filePath, line: UInt = #line) throws {
-        // SwiftUI can expose the labelled row as a Switch with the actual
-        // UISwitch beneath it. Only use that child when the live AX tree has it.
-        let child = row.switches.firstMatch
-        let control = try XCTUnwrap(child.exists ? child : nil,
-                                   "Expected a nested switch control: \(row.debugDescription)",
-                                   file: file, line: line)
-        control.tap()
-        let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", value), object: row)
-        XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 3), .completed,
-                       "Toggle did not reach value \(value): \(row.identifier)", file: file, line: line)
-    }
-
-    private func assertSelected(_ destinations: [XCUIElement], indices: Set<Int>,
+    private func assertSelected(_ rows: [XCUIElement], indices: Set<Int>,
                                 file: StaticString = #filePath, line: UInt = #line) {
-        for (index, destination) in destinations.enumerated() {
-            XCTAssertEqual(destination.value as? String, indices.contains(index) ? "1" : "0",
-                           "Unexpected destination selection: \(destination.identifier)", file: file, line: line)
+        for (index, row) in rows.enumerated() {
+            XCTAssertEqual(row.isSelected, indices.contains(index),
+                           "Unexpected board selection: \(row.identifier)", file: file, line: line)
         }
-    }
-
-    private func assertCount(_ app: XCUIApplication, selected: Int,
-                             file: StaticString = #filePath, line: UInt = #line) {
-        XCTAssertTrue(app.staticTexts["已选择 \(selected) / 5 个面板。稍后连接的面板不会自动加入。"].exists,
-                      "Picker count must reflect the real destination selection", file: file, line: line)
     }
 }
 #endif
