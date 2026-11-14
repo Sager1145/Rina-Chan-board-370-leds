@@ -158,8 +158,7 @@ bool runButtonAction(const String& button, const String& source) {
 #if ENABLE_SERIAL_DIAGNOSTICS
     char parent[33];
     snprintf(parent, sizeof(parent), "%s", rinaLogOrigin());
-    const size_t pl = strlen(parent);
-    const bool rep = pl >= 4 && strcmp(parent + pl - 4, ":rep") == 0;
+    const bool rep = rinaLogOriginIsRepeat();
     String codeForOrigin = button;
     codeForOrigin.trim();
     codeForOrigin.toUpperCase();
@@ -173,17 +172,26 @@ bool runButtonAction(const String& button, const String& source) {
     const unsigned faceBefore = runtimeState().autoFaceIndex;
     const int scrollBefore = runtimeState().firmwareScrollActive ? 1 : 0;
     const int grpBefore = runtimeState().groupTimed ? 1 : 0;
+    const bool streamBefore = rinaLogStreamActive();
+    char outBefore[16];
+    snprintf(outBefore, sizeof(outBefore), "%s", runtimeState().outputMode.c_str());
 #endif
     const bool handled = runButtonActionImpl(button, source, code);
 #if ENABLE_SERIAL_DIAGNOSTICS
+    // A button that pulls the output back to "control" ends a live SET_FRAME stream; the
+    // STREAM stop line (printed later from serviceProtocol) names the button as its origin.
+    const bool streamStopped = streamBefore && runtimeState().outputMode != outBefore;
+    if (streamStopped)
+        rinaLogNoteStreamStop("button:%s", code.c_str());
     RLOG_AT(rep ? RINA_LOG_DEBUG : RINA_LOG_INFO, "BUTTON",
-            "source=%s id=%s event=action handled=%d reason=%s mode=%s->%s bri=%u->%u ivl=%lu->%lu face=%u->%u scroll=%d->%d grp=%d->%d",
+            "source=%s id=%s event=action handled=%d reason=%s mode=%s->%s bri=%u->%u ivl=%lu->%lu face=%u->%u scroll=%d->%d grp=%d->%d stream=%s",
             buttonSourceLabel(source.c_str()), code.c_str(), handled ? 1 : 0,
             handled ? "-" : (code == "B1" || code == "B2" || code == "B3" ? "no_faces" : "unsupported"),
             modeBefore, runtimeState().mode.c_str(), briBefore, static_cast<unsigned>(runtimeState().brightness),
             ivlBefore, static_cast<unsigned long>(runtimeState().autoIntervalMs), faceBefore,
             static_cast<unsigned>(runtimeState().autoFaceIndex), scrollBefore,
-            runtimeState().firmwareScrollActive ? 1 : 0, grpBefore, runtimeState().groupTimed ? 1 : 0);
+            runtimeState().firmwareScrollActive ? 1 : 0, grpBefore, runtimeState().groupTimed ? 1 : 0,
+            streamStopped ? "active>stopped" : (streamBefore ? "active" : "-"));
     if (handled && source != "rinalink" &&
         (code == "B1" || code == "B2" || code == "B3" || code == "B3B1" || code == "B3B2"))
         rinaLogNoteOwner(source == "gpio" ? "gpio" : "serial");

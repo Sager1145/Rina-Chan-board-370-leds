@@ -95,8 +95,10 @@ public:
             // never queued: the requester would wait on a dead logical stream.
             // Events may drop before their first byte, but a partial event would
             // make the next frame part of its payload and must close the stream.
-            if (rinalink::bleSendFailureRequiresDisconnect(result, isEvent))
+            if (rinalink::bleSendFailureRequiresDisconnect(result, isEvent)) {
+                rinalink::transportNoteDisconnectReason(id, "send_failed");
                 rinalink::transportUnregisterClient(id);
+            }
             if (!isEvent || rinalink::bleSendFailureRequiresDisconnect(result, isEvent))
                 RLOG_WARN("BLE",
                           "event=send_failed slot=%u kind=%s type=0x%02x seq=%u sent=%u total=%u mtu=%u action=%s",
@@ -242,23 +244,34 @@ public:
         // advertising stopped while the original central is still connected.
         shouldRestartAdvertising = !mConnected;
         portEXIT_CRITICAL(&mMux);
+#if ENABLE_SERIAL_DIAGNOSTICS
+        const unsigned hci = static_cast<unsigned>(reason) & 0x3ffU;
+        const char* hciName = hci == 0x208 ? "supervision_timeout"
+                            : hci == 0x213 ? "remote_user_term"
+                            : hci == 0x216 ? "local_host_term"
+                            : hci == 0x222 ? "ll_timeout"
+                            : hci == 0x23e ? "establish_failed" : "hci_other";
+        // initiator: who ended the link. Timeouts are neither side's choice; unknown codes stay "-".
+        const char* initiator = (hci == 0x213 || hci == 0x214 || hci == 0x215) ? "remote"
+                              : hci == 0x216 ? "local"
+                              : (hci == 0x208 || hci == 0x222) ? "timeout" : "-";
+#endif
         if (wasConnected) {
+#if ENABLE_SERIAL_DIAGNOSTICS
+            rinalink::transportNoteDisconnectReason(idToDrop, hciName);
+#endif
             rinalink::transportUnregisterClient(idToDrop);
         }
+#if ENABLE_SERIAL_DIAGNOSTICS
         {
-            const unsigned hci = static_cast<unsigned>(reason) & 0x3ffU;
-            const char* hciName = hci == 0x208 ? "supervision_timeout"
-                                : hci == 0x213 ? "remote_user_term"
-                                : hci == 0x216 ? "local_host_term"
-                                : hci == 0x222 ? "ll_timeout"
-                                : hci == 0x23e ? "establish_failed" : "other";
             RLOG_INFO("BLE",
                       "event=disconnect handle=%u slot=%d peer=%s reason=%d hci=0x%03x hci_name=%s initiator=%s registered=%d readvertise=%d",
                       static_cast<unsigned>(connHandle),
                       wasConnected ? static_cast<int>(idToDrop.slot) : -1, peerAddress.c_str(), reason,
-                      hci, hciName, hci == 0x216 ? "local" : "remote", wasConnected ? 1 : 0,
+                      hci, hciName, initiator, wasConnected ? 1 : 0,
                       shouldRestartAdvertising ? 1 : 0);
         }
+#endif
         if (shouldRestartAdvertising) {
             portENTER_CRITICAL(&mMux);
             mAdvertisingRetry.request(millis());
@@ -302,6 +315,7 @@ public:
         // scanning a later fragment for an apparent frame.
         size_t free = rinalink::transportInboundFree(activeId);
         if (len > free) {
+            rinalink::transportNoteDisconnectReason(activeId, "inbound_overflow");
             rinalink::transportUnregisterClient(activeId);
             RLOG_WARN("BLE", "event=inbound_overflow_disconnect slot=%u len=%u free=%u",
                       static_cast<unsigned>(activeId.slot),
@@ -345,6 +359,7 @@ public:
             RLOG_INFO("BLE", "event=tx_unsubscribed handle=%u slot=%u",
                       static_cast<unsigned>(connHandle),
                       static_cast<unsigned>(idToDrop.slot));
+            rinalink::transportNoteDisconnectReason(idToDrop, "tx_unsubscribed");
             rinalink::transportUnregisterClient(idToDrop);
         }
     }
@@ -419,6 +434,7 @@ public:
                       static_cast<unsigned>(timedOutHandle),
                       static_cast<unsigned>(timedOutId.slot),
                       static_cast<unsigned>(BLE_INITIALIZATION_TIMEOUT_MS));
+            rinalink::transportNoteDisconnectReason(timedOutId, "init_timeout");
             rinalink::transportUnregisterClient(timedOutId);
         }
 
@@ -611,16 +627,18 @@ bool applyAdvertisingName(const char* deviceName) {
     advertising->enableScanResponse(true);
     const bool scanOk = advertising->setScanResponseData(scanData);
 
+    char nameTok[MAX_DEVICE_NAME_BYTES + 1];
+    rinaLogToken(nameTok, sizeof(nameTok), deviceName);
     RLOG_INFO("BLE",
-              "event=advertise_data name=%s nameBytes=%u uuidSet=%d nameSet=%d advSet=%d scanRspSet=%d",
-              deviceName, static_cast<unsigned>(strlen(deviceName)),
+              "event=advertise_data name=%.24s nameBytes=%u uuidSet=%d nameSet=%d advSet=%d scanRspSet=%d",
+              nameTok, static_cast<unsigned>(strlen(deviceName)),
               uuidOk ? 1 : 0, nameOk ? 1 : 0, advOk ? 1 : 0, scanOk ? 1 : 0);
 
     if (!nameOk || !scanOk) {
         // Loud on purpose: this is the failure mode that makes every board show
         // up unnamed in the app, and it is otherwise completely silent.
-        RLOG_WARN("BLE", "event=advertise_name_rejected name=%s bytes=%u",
-                  deviceName, static_cast<unsigned>(strlen(deviceName)));
+        RLOG_WARN("BLE", "event=advertise_name_rejected name=%.24s bytes=%u",
+                  nameTok, static_cast<unsigned>(strlen(deviceName)));
     }
     return uuidOk && nameOk && advOk && scanOk;
 }
@@ -675,12 +693,15 @@ bool bleTransportSetDeviceName(const char* name, String& error) {
     // connected advertising is deliberately stopped (single-central design);
     // restarting here would let a second central connect.
     if (wasAdvertising && !advertising->start()) {
-        RLOG_WARN("BLE", "event=advertise_restart_failed name=%s", effective);
+        char nameTok[MAX_DEVICE_NAME_BYTES + 1];
+        RLOG_WARN("BLE", "event=advertise_restart_failed name=%.24s",
+                  rinaLogToken(nameTok, sizeof(nameTok), effective));
         sTransport.requestAdvertisingRestart(ADVERTISE_RETRY_MS);
     }
 
-    RLOG_INFO("BLE", "event=device_name_set name=%s custom=%d readvertised=%d",
-              effective, next.length() ? 1 : 0, wasAdvertising ? 1 : 0);
+    char nameTok[MAX_DEVICE_NAME_BYTES + 1];
+    RLOG_INFO("BLE", "event=device_name_set name=%.24s custom=%d readvertised=%d",
+              rinaLogToken(nameTok, sizeof(nameTok), effective), next.length() ? 1 : 0, wasAdvertising ? 1 : 0);
     return true;
 }
 
@@ -699,8 +720,12 @@ void bleTransportBegin() {
 
     char defaultName[MAX_DEVICE_NAME_BYTES + 1];
     bleTransportDefaultDeviceName(defaultName, sizeof(defaultName));
-    RLOG_INFO("BLE", "event=name_resolved effective=%s default=%s custom=%d",
-              deviceName, defaultName, runtimeState().deviceName.length() ? 1 : 0);
+    char nameTok[MAX_DEVICE_NAME_BYTES + 1];
+    char defaultTok[MAX_DEVICE_NAME_BYTES + 1];
+    rinaLogToken(nameTok, sizeof(nameTok), deviceName);
+    rinaLogToken(defaultTok, sizeof(defaultTok), defaultName);
+    RLOG_INFO("BLE", "event=name_resolved effective=%.24s default=%.24s custom=%d", nameTok, defaultTok,
+              runtimeState().deviceName.length() ? 1 : 0);
 
     NimBLEDevice::init(deviceName);
     NimBLEDevice::setMTU(REQUESTED_MTU);
@@ -744,12 +769,12 @@ void bleTransportBegin() {
     NimBLEAdvertising* advertising = NimBLEDevice::getAdvertising();
     const bool started = advertising != nullptr && advertising->start();
     if (!started) {
-        RLOG_WARN("BLE", "event=advertise_start_failed name=%s", deviceName);
+        RLOG_WARN("BLE", "event=advertise_start_failed name=%.24s", nameTok);
         sTransport.requestAdvertisingRestart(ADVERTISE_RETRY_MS);
     }
 
-    RLOG_INFO("BLE", "event=begin name=%s service=%s advertising=%d",
-              deviceName, SERVICE_UUID, started ? 1 : 0);
+    RLOG_INFO("BLE", "event=begin name=%.24s service=%s advertising=%d", nameTok, SERVICE_UUID,
+              started ? 1 : 0);
 }
 
 void bleTransportService() {

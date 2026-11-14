@@ -234,7 +234,7 @@ void logStateLines() {
     char mode[16], out[16], playback[17];
     snprintf(mode, sizeof(mode), "%s", rs.mode.c_str());
     snprintf(out, sizeof(out), "%s", rs.outputMode.c_str());
-    snprintf(playback, sizeof(playback), "%s", rs.playback.c_str());
+    rinaLogToken(playback, sizeof(playback), rs.playback.c_str()); // client-supplied text
     char color[12];
     snprintf(color, sizeof(color), "%s", f.colorHex);
     rinaLogEmitForced(RINA_LOG_INFO, "LOG",
@@ -323,7 +323,9 @@ void runLine(char* line) {
     if (strcasecmp(argv[0], "bright") == 0 && argc >= 2) {
         const unsigned from = runtimeState().brightness;
         setBrightness(atoi(argv[1]));
-        RLOG_INFO("CONSOLE", "event=cmd cmd=bright arg=%.24s res=ok from=%u to=%u", argv[1], from,
+        char argTok[25];
+        RLOG_INFO("CONSOLE", "event=cmd cmd=bright arg=%.24s res=ok from=%u to=%u",
+                  rinaLogToken(argTok, sizeof(argTok), argv[1]), from,
                   static_cast<unsigned>(runtimeState().brightness));
         sout("OK bright %u", runtimeState().brightness);
         return;

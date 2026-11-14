@@ -22,7 +22,7 @@
 #include "board_identity.h"
 // Host tests include this file against fake platform headers; the detailed boot
 // summary needs the real ESP-IDF headers.
-#if __has_include(<esp_app_desc.h>) && __has_include(<esp_system.h>)
+#if ENABLE_SERIAL_DIAGNOSTICS && __has_include(<esp_app_desc.h>) && __has_include(<esp_system.h>)
 #define RINA_BOOT_DETAIL 1
 #include <esp_system.h>
 #include <esp_app_desc.h>
@@ -57,15 +57,23 @@ static const char* resetReasonName(esp_reset_reason_t r) {
 }
 
 static void logBootSummary() {
-    char sha[9] = "--------";
-    char built[24];
+    // Build id and flash size never change at runtime: look them up once at boot so a
+    // `log boot` / USB re-attach replay does no flash or hashing work.
+    static char sha[9] = "--------";
+    static char built[24];
+    static unsigned flashBytes = 0;
+    static bool cached = false;
     const esp_reset_reason_t rr = esp_reset_reason();
-    char build[17] = {0};
-    if (esp_app_get_elf_sha256(build, sizeof(build)) > 0)
-        memcpy(sha, build, 8);
-    snprintf(built, sizeof(built), "%s_%s", __DATE__, __TIME__);
-    for (char* c = built; *c; ++c)
-        if (*c == ' ') *c = '_';
+    if (!cached) {
+        char build[17] = {0};
+        if (esp_app_get_elf_sha256(build, sizeof(build)) > 0)
+            memcpy(sha, build, 8);
+        snprintf(built, sizeof(built), "%s_%s", __DATE__, __TIME__);
+        for (char* c = built; *c; ++c)
+            if (*c == ' ') *c = '_';
+        flashBytes = static_cast<unsigned>(ESP.getFlashChipSize());
+        cached = true;
+    }
     static bool sBootPrinted = false;
     const int replay = sBootPrinted ? 1 : 0;
     sBootPrinted = true;
@@ -78,11 +86,11 @@ static void logBootSummary() {
         static_cast<unsigned>(ESP.getFreeHeap()), static_cast<unsigned>(ESP.getMinFreeHeap()),
         static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
         static_cast<unsigned>(ESP.getPsramSize()), static_cast<unsigned>(ESP.getFreePsram()),
-        static_cast<unsigned>(ESP.getFlashChipSize()), static_cast<unsigned>(ESP.getCpuFreqMHz()),
+        flashBytes, static_cast<unsigned>(ESP.getCpuFreqMHz()),
         static_cast<unsigned>(ESP.getChipRevision()));
 }
 
-#else
+#elif ENABLE_SERIAL_DIAGNOSTICS
 static void logBootSummary() {
     rinaLogEmitForced(RINA_LOG_INFO, "SYS", "event=boot fw=%s board=%.12s", FIRMWARE_VERSION, boardId());
 }
@@ -106,8 +114,10 @@ void setup() {
     rinaLogInit();
     initSerialConsole();
     RinaLogOriginScope bootOrigin("boot");
+#if ENABLE_SERIAL_DIAGNOSTICS
     rinaLogSetBootSummary(logBootSummary);
     logBootSummary();
+#endif
 
     // 都依赖 RuntimeStore 已经拥有这块内存。
     initRuntimeScrollFrameBuffer();
@@ -159,7 +169,7 @@ void setup() {
 
     RLOG_INFO("SYS",
               "event=boot stage=ready boot_id=%s faces=%u mode=%s ivl=%lu bri=%u fs=%d sync=%d render_task=%d level=%s boot_ms=%lu heap=%u",
-              boardBootId(), static_cast<unsigned>(runtimeAutoFaceCount()), runtimeState().mode.c_str(),
+              boardBootIdPeek(), static_cast<unsigned>(runtimeAutoFaceCount()), runtimeState().mode.c_str(),
               static_cast<unsigned long>(runtimeState().autoIntervalMs),
               static_cast<unsigned>(runtimeState().brightness), runtimeFsMounted() ? 1 : 0, g_syncReady ? 1 : 0,
               g_renderTaskReady ? 1 : 0, rinaLogLevelName(rinaLogLevel()),

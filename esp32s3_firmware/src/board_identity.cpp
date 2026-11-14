@@ -44,11 +44,9 @@ const char* boardBootIdPeek() {
 }
 
 const char* boardBootId() {
-    char* id = s_bootId;
-    bool& resolved = s_bootIdResolved;
-    if (!resolved) {
-        snprintf(id, sizeof(id), "%08x", static_cast<unsigned int>(esp_random()));
-        resolved = true;
+    if (!s_bootIdResolved) {
+        snprintf(s_bootId, sizeof(s_bootId), "%08x", static_cast<unsigned int>(esp_random()));
+        s_bootIdResolved = true;
     }
-    return id;
+    return s_bootId;
 }

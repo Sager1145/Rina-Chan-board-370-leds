@@ -44,7 +44,9 @@ bool setMode(const char* input, bool persistSettings, bool takeOutputControl) {
                                    runtimeState().deferredFaceRestoreAutoMode));
     bool changed = false;
     if (mode != "auto" && mode != "manual") {
-        RLOG_WARN("MODE", "event=reject input=%.24s origin=%.32s", mode.c_str(), rinaLogOrigin());
+        char inTok[25];
+        RLOG_WARN("MODE", "event=reject input=%.24s origin=%.32s",
+                  rinaLogToken(inTok, sizeof(inTok), mode.c_str()), rinaLogOrigin());
         return false;
     }
     if (takeOutputControl)
@@ -89,11 +91,15 @@ bool setMode(const char* input, bool persistSettings, bool takeOutputControl) {
         touchRuntimeState();
     if (persistSettings && (settingsChanged || endsPendingAuto))
         scheduleRuntimeSettingsSave();
-    if (settingsChanged)
+    if (settingsChanged) {
+        char pbTok[17];
         RLOG_INFO("MODE",
                   "event=change from=%s to=%s origin=%.32s persist=%d take_output=%d playback=%.16s ends_pending_auto=%d",
                   oldMode.c_str(), mode.c_str(), rinaLogOrigin(), persistSettings ? 1 : 0,
-                  takeOutputControl ? 1 : 0, runtimeState().playback.c_str(), endsPendingAuto ? 1 : 0);
+                  takeOutputControl ? 1 : 0,
+                  rinaLogToken(pbTok, sizeof(pbTok), runtimeState().playback.c_str()),
+                  endsPendingAuto ? 1 : 0);
+    }
     return true;
 }
 
@@ -160,11 +166,13 @@ bool applySavedFaceIndex(uint16_t index, const String& reason, const char* playb
     setRuntimeOutputMode("control");
     {
         char faceId[25];
+        char pbTok[17];
         rinaLogToken(faceId, sizeof(faceId), runtimeAutoFaces()[runtimeState().autoFaceIndex].id.c_str());
         RLOG_AT(rinaLogOriginIsRepeat() ? RINA_LOG_DEBUG : RINA_LOG_INFO, "FACE", "event=apply idx=%u/%u prev=%u req=%u id=%.24s playback=%.16s origin=%.32s",
                   static_cast<unsigned>(runtimeState().autoFaceIndex + 1),
                   static_cast<unsigned>(runtimeAutoFaceCount()), prevFace + 1U,
-                  static_cast<unsigned>(index), faceId, runtimeState().playback.c_str(),
+                  static_cast<unsigned>(index), faceId,
+                  rinaLogToken(pbTok, sizeof(pbTok), runtimeState().playback.c_str()),
                   rinaLogOrigin());
     }
     return true;
@@ -367,12 +375,19 @@ void serviceAutoPlayback() {
         RLOG_ERROR("AUTO", "event=step_failed idx=%u err=%.60s",
                    static_cast<unsigned>(runtimeState().autoFaceIndex), error.c_str());
     } else {
-        char faceId[25];
-        rinaLogToken(faceId, sizeof(faceId), runtimeAutoFaces()[runtimeState().autoFaceIndex].id.c_str());
-        RLOG_DEBUG("AUTO", "event=step idx=%u/%u id=%.24s ivl=%lu late_ms=%lu",
-                   static_cast<unsigned>(runtimeState().autoFaceIndex + 1),
-                   static_cast<unsigned>(runtimeAutoFaceCount()), faceId,
-                   static_cast<unsigned long>(runtimeState().autoIntervalMs),
-                   static_cast<unsigned long>(lateMs));
+        // One INFO line per step. Only intervals under 1 s can exceed the 1 line/s limit; the
+        // suppressed steps are counted in sup=.
+        static uint32_t sStepLast = 0;
+        static uint32_t sStepSup = 0;
+        if (rinaLogRateReadyCount(sStepLast, 1000, sStepSup)) {
+            char faceId[25];
+            rinaLogToken(faceId, sizeof(faceId), runtimeAutoFaces()[runtimeState().autoFaceIndex].id.c_str());
+            RLOG_INFO("AUTO", "event=step idx=%u/%u id=%.24s ivl=%lu late_ms=%lu sup=%lu",
+                      static_cast<unsigned>(runtimeState().autoFaceIndex + 1),
+                      static_cast<unsigned>(runtimeAutoFaceCount()), faceId,
+                      static_cast<unsigned long>(runtimeState().autoIntervalMs),
+                      static_cast<unsigned long>(lateMs), static_cast<unsigned long>(sStepSup));
+            sStepSup = 0;
+        }
     }
 }

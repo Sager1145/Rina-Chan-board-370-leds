@@ -8,13 +8,20 @@ format is `src/serial_log.h`; `test/host/log_contract_test.py` guards it.
     [<millis> ms] [<LEVEL>] [<CAT>] event=<name> key=value key=value ...
 
 * One line per event, body at most 150 chars, `~T` as the last token means the
-  line was truncated at 240 bytes.
+  line was truncated at 240 bytes (the last three characters are replaced by ` ~T`;
+  a line that exactly fits is not marked).
+* All logging-only code is compiled out when `ENABLE_SERIAL_DIAGNOSTICS=0`.
 * Values never contain spaces or `=`; client-supplied strings go through
   `rinaLogToken()` (bytes <= 0x20, `=` and `"` become `_`). Passwords and user
-  text are never logged (only `*_len`).
+  text are never logged (only `*_len`). Every client-supplied or free-text value
+  (`input`, `playback`, `name`, `arg`, `ssid`, `id`, frame `reason`, ...) passes through
+  `rinaLogToken()`; `log_contract_test.py` fails when a text-valued RLOG key is printed
+  without it.
 * Default level INFO. Idle INFO budget is 0 lines/minute (manual mode, app
   connected and polling). Polled commands are DEBUG, per-frame work is TRACE or
-  rate limited to 1 line/s with `suppressed=`.
+  rate limited to 1 line/s with `suppressed=` / `sup=`. In `auto` mode each face
+  step is one INFO line (`AUTO event=step`), limited to 1 line/s when the interval is
+  under 1 s.
 * Change the level at runtime: `log level debug|trace|info|warn|error`.
 
 ## Vocabulary
@@ -42,10 +49,10 @@ BUTTON, STORE, BLE, TCP, WIFI, ADC, CONSOLE.
 
     [  412 ms] [INFO] [SYS] event=boot fw=rinalink-2.0.0 build=a1b2c3d4 built=Nov_13_2026_10:11:12 idf=v5.5.1 reset=poweron rst_code=1 board=80B54EF48E09 boot_id=pending replay=0
     [  412 ms] [INFO] [SYS] event=boot_mem heap=221044 heap_min=221044 int_blk=110580 psram=8388608 psram_free=8100000 flash=16777216 cpu_mhz=240 rev=2
-    [ 2210 ms] [INFO] [SYS] event=boot stage=ready boot_id=a91c33e0 faces=12 mode=auto ivl=3000 bri=60 fs=1 sync=1 render_task=1 level=INFO boot_ms=1998 heap=190000
+    [ 2210 ms] [INFO] [SYS] event=boot stage=ready boot_id=pending faces=12 mode=auto ivl=3000 bri=60 fs=1 sync=1 render_task=1 level=INFO boot_ms=1998 heap=190000
     [ 2210 ms] [INFO] [SYS] event=scroll_buffer ok=1 bytes=1048576 where=psram text_buf=1
     [ 9000 ms] [WARN] [LOG] event=dropped port=usb lines=4 bytes=520 detached=0
-    [ 9100 ms] [INFO] [LOG] event=usb_attached missed=12  (boot lines are replayed with replay=1; replay only on first attach or after loss, at most every 5 s)
+    [ 9100 ms] [INFO] [LOG] event=usb_attached missed=12 replay=1  (boot lines are replayed with replay=1: on the first attach, or after lost lines and at least 5 s after the previous replay)
     [ 9300 ms] [INFO] [LOG] event=mark text=step_3_group_start
     [ 9400 ms] [WARN] [LOG] event=config on=1->1 level=INFO->DEBUG origin=serial
     [ 9500 ms] [INFO] [LOG] event=state mode=manual out=text stream=- playback=scroll paused=0 owner=ble#0 scroll=1 up=0 sp=0 grp=1 idx=14/120 ivl=80 auto_ivl=3000 face=3/12 bri=60 color=#f971d4
@@ -59,13 +66,14 @@ BUTTON, STORE, BLE, TCP, WIFI, ADC, CONSOLE.
     [10100 ms] [DEBUG] [PROTO] event=cmd_rx client=ble#0 seq=7 cmd=group_start bytes=96
     [10102 ms] [INFO] [PROTO] event=cmd client=ble#0 seq=7 cmd=group_start res=ok us=1800 err=- vk=- val=-
     [10200 ms] [WARN] [PROTO] event=cmd client=tcp#2 seq=9 cmd=group_start res=fail us=900 err=boot_mismatch vk=- val=-
+    [10250 ms] [WARN] [PROTO] event=inbound_skip client=tcp#2 bytes=17 total=17  (malformed bytes skipped while looking for a frame header; at most 1 line/s per client)
     [10300 ms] [WARN] [PROTO] event=reply client=tcp#2 seq=12 type=set_frame cmd=- res=err code=400 err=invalid_frame xoff=-1 suppressed=14
     [10400 ms] [WARN] [PROTO] event=cmd client=ble#0 seq=3 cmd=x res=noreply us=40
     [10500 ms] [TRACE] [PROTO] event=reply client=ble#0 type=get_status seq=4 res=ok us=900
-    [10600 ms] [INFO] [PROTO] event=start_scroll client=ble#0 ivl=80 fps=12 started=1
+    [10600 ms] [INFO] [PROTO] event=start_scroll client=ble#0 ivl=80 fps=12 started=1 frames=120 text_len=24
     [10700 ms] [WARN] [PROTO] event=send_failed client=tcp#2 type=0x81 seq=5 bytes=64 action=disconnect
     [10800 ms] [WARN] [PROTO] event=client_reject carrier=ble reason=no_slot clients=3
-    [20000 ms] [INFO] [PROTO] event=client_disconnect client=ble#0 conn=3 reason=ble dur_ms=10000 scroll_owner=0 scan_req=0 clients=1
+    [20000 ms] [INFO] [PROTO] event=client_disconnect client=ble#0 conn=3 reason=remote_user_term dur_ms=10000 scroll_owner=0 scan_req=0 clients=1
     [20010 ms] [WARN] [PROTO] event=reboot_scheduled client=tcp#2 in_ms=200
 
 ### STREAM / OUTPUT
@@ -74,13 +82,15 @@ BUTTON, STORE, BLE, TCP, WIFI, ADC, CONSOLE.
     [11000 ms] [INFO] [OUTPUT] event=owner from=ble#0 to=tcp#2 origin=tcp#2:set_frame
     [11000 ms] [INFO] [OUTPUT] event=change from=control to=video from_stream=- stream=1a2b3c4d origin=tcp#2:set_frame sup=0
     [12000 ms] [INFO] [STREAM] event=stats client=tcp#2 kind=video fps=30 frames=30 drop=+0 rej=+0 q=0 pos_ms=1000
-    [14500 ms] [INFO] [STREAM] event=stop client=tcp#2 kind=video frames=90 dur_ms=3000 avg_fps=30 drop=0 rej=0 reason=idle
+    [14500 ms] [INFO] [STREAM] event=stop client=tcp#2 kind=video frames=90 dur_ms=3000 avg_fps=30 drop=0 rej=0 reason=idle origin=-
+    [14600 ms] [INFO] [STREAM] event=stop client=tcp#2 kind=video frames=12 dur_ms=400 avg_fps=30 drop=0 rej=0 reason=takeover origin=button:B2  (a physical or app button that returns the output to control)
+    [14600 ms] [INFO] [BUTTON] source=physical id=B2 event=action handled=1 ... stream=active>stopped  (stream=- when no SET_FRAME stream was live)
 
 ### BLOB
 
-    [13000 ms] [INFO] [BLOB] event=begin client=ble#0 kind=scroll total=47000 frames=1000 append=0 tl=ab12 ivl=80 chunk=244
+    [13000 ms] [INFO] [BLOB] event=begin client=ble#0 kind=scroll total=47000 frames=1000 text_len=24 append=0 tl=ab12 ivl=80 chunk=244
     [13010 ms] [TRACE] [BLOB] event=chunk client=ble#0 off=976 len=244 at=976/47000
-    [13500 ms] [INFO] [BLOB] event=end client=ble#0 kind=scroll frames=1000 append=0 tl=ab12 start=1 started=1 ivl=80 pu=0->0 ps=0->0 grp=0->0 crc=-
+    [13500 ms] [INFO] [BLOB] event=end client=ble#0 kind=scroll frames=1000 append=0 tl=ab12 start=1 started=1 ivl=80 pu=0->0 ps=0->0 grp=0->0 size_ok=1
     [13600 ms] [INFO] [BLOB] event=abort client=ble#0 kind=scroll at=976/47000 was_owner=1 reason=client
     [13700 ms] [WARN] [BLOB] event=expired client=tcp#2 kind=scroll reason=superseded at=0/47000 gen=3->4
     [13800 ms] [WARN] [BLOB] event=busy client=tcp#2 kind=scroll owner=ble#0
@@ -93,6 +103,7 @@ BUTTON, STORE, BLE, TCP, WIFI, ADC, CONSOLE.
     [15020 ms] [INFO] [GROUP] event=identify client=ble#0 number=2 ttl_ms=5000
     [15030 ms] [DEBUG] [GROUP] event=clock_sample client=ble#0 seq=9 rx_us=1000 tx_us=1010
     [16000 ms] [INFO] [GROUP] event=exit reason=pause idx=14/1000 ivl=80 origin=ble#0:pause_scroll
+    [16050 ms] [INFO] [GROUP] event=exit reason=replace_upload idx=14/1000 ivl=80 pu=0 sp=0 origin=ble#0:blob_end
     [16000 ms] [INFO] [SCROLL] event=pause origin=ble#0:pause_scroll req=1 user=0->1 sys=0->0 eff=0->1 idx=14/1000 grp=0 grp_exit=1
     [16100 ms] [INFO] [SCROLL] event=stop stopped=1 cleared=1 restoreAuto=0 was_paused=0 was_grp=1 idx=40/1000 tl=ab12 origin=ble#0:stop_scroll
     [16200 ms] [INFO] [SCROLL] event=end_pause grp=0 idx=999/1000 tl=ab12
@@ -103,7 +114,9 @@ BUTTON, STORE, BLE, TCP, WIFI, ADC, CONSOLE.
     [17010 ms] [INFO] [MODE] event=toggle origin=gpio:B3 target=auto path=direct
     [17020 ms] [INFO] [AUTO] event=interval from=3000 to=5000 req=5000 clamped=0 persist=1 sup=0 origin=ble#0:set_auto_interval
     [17030 ms] [INFO] [AUTO] event=hold reason=scroll ivl=3000 idx=3/12
-    [17040 ms] [DEBUG] [AUTO] event=step idx=4/12 id=face_4 ivl=3000 late_ms=2
+    [17040 ms] [INFO] [AUTO] event=step idx=4/12 id=face_4 ivl=3000 late_ms=2 sup=0
+    [17045 ms] [INFO] [FACE] event=face_rename client=ble#0 id=face_4 faces=12 gen=8 ok=1  (also face_delete, face_upsert, face_reorder, faces_clear_user)
+    [17046 ms] [INFO] [FACE] event=get_faces client=ble#0 gen=8 if_unchanged=0 hit=0 count=12 bytes=48210 pages=12  (once per transfer; hit=1 for an ifUnchanged reply)
     [17050 ms] [INFO] [FACE] event=apply idx=4/12 prev=3 req=3 id=face_4 playback=idle origin=gpio:B1
     [17060 ms] [INFO] [LED] event=brightness from=60 to=70 req=70 origin=gpio:B5 suppressed=0
     [17070 ms] [INFO] [LED] event=color from=#f971d4 to=#ff0000 origin=ble#0:set_color sup=0
@@ -135,6 +148,16 @@ BUTTON, STORE, BLE, TCP, WIFI, ADC, CONSOLE.
     [19080 ms] [WARN] [TCP] event=connect_rejected reason=no_tcp_slot
     [19090 ms] [INFO] [WIFI] event=scan_start reason=request
     [19100 ms] [INFO] [WIFI] event=scan_done stage=cache_ready count=7 elapsed_ms=2100
+    [19200 ms] [INFO] [WIFI] event=mode from=sta_or_ap to=ap defer=0 origin=ble#0:wifi_set_mode
+    [19201 ms] [INFO] [WIFI] event=mode_apply mode=ap ap_was=1 origin=ble#0:wifi_set_mode
+    [19210 ms] [INFO] [WIFI] event=ap state=start ssid=RinaChanBoard-80B54EF48E09 ip=192.168.4.1 secured=1 kept_previous=0
+    [19220 ms] [INFO] [WIFI] event=ap state=stop reason=mode_sta
+    [19300 ms] [INFO] [WIFI] event=sta_join stage=begin profile=home ssid=MyRouter fails=0 mode=sta_or_ap
+    [21000 ms] [INFO] [WIFI] event=sta_join stage=ok profile=home ssid=MyRouter ip=192.168.1.40 rssi=-52 dur_ms=1700
+    [21000 ms] [INFO] [WIFI] event=sta_link state=up profile=home ip=192.168.1.40 rssi=-52
+    [31300 ms] [WARN] [WIFI] event=sta_join stage=fail profile=home ssid=MyRouter reason=201 reason_name=no_ap_found dur_ms=12000 fails=1
+    [31300 ms] [INFO] [WIFI] event=fallback from=sta to=ap reason=join_timeout retry_ms=30000
+    [31400 ms] [INFO] [WIFI] event=sta_select result=none_visible mode=sta_or_ap ap=1 retry_ms=30000
 
 ## Console commands
 
@@ -144,17 +167,29 @@ BUTTON, STORE, BLE, TCP, WIFI, ADC, CONSOLE.
 prints `event=state` and `event=state_link`; both use the console reserve and
 still arrive during a TRACE flood. `log boot` reprints the boot summary.
 
-## Not implemented in this pass
+## Not implemented
 
-See the build report. In short: WIFI link/join/credential lines, WEB lines,
-BLE link_stats/reply_dropped, TCP link_stats, several SCROLL detail lines
-(step/seek/interval/replace/append), group `go` latch, `faces_*` PROTO lines,
-`wifi_scan_*` requester lines, and the optional blob CRC are not yet logged.
+WEB lines, BLE link_stats/reply_dropped, TCP link_stats, the group `go` latch and
+`wifi_scan_*` requester lines are not logged. Wi-Fi passwords are never logged (not
+even their length); station and AP SSIDs are printed as tokens.
+
+## Not observable from the board
+
+* Firmware lease state: the board has no lease concept (a "lease" is app-side state), so
+  no line can report it.
+* Host clock offset: the board only sees its own `esp_timer` clock. `clock_sample` lines
+  carry `rx_us`/`tx_us` in that clock and `group_start` carries `at_us`/`lead_ms`; the
+  offset between the host and board clocks exists only in the host log.
+* A blob upload has no CRC. `BLOB event=end` reports `size_ok` (received bytes equal the
+  declared total, checked before BLOB_END is accepted).
 
 ## Rate limits and resulting values (repair round)
 
-- `boot_id` is the protocol `bootId`, so it can be compared with `group_start`/`clock_sample` values. The logger never generates it: the early `event=boot` line (and `log boot` replay before any client asked) prints `boot_id=pending`; `stage=ready` (after the radios are up) resolves and prints it, and later replays show the real value. `fs=` in `stage=ready` reflects the real LittleFS mount result.
-- Slider commands (`set_brightness`, `set_color`, `set_auto_interval`, `set_scroll_interval`, `scroll_seek`): `cmd_rx` is DEBUG; the OK result is at most one INFO line per second with `err=-`, `vk=` (value key: `bri`, `color`, `ivl`) and `val=` (the board value after the command) and `sup=` (suppressed results). A pending suppressed result is flushed within 1 s, immediately when a different client or command arrives, and before any non-slider `cmd` result, so the final value per client/command is logged in order. All `event=cmd` lines share the layout `... err=<code|-> vk=<key|-> val=<value|->`; `set_mode` and `apply_saved_face` results carry `vk=mode`/`vk=face`. `event=color` (LED) and stream-id-only `OUTPUT event=change` lines are limited to 1/s with `sup=`; mode transitions always log. Brightness change lines are limited to 1/s.
+- `boot_id` is the protocol `bootId` (8 lowercase hex chars), so it can be compared with `group_start`/`clock_sample` values. The logger never generates it (`boardBootIdPeek()`): `event=boot` and `stage=ready` print `boot_id=pending` until the first code path that needs the id (a status/info build, `clock_sample`, `group_start`, GET_FACES, ...) resolves it; later replays (`log boot`, USB re-attach) show the real value. This keeps the moment the id is generated identical to the firmware without logging. `fs=` in `stage=ready` reflects the real LittleFS mount result. Flash size and the build hash are read once at boot, so replays do no flash work.
+- Slider commands (`set_brightness`, `set_color`, `set_auto_interval`, `set_scroll_interval`, `scroll_seek`): `cmd_rx` is DEBUG; the OK result is at most one INFO line per second with `err=-`, `vk=` (value key: `bri`, `color`, `ivl`) and `val=` (the board value after the command) and `sup=` (suppressed results). The `vk=`/`val=` text is snapshotted when the reply is sent (not when the line is printed), so a late flush still shows the value that command produced. A pending suppressed result is flushed within 1 s, and before the handler of any other request runs (a different client or command, any non-slider CMD, SET_FRAME, blob and faces messages; pure polling reads and PING do not flush), so the final value per client/command is logged in order. All `event=cmd` lines share the layout `... err=<code|-> vk=<key|-> val=<value|->`; `set_mode` and `apply_saved_face` results carry `vk=mode`/`vk=face`. `event=color` (LED) and stream-id-only `OUTPUT event=change` lines are limited to 1/s with `sup=`; mode transitions always log. Brightness change lines are limited to 1/s.
 - Held buttons (B1/B2/B4/B5 auto-repeat): `LED overlay_start`, `FACE apply` and brightness lines are DEBUG when the origin ends in `:rep`; the `BUTTON release` INFO line carries the final `bri=`, `face=`, `ivl=`.
 - `AUTO event=interval` and `STORE event=write path=/resources/runtime_settings.json` are limited to 1/s with `sup=`; `STORE settings_saved` is DEBUG.
-- Two clients alternating SET_FRAME: instead of stop/start/owner per frame, one `[WARN] [STREAM] event=contended a=<client> b=<client> kind=.. switches=N` line per second (a change within 1 s of the previous one counts as contention; the owner label is still updated silently).
+- Two clients alternating SET_FRAME: a single change of owner always prints `STREAM stop` (old owner, `reason=takeover origin=<new client>:set_frame`) and `STREAM start` (new owner). Only when ownership alternates back (A -> B -> A within 1 s) is it contention: instead of stop/start/owner per frame, one `[WARN] [STREAM] event=contended a=<client> b=<client> kind=.. switches=N` line per second (the owner label is still updated silently). Rejected SET_FRAMEs (`rej=`) are counted only against the stream of the client that sent them.
+- `client_disconnect reason=` is the first reason the carrier or protocol recorded: BLE the HCI reason name (`supervision_timeout`, `remote_user_term`, `local_host_term`, `ll_timeout`, `establish_failed`, `hci_other`) or `send_failed`, `inbound_overflow`, `tx_unsubscribed`, `init_timeout`; TCP `peer_closed`, `idle_timeout`, `iface_down` or the send failure (`disconnected`, `socket_error`, `deadline`, `event_backpressure`); protocol `send_failed`, `oversized_frame`; `unknown` if nobody recorded one. BLE `initiator=` is `remote` (HCI 0x213..0x215), `local` (0x216), `timeout` (0x208, 0x222) or `-`.
+- `GROUP event=exit reason=` is printed for every path that leaves group-timed playback: `pause`, `button`, `stop`, `scroll_step`, `scroll_seek`, `set_scroll_interval`, `start_scroll`, `replace_upload` (also a blob begin), `append_upload`. `pu=`/`sp=` are the user/system pause flags at that moment; the `BLOB event=end` line carries `pu=a->b ps=a->b` so a replacement upload shows whether the pause flags survived. `GROUP event=start` is the enter line (`at_us`, `lead_ms` = local delay until the absolute start, `held=1` while waiting).
+- Malformed bytes that `popInboundFrame` skipped while hunting for a frame header are summed per client and reported as `PROTO event=inbound_skip` at most once a second (and when the client disconnects).

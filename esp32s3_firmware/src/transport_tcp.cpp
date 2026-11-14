@@ -110,8 +110,10 @@ class TcpTransport final : public ITransport {
                                  deadline ? "deadline" : "event_backpressure";
             logFailure(reason, result.bytesSent, socket, lastSendErrno,
                        !predicateDisconnected, deadline);
-            if (!isEvent || result.bytesSent > 0)
+            if (!isEvent || result.bytesSent > 0) {
+                rinalink::transportNoteDisconnectReason(id, reason);
                 rinalink::transportUnregisterClient(id);
+            }
             else
                 ++g_droppedEvents;
             return false;
@@ -158,8 +160,11 @@ void tcpTransportService() {
         g_serverStarted = true;
         RLOG_INFO("TCP", "event=listen port=%u", (unsigned)RINALINK_TCP_PORT);
     } else if (!ifaceUp && g_serverStarted) {
-        for (auto& s : g_slots)
+        for (auto& s : g_slots) {
+            if (s.registered)
+                rinalink::transportNoteDisconnectReason(s.id, "iface_down");
             closeSlot(s);
+        }
         g_server.end();
         g_serverStarted = false;
     }
@@ -207,6 +212,7 @@ void tcpTransportService() {
             RLOG_INFO("TCP", "event=disconnect slot=%u reason=peer_closed last_rx_ago_ms=%lu",
                       static_cast<unsigned>(s.id.slot),
                       static_cast<unsigned long>(millis() - s.lastInboundMs));
+            rinalink::transportNoteDisconnectReason(s.id, "peer_closed");
             closeSlot(s);
             continue;
         }
@@ -236,6 +242,7 @@ void tcpTransportService() {
                       static_cast<unsigned>(s.id.slot),
                       static_cast<unsigned long>(millis() - s.lastActivityMs),
                       static_cast<unsigned long>(TCP_IDLE_TIMEOUT_MS));
+            rinalink::transportNoteDisconnectReason(s.id, "idle_timeout");
             closeSlot(s);
             continue;
         }

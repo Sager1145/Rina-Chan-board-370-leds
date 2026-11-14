@@ -72,6 +72,24 @@ void scrollSessionExitGroupTimed() {
     withScrollLock([]() { scrollSessionExitGroupTimedLocked(); });
 }
 
+// Logging wrapper for the exit paths inside this file (caller holds the scroll lock).
+// The GROUP exit line is printed before the state is cleared so idx/ivl are the live ones;
+// pu/sp show whether the user/system pause flags are still set at that moment.
+static void exitGroupLogged(const char* reason) {
+#if ENABLE_SERIAL_DIAGNOSTICS
+    if (runtimeState().groupTimed)
+        RLOG_INFO("GROUP", "event=exit reason=%s idx=%u/%u ivl=%u pu=%d sp=%d origin=%.32s", reason,
+                  static_cast<unsigned>(runtimeState().scrollFrameIndex),
+                  static_cast<unsigned>(runtimeState().scrollFrameCount),
+                  static_cast<unsigned>(runtimeState().scrollIntervalMs),
+                  runtimeState().firmwareScrollUserPaused ? 1 : 0,
+                  runtimeState().firmwareScrollSystemPaused ? 1 : 0, rinaLogOrigin());
+#else
+    (void)reason;
+#endif
+    scrollSessionExitGroupTimedLocked();
+}
+
 bool isScrollPlayback(const String& playback) {
     return playback == "scroll" ||
            playback == "scroll_paused" ||
@@ -117,7 +135,7 @@ static bool firmwareScrollHasRuntimeStateLocked() {
 
 static void resetFirmwareScrollStateLocked(bool clearTimelineMeta = false) {
     ++sScrollGeneration;
-    scrollSessionExitGroupTimedLocked();
+    exitGroupLogged("stop");
     runtimeState().firmwareScrollActive = false;
     runtimeState().firmwareScrollPaused = false;
     runtimeState().firmwareScrollUserPaused = false;
@@ -244,7 +262,7 @@ bool scrollSessionStep(int8_t direction, uint8_t* outFrameBits) {
 
     bool hasSteppedFrame = false;
     withScrollLock([&]() {
-        scrollSessionExitGroupTimedLocked();
+        exitGroupLogged("scroll_step");
         if (runtimeState().scrollFrameCount > 0 && runtimeScrollFrameBufferReady()) {
             const uint16_t frameCount = runtimeState().scrollFrameCount;
             runtimeState().scrollFrameIndex =
@@ -283,7 +301,7 @@ bool scrollSessionSeek(uint16_t frameIndex) {
     // Index change, context and publication all under Scroll (Scroll -> Frame order), like
     // start: a playing scroll's tick must not slip in between and be overwritten.
     withScrollLock([&]() {
-        scrollSessionExitGroupTimedLocked();
+        exitGroupLogged("scroll_seek");
         if (runtimeState().scrollFrameCount > 0 && runtimeScrollFrameBufferReady()) {
             const uint16_t frameCount = runtimeState().scrollFrameCount;
             runtimeState().scrollFrameIndex =
@@ -382,7 +400,7 @@ ScrollStartResult scrollSessionStart(uint16_t intervalMs, bool callerIsAutoMode,
     bool hasFirstFrame = false;
 
     withScrollLock([&]() {
-        scrollSessionExitGroupTimedLocked();
+        exitGroupLogged("start_scroll");
         if (runtimeState().scrollFrameCount > 0 && runtimeScrollFrameBufferReady()) {
             runtimeState().restoreAutoAfterScroll =
                 runtimeState().restoreAutoAfterScroll || callerIsAutoMode;
@@ -413,17 +431,19 @@ ScrollStartResult scrollSessionStart(uint16_t intervalMs, bool callerIsAutoMode,
     if (hasFirstFrame) {
         setRuntimeOutputMode("text");
         result.started = true;
-        RLOG_INFO("SCROLL", "event=start count=%u interval_ms=%u restoreAuto=%d",
+        RLOG_INFO("SCROLL", "event=start count=%u interval_ms=%u restoreAuto=%d text_len=%u",
                   static_cast<unsigned>(runtimeState().scrollFrameCount),
                   static_cast<unsigned>(runtimeState().scrollIntervalMs),
-                  result.engagedRestoreAuto ? 1 : 0);
+                  result.engagedRestoreAuto ? 1 : 0,
+                  static_cast<unsigned>(runtimeScrollMeta().hasSourceText
+                                            ? runtimeScrollMeta().sourceTextByteLength : 0));
     }
     return result;
 }
 
 void scrollSessionSetInterval(uint16_t intervalMs, uint8_t uiFps) {
     withScrollLock([&]() {
-        scrollSessionExitGroupTimedLocked();
+        exitGroupLogged("set_scroll_interval");
         runtimeState().scrollIntervalMs =
             constrain(intervalMs, MIN_SCROLL_INTERVAL_MS, MAX_SCROLL_INTERVAL_MS);
         runtimeScrollMeta().uiFps = normalizedUiFps(uiFps, runtimeState().scrollIntervalMs);
@@ -451,7 +471,7 @@ void scrollSessionSetSourceText(const char* text, uint16_t bytes) {
 
 // Caller holds the scroll lock. Shared by BeginUpload and PublishReplace.
 static uint32_t installUploadMetaLocked(const ScrollUploadMeta& upload) {
-    scrollSessionExitGroupTimedLocked();
+    exitGroupLogged("replace_upload");
     const uint32_t generation = ++sScrollGeneration;
     runtimeState().scrollFrameCount = 0;
     runtimeState().scrollFrameIndex = 0;
@@ -502,7 +522,7 @@ ScrollUploadTxn scrollSessionBeginAppend() {
     txn.append = true;
 
     withScrollLock([&]() {
-        scrollSessionExitGroupTimedLocked();
+        exitGroupLogged("append_upload");
         txn.generation = sScrollGeneration;
         const ScrollTimelineMeta& meta = runtimeScrollMeta();
         txn.nextChunkIndex = meta.nextChunkIndex;

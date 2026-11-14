@@ -16,6 +16,7 @@ esp_err_t esp_wifi_get_config(int, wifi_config_t* config) {
 }
 FakeMdns MDNS;
 const char* boardBootId() { return "audit-boot"; }
+const char* boardBootIdPeek() { return "audit-boot"; }
 const char* boardId() { return "000000000001"; }
 String boardDefaultApSsid() { return "RinaChanBoard-000000000001"; }
 String boardHostname() { return "rinaboard-000000000001"; }

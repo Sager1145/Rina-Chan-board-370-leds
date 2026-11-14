@@ -115,24 +115,42 @@ static uint32_t sDropBytes[2] = {0, 0};
 static uint32_t sDetachedLines = 0;
 static void (*sBootSummary)() = nullptr;
 
+// Counters are bumped from any task: every access goes through sSerialTxMux.
+static void noteDrop(int port, size_t len) {
+    portENTER_CRITICAL(&sSerialTxMux);
+    ++sDropLines[port];
+    sDropBytes[port] += static_cast<uint32_t>(len);
+    portEXIT_CRITICAL(&sSerialTxMux);
+}
+[[maybe_unused]] static void noteDetached() {
+    portENTER_CRITICAL(&sSerialTxMux);
+    ++sDetachedLines;
+    portEXIT_CRITICAL(&sSerialTxMux);
+}
+[[maybe_unused]] static uint32_t takeDetached() {
+    portENTER_CRITICAL(&sSerialTxMux);
+    const uint32_t n = sDetachedLines;
+    sDetachedLines = 0;
+    portEXIT_CRITICAL(&sSerialTxMux);
+    return n;
+}
+
 static void enqueueMirrored(const uint8_t* data, size_t len, bool consolePriority) {
     const size_t reserve = consolePriority ? 0 : SERIAL_TX_CONSOLE_RESERVE;
 #if ENABLE_SERIAL_UART0_MIRROR
     if (!enqueueSerialBytes(sUart0Tx, data, len, reserve) && !consolePriority) {
-        ++sDropLines[1];
-        sDropBytes[1] += static_cast<uint32_t>(len);
+        noteDrop(1, len);
     }
 #endif
 #if ARDUINO_USB_CDC_ON_BOOT
     if (Serial) {
 #endif
         if (!enqueueSerialBytes(sUsbTx, data, len, reserve) && !consolePriority) {
-            ++sDropLines[0];
-            sDropBytes[0] += static_cast<uint32_t>(len);
+            noteDrop(0, len);
         }
 #if ARDUINO_USB_CDC_ON_BOOT
     } else if (!consolePriority) {
-        ++sDetachedLines;
+        noteDetached();
     }
 #endif
 }
@@ -231,8 +249,10 @@ void rinaLogRunBootSummary() {
         sBootSummary();
 }
 void rinaLogDropStats(unsigned long& usbLines, unsigned long& uart0Lines) {
+    portENTER_CRITICAL(&sSerialTxMux);
     usbLines = sDropLines[0];
     uart0Lines = sDropLines[1];
+    portEXIT_CRITICAL(&sSerialTxMux);
 }
 
 void rinaSerialWrite(const uint8_t* data, size_t len) {
@@ -245,19 +265,26 @@ void rinaSerialWrite(const uint8_t* data, size_t len) {
     static bool sWasAttached = false;
     const bool attached = static_cast<bool>(Serial);
     static unsigned long sLastAttachMs = 0;
+    static unsigned long sLastReplayMs = 0;
     static bool sFirstAttach = true;
     if (attached && !sWasAttached) {
         const unsigned long now = millis();
-        // CDC "connected" can flap on a healthy link; only replay the boot
-        // summary on the first attach or when lines were actually lost, and
-        // at most once per 5 s. The replayed lines carry replay=1.
-        const bool lost = sDetachedLines > 0;
-        if (sFirstAttach || lost || now - sLastAttachMs >= 5000UL) {
-            rinaLogEmitForced(RINA_LOG_INFO, "LOG", "event=usb_attached missed=%lu",
-                              static_cast<unsigned long>(sDetachedLines));
-            sDetachedLines = 0;
-            if (sFirstAttach || lost)
+        // CDC "connected" can flap on a healthy link. The boot summary is replayed
+        // on the first attach, or when lines were lost and the last replay is at
+        // least 5 s old. The usb_attached line follows the same gate (or a 5 s
+        // heartbeat), so a flapping link cannot flood the log.
+        portENTER_CRITICAL(&sSerialTxMux);
+        const uint32_t detached = sDetachedLines;
+        portEXIT_CRITICAL(&sSerialTxMux);
+        const bool lost = detached > 0;
+        const bool replayDue = sFirstAttach || (lost && now - sLastReplayMs >= 5000UL);
+        if (replayDue || now - sLastAttachMs >= 5000UL) {
+            rinaLogEmitForced(RINA_LOG_INFO, "LOG", "event=usb_attached missed=%lu replay=%d",
+                              static_cast<unsigned long>(takeDetached()), replayDue ? 1 : 0);
+            if (replayDue) {
                 rinaLogRunBootSummary();
+                sLastReplayMs = now;
+            }
             sLastAttachMs = now;
         }
         sFirstAttach = false;
@@ -268,15 +295,19 @@ void rinaSerialWrite(const uint8_t* data, size_t len) {
 
 static void flushDropNotice() {
     for (int port = 0; port < 2; ++port) {
-        if (sDropLines[port] == 0)
+        portENTER_CRITICAL(&sSerialTxMux);
+        const uint32_t lines = sDropLines[port];
+        const uint32_t bytes = sDropBytes[port];
+        const uint32_t detached = port == 0 ? sDetachedLines : 0;
+        portEXIT_CRITICAL(&sSerialTxMux);
+        if (lines == 0)
             continue;
         char note[112];
         const int n = snprintf(note, sizeof(note),
                                "[%lu ms] [WARN] [LOG] event=dropped port=%s lines=%lu bytes=%lu detached=%lu\n",
                                static_cast<unsigned long>(millis()), port == 0 ? "usb" : "uart0",
-                               static_cast<unsigned long>(sDropLines[port]),
-                               static_cast<unsigned long>(sDropBytes[port]),
-                               static_cast<unsigned long>(port == 0 ? sDetachedLines : 0));
+                               static_cast<unsigned long>(lines), static_cast<unsigned long>(bytes),
+                               static_cast<unsigned long>(detached));
         if (n <= 0)
             continue;
         bool ok = false;
@@ -291,10 +322,13 @@ static void flushDropNotice() {
         }
 #endif
         if (ok) {
-            sDropLines[port] = 0;
-            sDropBytes[port] = 0;
+            // Subtract what was reported; drops that arrived meanwhile stay counted.
+            portENTER_CRITICAL(&sSerialTxMux);
+            sDropLines[port] -= lines;
+            sDropBytes[port] -= bytes;
             if (port == 0)
-                sDetachedLines = 0;
+                sDetachedLines -= detached;
+            portEXIT_CRITICAL(&sSerialTxMux);
         }
     }
 }
@@ -318,7 +352,8 @@ static void emitLine(RinaLogLevel level, const char* category, const char* fmt, 
     bool truncated = false;
     int m = vsnprintf(buf + n, sizeof(buf) - static_cast<size_t>(n), fmt, args);
     if (m > 0) {
-        if (static_cast<size_t>(n + m) >= sizeof(buf) - 1)
+        // vsnprintf wrote at most sizeof(buf)-n-1 bytes; m larger than that was cut.
+        if (static_cast<size_t>(n + m) >= sizeof(buf))
             truncated = true;
         n += m;
         if (static_cast<size_t>(n) >= sizeof(buf))

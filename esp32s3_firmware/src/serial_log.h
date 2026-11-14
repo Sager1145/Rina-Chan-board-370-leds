@@ -128,6 +128,19 @@ inline const char* rinaLogToken(char* dst, size_t n, const char* src) {
     return dst;
 }
 
+// SET_FRAME stream state for logging (owned by protocol.cpp, loop task): lets the button
+// path report stream=active>stopped, and carries who ended a stream to its STREAM stop line.
+inline bool g_rinaLogStreamActive = false;
+inline char g_rinaLogStreamStopOrigin[33] = "";
+inline bool rinaLogStreamActive() { return g_rinaLogStreamActive; }
+inline void rinaLogNoteStreamStop(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
+inline void rinaLogNoteStreamStop(const char* fmt, ...) {
+    va_list a;
+    va_start(a, fmt);
+    vsnprintf(g_rinaLogStreamStopOrigin, sizeof(g_rinaLogStreamStopOrigin), fmt, a);
+    va_end(a);
+}
+
 // Output-owner tracker (log-only label for the last client that took the pixels).
 inline char g_rinaLogOwner[33] = "boot";
 inline const char* rinaLogOwner() { return g_rinaLogOwner; }

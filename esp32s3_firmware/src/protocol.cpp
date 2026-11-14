@@ -206,6 +206,9 @@ struct ClientSlot {
     const char* disconnectWhy = nullptr; // fixed strings only
     uint32_t logConnId = 0;
     uint32_t connectedAtMs = 0;
+    uint32_t logSkipBytes = 0;   // malformed inbound bytes skipped since the last report
+    uint32_t logSkipTotal = 0;   // ... and since connect
+    uint32_t logSkipLastMs = 0;
 
     BlobSession blob;
 };
@@ -213,6 +216,13 @@ struct ClientSlot {
 static ClientSlot g_clients[MAX_CLIENTS];
 
 // --- Logging helpers (no behaviour) ---------------------------------------------------
+// LOG_ONLY(stmt): statement that exists only for the serial log; compiled out (not just
+// silenced) when ENABLE_SERIAL_DIAGNOSTICS=0.
+#if ENABLE_SERIAL_DIAGNOSTICS
+#define LOG_ONLY(...) __VA_ARGS__
+#else
+#define LOG_ONLY(...)
+#endif
 static uint32_t g_connSerial = 0;
 
 [[maybe_unused]] static const char* carrierName(Carrier c) {
@@ -383,7 +393,7 @@ static bool sendFrame(ClientSlot& c, uint8_t type, uint8_t seq, uint8_t flags,
     if (!ok && !isEvent) {
         RLOG_WARN("PROTO", "event=send_failed client=%s#%u type=0x%02x seq=%u bytes=%u action=disconnect",
                   CL_ARGS(c), (unsigned)type, (unsigned)seq, (unsigned)total);
-        c.disconnectWhy = "send_failed";
+        rinalink::transportNoteDisconnectReason(ClientId{slot}, "send_failed");
         rinalink::transportUnregisterClient(ClientId{slot});
     }
     return ok;
@@ -469,17 +479,16 @@ static struct {
     char cmd[25] = "";
     uint8_t seq = 0;
     unsigned long us = 0;
+    char vk[8] = "-";   // value key and text snapshotted when the reply was sent
+    char val[24] = "-";
     uint32_t lastMs = 0;
     uint32_t suppressed = 0;
 } g_sliderLog;
 
 static void emitSliderResult() {
-    char vk[8];
-    char val[24];
-    cmdValueText(g_sliderLog.cmd, vk, sizeof(vk), val, sizeof(val));
     RLOG_INFO("PROTO", "event=cmd client=%s seq=%u cmd=%.24s res=ok us=%lu err=- vk=%s val=%s sup=%lu",
               g_sliderLog.client,
-              (unsigned)g_sliderLog.seq, g_sliderLog.cmd, g_sliderLog.us, vk, val,
+              (unsigned)g_sliderLog.seq, g_sliderLog.cmd, g_sliderLog.us, g_sliderLog.vk, g_sliderLog.val,
               static_cast<unsigned long>(g_sliderLog.suppressed));
     g_sliderLog.pending = false;
     g_sliderLog.suppressed = 0;
@@ -492,15 +501,27 @@ static void flushSliderResult(bool force = false) {
     if (g_sliderLog.pending && (force || millis() - g_sliderLog.lastMs >= 1000))
         emitSliderResult();
 }
+
+// Called before a handler can log: a pending (rate-limited) slider result must not be
+// overtaken by lines of a different command. The same client repeating the same slider
+// command keeps accumulating, so the 1 line/s limit still holds.
+static void flushSliderResultBefore(const ClientSlot& c, const char* cmd) {
+    if (!g_sliderLog.pending)
+        return;
+    char who[sizeof(g_sliderLog.client)];
+    snprintf(who, sizeof(who), "%s#%u", CL_ARGS(c));
+    if (!(isSliderCmd(cmd) && strcmp(who, g_sliderLog.client) == 0 && strcmp(cmd, g_sliderLog.cmd) == 0))
+        flushSliderResult(true);
+}
 #endif
 
 static bool sendJsonReply(ClientSlot& c, uint8_t reqType, uint8_t seq, JsonDocument& doc) {
     const bool sent = emitJson(c, static_cast<uint8_t>(reqType | 0x80), seq, 0, doc, false);
+#if ENABLE_SERIAL_DIAGNOSTICS
     if (g_req.active) {
         g_req.replied = true;
         if (reqType == msg::CMD) {
             const bool ok = doc["ok"] | false;
-#if ENABLE_SERIAL_DIAGNOSTICS
             if (ok && isSliderCmd(g_req.cmd)) {
                 char who[sizeof(g_sliderLog.client)];
                 snprintf(who, sizeof(who), "%s#%u", CL_ARGS(c));
@@ -510,6 +531,8 @@ static bool sendJsonReply(ClientSlot& c, uint8_t reqType, uint8_t seq, JsonDocum
                 strlcpy(g_sliderLog.cmd, g_req.cmd, sizeof(g_sliderLog.cmd));
                 g_sliderLog.seq = seq;
                 g_sliderLog.us = reqElapsedUs();
+                cmdValueText(g_sliderLog.cmd, g_sliderLog.vk, sizeof(g_sliderLog.vk), g_sliderLog.val,
+                             sizeof(g_sliderLog.val));
                 if (g_sliderLog.lastMs == 0 || millis() - g_sliderLog.lastMs >= 1000)
                     emitSliderResult();
                 else {
@@ -522,7 +545,6 @@ static bool sendJsonReply(ClientSlot& c, uint8_t reqType, uint8_t seq, JsonDocum
             char vk[8];
             char val[24];
             cmdValueText(g_req.cmd, vk, sizeof(vk), val, sizeof(val));
-#endif
             char err[61];
             rinaLogToken(err, sizeof(err), ok ? "-" : (doc["error"] | "-"));
             RLOG_AT(ok ? cmdLogLevel(g_req.cmd) : RINA_LOG_WARN, "PROTO",
@@ -530,6 +552,7 @@ static bool sendJsonReply(ClientSlot& c, uint8_t reqType, uint8_t seq, JsonDocum
                     CL_ARGS(c), (unsigned)seq, g_req.cmd, ok ? "ok" : "fail", reqElapsedUs(), err, vk, val);
         }
     }
+#endif
     return sent;
 }
 
@@ -911,6 +934,12 @@ static void addStoredFace(JsonObject dst, JsonVariant document, const String& id
 // in-memory document -> gen++ -> reply {ok,v,gen,count[,face]}. `mutate` returns false with (errCode,errMsg) set to
 // abort before any write; a false result with errCode==0 is treated as 400. When `replyFaceId`
 // names the written record, the reply carries it as stored (`face`).
+#if ENABLE_SERIAL_DIAGNOSTICS
+// Logging only: face id of the pending face_rename / face_delete (set by the handler before
+// mutateFacesDocument, consumed by its success log line).
+static char g_faceOpId[25] = "-";
+#endif
+
 template <typename Fn>
 static void mutateFacesDocument(ClientSlot& c, uint8_t seq, const char* cmdName, Fn mutate,
                                 const String* replyFaceId = nullptr) {
@@ -959,6 +988,15 @@ static void mutateFacesDocument(ClientSlot& c, uint8_t seq, const char* cmdName,
     touchRuntimeState();
 
     const size_t count = doc["faces"].as<JsonArray>().size();
+#if ENABLE_SERIAL_DIAGNOSTICS
+    {
+        char idTok[25];
+        RLOG_INFO("FACE", "event=%s client=%s#%u id=%.24s faces=%u gen=%lu ok=1", cmdName, CL_ARGS(c),
+                  replyFaceId ? rinaLogToken(idTok, sizeof(idTok), replyFaceId->c_str()) : g_faceOpId,
+                  static_cast<unsigned>(count), static_cast<unsigned long>(savedFacesGeneration()));
+        strlcpy(g_faceOpId, "-", sizeof(g_faceOpId));
+    }
+#endif
     DynamicJsonDocument out(replyFaceId ? 3072 : 160);
     auto fillSummary = [&]() {
         out["ok"] = true;
@@ -1078,6 +1116,7 @@ static void handleFaceRename(ClientSlot& c, uint8_t seq, JsonDocument& d, JsonVa
         sendErrorReply(c, seq, 400, "name must be 1..64 chars");
         return;
     }
+    LOG_ONLY(rinaLogToken(g_faceOpId, sizeof(g_faceOpId), id.c_str()));
     mutateFacesDocument(c, seq, "face_rename", [&](PsramJsonDocument& doc, int& errCode, String& errMsg) -> bool {
         JsonArray faces = doc["faces"].as<JsonArray>();
         for (JsonObject face : faces) {
@@ -1158,6 +1197,7 @@ static void handleFaceDelete(ClientSlot& c, uint8_t seq, JsonDocument& d, JsonVa
         sendErrorReply(c, seq, 400, "id is required");
         return;
     }
+    LOG_ONLY(rinaLogToken(g_faceOpId, sizeof(g_faceOpId), id.c_str()));
     mutateFacesDocument(c, seq, "face_delete", [&](PsramJsonDocument& doc, int& errCode, String& errMsg) -> bool {
         JsonArray faces = doc["faces"].as<JsonArray>();
         int foundIdx = -1;
@@ -1365,10 +1405,13 @@ static void handleCmd(ClientSlot& c, uint8_t seq, const uint8_t* payload, uint16
     }
     const char* cmd = d["cmd"] | "";
     JsonVariant p = d["payload"];
+#if ENABLE_SERIAL_DIAGNOSTICS
     strlcpy(g_req.cmd, cmd[0] ? cmd : "-", sizeof(g_req.cmd));
     char cmdTok[25];
     rinaLogToken(cmdTok, sizeof(cmdTok), g_req.cmd);
     strlcpy(g_req.cmd, cmdTok, sizeof(g_req.cmd));
+    flushSliderResultBefore(c, g_req.cmd);
+#endif
     RinaLogOriginScope cmdOrigin("%s#%u:%.24s", CL_ARGS(c), g_req.cmd);
     RLOG_DEBUG("PROTO", "event=cmd_rx client=%s#%u seq=%u cmd=%.24s bytes=%u",
             CL_ARGS(c), static_cast<unsigned>(seq), g_req.cmd, static_cast<unsigned>(len));
@@ -1465,11 +1508,13 @@ static void handleCmd(ClientSlot& c, uint8_t seq, const uint8_t* payload, uint16
             sendErrorReply(c, seq, 409, "no_timeline");
             return;
         }
+#if ENABLE_SERIAL_DIAGNOSTICS
         {
             char tag[12];
             snprintf(tag, sizeof(tag), "%s#%u", CL_ARGS(c));
             rinaLogNoteOwner(tag);
         }
+#endif
         ++runtimeState().commandsAccepted;
         DynamicJsonDocument out(128);
         out["ok"] = true;
@@ -1633,8 +1678,11 @@ static void handleCmd(ClientSlot& c, uint8_t seq, const uint8_t* payload, uint16
             scrollSessionSetLoop(cbool(d, p, "loop", true));
         const bool started = startFirmwareScroll(interval, uiFps);
         RLOG_AT(started ? RINA_LOG_INFO : RINA_LOG_WARN, "PROTO",
-                "event=start_scroll client=%s#%u ivl=%u fps=%u started=%d", CL_ARGS(c),
-                static_cast<unsigned>(interval), static_cast<unsigned>(uiFps), started ? 1 : 0);
+                "event=start_scroll client=%s#%u ivl=%u fps=%u started=%d frames=%u text_len=%u", CL_ARGS(c),
+                static_cast<unsigned>(interval), static_cast<unsigned>(uiFps), started ? 1 : 0,
+                static_cast<unsigned>(runtimeState().scrollFrameCount),
+                static_cast<unsigned>(runtimeScrollMeta().hasSourceText
+                                          ? runtimeScrollMeta().sourceTextByteLength : 0));
     } else if (strcmp(cmd, "set_scroll_loop") == 0) {
         scrollSessionSetLoop(cbool(d, p, "loop", true));
     } else if (strcmp(cmd, "scroll_step") == 0) {
@@ -1767,6 +1815,7 @@ static void handleCmd(ClientSlot& c, uint8_t seq, const uint8_t* payload, uint16
     }
     ++runtimeState().commandsAccepted;
     touchRuntimeState();
+#if ENABLE_SERIAL_DIAGNOSTICS
     {
         static const char* const kOwnerCmds[] = {"set_mode", "apply_saved_face", "start_scroll",
                                                  "stop_scroll", "pause", "resume", "pause_scroll",
@@ -1777,7 +1826,8 @@ static void handleCmd(ClientSlot& c, uint8_t seq, const uint8_t* payload, uint16
             takes = takes || strcmp(cmd, name) == 0;
         if (strcmp(cmd, "button") == 0) {
             const char* b = cstr(d, p, "button", "");
-            takes = strcmp(b, "B4") != 0 && strcmp(b, "B5") != 0 && strcmp(b, "B6") != 0;
+            // Brightness (B4/B5) and the battery overlay (B6) do not take the pixels.
+            takes = !isBrightnessButtonCode(String(b)) && strcasecmp(b, "B6") != 0;
         }
         if (takes) {
             char tag[12];
@@ -1785,6 +1835,7 @@ static void handleCmd(ClientSlot& c, uint8_t seq, const uint8_t* payload, uint16
             rinaLogNoteOwner(tag);
         }
     }
+#endif
     if (strcmp(cmd, "apply_saved_face") == 0) {
         sendApplySavedFaceReply(c, seq);
         return;
@@ -1934,21 +1985,28 @@ static struct {
     uint32_t rej = 0, winRej = 0, dropBase = 0, statsLast = 0, statsSuppressed = 0;
 } g_frameStream;
 
-[[maybe_unused]] static void logStreamStop(const char* reason) {
+#if ENABLE_SERIAL_DIAGNOSTICS
+// `origin` is who ended the stream; a NULL origin uses what the output-mode / button path
+// recorded in g_rinaLogStreamStopOrigin ("-" when nobody did, e.g. idle timeout).
+static void logStreamStop(const char* reason, const char* origin = nullptr) {
     if (g_frameStream.slot < 0) return;
     const uint32_t dur = g_frameStream.lastMs - g_frameStream.startMs;
     const uint32_t avg = dur ? static_cast<uint32_t>((uint64_t)g_frameStream.frames * 1000U / dur) : 0;
     const ClientSlot& sc = g_clients[g_frameStream.slot];
+    if (!origin)
+        origin = g_rinaLogStreamStopOrigin[0] ? g_rinaLogStreamStopOrigin : "-";
     RLOG_INFO("STREAM",
-              "event=stop client=%s#%u kind=%s frames=%lu dur_ms=%lu avg_fps=%u drop=%lu rej=%lu reason=%s",
+              "event=stop client=%s#%u kind=%s frames=%lu dur_ms=%lu avg_fps=%u drop=%lu rej=%lu reason=%s origin=%.32s",
               carrierName(sc.carrier), static_cast<unsigned>(g_frameStream.slot), g_frameStream.kind,
               (unsigned long)g_frameStream.frames, (unsigned long)dur, (unsigned)avg,
               (unsigned long)(runtimeState().framesDropped - g_frameStream.dropBase),
-              (unsigned long)g_frameStream.rej, reason);
+              (unsigned long)g_frameStream.rej, reason, origin);
     g_frameStream.slot = -1;
+    g_rinaLogStreamActive = false;
+    g_rinaLogStreamStopOrigin[0] = '\0';
 }
 
-[[maybe_unused]] static void noteStreamFrame(ClientSlot& c, const char* prevOut, const char* prevOwner) {
+static void noteStreamFrame(ClientSlot& c, const char* prevOut, const char* prevOwner) {
     const uint32_t now = millis();
     const int8_t slot = static_cast<int8_t>(&c - g_clients);
     char kind[12];
@@ -1957,22 +2015,27 @@ static struct {
     snprintf(stream, sizeof(stream), "%s", runtimeState().outputStreamID);
     const bool changed = g_frameStream.slot != slot || strcmp(g_frameStream.kind, kind) != 0 ||
                          strcmp(g_frameStream.stream, stream) != 0;
+    // sPrevSlot: the client that owned the stream before the last ownership change. Contention
+    // is ownership alternating back (A -> B -> A within 1 s); a single change is a takeover and
+    // always prints stop (old owner) and start (new owner).
+    static int8_t sPrevSlot = -1;
     static uint32_t sLastChangeMs = 0;
     static uint32_t sSwitches = 0;
     static uint32_t sContLast = 0;
     static uint32_t sContSup = 0;
     if (changed) {
-        // Two clients alternating on the output would otherwise log stop+start+owner per
-        // frame. A change within 1 s of the previous one is contention: one line per second.
-        const bool contended = sLastChangeMs != 0 && now - sLastChangeMs < 1000;
+        const int8_t oldSlot = g_frameStream.slot;
+        const bool alternating = oldSlot >= 0 && slot != oldSlot && slot == sPrevSlot && sLastChangeMs != 0 &&
+                                 now - sLastChangeMs < 1000;
         sLastChangeMs = now;
-        if (contended) {
-            const int8_t prevSlot = g_frameStream.slot;
+        if (slot != oldSlot && oldSlot >= 0)
+            sPrevSlot = oldSlot;
+        if (alternating) {
             ++sSwitches;
             if (rinaLogRateReadyCount(sContLast, 1000, sContSup)) {
                 RLOG_WARN("STREAM", "event=contended a=%s#%d b=%s#%u kind=%s switches=%lu",
-                          prevSlot >= 0 ? carrierName(g_clients[prevSlot].carrier) : "-",
-                          static_cast<int>(prevSlot), CL_ARGS(c), kind, (unsigned long)sSwitches);
+                          oldSlot >= 0 ? carrierName(g_clients[oldSlot].carrier) : "-",
+                          static_cast<int>(oldSlot), CL_ARGS(c), kind, (unsigned long)sSwitches);
                 sSwitches = 0;
             }
             g_frameStream.slot = slot;
@@ -1985,29 +2048,38 @@ static struct {
             g_frameStream.rej = 0;
             g_frameStream.winRej = 0;
             g_frameStream.dropBase = runtimeState().framesDropped;
+            g_rinaLogStreamActive = true;
+            g_rinaLogStreamStopOrigin[0] = '\0';
             char qtag[12];
             snprintf(qtag, sizeof(qtag), "%s#%u", CL_ARGS(c));
             rinaLogNoteOwner(qtag, true);
         } else {
-        if (g_frameStream.slot >= 0)
-            logStreamStop("takeover");
-        g_frameStream.slot = slot;
-        snprintf(g_frameStream.kind, sizeof(g_frameStream.kind), "%s", kind);
-        snprintf(g_frameStream.stream, sizeof(g_frameStream.stream), "%s", stream);
-        g_frameStream.startMs = now;
-        g_frameStream.frames = 0;
-        g_frameStream.winFrames = 0;
-        g_frameStream.winStartMs = now;
-        g_frameStream.rej = 0;
-        g_frameStream.winRej = 0;
-        g_frameStream.statsLast = now;
-        g_frameStream.dropBase = runtimeState().framesDropped;
-        RLOG_INFO("STREAM",
-                  "event=start client=%s#%u kind=%s stream=%.8s playback=%.16s prev_out=%s prev_owner=%s",
-                  CL_ARGS(c), kind, stream, runtimeState().playback.c_str(), prevOut, prevOwner);
-        char tag[12];
-        snprintf(tag, sizeof(tag), "%s#%u", CL_ARGS(c));
-        rinaLogNoteOwner(tag);
+            char takeover[33];
+            snprintf(takeover, sizeof(takeover), "%s#%u:set_frame", CL_ARGS(c));
+            if (g_frameStream.slot >= 0)
+                logStreamStop("takeover", takeover);
+            g_frameStream.slot = slot;
+            g_rinaLogStreamActive = true;
+            g_rinaLogStreamStopOrigin[0] = '\0';
+            snprintf(g_frameStream.kind, sizeof(g_frameStream.kind), "%s", kind);
+            snprintf(g_frameStream.stream, sizeof(g_frameStream.stream), "%s", stream);
+            g_frameStream.startMs = now;
+            g_frameStream.frames = 0;
+            g_frameStream.winFrames = 0;
+            g_frameStream.winStartMs = now;
+            g_frameStream.rej = 0;
+            g_frameStream.winRej = 0;
+            g_frameStream.statsLast = now;
+            g_frameStream.dropBase = runtimeState().framesDropped;
+            char pbTok[17];
+            RLOG_INFO("STREAM",
+                      "event=start client=%s#%u kind=%s stream=%.8s playback=%.16s prev_out=%s prev_owner=%s",
+                      CL_ARGS(c), kind, stream,
+                      rinaLogToken(pbTok, sizeof(pbTok), runtimeState().playback.c_str()), prevOut,
+                      prevOwner);
+            char tag[12];
+            snprintf(tag, sizeof(tag), "%s#%u", CL_ARGS(c));
+            rinaLogNoteOwner(tag);
         }
     }
     g_frameStream.lastMs = now;
@@ -2027,6 +2099,7 @@ static struct {
         g_frameStream.winRej = 0;
     }
 }
+#endif
 
 static void handleSetFrame(ClientSlot& c, uint8_t seq, const uint8_t* payload, uint16_t len) {
     if (len < 2) {
@@ -2049,8 +2122,13 @@ static void handleSetFrame(ClientSlot& c, uint8_t seq, const uint8_t* payload, u
     String err;
     if (!validatePackedFrame(frameBits, err)) {
         ++runtimeState().framesRejected;
-        ++g_frameStream.rej;
-        ++g_frameStream.winRej;
+#if ENABLE_SERIAL_DIAGNOSTICS
+        // Counted against the stream only when the sender owns it.
+        if (g_frameStream.slot == static_cast<int8_t>(&c - g_clients)) {
+            ++g_frameStream.rej;
+            ++g_frameStream.winRej;
+        }
+#endif
         touchRuntimeStateSlow();
         sendErrorReply(c, seq, 400, err);
         return;
@@ -2325,9 +2403,12 @@ static void handleBlobBegin(ClientSlot& c, uint8_t seq, const uint8_t* payload, 
     c.blob.generation = scrollSessionGeneration();
     {
         char tl[13];
-        RLOG_INFO("BLOB", "event=begin client=%s#%u kind=%s total=%lu frames=%u append=%d tl=%.12s ivl=%u chunk=%u",
+        RLOG_INFO("BLOB",
+                  "event=begin client=%s#%u kind=%s total=%lu frames=%u text_len=%u append=%d tl=%.12s ivl=%u chunk=%u",
                   CL_ARGS(c), blobKindName(c.blob.kind), (unsigned long)totalBytes,
-                  static_cast<unsigned>(c.blob.totalFrames), c.blob.append ? 1 : 0,
+                  static_cast<unsigned>(c.blob.totalFrames),
+                  static_cast<unsigned>(c.blob.kind == BlobKind::Scroll ? c.blob.scrollSourceText.length() : 0),
+                  c.blob.append ? 1 : 0,
                   rinaLogToken(tl, sizeof(tl), c.blob.kind == BlobKind::Scroll
                                                    ? c.blob.scrollTimelineId.c_str()
                                                    : c.blob.bitmapTimelineId.c_str()),
@@ -2468,23 +2549,29 @@ static void scrollBitmapBuildFrame(const BlobSession& b, uint32_t offset, uint8_
     }
 }
 
-[[maybe_unused]] static void logBlobEnd(ClientSlot& c, const ScrollSessionSnapshot& pre,
-                                         const ScrollSessionSnapshot& post, unsigned frames,
-                                         bool started, bool start) {
+#if ENABLE_SERIAL_DIAGNOSTICS
+// The upload carries no checksum: the integrity check is the received size matching the
+// declared size (verified before BLOB_END is processed), reported as size_ok.
+static void logBlobEnd(ClientSlot& c, const ScrollSessionSnapshot& pre,
+                       const ScrollSessionSnapshot& post, unsigned frames, bool started, bool start) {
     char tl[13];
+    const uint32_t declared = c.blob.kind == BlobKind::ScrollBitmap ? c.blob.bitmapTotalBytes
+                                                                    : c.blob.totalBytes;
     RLOG_INFO("BLOB",
-              "event=end client=%s#%u kind=%s frames=%u append=%d tl=%.12s start=%d started=%d ivl=%u pu=%d->%d ps=%d->%d grp=%d->%d crc=-",
+              "event=end client=%s#%u kind=%s frames=%u append=%d tl=%.12s start=%d started=%d ivl=%u pu=%d->%d ps=%d->%d grp=%d->%d size_ok=%d",
               CL_ARGS(c), blobKindName(c.blob.kind), frames, c.blob.append ? 1 : 0,
               rinaLogToken(tl, sizeof(tl), post.scrollTimelineId), start ? 1 : 0, started ? 1 : 0,
               static_cast<unsigned>(post.scrollIntervalMs), pre.firmwareScrollUserPaused ? 1 : 0,
               post.firmwareScrollUserPaused ? 1 : 0, pre.firmwareScrollSystemPaused ? 1 : 0,
-              post.firmwareScrollSystemPaused ? 1 : 0, pre.groupTimed ? 1 : 0, post.groupTimed ? 1 : 0);
+              post.firmwareScrollSystemPaused ? 1 : 0, pre.groupTimed ? 1 : 0, post.groupTimed ? 1 : 0,
+              c.blob.expectedOffset == declared ? 1 : 0);
     if (started) {
         char tag[12];
         snprintf(tag, sizeof(tag), "%s#%u", CL_ARGS(c));
         rinaLogNoteOwner(tag);
     }
 }
+#endif
 
 static void handleBlobEnd(ClientSlot& c, uint8_t seq, const uint8_t* payload, uint16_t len) {
     expireBlobSessions();
@@ -2503,8 +2590,10 @@ static void handleBlobEnd(ClientSlot& c, uint8_t seq, const uint8_t* payload, ui
         if (!deserializeJson(d, payload, len))
             start = d["start"] | false;
     }
-    [[maybe_unused]] const ScrollSessionSnapshot preBlob = scrollSessionSnapshot();
-    [[maybe_unused]] const uint32_t blobEndUs0 = millis();
+#if ENABLE_SERIAL_DIAGNOSTICS
+    const ScrollSessionSnapshot preBlob = scrollSessionSnapshot();
+    const uint32_t blobEndMs0 = millis();
+#endif
     if (c.blob.kind == BlobKind::Scroll) {
         // BEGIN and CHUNK only fill a PSRAM staging buffer. Replace publishes
         // that buffer into the live timeline in one locked section. Append
@@ -2559,7 +2648,7 @@ static void handleBlobEnd(ClientSlot& c, uint8_t seq, const uint8_t* payload, ui
         out["scrollIntervalMs"] = snap.scrollIntervalMs;
         out["uiFps"] = snap.uiFps;
         out["scrollFps"] = snap.uiFps;
-        logBlobEnd(c, preBlob, snap, res.frameCount, started, start);
+        LOG_ONLY(logBlobEnd(c, preBlob, snap, res.frameCount, started, start));
         resetBlob(c);
         sendJsonReply(c, msg::BLOB_END, seq, out);
     } else if (c.blob.kind == BlobKind::ScrollBitmap) {
@@ -2657,7 +2746,7 @@ static void handleBlobEnd(ClientSlot& c, uint8_t seq, const uint8_t* payload, ui
             out["viewportX"] = c.blob.bitmapViewportX;
             out["virtualWidth"] = c.blob.bitmapVirtualWidth;
         }
-        logBlobEnd(c, preBlob, snap, res.frameCount, started, start);
+        LOG_ONLY(logBlobEnd(c, preBlob, snap, res.frameCount, started, start));
         resetBlob(c);
         sendJsonReply(c, msg::BLOB_END, seq, out);
     } else {
@@ -2696,7 +2785,7 @@ static void handleBlobEnd(ClientSlot& c, uint8_t seq, const uint8_t* payload, ui
         out["bytes"] = written;
         RLOG_INFO("BLOB", "event=end client=%s#%u kind=faces bytes=%u conditional=%d dur_ms=%lu",
                   CL_ARGS(c), static_cast<unsigned>(written), c.blob.facesConditional ? 1 : 0,
-                  (unsigned long)(millis() - blobEndUs0));
+                  (unsigned long)(millis() - blobEndMs0));
         resetBlob(c);
         sendJsonReply(c, msg::BLOB_END, seq, out);
     }
@@ -2798,6 +2887,8 @@ static void handleGetFaces(ClientSlot& c, uint8_t seq, const uint8_t* payload, u
         return;
     }
     if (ifUnchanged && offset == 0 && haveGen && requestBootId == boardBootId()) {
+        RLOG_INFO("FACE", "event=get_faces client=%s#%u gen=%lu if_unchanged=1 hit=1 count=%u", CL_ARGS(c),
+                  static_cast<unsigned long>(curGen), static_cast<unsigned>(runtimeAutoFaceCount()));
         const uint8_t unchanged[4] = {static_cast<uint8_t>(curGen), static_cast<uint8_t>(curGen >> 8),
                                       static_cast<uint8_t>(curGen >> 16), static_cast<uint8_t>(curGen >> 24)};
         sendFrame(c, static_cast<uint8_t>(msg::GET_FACES | 0x80), seq, 0, unchanged, sizeof(unchanged));
@@ -2822,6 +2913,12 @@ static void handleGetFaces(ClientSlot& c, uint8_t seq, const uint8_t* payload, u
     const size_t cap = static_cast<size_t>(chunkMax) - 4;
     if (n > cap) n = cap;
     memcpy(buf + 4, g_facesReadSnapshot + offset, n);
+    // One summary per transfer: the first page carries the whole size and page count.
+    if (offset == 0)
+        RLOG_INFO("FACE", "event=get_faces client=%s#%u gen=%lu if_unchanged=%d hit=0 count=%u bytes=%u pages=%u",
+                  CL_ARGS(c), static_cast<unsigned long>(curGen), ifUnchanged ? 1 : 0,
+                  static_cast<unsigned>(runtimeAutoFaceCount()), static_cast<unsigned>(total),
+                  static_cast<unsigned>(cap ? (total + cap - 1) / cap : 1));
     sendFrame(c, static_cast<uint8_t>(msg::GET_FACES | 0x80), seq,
               offset + n < total ? FLAG_MORE : 0, buf, static_cast<uint16_t>(n + 4));
 }
@@ -2829,6 +2926,7 @@ static void handleGetFaces(ClientSlot& c, uint8_t seq, const uint8_t* payload, u
 // --- Top-level dispatch ----------------------------------------------------------------
 static void dispatch(ClientSlot& c, uint8_t type, uint8_t seq, uint8_t /*flags*/,
                       const uint8_t* payload, uint16_t len) {
+#if ENABLE_SERIAL_DIAGNOSTICS
     g_req.active = true;
     g_req.replied = false;
     g_req.errored = false;
@@ -2836,7 +2934,14 @@ static void dispatch(ClientSlot& c, uint8_t type, uint8_t seq, uint8_t /*flags*/
     g_req.seq = seq;
     strlcpy(g_req.cmd, "-", sizeof(g_req.cmd));
     g_req.startUs = static_cast<uint64_t>(esp_timer_get_time());
-    {
+    // A pending slider result is flushed before any handler can log. CMD handlers do it
+    // per command (flushSliderResultBefore), pure polling reads do not log INFO.
+    if (type != msg::CMD && type != msg::GET_STATUS && type != msg::GET_POWER &&
+        type != msg::GET_SCROLL_META && type != msg::GET_PREVIEW_SYNC && type != msg::PING &&
+        type != msg::GET_FRAME)
+        flushSliderResult(true);
+    else
+        flushSliderResult();
     char tnBuf[8];
     const char* tnm = msgTypeName(type);
     if (!tnm) {
@@ -2844,6 +2949,7 @@ static void dispatch(ClientSlot& c, uint8_t type, uint8_t seq, uint8_t /*flags*/
         tnm = tnBuf;
     }
     RinaLogOriginScope typeOrigin("%s#%u:%.24s", CL_ARGS(c), tnm);
+#endif
     switch (type) {
     case msg::CMD: handleCmd(c, seq, payload, len); break;
     case msg::GET_STATUS: handleGetStatus(c, seq, payload, len); break;
@@ -2862,6 +2968,7 @@ static void dispatch(ClientSlot& c, uint8_t type, uint8_t seq, uint8_t /*flags*/
         sendErrorReply(c, seq, 400, String("unknown message type: ") + String(type));
         break;
     }
+#if ENABLE_SERIAL_DIAGNOSTICS
     if (type == msg::CMD) {
         if (!g_req.replied)
             RLOG_WARN("PROTO", "event=cmd client=%s#%u seq=%u cmd=%.24s res=noreply us=%lu", CL_ARGS(c),
@@ -2870,8 +2977,8 @@ static void dispatch(ClientSlot& c, uint8_t type, uint8_t seq, uint8_t /*flags*/
         RLOG_TRACE("PROTO", "event=reply client=%s#%u type=%s seq=%u res=ok us=%lu", CL_ARGS(c), tnm,
                    (unsigned)seq, reqElapsedUs());
     }
-    }
     g_req.active = false;
+#endif
 }
 
 // --- Registry (transport.h contract) ---------------------------------------------------
@@ -2904,6 +3011,9 @@ bool transportRegisterClient(ITransport* transport, Carrier carrier, ClientId* o
         c.disconnectWhy = nullptr;
         c.logConnId = ++g_connSerial;
         c.connectedAtMs = millis();
+        c.logSkipBytes = 0;
+        c.logSkipTotal = 0;
+        c.logSkipLastMs = 0;
         claimed = true;
         claimedSlot = i;
         break;
@@ -2923,6 +3033,21 @@ bool transportRegisterClient(ITransport* transport, Carrier carrier, ClientId* o
     RLOG_INFO("PROTO", "event=client_connect client=%s#%u conn=%lu clients=%u", carrierName(carrier),
               (unsigned)claimedSlot, (unsigned long)connId, usedSlots);
     return true;
+}
+
+void transportNoteDisconnectReason(ClientId id, const char* why) {
+#if ENABLE_SERIAL_DIAGNOSTICS
+    if (id.slot >= MAX_CLIENTS)
+        return;
+    ClientSlot& c = g_clients[id.slot];
+    portENTER_CRITICAL(&g_registryMux);
+    if (c.used && !c.disconnectWhy)
+        c.disconnectWhy = why;
+    portEXIT_CRITICAL(&g_registryMux);
+#else
+    (void)id;
+    (void)why;
+#endif
 }
 
 void transportUnregisterClient(ClientId id) {
@@ -3014,6 +3139,20 @@ size_t transportFrame(uint8_t* out, uint8_t type, uint8_t seq, uint8_t flags,
 // complete frames retain their buffer space until the next pass.
 constexpr uint8_t MAX_FRAMES_PER_CLIENT_PASS = 8;
 
+#if ENABLE_SERIAL_DIAGNOSTICS
+// Bytes that popInboundFrame() discarded because they were not a frame header (garbage or a
+// desynchronised stream). Reported at most once a second per client with the accumulated count.
+static void reportInboundSkip(ClientSlot& c, size_t newlySkipped) {
+    c.logSkipBytes += static_cast<uint32_t>(newlySkipped);
+    c.logSkipTotal += static_cast<uint32_t>(newlySkipped);
+    if (c.logSkipBytes == 0 || !rinaLogRateReady(c.logSkipLastMs, 1000))
+        return;
+    RLOG_WARN("PROTO", "event=inbound_skip client=%s#%u bytes=%lu total=%lu", CL_ARGS(c),
+              static_cast<unsigned long>(c.logSkipBytes), static_cast<unsigned long>(c.logSkipTotal));
+    c.logSkipBytes = 0;
+}
+#endif
+
 static void processClientInbound(ClientSlot& c) {
     static uint8_t frame[FRAME_HEADER_BYTES + MAX_PAYLOAD_BYTES];
     for (uint8_t dispatched = 0; dispatched < MAX_FRAMES_PER_CLIENT_PASS; ++dispatched) {
@@ -3029,6 +3168,10 @@ static void processClientInbound(ClientSlot& c) {
         const rinalink::InboundFrameResult popped = rinalink::popInboundFrame(
             c.inbound, c.inboundLen, frame, c.oversizedBytesRemaining);
         portEXIT_CRITICAL(&c.mux);
+#if ENABLE_SERIAL_DIAGNOSTICS
+        if (popped.skippedBytes > 0)
+            reportInboundSkip(c, popped.skippedBytes);
+#endif
         if (needsResync) {
             RLOG_WARN("PROTO", "event=inbound_resync client=%s#%u", CL_ARGS(c));
             sendErrorReply(c, 0, 413, "inbound overflow");
@@ -3038,7 +3181,7 @@ static void processClientInbound(ClientSlot& c) {
             uint8_t slot = static_cast<uint8_t>(&c - g_clients);
             RLOG_WARN("PROTO", "event=oversized_frame_disconnect client=%s#%u seq=%u", CL_ARGS(c),
                       (unsigned)popped.rejectedSeq);
-            c.disconnectWhy = "oversized_frame";
+            rinalink::transportNoteDisconnectReason(ClientId{slot}, "oversized_frame");
             rinalink::transportUnregisterClient(ClientId{slot});
             return;
         }
@@ -3286,19 +3429,23 @@ static void finalizePendingRegistryChanges() {
             {
                 RinaLogOriginScope dcOrigin("disconnect:%s#%u", carrierName(carrier), (unsigned)i);
                 if (g_frameStream.slot == static_cast<int8_t>(i))
-                    logStreamStop("disconnect");
+                    logStreamStop("disconnect", rinaLogOrigin());
                 if (c.blob.kind != BlobKind::None)
                     RLOG_INFO("BLOB", "event=abort client=%s#%u kind=%s at=%lu/%lu was_owner=%d reason=disconnect",
                               carrierName(carrier), (unsigned)i, blobKindName(c.blob.kind),
                               (unsigned long)c.blob.expectedOffset, (unsigned long)c.blob.totalBytes,
                               g_activeScrollBlobSlot == static_cast<int>(i) ? 1 : 0);
+                if (c.logSkipBytes) {
+                    c.logSkipLastMs = 0; // report what is still pending before the client is gone
+                    reportInboundSkip(c, 0);
+                }
                 unsigned others = 0;
                 for (uint8_t k = 0; k < MAX_CLIENTS; k++)
                     others += (k != i && g_clients[k].used) ? 1U : 0U;
                 RLOG_INFO("PROTO",
                           "event=client_disconnect client=%s#%u conn=%lu reason=%s dur_ms=%lu scroll_owner=%d scan_req=%d clients=%u",
                           carrierName(carrier), (unsigned)i, (unsigned long)c.logConnId,
-                          c.disconnectWhy ? c.disconnectWhy : carrierName(carrier),
+                          c.disconnectWhy ? c.disconnectWhy : "unknown",
                           (unsigned long)(millis() - c.connectedAtMs),
                           g_activeScrollBlobSlot == static_cast<int>(i) ? 1 : 0,
                           g_wifiScanRequester[i] ? 1 : 0, others);
@@ -3338,12 +3485,14 @@ void serviceProtocol() {
 #if ENABLE_SERIAL_DIAGNOSTICS
     flushSliderResult();
 #endif
+#if ENABLE_SERIAL_DIAGNOSTICS
     if (g_frameStream.slot >= 0) {
         if (runtimeState().outputMode != g_frameStream.kind)
             logStreamStop("takeover");
         else if (millis() - g_frameStream.lastMs > 2000)
             logStreamStop("idle");
     }
+#endif
     if (g_rebootPending && millisReached(millis(), g_rebootAtMs)) {
         RLOG_WARN("PROTO", "event=reboot_now");
         ESP.restart();
@@ -3351,6 +3500,10 @@ void serviceProtocol() {
     for (uint8_t i = 0; i < MAX_CLIENTS; i++) {
         if (clientActive(g_clients[i]))
             processClientInbound(g_clients[i]);
+#if ENABLE_SERIAL_DIAGNOSTICS
+        if (g_clients[i].logSkipBytes)
+            reportInboundSkip(g_clients[i], 0);
+#endif
     }
     serviceProtocolEvents();
 }

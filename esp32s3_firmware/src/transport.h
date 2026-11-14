@@ -48,6 +48,9 @@ public:
 // Carriers call these when a peer connects/disconnects. Returns false if no slot.
 bool transportRegisterClient(ITransport* transport, Carrier carrier, ClientId* outId);
 void transportUnregisterClient(ClientId id);
+// Logging only: record why the carrier is about to drop `id` (a string literal; the first
+// reason noted for a connection wins). Call before transportUnregisterClient(). Any task.
+void transportNoteDisconnectReason(ClientId id, const char* why);
 // Append raw bytes to the client's inbound buffer (any task). Returns the number of
 // bytes actually accepted (may be less than len if the buffer is full); callers that
 // can back-pressure (TCP) should leave any unaccepted bytes in the socket and retry
