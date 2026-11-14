@@ -63,7 +63,6 @@ struct ScrollTextView: View {
     /// changes are unaffected — those already debounce inside
     /// `TextViewModel`'s own `fpsSender`.
     @State private var groupPlaybackUpdateTask: Task<Void, Never>?
-    @State private var askTakeOver = false
 
     /// C1: the fps slider's own in-progress value while a drag (or a
     /// keyboard/VoiceOver adjust) is live, so the label/track never jump
@@ -319,6 +318,14 @@ struct ScrollTextView: View {
         }
     }
 
+    /// Asks first, through the app's one confirmation, then takes control of
+    /// the scroll on the board in view.
+    private func requestTakeOver() {
+        let id = scope?.boards.first { scope?.connection(of: $0.id) === connection }?.id ?? connection.boardKey
+        guard let id else { return }
+        confirmations.requestTakeOver(boards: [id]) { model.takeOverControl(connection: connection) }
+    }
+
     /// The board scrolls text another device started and this page only
     /// shows it.
     private var foreignScroll: Bool {
@@ -362,14 +369,8 @@ struct ScrollTextView: View {
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                     Spacer()
-                    Button("接管控制…") { askTakeOver = true }
+                    Button("接管控制…") { requestTakeOver() }
                         .font(.footnote)
-                }
-                .confirmationDialog("接管这块面板的滚动？", isPresented: $askTakeOver, titleVisibility: .visible) {
-                    Button("接管控制", role: .destructive) { model.takeOverControl(connection: connection) }
-                    Button("取消", role: .cancel) {}
-                } message: {
-                    Text("它正在滚动另一台设备发来的文字。接管后，这里的暂停、步进和速度会作用于它。")
                 }
             }
         }

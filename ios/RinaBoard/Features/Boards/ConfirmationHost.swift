@@ -55,11 +55,11 @@ private struct ConfirmationHost: ViewModifier {
                     Text(verbatim: pending.title).font(.headline)
                     Text(verbatim: pending.message)
                     HStack {
-                        // Return cancels when going ahead would stop a
-                        // protected stitch or take another device's run.
+                        // Esc always cancels. When going ahead would stop a
+                        // protected stitch or take another device's run, no
+                        // button is the Return key's.
                         Button("取消", role: .cancel) { presenter.cancel() }
-                            .keyboardShortcut(pending.leaveTitle == nil && !pending.proceedIsSafeDefault
-                                              ? .defaultAction : .cancelAction)
+                            .keyboardShortcut(.cancelAction)
                         Spacer()
                         if let onlyOthers = pending.onlyOthersTitle {
                             Button(onlyOthers) { presenter.confirm(.onlyOtherBoards) }

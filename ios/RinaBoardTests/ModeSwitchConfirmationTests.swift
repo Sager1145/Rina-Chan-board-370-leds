@@ -187,6 +187,37 @@ final class ModeSwitchConfirmationTests: XCTestCase {
         XCTAssertEqual(rig.writes("AAAA"), before, "declined: nothing was written")
     }
 
+    /// D-h: the blue banner on 文字 carries a takeover button, and the question
+    /// it opens is the presenter's: nothing is sent before the person confirms.
+    func testTheTextBannerOffersATakeoverThatAsksThroughThePresenter() async throws {
+        let rig = PageRig(defaults: makeIsolatedDefaults())
+        self.rig = rig
+        await rig.boards.connect("AAAA")
+        rig.boards.transport("AAAA").rendererFields = [
+            "firmwareScrollActive": true, "groupTimed": true, "scrollTimelineId": "T", "scrollFrameCount": 40,
+        ]
+        _ = try await rig.boards.connection("AAAA").getStatus()
+        rig.look(at: "AAAA")
+        rig.scope.refresh()
+        XCTAssertEqual(rig.scope.banner(for: .text).tone, .lockedByOtherDevice)
+        BoardStatusProbe.reset()
+        try rig.mount(List { BoardStateCard(page: .text, action: {}) })
+        await rig.settle()
+        XCTAssertEqual(BoardStatusProbe.count("takeOverButton"), 1, "the blue banner has no way to take over")
+
+        let before = rig.writes("AAAA")
+        var tookOver = false
+        rig.confirmations.requestTakeOver(boards: ["AAAA"]) { tookOver = true }
+        let pending = try XCTUnwrap(rig.confirmations.pending)
+        XCTAssertEqual(pending.title, String(localized: "接管这块面板的滚动？"))
+        XCTAssertFalse(pending.proceedIsSafeDefault, "Return must not take over")
+        XCTAssertFalse(tookOver)
+        XCTAssertEqual(rig.writes("AAAA"), before, "nothing is sent before the answer")
+        rig.confirmations.confirm(.proceed)
+        XCTAssertTrue(tookOver)
+        XCTAssertNil(rig.confirmations.pending)
+    }
+
     /// B1: a stitch member asked to leave offers "only this board leaves"
     /// first, then "stop the whole stitch". Leaving writes to that board only.
     func testStitchMemberLeavesAloneAndTheOthersKeepPlaying() async throws {

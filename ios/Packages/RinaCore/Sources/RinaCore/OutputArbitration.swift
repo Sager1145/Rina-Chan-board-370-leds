@@ -250,6 +250,17 @@ public enum OutputArbitration {
         /// The requested boards that are free.
         public var otherBoards: [String]
         public var options: [Option]
+
+        public init(reason: Reason, stitches: [UUID], protectedBoards: [String], observedBoards: [String] = [],
+                    switchingBoards: [String] = [], otherBoards: [String], options: [Option]) {
+            self.reason = reason
+            self.stitches = stitches
+            self.protectedBoards = protectedBoards
+            self.observedBoards = observedBoards
+            self.switchingBoards = switchingBoards
+            self.otherBoards = otherBoards
+            self.options = options
+        }
     }
 
     public struct Refusal: Equatable, Sendable {

@@ -31,6 +31,10 @@ final class ConfirmationPresenter {
         fileprivate let request: OutputArbitration.Request
         fileprivate let conflict: OutputArbitration.Conflict
         fileprivate let action: @MainActor () -> Void
+        /// A question about the page's own control of a scroll another device
+        /// runs: confirming carries out `action` as it stands, with nothing to
+        /// arbitrate.
+        fileprivate var runsDirectly = false
     }
 
     private(set) var pending: Pending?
@@ -73,9 +77,29 @@ final class ConfirmationPresenter {
         }
     }
 
+    /// "接管…": the person takes control of the scroll another device runs on
+    /// `boards`. The page's pause, step and speed then act on it; nothing is
+    /// sent until the person agrees.
+    func requestTakeOver(boards ids: [String], action: @escaping @MainActor () -> Void) {
+        guard pending == nil else { return }
+        let title = ids.count == 1
+            ? String(localized: "接管这块面板的滚动？")
+            : String(localized: "接管 \(ids.count) 块面板的滚动？")
+        let conflict = OutputArbitration.Conflict(reason: .observedTimeline, stitches: [], protectedBoards: ids,
+                                                  observedBoards: ids, otherBoards: [], options: [.proceed])
+        var asked = Pending(
+            title: title,
+            message: String(localized: "它正在滚动另一台设备发来的文字。接管后，这里的暂停、步进和速度会作用于它。"),
+            proceedTitle: String(localized: "接管控制"), onlyOthersTitle: nil, leaveTitle: nil, stopsStitch: false,
+            page: .text, request: .content(.text, boards: ids), conflict: conflict, action: action)
+        asked.runsDirectly = true
+        pending = asked
+    }
+
     func confirm(_ option: OutputArbitration.Option) {
         guard let asked = pending else { return }
         pending = nil
+        if asked.runsDirectly { return asked.action() }
         scope.refresh()
         // The request is rebuilt too: the scope may hold other boards now.
         guard case .content(let content, let boards) = asked.request,
@@ -237,6 +261,12 @@ extension ConfirmationPresenter {
 }
 
 extension Optional where Wrapped == ConfirmationPresenter {
+    /// Nobody to ask (a preview, a test host): takes over at once.
+    @MainActor
+    func requestTakeOver(boards ids: [String], action: @escaping @MainActor () -> Void) {
+        if let self { self.requestTakeOver(boards: ids, action: action) } else { action() }
+    }
+
     @MainActor
     func request(_ action: PageAction, run: @escaping @MainActor () -> Void) {
         perform(action.content, on: action.page, canLimit: action.canLimit, action: run)

@@ -135,6 +135,9 @@ private struct BoardModeBanner: View {
     @Environment(AppRouter.self) private var router: AppRouter?
     @Environment(\.boardControlCenterLauncher) private var launcher
     @Environment(\.boardStatusOwner) private var statusOwner
+    @Environment(ConfirmationPresenter.self) private var confirmations: ConfirmationPresenter?
+    @Environment(TextViewModel.self) private var textModel: TextViewModel?
+    @Environment(BoardConnection.self) private var viewedConnection: BoardConnection?
 
     /// The board's own action on its line. Beside the control centre its row
     /// owns it, so it is shown once per window.
@@ -216,7 +219,8 @@ private struct BoardModeBanner: View {
                 ?? String(localized: "\(banner.lines.filter { $0.relation != .offline }.count) 块面板处于不同模式")
         case .notConnected: return String(localized: "未连接面板")
         case .reading: return String(localized: "正在读取面板状态…")
-        case .lockedByOtherDevice: return String(localized: "另一台设备正在控制面板")
+        // The status carries no device or app name, so it is "另一台设备".
+        case .lockedByOtherDevice: return String(localized: "另一台设备正在播放同步时间线")
         case .mixed:
             return String(localized: "\(banner.lines.filter { $0.relation != .offline }.count) 块面板处于不同模式")
         case .switchNeeded:
@@ -251,6 +255,18 @@ private struct BoardModeBanner: View {
             }
             Text(verbatim: consequence)
                 .font(.subheadline)
+            // On the text page another device's timeline counts as the page's own
+            // mode, so no switch button exists; taking it over is its own
+            // question, asked through the same confirmation.
+            if banner.tone == .lockedByOtherDevice, page == .text, let textModel, let viewedConnection {
+                Button("接管…") {
+                    let ids = banner.lines.filter { $0.activity == .otherDeviceTimeline }.map(\.id)
+                    confirmations.requestTakeOver(boards: ids) { textModel.takeOverControl(connection: viewedConnection) }
+                }
+                .buttonStyle(.borderedProminent)
+                .accessibilityIdentifier("board.stateCard.takeOver")
+                .statusProbe("takeOverButton")
+            }
             if let action, !banner.switching.isEmpty {
                 Button(scope.switchTitle(for: page) ?? "", action: action)
                     .buttonStyle(.borderedProminent)
