@@ -138,6 +138,54 @@ final class VideoProgressPublishingTests: XCTestCase {
         XCTAssertEqual(rig.transport("BBBB").receivedCmdNames, commandsToB)
     }
 
+    /// M2 for a video, through the sync the app runs: it plays on A alone
+    /// while the scope also holds B, which scrolls text. A drops and comes
+    /// back; the sync that followed A restores the video on A, and B is sent
+    /// nothing at all.
+    func testAReconnectRestoresTheVideoOnItsOwnBoardsAndAsksNothingOfOthers() async throws {
+        let context = try Self.makeContext()
+        defer { context.cleanUp() }
+        let tabMode = UserDefaults.standard.string(forKey: PerformanceTabMode.storageKey)
+        UserDefaults.standard.set(PerformanceTabMode.video.rawValue, forKey: PerformanceTabMode.storageKey)
+        defer { UserDefaults.standard.set(tabMode, forKey: PerformanceTabMode.storageKey) }
+        let (rig, model, a, b) = try await videoPlayingOnAlone(context)
+        defer { model.stop(); for id in ["AAAA", "BBBB"] { rig.connection(id).disconnect() } }
+        let streamID = try XCTUnwrap(context.defaults.string(forKey: "videoPlaybackStreamID"))
+        let deps = BoardSyncCoordinator.Dependencies(
+            router: AppRouter(), boardStore: BoardStore(defaults: rig.defaults),
+            editor: ControlViewModel(), textModel: TextViewModel(), lipSyncModel: LipSyncModel(),
+            controlCenter: BoardControlCenterModel(), faceLibrary: FaceLibraryModel(),
+            performance: PresetLiveModel(), video: model, scenePhase: { .active })
+        deps.router.selectedTab = .presetLive
+        let coordinator = BoardSyncCoordinator()
+        let report = ["outputMode": "video", "outputStreamID": streamID, "playback": "idle"]
+        rig.transport("AAAA").rendererFields = report
+        func sync() async {
+            await coordinator.synchronize(connection: a, deps: deps, draftsRestored: true,
+                                          showControlCenter: .constant(false))
+        }
+        await sync()
+        XCTAssertTrue(model.isPlaying, "a board reporting the video leaves it playing")
+        let bLease = b.output.session
+        let sentToB = rig.transport("BBBB").receivedFrameBytes.count
+        let commandsToB = rig.transport("BBBB").receivedCmdNames.filter { !$0.hasPrefix("get_") }
+
+        rig.drop("AAAA")
+        await waitUntilTrue("the board output never ended with its link") { model.needsBoardResume }
+        await sync()
+        let wire = await rig.bringBack("AAAA")
+        wire.rendererFields = report
+        await sync()
+
+        XCTAssertTrue(model.isPlaying)
+        XCTAssertFalse(model.needsBoardResume, "the board output is back")
+        XCTAssertEqual(a.output.source, .video, "A got the video back")
+        XCTAssertEqual(b.output.session, bLease, "B was not touched")
+        XCTAssertEqual(b.output.source, .text)
+        XCTAssertEqual(rig.transport("BBBB").receivedFrameBytes.count, sentToB)
+        XCTAssertEqual(rig.transport("BBBB").receivedCmdNames.filter { !$0.hasPrefix("get_") }, commandsToB)
+    }
+
     // MARK: Coarse publishing (no player needed: `applyExactPosition` only
     // touches `precisePositionMs` / `positionMs`)
 

@@ -475,6 +475,58 @@ final class AcceptancePerformanceTests: XCTestCase {
         assertOutputGranted(.performance, by: .user, on: b)
     }
 
+    /// M2 for a performance, through the sync the app runs: it plays on A
+    /// alone while the scope also holds B, which scrolls text. A drops and
+    /// comes back; the sync that followed A restores the performance on A,
+    /// and B, in another mode, is sent nothing at all.
+    func testAReconnectRestoresThePerformanceOnItsOwnBoardsAndAsksNothingOfOthers() async throws {
+        let context = try makeContext()
+        defer { context.cleanUp() }
+        let tabMode = UserDefaults.standard.string(forKey: PerformanceTabMode.storageKey)
+        UserDefaults.standard.set(PerformanceTabMode.performance.rawValue, forKey: PerformanceTabMode.storageKey)
+        defer { UserDefaults.standard.set(tabMode, forKey: PerformanceTabMode.storageKey) }
+        let rig = PeerOutputRig(defaults: context.defaults)
+        for id in ["AAAA", "BBBB"] { await rig.connect(id) }
+        let a = rig.connection("AAAA"), b = rig.connection("BBBB")
+        _ = b.arbiter.request(.text, on: b, by: .user)
+        try rig.target(["AAAA", "BBBB"], mode: .mirror)
+        rig.sessions.select(rig.session("AAAA"))
+        let model = try await playablePerformance(context)
+        defer { model.stop() }
+        await BoardOutputContext.$memberLimit.withValue(["AAAA"]) { await model.play(connection: a).value }
+        XCTAssertTrue(model.isPlaying)
+        let streamID = try XCTUnwrap(context.defaults.string(forKey: "presetLivePlaybackStreamID"))
+        let deps = syncDependencies(rig, performance: model)
+        deps.router.selectedTab = .presetLive
+        let coordinator = BoardSyncCoordinator()
+        // A reports what it plays, as the firmware does.
+        let report = ["outputMode": "performance", "outputStreamID": streamID, "playback": "idle"]
+        rig.transport("AAAA").rendererFields = report
+        await coordinator.synchronize(connection: a, deps: deps, draftsRestored: true,
+                                      showControlCenter: .constant(false))
+        XCTAssertTrue(model.isPlaying, "a board reporting the performance leaves it playing")
+        let bLease = b.output.session
+        let sentToB = rig.transport("BBBB").receivedFrameBytes.count
+        let commandsToB = rig.transport("BBBB").receivedCmdNames.filter { !$0.hasPrefix("get_") }
+
+        rig.drop("AAAA")
+        await waitUntilTrue("the board output never ended with its link") { model.needsBoardResume }
+        await coordinator.synchronize(connection: a, deps: deps, draftsRestored: true,
+                                      showControlCenter: .constant(false))
+        let wire = await rig.bringBack("AAAA")
+        wire.rendererFields = report
+        await coordinator.synchronize(connection: a, deps: deps, draftsRestored: true,
+                                      showControlCenter: .constant(false))
+
+        XCTAssertTrue(model.isPlaying)
+        XCTAssertFalse(model.needsBoardResume, "the board output is back")
+        XCTAssertEqual(a.output.source, .performance, "A got the performance back")
+        XCTAssertEqual(b.output.session, bLease, "B was not touched")
+        XCTAssertEqual(b.output.source, .text)
+        XCTAssertEqual(rig.transport("BBBB").receivedFrameBytes.count, sentToB)
+        XCTAssertEqual(rig.transport("BBBB").receivedCmdNames.filter { !$0.hasPrefix("get_") }, commandsToB)
+    }
+
     func testBoardRestoreAbortsWhenTakeoverCheckChangesDuringRestore() async throws {
         let context = try makeContext()
         defer { context.cleanUp() }
