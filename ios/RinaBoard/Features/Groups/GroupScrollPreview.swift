@@ -98,6 +98,9 @@ struct GroupScrollPreview: View {
             }
         }
         .statusProbe(showsOneBoard ? "previewGroupOneBoard" : "previewSideBySide")
+        // One tick when a neighbour makes room, not one per cell, and none on
+        // the lift or the drop (those have their own feedback).
+        .sensoryFeedback(.selection, trigger: drag?.previewIDs) { old, new in old != nil && new != nil }
         .safeAreaInset(edge: .bottom, spacing: 4) {
             if showsLockedNote && isLocked {
                 Text("播放中不能修改布局，请先停止。")
@@ -200,12 +203,14 @@ struct GroupScrollPreview: View {
                         ])
                     }
                 }
+                // The lift is animated (a spring, none under Reduce Motion);
+                // the tracking after it is direct.
                 .scaleEffect(tracksPointer ? 1.08 : 1)
                 .shadow(color: .black.opacity(tracksPointer ? 0.3 : 0), radius: tracksPointer ? 10 : 0, y: tracksPointer ? 6 : 0)
+                .animation(dropAnimation, value: tracksPointer)
                 .offset(tracksPointer ? dragTranslation : .zero)
                 .zIndex(drag?.sourceID == member.physicalBoardID ? 1 : 0)
                 .sensoryFeedback(.impact(weight: .medium), trigger: tracksPointer) { _, lifted in lifted }
-                .sensoryFeedback(.selection, trigger: drag?.previewIDs)
                 // A short swipe remains available to the horizontal scroll
                 // view; only a completed long press activates board movement.
                 #if targetEnvironment(macCatalyst)
