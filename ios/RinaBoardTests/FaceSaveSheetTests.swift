@@ -120,7 +120,7 @@ final class FaceSaveSheetTests: XCTestCase {
         var body: some View {
             Text("\(ticker.value)")
                 .onAppear { shown = controller }
-                .sheet(item: $shown) { c in FaceSaveSheet(controller: c).equatable() }
+                .sheet(item: $shown) { c in FaceSaveSheet(controller: c) }
         }
     }
 

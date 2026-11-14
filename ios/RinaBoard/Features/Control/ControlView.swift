@@ -89,7 +89,7 @@ struct ControlView: View {
             .contentMargins(.top, 0, for: .scrollContent)
             .sheet(item: $facesSave) { controller in
                 let _ = saveBridge.adopt = { await adoptOriginMultiSaveResult() }
-                FaceSaveSheet(controller: controller).equatable()
+                FaceSaveSheet(controller: controller)
             }
             .sensoryFeedback(.impact(weight: .light), trigger: toggleCount) { _, _ in hapticsEnabled }
             .sheet(isPresented: $isShowingSavedFaces) { savedFacesSheet }

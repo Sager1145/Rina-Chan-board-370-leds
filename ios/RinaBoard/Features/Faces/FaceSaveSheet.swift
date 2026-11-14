@@ -127,7 +127,7 @@ final class FaceSaveController: Identifiable {
     private(set) var shouldDismiss = false
 
     let presentation: FaceSavePresentation
-    var id: UUID { presentation.id }
+    nonisolated let id: UUID
     private let model: ControlViewModel
     private let faceLibrary: FaceLibraryModel
     let multiSave: MultiBoardFaceSaveCoordinator
@@ -139,6 +139,7 @@ final class FaceSaveController: Identifiable {
          multiSave: MultiBoardFaceSaveCoordinator, sessions: BoardSessionStore,
          adopt: @escaping () async -> Void) {
         self.presentation = presentation
+        id = presentation.id
         self.model = model
         self.faceLibrary = faceLibrary
         self.multiSave = multiSave
@@ -248,7 +249,7 @@ private struct FaceSaveBoardList: View, Equatable {
     let isInteractive: Bool
     let toggle: (String) -> Void
 
-    static func == (l: Self, r: Self) -> Bool { l.rows == r.rows && l.isInteractive == r.isInteractive }
+    nonisolated static func == (l: Self, r: Self) -> Bool { l.rows == r.rows && l.isInteractive == r.isInteractive }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -290,9 +291,7 @@ private struct FaceSaveBoardList: View, Equatable {
 /// The sheet's only input is its controller, created once when the sheet
 /// opens, so a parent redraw hands it an identical value and SwiftUI skips
 /// its body: typing is never interrupted by the board's status refresh.
-struct FaceSaveSheet: View, Equatable {
-    static func == (l: Self, r: Self) -> Bool { l.controller === r.controller }
-
+struct FaceSaveSheet: View {
     @Environment(\.dismiss) private var dismiss
     let controller: FaceSaveController
     @State private var form: FaceSaveForm
