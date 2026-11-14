@@ -1,4 +1,5 @@
 #pragma once
+#include <stddef.h>
 
 // RinaLink v1 dispatcher. Implements the transport.h client registry and
 // frames/parses/dispatches every message from the Core-0 loop(). Carriers
@@ -8,3 +9,8 @@
 
 void protocolBegin();
 void serviceProtocol();
+
+// Logging-only: describes live clients ("ble#0,tcp#2" or "-"), the active
+// SET_FRAME stream owner, its last-window frame count and the connection serial.
+void protocolDescribeLinks(char* buf, size_t n, char* stream, size_t sn, unsigned& fps,
+                           unsigned long& conns);

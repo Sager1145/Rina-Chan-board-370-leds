@@ -202,10 +202,70 @@ struct ClientSlot {
     // This client is owed the finished wifi_scan result (EV_WIFI_SCAN).
     bool wifiScanEventPending = false;
 
+    // Logging-only metadata (never read for behaviour).
+    const char* disconnectWhy = nullptr; // fixed strings only
+    uint32_t logConnId = 0;
+    uint32_t connectedAtMs = 0;
+
     BlobSession blob;
 };
 
 static ClientSlot g_clients[MAX_CLIENTS];
+
+// --- Logging helpers (no behaviour) ---------------------------------------------------
+static uint32_t g_connSerial = 0;
+
+[[maybe_unused]] static const char* carrierName(Carrier c) {
+    switch (c) {
+    case Carrier::Tcp: return "tcp";
+    case Carrier::Ble: return "ble";
+    default: return "none";
+    }
+}
+#define CL_ARGS(c) carrierName((c).carrier), static_cast<unsigned>(&(c) - g_clients)
+
+[[maybe_unused]] static const char* msgTypeName(uint8_t t) {
+    switch (t) {
+    case msg::CMD: return "cmd";
+    case msg::GET_STATUS: return "get_status";
+    case msg::GET_POWER: return "get_power";
+    case msg::GET_SCROLL_META: return "get_scroll_meta";
+    case msg::GET_PREVIEW_SYNC: return "get_preview_sync";
+    case msg::PING: return "ping";
+    case msg::SET_FRAME: return "set_frame";
+    case msg::GET_FRAME: return "get_frame";
+    case msg::BLOB_BEGIN: return "blob_begin";
+    case msg::BLOB_CHUNK: return "blob_chunk";
+    case msg::BLOB_END: return "blob_end";
+    case msg::BLOB_ABORT: return "blob_abort";
+    case msg::GET_FACES: return "get_faces";
+    default: return nullptr;
+    }
+}
+
+// Polled/high-frequency commands are not INFO: idle INFO volume must stay ~0.
+[[maybe_unused]] static RinaLogLevel cmdLogLevel(const char* cmd) {
+    if (strncmp(cmd, "set_hint_led", 13) == 0) return RINA_LOG_TRACE;
+    if (strcmp(cmd, "clock_sample") == 0 || strcmp(cmd, "get_info") == 0 ||
+        strcmp(cmd, "wifi_status") == 0 || strcmp(cmd, "wifi_scan_result") == 0)
+        return RINA_LOG_DEBUG;
+    return RINA_LOG_INFO;
+}
+
+// Request being dispatched on the loop task (logging only).
+static struct {
+    bool active = false;
+    bool replied = false;
+    bool errored = false;
+    uint8_t type = 0;
+    uint8_t seq = 0;
+    char cmd[25] = "-";
+    uint64_t startUs = 0;
+} g_req;
+
+[[maybe_unused]] static unsigned long reqElapsedUs() {
+    return g_req.active ? static_cast<unsigned long>(esp_timer_get_time() - g_req.startUs) : 0UL;
+}
 static bool g_rebootPending = false;
 static uint32_t g_rebootAtMs = 0;
 
@@ -263,11 +323,22 @@ static void protocolLogSink(char level, const char* tag, const char* msg) {
 // Releases the exclusive scroll-blob slot claim (item 10) if `c` currently holds it,
 // then resets the blob session. Use this instead of calling c.blob.reset() directly
 // so the exclusivity tracker never gets stuck on a client that aborted/disconnected.
+[[maybe_unused]] static const char* blobKindName(BlobKind k) {
+    switch (k) {
+    case BlobKind::Scroll: return "scroll";
+    case BlobKind::ScrollBitmap: return "scroll_bitmap";
+    case BlobKind::Faces: return "faces";
+    default: return "none";
+    }
+}
+
 static void resetBlob(ClientSlot& c) {
     int selfSlot = static_cast<int>(&c - g_clients);
     if ((c.blob.kind == BlobKind::Scroll || c.blob.kind == BlobKind::ScrollBitmap) &&
-        g_activeScrollBlobSlot == selfSlot)
+        g_activeScrollBlobSlot == selfSlot) {
+        RLOG_DEBUG("BLOB", "event=owner_release from=%d", selfSlot);
         g_activeScrollBlobSlot = -1;
+    }
     c.blob.reset();
 }
 
@@ -282,8 +353,14 @@ static void expireBlobSessions() {
             continue;
         const bool scroll = blob.kind == BlobKind::Scroll || blob.kind == BlobKind::ScrollBitmap;
         if ((scroll && blob.generation != generation) ||
-            static_cast<uint32_t>(now - blob.lastActivityMs) >= 30000)
+            static_cast<uint32_t>(now - blob.lastActivityMs) >= 30000) {
+            RLOG_WARN("BLOB", "event=expired client=%s#%u kind=%s reason=%s at=%lu/%lu gen=%lu->%lu",
+                      CL_ARGS(client), blobKindName(blob.kind),
+                      (scroll && blob.generation != generation) ? "superseded" : "idle",
+                      (unsigned long)blob.expectedOffset, (unsigned long)blob.totalBytes,
+                      (unsigned long)blob.generation, (unsigned long)generation);
             resetBlob(client);
+        }
     }
 }
 
@@ -304,7 +381,9 @@ static bool sendFrame(ClientSlot& c, uint8_t type, uint8_t seq, uint8_t flags,
     uint8_t slot = static_cast<uint8_t>(&c - g_clients);
     bool ok = c.transport->send(ClientId{slot}, buf, total, isEvent);
     if (!ok && !isEvent) {
-        RLOG_DEBUG("PROTO", "event=send_failed slot=%u type=%u", (unsigned)slot, (unsigned)type);
+        RLOG_WARN("PROTO", "event=send_failed client=%s#%u type=0x%02x seq=%u bytes=%u action=disconnect",
+                  CL_ARGS(c), (unsigned)type, (unsigned)seq, (unsigned)total);
+        c.disconnectWhy = "send_failed";
         rinalink::transportUnregisterClient(ClientId{slot});
     }
     return ok;
@@ -325,12 +404,19 @@ static bool emitJson(ClientSlot& c, uint8_t type, uint8_t seq, uint8_t flags, Js
     const size_t required = measureJson(doc);
     if (doc.overflowed() || required >= kScratchCap) {
         if (isEvent) return false;
+        RLOG_ERROR("PROTO", "event=reply_overflow client=%s#%u type=0x%02x seq=%u required=%u cap=%u is_event=%d",
+                   CL_ARGS(c), (unsigned)type, (unsigned)seq, (unsigned)required,
+                   (unsigned)kScratchCap, isEvent ? 1 : 0);
         static const char error[] = "{\"ok\":false,\"code\":507,\"error\":\"JSON response exceeds capacity\"}";
         return sendFrame(c, msg::ERR, seq, 0,
                          reinterpret_cast<const uint8_t*>(error), sizeof(error) - 1);
     }
     const size_t n = serializeJson(doc, scratch, kScratchCap);
-    if (n != required) return false;
+    if (n != required) {
+        RLOG_ERROR("PROTO", "event=reply_serialize_mismatch client=%s#%u type=0x%02x n=%u required=%u",
+                   CL_ARGS(c), (unsigned)type, (unsigned)n, (unsigned)required);
+        return false;
+    }
     if (n == 0) {
         return sendFrame(c, type, seq, flags, nullptr, 0, isEvent);
     }
@@ -351,7 +437,19 @@ static bool emitJson(ClientSlot& c, uint8_t type, uint8_t seq, uint8_t flags, Js
 }
 
 static bool sendJsonReply(ClientSlot& c, uint8_t reqType, uint8_t seq, JsonDocument& doc) {
-    return emitJson(c, static_cast<uint8_t>(reqType | 0x80), seq, 0, doc, false);
+    const bool sent = emitJson(c, static_cast<uint8_t>(reqType | 0x80), seq, 0, doc, false);
+    if (g_req.active) {
+        g_req.replied = true;
+        if (reqType == msg::CMD) {
+            const bool ok = doc["ok"] | false;
+            char err[61];
+            rinaLogToken(err, sizeof(err), ok ? "-" : (doc["error"] | "-"));
+            RLOG_AT(ok ? cmdLogLevel(g_req.cmd) : RINA_LOG_WARN, "PROTO",
+                    "event=cmd client=%s#%u seq=%u cmd=%.24s res=%s us=%lu err=%.60s",
+                    CL_ARGS(c), (unsigned)seq, g_req.cmd, ok ? "ok" : "fail", reqElapsedUs(), err);
+        }
+    }
+    return sent;
 }
 
 static bool sendEvent(ClientSlot& c, uint8_t evType, JsonDocument& doc) {
@@ -366,6 +464,32 @@ static void sendErrorReply(ClientSlot& c, uint8_t seq, int code, const String& m
     if (expectedOffset >= 0)
         d["expectedOffset"] = expectedOffset;
     emitJson(c, msg::ERR, seq, 0, d, false);
+#if ENABLE_SERIAL_DIAGNOSTICS
+    {
+        g_req.errored = true;
+        const bool hot = g_req.active && (g_req.type == msg::SET_FRAME || g_req.type == msg::BLOB_CHUNK);
+        static uint32_t sErrLast = 0;
+        static uint32_t sErrSuppressed = 0;
+        if (!hot || rinaLogRateReadyCount(sErrLast, 1000, sErrSuppressed)) {
+            char errTok[61];
+            rinaLogToken(errTok, sizeof(errTok), msg.c_str());
+            const bool isCmd = g_req.active && g_req.type == msg::CMD;
+            const char* tn = g_req.active ? msgTypeName(g_req.type) : "-";
+            char typeBuf[8];
+            if (!tn) {
+                snprintf(typeBuf, sizeof(typeBuf), "0x%02x", (unsigned)g_req.type);
+                tn = typeBuf;
+            }
+            RLOG_WARN("PROTO",
+                      "event=%s client=%s#%u seq=%u type=%s cmd=%.24s res=err code=%d err=%.60s xoff=%ld suppressed=%lu",
+                      isCmd ? "cmd" : "reply", CL_ARGS(c), (unsigned)seq, tn,
+                      g_req.active ? g_req.cmd : "-", code, errTok, (long)expectedOffset,
+                      (unsigned long)sErrSuppressed);
+            sErrSuppressed = 0;
+        }
+    }
+    if (g_req.active) g_req.replied = true;
+#endif
 }
 
 // --- JSON builders --------------------------------------------------------------------
@@ -1160,9 +1284,13 @@ static void handleCmd(ClientSlot& c, uint8_t seq, const uint8_t* payload, uint16
     }
     const char* cmd = d["cmd"] | "";
     JsonVariant p = d["payload"];
-    RLOG_INFO("PROTO", "event=command slot=%u seq=%u name=%s bytes=%u",
-              static_cast<unsigned>(&c - g_clients), static_cast<unsigned>(seq), cmd,
-              static_cast<unsigned>(len));
+    strlcpy(g_req.cmd, cmd[0] ? cmd : "-", sizeof(g_req.cmd));
+    char cmdTok[25];
+    rinaLogToken(cmdTok, sizeof(cmdTok), g_req.cmd);
+    strlcpy(g_req.cmd, cmdTok, sizeof(g_req.cmd));
+    RinaLogOriginScope cmdOrigin("%s#%u:%.24s", CL_ARGS(c), g_req.cmd);
+    RLOG_AT(cmdLogLevel(g_req.cmd), "PROTO", "event=cmd_rx client=%s#%u seq=%u cmd=%.24s bytes=%u",
+            CL_ARGS(c), static_cast<unsigned>(seq), g_req.cmd, static_cast<unsigned>(len));
 
     if (strncmp(cmd, "wifi_", 5) == 0) {
         handleWifiCmd(c, seq, cmd, d, p);
@@ -1180,6 +1308,9 @@ static void handleCmd(ClientSlot& c, uint8_t seq, const uint8_t* payload, uint16
         out["rxUs"] = cmdRxUs;
         out["txUs"] = static_cast<uint64_t>(esp_timer_get_time());
         out["bootId"] = boardBootId();
+        RLOG_DEBUG("GROUP", "event=clock_sample client=%s#%u seq=%u rx_us=%llu tx_us=%llu", CL_ARGS(c),
+                   static_cast<unsigned>(seq), static_cast<unsigned long long>(cmdRxUs),
+                   static_cast<unsigned long long>(out["txUs"].as<uint64_t>()));
         sendJsonReply(c, msg::CMD, seq, out);
         return;
     }
@@ -1194,6 +1325,7 @@ static void handleCmd(ClientSlot& c, uint8_t seq, const uint8_t* payload, uint16
             return;
         }
         setIdentifyOverlay(number, ttlMs);
+        RLOG_INFO("GROUP", "event=identify client=%s#%u number=%d ttl_ms=%d", CL_ARGS(c), number, ttlMs);
         ++runtimeState().commandsAccepted;
         StaticJsonDocument<96> out;
         out["ok"] = true;
@@ -1207,6 +1339,10 @@ static void handleCmd(ClientSlot& c, uint8_t seq, const uint8_t* payload, uint16
     if (strcmp(cmd, "group_start") == 0) {
         const char* bootId = cstr(d, p, "bootId", "");
         if (strcmp(bootId, boardBootId()) != 0) {
+            char gb[13];
+            RLOG_WARN("GROUP", "event=start_rejected client=%s#%u reason=boot_mismatch got_boot=%.12s ivl=%d start=%d frames=%u",
+                      CL_ARGS(c), rinaLogToken(gb, sizeof(gb), bootId), cint(d, p, "intervalMs", -1),
+                      cint(d, p, "startFrame", 0), static_cast<unsigned>(runtimeState().scrollFrameCount));
             ++runtimeState().commandsRejected;
             sendErrorReply(c, seq, 409, "boot_mismatch");
             return;
@@ -1224,6 +1360,8 @@ static void handleCmd(ClientSlot& c, uint8_t seq, const uint8_t* payload, uint16
         const bool loop = cbool(d, p, "loop", true);
         if (!atUsSrc.is<uint64_t>() || intervalMs < static_cast<int>(MIN_SCROLL_INTERVAL_MS) || intervalMs > 2000 ||
             startFrame < 0 || startFrame > 65535) {
+            RLOG_WARN("GROUP", "event=start_rejected client=%s#%u reason=bad_args got_boot=- ivl=%d start=%d frames=%u",
+                      CL_ARGS(c), intervalMs, startFrame, static_cast<unsigned>(runtimeState().scrollFrameCount));
             ++runtimeState().commandsRejected;
             sendErrorReply(c, seq, 400,
                            "group_start requires atUs (u64), intervalMs 17..2000, startFrame 0..65535");
@@ -1232,15 +1370,24 @@ static void handleCmd(ClientSlot& c, uint8_t seq, const uint8_t* payload, uint16
         const uint64_t atUs = cu64(d, p, "atUs", 0);
         const uint16_t frameCount = runtimeState().scrollFrameCount;
         if (frameCount > 0 && static_cast<uint32_t>(startFrame) > static_cast<uint32_t>(frameCount - 1)) {
+            RLOG_WARN("GROUP", "event=start_rejected client=%s#%u reason=start_frame got_boot=- ivl=%d start=%d frames=%u",
+                      CL_ARGS(c), intervalMs, startFrame, static_cast<unsigned>(frameCount));
             ++runtimeState().commandsRejected;
             sendErrorReply(c, seq, 400, "startFrame exceeds frameCount-1");
             return;
         }
         if (!scrollSessionGroupStart(atUs, static_cast<uint16_t>(startFrame),
                                      static_cast<uint16_t>(intervalMs), loop)) {
+            RLOG_WARN("GROUP", "event=start_rejected client=%s#%u reason=no_timeline got_boot=- ivl=%d start=%d frames=%u",
+                      CL_ARGS(c), intervalMs, startFrame, static_cast<unsigned>(frameCount));
             ++runtimeState().commandsRejected;
             sendErrorReply(c, seq, 409, "no_timeline");
             return;
+        }
+        {
+            char tag[12];
+            snprintf(tag, sizeof(tag), "%s#%u", CL_ARGS(c));
+            rinaLogNoteOwner(tag);
         }
         ++runtimeState().commandsAccepted;
         DynamicJsonDocument out(128);
@@ -1251,6 +1398,7 @@ static void handleCmd(ClientSlot& c, uint8_t seq, const uint8_t* payload, uint16
         return;
     }
     if (strcmp(cmd, "reboot") == 0) {
+        RLOG_WARN("PROTO", "event=reboot_scheduled client=%s#%u in_ms=200", CL_ARGS(c));
         g_rebootPending = true;
         g_rebootAtMs = millis() + 200;
         DynamicJsonDocument out(64);
@@ -1271,6 +1419,8 @@ static void handleCmd(ClientSlot& c, uint8_t seq, const uint8_t* payload, uint16
             if (!p.isNull() && p["log"].is<bool>()) c.subLog = p["log"].as<bool>();
             else if (d["log"].is<bool>()) c.subLog = d["log"].as<bool>();
         }
+        RLOG_INFO("PROTO", "event=subscribe client=%s#%u preview=%d status=%d power=%d log=%d", CL_ARGS(c),
+                  c.subPreview ? 1 : 0, c.subStatus ? 1 : 0, c.subPower ? 1 : 0, c.subLog ? 1 : 0);
         DynamicJsonDocument out(128);
         out["ok"] = true;
         sendJsonReply(c, msg::CMD, seq, out);
@@ -1400,7 +1550,10 @@ static void handleCmd(ClientSlot& c, uint8_t seq, const uint8_t* payload, uint16
         }
         if ((!p.isNull() && p["loop"].is<bool>()) || d["loop"].is<bool>())
             scrollSessionSetLoop(cbool(d, p, "loop", true));
-        startFirmwareScroll(interval, uiFps);
+        const bool started = startFirmwareScroll(interval, uiFps);
+        RLOG_AT(started ? RINA_LOG_INFO : RINA_LOG_WARN, "PROTO",
+                "event=start_scroll client=%s#%u ivl=%u fps=%u started=%d", CL_ARGS(c),
+                static_cast<unsigned>(interval), static_cast<unsigned>(uiFps), started ? 1 : 0);
     } else if (strcmp(cmd, "set_scroll_loop") == 0) {
         scrollSessionSetLoop(cbool(d, p, "loop", true));
     } else if (strcmp(cmd, "scroll_step") == 0) {
@@ -1496,8 +1649,13 @@ static void handleCmd(ClientSlot& c, uint8_t seq, const uint8_t* payload, uint16
         // timing and so must not exit group-timed mode, matching what the
         // physical gpio buttons already do for every button.
         const String buttonCode = String(cstr(d, p, "button", ""));
+        const bool grpBefore = runtimeState().groupTimed;
         if (!isBrightnessButtonCode(buttonCode))
             scrollSessionExitGroupTimed();
+        if (grpBefore && !runtimeState().groupTimed)
+            RLOG_INFO("GROUP", "event=exit reason=button origin=%.32s idx=%u/%u", rinaLogOrigin(),
+                      static_cast<unsigned>(runtimeState().scrollFrameIndex),
+                      static_cast<unsigned>(runtimeState().scrollFrameCount));
         ok = runButtonAction(buttonCode, "rinalink");
         if (!ok)
             err = "button action failed";
@@ -1528,6 +1686,24 @@ static void handleCmd(ClientSlot& c, uint8_t seq, const uint8_t* payload, uint16
     }
     ++runtimeState().commandsAccepted;
     touchRuntimeState();
+    {
+        static const char* const kOwnerCmds[] = {"set_mode", "apply_saved_face", "start_scroll",
+                                                 "stop_scroll", "pause", "resume", "pause_scroll",
+                                                 "resume_scroll", "scroll_step", "scroll_seek",
+                                                 "terminate_other_activities"};
+        bool takes = false;
+        for (const char* name : kOwnerCmds)
+            takes = takes || strcmp(cmd, name) == 0;
+        if (strcmp(cmd, "button") == 0) {
+            const char* b = cstr(d, p, "button", "");
+            takes = strcmp(b, "B4") != 0 && strcmp(b, "B5") != 0 && strcmp(b, "B6") != 0;
+        }
+        if (takes) {
+            char tag[12];
+            snprintf(tag, sizeof(tag), "%s#%u", CL_ARGS(c));
+            rinaLogNoteOwner(tag);
+        }
+    }
     if (strcmp(cmd, "apply_saved_face") == 0) {
         sendApplySavedFaceReply(c, seq);
         return;
@@ -1667,6 +1843,78 @@ static const char* playbackForEnum(uint8_t v) {
     }
 }
 
+// Logging-only SET_FRAME stream tracker (loop task). Per frame it only bumps
+// counters; formatting happens at stream start/stop and at most once a second.
+static struct {
+    int8_t slot = -1;
+    char kind[12] = "";
+    char stream[9] = "";
+    uint32_t startMs = 0, lastMs = 0, frames = 0, winStartMs = 0, winFrames = 0;
+    uint32_t rej = 0, winRej = 0, dropBase = 0, statsLast = 0, statsSuppressed = 0;
+} g_frameStream;
+
+[[maybe_unused]] static void logStreamStop(const char* reason) {
+    if (g_frameStream.slot < 0) return;
+    const uint32_t dur = g_frameStream.lastMs - g_frameStream.startMs;
+    const uint32_t avg = dur ? static_cast<uint32_t>((uint64_t)g_frameStream.frames * 1000U / dur) : 0;
+    const ClientSlot& sc = g_clients[g_frameStream.slot];
+    RLOG_INFO("STREAM",
+              "event=stop client=%s#%u kind=%s frames=%lu dur_ms=%lu avg_fps=%u drop=%lu rej=%lu reason=%s",
+              carrierName(sc.carrier), static_cast<unsigned>(g_frameStream.slot), g_frameStream.kind,
+              (unsigned long)g_frameStream.frames, (unsigned long)dur, (unsigned)avg,
+              (unsigned long)(runtimeState().framesDropped - g_frameStream.dropBase),
+              (unsigned long)g_frameStream.rej, reason);
+    g_frameStream.slot = -1;
+}
+
+[[maybe_unused]] static void noteStreamFrame(ClientSlot& c, const char* prevOut, const char* prevOwner) {
+    const uint32_t now = millis();
+    const int8_t slot = static_cast<int8_t>(&c - g_clients);
+    char kind[12];
+    char stream[9];
+    snprintf(kind, sizeof(kind), "%s", runtimeState().outputMode.c_str());
+    snprintf(stream, sizeof(stream), "%s", runtimeState().outputStreamID);
+    const bool changed = g_frameStream.slot != slot || strcmp(g_frameStream.kind, kind) != 0 ||
+                         strcmp(g_frameStream.stream, stream) != 0;
+    if (changed) {
+        if (g_frameStream.slot >= 0)
+            logStreamStop("takeover");
+        g_frameStream.slot = slot;
+        snprintf(g_frameStream.kind, sizeof(g_frameStream.kind), "%s", kind);
+        snprintf(g_frameStream.stream, sizeof(g_frameStream.stream), "%s", stream);
+        g_frameStream.startMs = now;
+        g_frameStream.frames = 0;
+        g_frameStream.winFrames = 0;
+        g_frameStream.winStartMs = now;
+        g_frameStream.rej = 0;
+        g_frameStream.winRej = 0;
+        g_frameStream.statsLast = now;
+        g_frameStream.dropBase = runtimeState().framesDropped;
+        RLOG_INFO("STREAM",
+                  "event=start client=%s#%u kind=%s stream=%.8s playback=%.16s prev_out=%s prev_owner=%s",
+                  CL_ARGS(c), kind, stream, runtimeState().playback.c_str(), prevOut, prevOwner);
+        char tag[12];
+        snprintf(tag, sizeof(tag), "%s#%u", CL_ARGS(c));
+        rinaLogNoteOwner(tag);
+    }
+    g_frameStream.lastMs = now;
+    ++g_frameStream.frames;
+    ++g_frameStream.winFrames;
+    if (now - g_frameStream.winStartMs >= 1000) {
+        const uint32_t win = now - g_frameStream.winStartMs;
+        RLOG_INFO("STREAM",
+                  "event=stats client=%s#%u kind=%s fps=%u frames=%lu drop=+%lu rej=+%lu q=%u pos_ms=%lu",
+                  CL_ARGS(c), kind, (unsigned)((uint64_t)g_frameStream.winFrames * 1000U / win),
+                  (unsigned long)g_frameStream.frames,
+                  (unsigned long)(runtimeState().framesDropped - g_frameStream.dropBase),
+                  (unsigned long)g_frameStream.winRej, (unsigned)queuedPackedFrameCount(),
+                  (unsigned long)runtimeState().outputPositionMs);
+        g_frameStream.winStartMs = now;
+        g_frameStream.winFrames = 0;
+        g_frameStream.winRej = 0;
+    }
+}
+
 static void handleSetFrame(ClientSlot& c, uint8_t seq, const uint8_t* payload, uint16_t len) {
     if (len < 2) {
         sendErrorReply(c, seq, 400, "SET_FRAME payload too short");
@@ -1688,11 +1936,19 @@ static void handleSetFrame(ClientSlot& c, uint8_t seq, const uint8_t* payload, u
     String err;
     if (!validatePackedFrame(frameBits, err)) {
         ++runtimeState().framesRejected;
+        ++g_frameStream.rej;
+        ++g_frameStream.winRej;
         touchRuntimeStateSlow();
         sendErrorReply(c, seq, 400, err);
         return;
     }
     String playback = playbackForEnum(playbackEnum);
+#if ENABLE_SERIAL_DIAGNOSTICS
+    char prevOut[16];
+    char prevOwner[33];
+    snprintf(prevOut, sizeof(prevOut), "%s", runtimeState().outputMode.c_str());
+    snprintf(prevOwner, sizeof(prevOwner), "%s", rinaLogOwner());
+#endif
     // SET_FRAME is an externally driven stream in every playback enum. It
     // replaces firmware scroll/auto ownership regardless of a caller's reason.
     takeOverExternalFrame();
@@ -1702,6 +1958,9 @@ static void handleSetFrame(ClientSlot& c, uint8_t seq, const uint8_t* payload, u
         return;
     }
     setRuntimeOutputFromFrameReason(reason.c_str());
+#if ENABLE_SERIAL_DIAGNOSTICS
+    noteStreamFrame(c, prevOut, prevOwner);
+#endif
     DynamicJsonDocument d(128);
     d["ok"] = true;
     sendJsonReply(c, msg::SET_FRAME, seq, d);
@@ -1744,6 +2003,8 @@ static void handleBlobBegin(ClientSlot& c, uint8_t seq, const uint8_t* payload, 
     if (strcmp(kind, "scroll") == 0) {
         // Item 10: only one client may hold an in-progress scroll upload at a time.
         if (g_activeScrollBlobSlot != -1 && g_activeScrollBlobSlot != selfSlot) {
+            RLOG_WARN("BLOB", "event=busy client=%s#%u kind=%s owner=%s#%d", CL_ARGS(c), kind,
+                      carrierName(g_clients[g_activeScrollBlobSlot].carrier), g_activeScrollBlobSlot);
             resetBlob(c);
             sendErrorReply(c, seq, 409, "scroll upload already in progress");
             return;
@@ -1812,6 +2073,8 @@ static void handleBlobBegin(ClientSlot& c, uint8_t seq, const uint8_t* payload, 
         // Item 10 (shared with kind:"scroll"): only one client may hold an
         // in-progress scroll upload of either kind at a time.
         if (g_activeScrollBlobSlot != -1 && g_activeScrollBlobSlot != selfSlot) {
+            RLOG_WARN("BLOB", "event=busy client=%s#%u kind=%s owner=%s#%d", CL_ARGS(c), kind,
+                      carrierName(g_clients[g_activeScrollBlobSlot].carrier), g_activeScrollBlobSlot);
             resetBlob(c);
             sendErrorReply(c, seq, 409, "scroll upload already in progress");
             return;
@@ -1947,6 +2210,16 @@ static void handleBlobBegin(ClientSlot& c, uint8_t seq, const uint8_t* payload, 
     c.blob.totalBytes = totalBytes;
     c.blob.lastActivityMs = millis();
     c.blob.generation = scrollSessionGeneration();
+    {
+        char tl[13];
+        RLOG_INFO("BLOB", "event=begin client=%s#%u kind=%s total=%lu frames=%u append=%d tl=%.12s ivl=%u chunk=%u",
+                  CL_ARGS(c), blobKindName(c.blob.kind), (unsigned long)totalBytes,
+                  static_cast<unsigned>(c.blob.totalFrames), c.blob.append ? 1 : 0,
+                  rinaLogToken(tl, sizeof(tl), c.blob.kind == BlobKind::Scroll
+                                                   ? c.blob.scrollTimelineId.c_str()
+                                                   : c.blob.bitmapTimelineId.c_str()),
+                  static_cast<unsigned>(c.blob.intervalMs), static_cast<unsigned>(chunkMax));
+    }
     DynamicJsonDocument out(128);
     out["ok"] = true;
     out["chunkMax"] = chunkMax;
@@ -1971,6 +2244,13 @@ static void handleBlobChunk(ClientSlot& c, uint8_t seq, const uint8_t* payload, 
     if (offset != c.blob.expectedOffset) {
         sendErrorReply(c, seq, 400, "unexpected chunk offset", (int32_t)c.blob.expectedOffset);
         return;
+    }
+    {
+        static uint32_t sChunkLast = 0;
+        if (rinaLogRateReady(sChunkLast, 1000))
+            RLOG_TRACE("BLOB", "event=chunk client=%s#%u off=%lu len=%u at=%lu/%lu", CL_ARGS(c),
+                       (unsigned long)offset, (unsigned)dataLen, (unsigned long)offset,
+                       (unsigned long)c.blob.totalBytes);
     }
     if (static_cast<uint64_t>(offset) + dataLen > c.blob.totalBytes) {
         sendErrorReply(c, seq, 413, "chunk exceeds declared blob size");
@@ -2075,6 +2355,24 @@ static void scrollBitmapBuildFrame(const BlobSession& b, uint32_t offset, uint8_
     }
 }
 
+[[maybe_unused]] static void logBlobEnd(ClientSlot& c, const ScrollSessionSnapshot& pre,
+                                         const ScrollSessionSnapshot& post, unsigned frames,
+                                         bool started, bool start) {
+    char tl[13];
+    RLOG_INFO("BLOB",
+              "event=end client=%s#%u kind=%s frames=%u append=%d tl=%.12s start=%d started=%d ivl=%u pu=%d->%d ps=%d->%d grp=%d->%d crc=-",
+              CL_ARGS(c), blobKindName(c.blob.kind), frames, c.blob.append ? 1 : 0,
+              rinaLogToken(tl, sizeof(tl), post.scrollTimelineId), start ? 1 : 0, started ? 1 : 0,
+              static_cast<unsigned>(post.scrollIntervalMs), pre.firmwareScrollUserPaused ? 1 : 0,
+              post.firmwareScrollUserPaused ? 1 : 0, pre.firmwareScrollSystemPaused ? 1 : 0,
+              post.firmwareScrollSystemPaused ? 1 : 0, pre.groupTimed ? 1 : 0, post.groupTimed ? 1 : 0);
+    if (started) {
+        char tag[12];
+        snprintf(tag, sizeof(tag), "%s#%u", CL_ARGS(c));
+        rinaLogNoteOwner(tag);
+    }
+}
+
 static void handleBlobEnd(ClientSlot& c, uint8_t seq, const uint8_t* payload, uint16_t len) {
     expireBlobSessions();
     if (c.blob.kind == BlobKind::None) {
@@ -2092,6 +2390,8 @@ static void handleBlobEnd(ClientSlot& c, uint8_t seq, const uint8_t* payload, ui
         if (!deserializeJson(d, payload, len))
             start = d["start"] | false;
     }
+    [[maybe_unused]] const ScrollSessionSnapshot preBlob = scrollSessionSnapshot();
+    [[maybe_unused]] const uint32_t blobEndUs0 = millis();
     if (c.blob.kind == BlobKind::Scroll) {
         // BEGIN and CHUNK only fill a PSRAM staging buffer. Replace publishes
         // that buffer into the live timeline in one locked section. Append
@@ -2146,6 +2446,7 @@ static void handleBlobEnd(ClientSlot& c, uint8_t seq, const uint8_t* payload, ui
         out["scrollIntervalMs"] = snap.scrollIntervalMs;
         out["uiFps"] = snap.uiFps;
         out["scrollFps"] = snap.uiFps;
+        logBlobEnd(c, preBlob, snap, res.frameCount, started, start);
         resetBlob(c);
         sendJsonReply(c, msg::BLOB_END, seq, out);
     } else if (c.blob.kind == BlobKind::ScrollBitmap) {
@@ -2202,8 +2503,8 @@ static void handleBlobEnd(ClientSlot& c, uint8_t seq, const uint8_t* payload, ui
             }
         }
         uint32_t dt = micros() - t0;
-        RLOG_INFO("PROTO", "event=scroll_bitmap_expand frames=%u width=%u rotation=%u durationUs=%lu",
-                  (unsigned)frameCount, (unsigned)c.blob.bitmapWidth, (unsigned)rotation, (unsigned long)dt);
+        RLOG_DEBUG("BLOB", "event=bitmap_expand client=%s#%u frames=%u width=%u rotation=%u durationUs=%lu",
+                  CL_ARGS(c), (unsigned)frameCount, (unsigned)c.blob.bitmapWidth, (unsigned)rotation, (unsigned long)dt);
 
         ScrollUploadMeta meta;
         meta.timelineId = c.blob.bitmapTimelineId.c_str();
@@ -2243,6 +2544,7 @@ static void handleBlobEnd(ClientSlot& c, uint8_t seq, const uint8_t* payload, ui
             out["viewportX"] = c.blob.bitmapViewportX;
             out["virtualWidth"] = c.blob.bitmapVirtualWidth;
         }
+        logBlobEnd(c, preBlob, snap, res.frameCount, started, start);
         resetBlob(c);
         sendJsonReply(c, msg::BLOB_END, seq, out);
     } else {
@@ -2279,12 +2581,20 @@ static void handleBlobEnd(ClientSlot& c, uint8_t seq, const uint8_t* payload, ui
         out["v"] = runtimeStateVersion();
         out["path"] = SAVED_FACES_PATH;
         out["bytes"] = written;
+        RLOG_INFO("BLOB", "event=end client=%s#%u kind=faces bytes=%u conditional=%d dur_ms=%lu",
+                  CL_ARGS(c), static_cast<unsigned>(written), c.blob.facesConditional ? 1 : 0,
+                  (unsigned long)(millis() - blobEndUs0));
         resetBlob(c);
         sendJsonReply(c, msg::BLOB_END, seq, out);
     }
 }
 
 static void handleBlobAbort(ClientSlot& c, uint8_t seq) {
+    if (c.blob.kind != BlobKind::None)
+        RLOG_INFO("BLOB", "event=abort client=%s#%u kind=%s at=%lu/%lu was_owner=%d reason=client", CL_ARGS(c),
+                  blobKindName(c.blob.kind), (unsigned long)c.blob.expectedOffset,
+                  (unsigned long)c.blob.totalBytes,
+                  g_activeScrollBlobSlot == static_cast<int>(&c - g_clients) ? 1 : 0);
     resetBlob(c);
     DynamicJsonDocument out(64);
     out["ok"] = true;
@@ -2406,6 +2716,21 @@ static void handleGetFaces(ClientSlot& c, uint8_t seq, const uint8_t* payload, u
 // --- Top-level dispatch ----------------------------------------------------------------
 static void dispatch(ClientSlot& c, uint8_t type, uint8_t seq, uint8_t /*flags*/,
                       const uint8_t* payload, uint16_t len) {
+    g_req.active = true;
+    g_req.replied = false;
+    g_req.errored = false;
+    g_req.type = type;
+    g_req.seq = seq;
+    strlcpy(g_req.cmd, "-", sizeof(g_req.cmd));
+    g_req.startUs = static_cast<uint64_t>(esp_timer_get_time());
+    {
+    char tnBuf[8];
+    const char* tnm = msgTypeName(type);
+    if (!tnm) {
+        snprintf(tnBuf, sizeof(tnBuf), "0x%02x", (unsigned)type);
+        tnm = tnBuf;
+    }
+    RinaLogOriginScope typeOrigin("%s#%u:%.24s", CL_ARGS(c), tnm);
     switch (type) {
     case msg::CMD: handleCmd(c, seq, payload, len); break;
     case msg::GET_STATUS: handleGetStatus(c, seq, payload, len); break;
@@ -2424,6 +2749,16 @@ static void dispatch(ClientSlot& c, uint8_t type, uint8_t seq, uint8_t /*flags*/
         sendErrorReply(c, seq, 400, String("unknown message type: ") + String(type));
         break;
     }
+    if (type == msg::CMD) {
+        if (!g_req.replied)
+            RLOG_WARN("PROTO", "event=cmd client=%s#%u seq=%u cmd=%.24s res=noreply us=%lu", CL_ARGS(c),
+                      (unsigned)seq, g_req.cmd, reqElapsedUs());
+    } else if (!g_req.errored) {
+        RLOG_TRACE("PROTO", "event=reply client=%s#%u type=%s seq=%u res=ok us=%lu", CL_ARGS(c), tnm,
+                   (unsigned)seq, reqElapsedUs());
+    }
+    }
+    g_req.active = false;
 }
 
 // --- Registry (transport.h contract) ---------------------------------------------------
@@ -2453,16 +2788,27 @@ bool transportRegisterClient(ITransport* transport, Carrier carrier, ClientId* o
         c.carrier = carrier;
         c.disconnectPending = false;
         c.connectPending = true; // finalized (subs reset etc.) on the loop task
+        c.disconnectWhy = nullptr;
+        c.logConnId = ++g_connSerial;
+        c.connectedAtMs = millis();
         claimed = true;
         claimedSlot = i;
         break;
     }
+    unsigned usedSlots = 0;
+    for (uint8_t i = 0; i < MAX_CLIENTS; i++)
+        usedSlots += g_clients[i].used ? 1U : 0U;
+    const uint32_t connId = claimed ? g_clients[claimedSlot].logConnId : 0;
     portEXIT_CRITICAL(&g_registryMux);
-    if (!claimed)
+    if (!claimed) {
+        RLOG_WARN("PROTO", "event=client_reject carrier=%s reason=no_slot clients=%u", carrierName(carrier),
+                  usedSlots);
         return false;
+    }
     if (outId)
         *outId = ClientId{claimedSlot};
-    RLOG_INFO("PROTO", "event=client_connect slot=%u carrier=%d", (unsigned)claimedSlot, (int)carrier);
+    RLOG_INFO("PROTO", "event=client_connect client=%s#%u conn=%lu clients=%u", carrierName(carrier),
+              (unsigned)claimedSlot, (unsigned long)connId, usedSlots);
     return true;
 }
 
@@ -2495,7 +2841,8 @@ size_t transportPushInbound(ClientId id, const uint8_t* data, size_t len) {
     portEXIT_CRITICAL(&c.mux);
     portEXIT_CRITICAL(&g_registryMux);
     if (take < len) {
-        RLOG_WARN("PROTO", "event=inbound_overflow slot=%u dropped=%u", (unsigned)id.slot, (unsigned)(len - take));
+        RLOG_WARN("PROTO", "event=inbound_overflow client=%s#%u dropped=%u", carrierName(c.carrier),
+                  (unsigned)id.slot, (unsigned)(len - take));
     }
     return take;
 }
@@ -2569,13 +2916,16 @@ static void processClientInbound(ClientSlot& c) {
         const rinalink::InboundFrameResult popped = rinalink::popInboundFrame(
             c.inbound, c.inboundLen, frame, c.oversizedBytesRemaining);
         portEXIT_CRITICAL(&c.mux);
-        if (needsResync)
+        if (needsResync) {
+            RLOG_WARN("PROTO", "event=inbound_resync client=%s#%u", CL_ARGS(c));
             sendErrorReply(c, 0, 413, "inbound overflow");
+        }
         if (popped.oversized) {
             sendErrorReply(c, popped.rejectedSeq, 413, "frame payload too large");
             uint8_t slot = static_cast<uint8_t>(&c - g_clients);
-            RLOG_WARN("PROTO", "event=oversized_frame_disconnect slot=%u seq=%u",
-                      (unsigned)slot, (unsigned)popped.rejectedSeq);
+            RLOG_WARN("PROTO", "event=oversized_frame_disconnect client=%s#%u seq=%u", CL_ARGS(c),
+                      (unsigned)popped.rejectedSeq);
+            c.disconnectWhy = "oversized_frame";
             rinalink::transportUnregisterClient(ClientId{slot});
             return;
         }
@@ -2819,6 +3169,28 @@ static void finalizePendingRegistryChanges() {
 
         if (doDisconnect) {
             Carrier carrier = c.carrier;
+#if ENABLE_SERIAL_DIAGNOSTICS
+            {
+                RinaLogOriginScope dcOrigin("disconnect:%s#%u", carrierName(carrier), (unsigned)i);
+                if (g_frameStream.slot == static_cast<int8_t>(i))
+                    logStreamStop("disconnect");
+                if (c.blob.kind != BlobKind::None)
+                    RLOG_INFO("BLOB", "event=abort client=%s#%u kind=%s at=%lu/%lu was_owner=%d reason=disconnect",
+                              carrierName(carrier), (unsigned)i, blobKindName(c.blob.kind),
+                              (unsigned long)c.blob.expectedOffset, (unsigned long)c.blob.totalBytes,
+                              g_activeScrollBlobSlot == static_cast<int>(i) ? 1 : 0);
+                unsigned others = 0;
+                for (uint8_t k = 0; k < MAX_CLIENTS; k++)
+                    others += (k != i && g_clients[k].used) ? 1U : 0U;
+                RLOG_INFO("PROTO",
+                          "event=client_disconnect client=%s#%u conn=%lu reason=%s dur_ms=%lu scroll_owner=%d scan_req=%d clients=%u",
+                          carrierName(carrier), (unsigned)i, (unsigned long)c.logConnId,
+                          c.disconnectWhy ? c.disconnectWhy : carrierName(carrier),
+                          (unsigned long)(millis() - c.connectedAtMs),
+                          g_activeScrollBlobSlot == static_cast<int>(i) ? 1 : 0,
+                          g_wifiScanRequester[i] ? 1 : 0, others);
+            }
+#endif
             // Keep the slot claimed until the carrier clears its old mapping.
             // A BLE connect callback can run during disconnect(); it must not
             // reuse this slot before the old teardown has finished targeting it.
@@ -2835,7 +3207,6 @@ static void finalizePendingRegistryChanges() {
             c.disconnectPending = false;
             c.used = false;
             portEXIT_CRITICAL(&g_registryMux);
-            RLOG_INFO("PROTO", "event=client_disconnect slot=%u carrier=%d", (unsigned)i, (int)carrier);
         } else if (doConnect) {
             // The peer can send between onConnect and this loop pass. Those
             // bytes belong to the new session, not to the prior occupant.
@@ -2851,7 +3222,14 @@ void serviceProtocol() {
     if (runtimeState().outputMode != "control")
         clearHintLed();
     expireBlobSessions();
+    if (g_frameStream.slot >= 0) {
+        if (runtimeState().outputMode != g_frameStream.kind)
+            logStreamStop("takeover");
+        else if (millis() - g_frameStream.lastMs > 2000)
+            logStreamStop("idle");
+    }
     if (g_rebootPending && millisReached(millis(), g_rebootAtMs)) {
+        RLOG_WARN("PROTO", "event=reboot_now");
         ESP.restart();
     }
     for (uint8_t i = 0; i < MAX_CLIENTS; i++) {
@@ -2859,4 +3237,26 @@ void serviceProtocol() {
             processClientInbound(g_clients[i]);
     }
     serviceProtocolEvents();
+}
+
+// Logging-only accessor for `log state`. Loop task.
+void protocolDescribeLinks(char* buf, size_t n, char* stream, size_t sn, unsigned& fps,
+                           unsigned long& conns) {
+    size_t o = 0;
+    if (n) buf[0] = 0;
+    for (uint8_t i = 0; i < MAX_CLIENTS; i++) {
+        if (!g_clients[i].used || o + 10 >= n) continue;
+        o += snprintf(buf + o, n - o, "%s%s#%u", o ? "," : "", carrierName(g_clients[i].carrier),
+                      static_cast<unsigned>(i));
+    }
+    if (o == 0 && n) snprintf(buf, n, "-");
+    if (sn) {
+        if (g_frameStream.slot >= 0)
+            snprintf(stream, sn, "%s#%d", carrierName(g_clients[g_frameStream.slot].carrier),
+                     static_cast<int>(g_frameStream.slot));
+        else
+            snprintf(stream, sn, "-");
+    }
+    fps = g_frameStream.slot >= 0 ? static_cast<unsigned>(g_frameStream.winFrames) : 0U;
+    conns = g_connSerial;
 }

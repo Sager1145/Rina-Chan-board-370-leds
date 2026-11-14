@@ -11,9 +11,18 @@ code = r'''
 #include <cstdint>
 #include <cstdio>
 enum class BlobKind { None, Scroll, Faces, ScrollBitmap };
-struct Blob { BlobKind kind=BlobKind::None; uint32_t generation=0, lastActivityMs=0; };
-struct ClientSlot { Blob blob; };
+struct Blob { BlobKind kind=BlobKind::None; uint32_t generation=0, lastActivityMs=0, expectedOffset=0, totalBytes=0; };
+enum class Carrier { None, Tcp, Ble };
+struct ClientSlot { Blob blob; Carrier carrier = Carrier::Ble; };
 ClientSlot g_clients[4];
+template <class... A> static inline void rlogStub(A&&...) {}
+#define RLOG_ERROR(...) rlogStub(__VA_ARGS__)
+#define RLOG_WARN(...) rlogStub(__VA_ARGS__)
+#define RLOG_INFO(...) rlogStub(__VA_ARGS__)
+#define RLOG_DEBUG(...) rlogStub(__VA_ARGS__)
+#define RLOG_TRACE(...) rlogStub(__VA_ARGS__)
+#define CL_ARGS(c) "ble", static_cast<unsigned>(&(c) - g_clients)
+static const char* blobKindName(BlobKind) { return "scroll"; }
 int g_activeScrollBlobSlot=-1;
 uint32_t generation=1, now=0;
 uint32_t scrollSessionGeneration() { return generation; }
