@@ -67,8 +67,8 @@ def macro_calls(text):
         cat = re.search(r'"([A-Z]+)"', body)
         yield (cat.group(1) if cat else "?"), body
 
-TEXT_KEYS = ("input", "playback", "name", "effective", "default", "arg", "ssid", "text", "got_boot", "id", "err")
-sanitized = re.compile(r"rinaLogToken\(|\b\w+Tok\b|\bfaceId\b|\btl\b")
+TEXT_KEYS = ("input", "playback", "name", "effective", "default", "arg", "ssid", "text", "got_boot", "id", "err", "tl")
+sanitized = re.compile(r"rinaLogToken\(|\b\w+Tok\b|\bfaceId\b|\b(wasTl|tlLog|tlTok)\b")
 checked = 0
 for name, text in files.items():
     for cat, body in macro_calls(text):

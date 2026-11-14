@@ -369,7 +369,7 @@ ScrollStopResult scrollSessionStop(bool restoreAuto, bool clearDisplay,
         wasGrp = runtimeState().groupTimed;
         wasIdx = runtimeState().scrollFrameIndex;
         wasCount = runtimeState().scrollFrameCount;
-        strlcpy(wasTl, runtimeScrollMeta().timelineId, sizeof(wasTl));
+        rinaLogToken(wasTl, sizeof(wasTl), runtimeScrollMeta().timelineId);
         resetFirmwareScrollStateLocked(clearDisplay);
     });
 
@@ -708,7 +708,7 @@ bool scrollSessionGroupStart(uint64_t atUs, uint16_t startFrame, uint16_t interv
         // board does not keep showing whatever it was doing before (§1.5).
         const bool isReanchor = runtimeState().groupTimed;
         reanchorLog = isReanchor;
-        strlcpy(tlLog, runtimeScrollMeta().timelineId, sizeof(tlLog));
+        rinaLogToken(tlLog, sizeof(tlLog), runtimeScrollMeta().timelineId);
         runtimeState().groupTimed = true;
         runtimeState().groupAtUs = atUs;
         runtimeState().groupStartFrame = startFrame;
@@ -871,7 +871,7 @@ void serviceScrollSession() {
             idxLog = runtimeState().scrollFrameIndex;
             countLog = runtimeState().scrollFrameCount;
             grpLog = runtimeState().groupTimed;
-            strlcpy(tlLog, runtimeScrollMeta().timelineId, sizeof(tlLog));
+            rinaLogToken(tlLog, sizeof(tlLog), runtimeScrollMeta().timelineId);
         }
     });
 

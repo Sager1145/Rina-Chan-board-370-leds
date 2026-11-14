@@ -111,6 +111,10 @@ template <class... A> static inline void rlogStub(A&&...) {}
 #define RLOG_TRACE(...) rlogStub(__VA_ARGS__)
 #define RLOG_AT(...) rlogStub(__VA_ARGS__)
 static const char* rinaLogOrigin() { return "test"; }
+static inline const char* rinaLogToken(char* dst, size_t n, const char* src) {
+    if (n) { strncpy(dst, src ? src : "", n - 1); dst[n - 1] = 0; }
+    return dst;
+}
 struct ScrollMetaStub { char timelineId[40] = {0}; };
 ScrollMetaStub& runtimeScrollMeta() { static ScrollMetaStub m; return m; }
 ''' % (floor, cap)
