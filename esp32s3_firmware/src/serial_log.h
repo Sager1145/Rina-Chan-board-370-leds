@@ -86,6 +86,11 @@ void rinaLogDropStats(unsigned long& usbLines, unsigned long& uart0Lines);
 // Origin context (loop task only): who caused the side effect being logged.
 inline char g_rinaLogOrigin[33] = "loop";
 inline const char* rinaLogOrigin() { return g_rinaLogOrigin; }
+// True when the current origin is a held-button auto-repeat ("...:rep").
+inline bool rinaLogOriginIsRepeat() {
+    const size_t n = strlen(g_rinaLogOrigin);
+    return n >= 4 && strcmp(g_rinaLogOrigin + n - 4, ":rep") == 0;
+}
 struct RinaLogOriginScope {
     char prev[33];
     explicit RinaLogOriginScope(const char* fmt, ...) __attribute__((format(printf, 2, 3))) {
@@ -138,11 +143,12 @@ inline const char* rinaLogOwner() { return g_rinaLogOwner; }
 #define RLOG_DEBUG(cat, ...) RLOG_AT(RINA_LOG_DEBUG, cat, __VA_ARGS__)
 #define RLOG_TRACE(cat, ...) RLOG_AT(RINA_LOG_TRACE, cat, __VA_ARGS__)
 
-inline void rinaLogNoteOwner(const char* who) {
+inline void rinaLogNoteOwner(const char* who, bool quiet = false) {
     if (!who || strncmp(g_rinaLogOwner, who, sizeof(g_rinaLogOwner) - 1) == 0) return;
     char old[33];
     memcpy(old, g_rinaLogOwner, sizeof(old));
     snprintf(g_rinaLogOwner, sizeof(g_rinaLogOwner), "%s", who);
+    if (quiet) return;
     RLOG_INFO("OUTPUT", "event=owner from=%s to=%s origin=%.32s", old, g_rinaLogOwner,
               rinaLogOrigin());
 }
@@ -166,6 +172,7 @@ static inline void rinaLogSetBootSummary(void (*)()) {}
 static inline void rinaLogRunBootSummary() {}
 static inline void rinaLogDropStats(unsigned long&, unsigned long&) {}
 static inline const char* rinaLogOrigin() { return ""; }
+static inline bool rinaLogOriginIsRepeat() { return false; }
 struct RinaLogOriginScope {
     explicit RinaLogOriginScope(const char*, ...) {}
 };
@@ -175,7 +182,7 @@ static inline const char* rinaLogToken(char* dst, size_t n, const char*) {
     return dst ? dst : "";
 }
 static inline const char* rinaLogOwner() { return ""; }
-static inline void rinaLogNoteOwner(const char*) {}
+static inline void rinaLogNoteOwner(const char*, bool = false) {}
 
 #define RLOG_AT(level, cat, ...) do {} while (0)
 #define RLOG_ERROR(cat, ...) do {} while (0)

@@ -436,17 +436,88 @@ static bool emitJson(ClientSlot& c, uint8_t type, uint8_t seq, uint8_t flags, Js
     return true;
 }
 
+#if ENABLE_SERIAL_DIAGNOSTICS
+// Slider-driven commands arrive at ~8 Hz from the Mac app. Their OK result is
+// rate-limited to 1 line/s (suppressed count included) and the last suppressed
+// one is flushed from serviceProtocol(), so the final value is always logged.
+static bool isSliderCmd(const char* c) {
+    return strcmp(c, "set_brightness") == 0 || strcmp(c, "set_color") == 0 ||
+           strcmp(c, "set_auto_interval") == 0 || strcmp(c, "set_scroll_interval") == 0 ||
+           strcmp(c, "scroll_seek") == 0;
+}
+
+// Resulting board value for the commands that set one (read after the handler ran).
+static void cmdValueText(const char* cmd, char* out, size_t n) {
+    if (strcmp(cmd, "set_brightness") == 0)
+        snprintf(out, n, "bri=%u", static_cast<unsigned>(runtimeState().brightness));
+    else if (strcmp(cmd, "set_color") == 0)
+        snprintf(out, n, "color=%.8s", runtimeState().colorHex.c_str());
+    else if (strcmp(cmd, "set_auto_interval") == 0)
+        snprintf(out, n, "ivl=%lu", static_cast<unsigned long>(runtimeState().autoIntervalMs));
+    else if (strcmp(cmd, "set_mode") == 0)
+        snprintf(out, n, "mode=%.12s", runtimeState().mode.c_str());
+    else if (strcmp(cmd, "apply_saved_face") == 0)
+        snprintf(out, n, "face=%u", static_cast<unsigned>(runtimeState().autoFaceIndex + 1));
+    else
+        snprintf(out, n, "-");
+}
+
+static struct {
+    bool pending = false;
+    char client[12] = "";
+    char cmd[25] = "";
+    uint8_t seq = 0;
+    unsigned long us = 0;
+    uint32_t lastMs = 0;
+    uint32_t suppressed = 0;
+} g_sliderLog;
+
+static void emitSliderResult() {
+    char val[24];
+    cmdValueText(g_sliderLog.cmd, val, sizeof(val));
+    RLOG_INFO("PROTO", "event=cmd client=%s seq=%u cmd=%.24s res=ok us=%lu %s sup=%lu", g_sliderLog.client,
+              (unsigned)g_sliderLog.seq, g_sliderLog.cmd, g_sliderLog.us, val,
+              static_cast<unsigned long>(g_sliderLog.suppressed));
+    g_sliderLog.pending = false;
+    g_sliderLog.suppressed = 0;
+    g_sliderLog.lastMs = millis();
+}
+
+static void flushSliderResult() {
+    if (g_sliderLog.pending && millis() - g_sliderLog.lastMs >= 1000)
+        emitSliderResult();
+}
+#endif
+
 static bool sendJsonReply(ClientSlot& c, uint8_t reqType, uint8_t seq, JsonDocument& doc) {
     const bool sent = emitJson(c, static_cast<uint8_t>(reqType | 0x80), seq, 0, doc, false);
     if (g_req.active) {
         g_req.replied = true;
         if (reqType == msg::CMD) {
             const bool ok = doc["ok"] | false;
+#if ENABLE_SERIAL_DIAGNOSTICS
+            if (ok && isSliderCmd(g_req.cmd)) {
+                snprintf(g_sliderLog.client, sizeof(g_sliderLog.client), "%s#%u", CL_ARGS(c));
+                strlcpy(g_sliderLog.cmd, g_req.cmd, sizeof(g_sliderLog.cmd));
+                g_sliderLog.seq = seq;
+                g_sliderLog.us = reqElapsedUs();
+                if (g_sliderLog.lastMs == 0 || millis() - g_sliderLog.lastMs >= 1000)
+                    emitSliderResult();
+                else {
+                    g_sliderLog.pending = true;
+                    ++g_sliderLog.suppressed;
+                }
+                return sent;
+            }
+            flushSliderResult();
+            char val[24];
+            cmdValueText(g_req.cmd, val, sizeof(val));
+#endif
             char err[61];
             rinaLogToken(err, sizeof(err), ok ? "-" : (doc["error"] | "-"));
             RLOG_AT(ok ? cmdLogLevel(g_req.cmd) : RINA_LOG_WARN, "PROTO",
-                    "event=cmd client=%s#%u seq=%u cmd=%.24s res=%s us=%lu err=%.60s",
-                    CL_ARGS(c), (unsigned)seq, g_req.cmd, ok ? "ok" : "fail", reqElapsedUs(), err);
+                    "event=cmd client=%s#%u seq=%u cmd=%.24s res=%s us=%lu err=%.60s val=%s",
+                    CL_ARGS(c), (unsigned)seq, g_req.cmd, ok ? "ok" : "fail", reqElapsedUs(), err, val);
         }
     }
     return sent;
@@ -1289,7 +1360,7 @@ static void handleCmd(ClientSlot& c, uint8_t seq, const uint8_t* payload, uint16
     rinaLogToken(cmdTok, sizeof(cmdTok), g_req.cmd);
     strlcpy(g_req.cmd, cmdTok, sizeof(g_req.cmd));
     RinaLogOriginScope cmdOrigin("%s#%u:%.24s", CL_ARGS(c), g_req.cmd);
-    RLOG_AT(cmdLogLevel(g_req.cmd), "PROTO", "event=cmd_rx client=%s#%u seq=%u cmd=%.24s bytes=%u",
+    RLOG_DEBUG("PROTO", "event=cmd_rx client=%s#%u seq=%u cmd=%.24s bytes=%u",
             CL_ARGS(c), static_cast<unsigned>(seq), g_req.cmd, static_cast<unsigned>(len));
 
     if (strncmp(cmd, "wifi_", 5) == 0) {
@@ -1876,7 +1947,38 @@ static struct {
     snprintf(stream, sizeof(stream), "%s", runtimeState().outputStreamID);
     const bool changed = g_frameStream.slot != slot || strcmp(g_frameStream.kind, kind) != 0 ||
                          strcmp(g_frameStream.stream, stream) != 0;
+    static uint32_t sLastChangeMs = 0;
+    static uint32_t sSwitches = 0;
+    static uint32_t sContLast = 0;
+    static uint32_t sContSup = 0;
     if (changed) {
+        // Two clients alternating on the output would otherwise log stop+start+owner per
+        // frame. A change within 1 s of the previous one is contention: one line per second.
+        const bool contended = sLastChangeMs != 0 && now - sLastChangeMs < 1000;
+        sLastChangeMs = now;
+        if (contended) {
+            const int8_t prevSlot = g_frameStream.slot;
+            ++sSwitches;
+            if (rinaLogRateReadyCount(sContLast, 1000, sContSup)) {
+                RLOG_WARN("STREAM", "event=contended a=%s#%d b=%s#%u kind=%s switches=%lu",
+                          prevSlot >= 0 ? carrierName(g_clients[prevSlot].carrier) : "-",
+                          static_cast<int>(prevSlot), CL_ARGS(c), kind, (unsigned long)sSwitches);
+                sSwitches = 0;
+            }
+            g_frameStream.slot = slot;
+            snprintf(g_frameStream.kind, sizeof(g_frameStream.kind), "%s", kind);
+            snprintf(g_frameStream.stream, sizeof(g_frameStream.stream), "%s", stream);
+            g_frameStream.startMs = now;
+            g_frameStream.frames = 0;
+            g_frameStream.winFrames = 0;
+            g_frameStream.winStartMs = now;
+            g_frameStream.rej = 0;
+            g_frameStream.winRej = 0;
+            g_frameStream.dropBase = runtimeState().framesDropped;
+            char qtag[12];
+            snprintf(qtag, sizeof(qtag), "%s#%u", CL_ARGS(c));
+            rinaLogNoteOwner(qtag, true);
+        } else {
         if (g_frameStream.slot >= 0)
             logStreamStop("takeover");
         g_frameStream.slot = slot;
@@ -1896,6 +1998,7 @@ static struct {
         char tag[12];
         snprintf(tag, sizeof(tag), "%s#%u", CL_ARGS(c));
         rinaLogNoteOwner(tag);
+        }
     }
     g_frameStream.lastMs = now;
     ++g_frameStream.frames;
@@ -3222,6 +3325,9 @@ void serviceProtocol() {
     if (runtimeState().outputMode != "control")
         clearHintLed();
     expireBlobSessions();
+#if ENABLE_SERIAL_DIAGNOSTICS
+    flushSliderResult();
+#endif
     if (g_frameStream.slot >= 0) {
         if (runtimeState().outputMode != g_frameStream.kind)
             logStreamStop("takeover");

@@ -244,11 +244,23 @@ void rinaSerialWrite(const uint8_t* data, size_t len) {
     // be reprinted. Called every loop with (nullptr, 0).
     static bool sWasAttached = false;
     const bool attached = static_cast<bool>(Serial);
+    static unsigned long sLastAttachMs = 0;
+    static bool sFirstAttach = true;
     if (attached && !sWasAttached) {
-        rinaLogEmitForced(RINA_LOG_INFO, "LOG", "event=usb_attached missed=%lu",
-                          static_cast<unsigned long>(sDetachedLines));
-        sDetachedLines = 0;
-        rinaLogRunBootSummary();
+        const unsigned long now = millis();
+        // CDC "connected" can flap on a healthy link; only replay the boot
+        // summary on the first attach or when lines were actually lost, and
+        // at most once per 5 s. The replayed lines carry replay=1.
+        const bool lost = sDetachedLines > 0;
+        if (sFirstAttach || lost || now - sLastAttachMs >= 5000UL) {
+            rinaLogEmitForced(RINA_LOG_INFO, "LOG", "event=usb_attached missed=%lu",
+                              static_cast<unsigned long>(sDetachedLines));
+            sDetachedLines = 0;
+            if (sFirstAttach || lost)
+                rinaLogRunBootSummary();
+            sLastAttachMs = now;
+        }
+        sFirstAttach = false;
     }
     sWasAttached = attached;
 #endif

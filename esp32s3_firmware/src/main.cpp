@@ -66,15 +66,13 @@ static void logBootSummary() {
     snprintf(built, sizeof(built), "%s_%s", __DATE__, __TIME__);
     for (char* c = built; *c; ++c)
         if (*c == ' ') *c = '_';
-    char id[13];
-    snprintf(id, sizeof(id), "%08lx%04x", static_cast<unsigned long>(runtimeState().bootMs),
-             static_cast<unsigned>(esp_random() & 0xffff));
-    static char sBootId[13] = {0};
-    if (!sBootId[0]) memcpy(sBootId, id, sizeof(sBootId));
+    static bool sBootPrinted = false;
+    const int replay = sBootPrinted ? 1 : 0;
+    sBootPrinted = true;
     rinaLogEmitForced(RINA_LOG_INFO, "SYS",
-        "event=boot fw=%s build=%.8s built=%s idf=%s reset=%s rst_code=%d board=%.12s boot_id=%.12s",
+        "event=boot fw=%s build=%.8s built=%s idf=%s reset=%s rst_code=%d board=%.12s boot_id=%s replay=%d",
         FIRMWARE_VERSION, sha, built, ESP.getSdkVersion(), resetReasonName(rr), static_cast<int>(rr),
-        boardId(), sBootId);
+        boardId(), boardBootId(), replay);
     rinaLogEmitForced(RINA_LOG_INFO, "SYS",
         "event=boot_mem heap=%u heap_min=%u int_blk=%u psram=%u psram_free=%u flash=%u cpu_mhz=%u rev=%u",
         static_cast<unsigned>(ESP.getFreeHeap()), static_cast<unsigned>(ESP.getMinFreeHeap()),
@@ -163,7 +161,7 @@ void setup() {
               "event=boot stage=ready faces=%u mode=%s ivl=%lu bri=%u fs=%d sync=%d render_task=%d level=%s boot_ms=%lu heap=%u",
               static_cast<unsigned>(runtimeAutoFaceCount()), runtimeState().mode.c_str(),
               static_cast<unsigned long>(runtimeState().autoIntervalMs),
-              static_cast<unsigned>(runtimeState().brightness), 1, g_syncReady ? 1 : 0,
+              static_cast<unsigned>(runtimeState().brightness), runtimeFsMounted() ? 1 : 0, g_syncReady ? 1 : 0,
               g_renderTaskReady ? 1 : 0, rinaLogLevelName(rinaLogLevel()),
               static_cast<unsigned long>(millis() - runtimeState().bootMs),
               static_cast<unsigned>(ESP.getFreeHeap()));

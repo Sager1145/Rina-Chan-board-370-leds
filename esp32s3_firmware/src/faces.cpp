@@ -110,10 +110,17 @@ void setAutoInterval(uint32_t ms, bool persistSettings) {
     touchRuntimeState();
     if (persistSettings)
         saveRuntimeSettings();
-    RLOG_INFO("AUTO", "event=interval from=%lu to=%lu req=%lu clamped=%d persist=%d origin=%.32s",
-              static_cast<unsigned long>(prevInterval), static_cast<unsigned long>(nextInterval),
-              static_cast<unsigned long>(ms), nextInterval != ms ? 1 : 0, persistSettings ? 1 : 0,
-              rinaLogOrigin());
+    // Slider drags change this ~8x/s: one line per second; the PROTO cmd line
+    // carries the final ivl= value.
+    static uint32_t sIvlLast = 0;
+    static uint32_t sIvlSuppressed = 0;
+    if (rinaLogRateReadyCount(sIvlLast, 1000, sIvlSuppressed)) {
+        RLOG_INFO("AUTO", "event=interval from=%lu to=%lu req=%lu clamped=%d persist=%d sup=%lu origin=%.32s",
+                  static_cast<unsigned long>(prevInterval), static_cast<unsigned long>(nextInterval),
+                  static_cast<unsigned long>(ms), nextInterval != ms ? 1 : 0, persistSettings ? 1 : 0,
+                  static_cast<unsigned long>(sIvlSuppressed), rinaLogOrigin());
+        sIvlSuppressed = 0;
+    }
 }
 
 static bool lastReasonStartsWith(const char* prefix) {
@@ -154,7 +161,7 @@ bool applySavedFaceIndex(uint16_t index, const String& reason, const char* playb
     {
         char faceId[25];
         rinaLogToken(faceId, sizeof(faceId), runtimeAutoFaces()[runtimeState().autoFaceIndex].id.c_str());
-        RLOG_INFO("FACE", "event=apply idx=%u/%u prev=%u req=%u id=%.24s playback=%.16s origin=%.32s",
+        RLOG_AT(rinaLogOriginIsRepeat() ? RINA_LOG_DEBUG : RINA_LOG_INFO, "FACE", "event=apply idx=%u/%u prev=%u req=%u id=%.24s playback=%.16s origin=%.32s",
                   static_cast<unsigned>(runtimeState().autoFaceIndex + 1),
                   static_cast<unsigned>(runtimeAutoFaceCount()), prevFace + 1U,
                   static_cast<unsigned>(index), faceId, runtimeState().playback.c_str(),

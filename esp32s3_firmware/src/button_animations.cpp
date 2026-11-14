@@ -565,9 +565,9 @@ void startOverlay(const AnimationState& next) {
     portENTER_CRITICAL(&sAnimMux);
     pausedScrollLog = sAnim.pausedScroll;
     portEXIT_CRITICAL(&sAnimMux);
-    RLOG_INFO("LED", "event=overlay_start kind=%s expires_ms=%lu paused_scroll=%d grp=%d origin=%.32s",
-              overlayKindName(next.kind), static_cast<unsigned long>(next.expiresMs - next.startedMs),
-              pausedScrollLog ? 1 : 0, runtimeState().groupTimed ? 1 : 0, rinaLogOrigin());
+    RLOG_AT(rinaLogOriginIsRepeat() ? RINA_LOG_DEBUG : RINA_LOG_INFO, "LED", "event=overlay_start kind=%s expires_ms=%lu paused_scroll=%d grp=%d origin=%.32s",
+                overlayKindName(next.kind), static_cast<unsigned long>(next.expiresMs - next.startedMs),
+                pausedScrollLog ? 1 : 0, runtimeState().groupTimed ? 1 : 0, rinaLogOrigin());
 }
 
 void startBatteryOverlay(bool singleShot) {

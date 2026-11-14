@@ -225,10 +225,13 @@ static void handleHardwareButtonPress(ButtonRuntime& button, uint32_t now) {
 static void handleHardwareButtonRelease(ButtonRuntime& button) {
     const char* src = "gpio";
     const char* srcLabel = "physical";
-    RLOG_INFO("BUTTON", "source=%s id=%s event=release held_ms=%lu repeats=%u combo=%d long=%d", srcLabel,
-              button.code, static_cast<unsigned long>(millis() - button.pressedAtMs),
+    RLOG_INFO("BUTTON",
+              "source=%s id=%s event=release held_ms=%lu repeats=%u combo=%d long=%d bri=%u face=%u ivl=%lu",
+              srcLabel, button.code, static_cast<unsigned long>(millis() - button.pressedAtMs),
               static_cast<unsigned>(button.repeatCount), button.comboConsumed ? 1 : 0,
-              button.longResetFired ? 1 : 0);
+              button.longResetFired ? 1 : 0, static_cast<unsigned>(runtimeState().brightness),
+              static_cast<unsigned>(runtimeState().autoFaceIndex + 1),
+              static_cast<unsigned long>(runtimeState().autoIntervalMs));
     if (strcmp(button.code, "B3") == 0 && !button.comboConsumed) {
         fireHardwareButtonAction("B3", src);
     }

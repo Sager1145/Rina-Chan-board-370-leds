@@ -40,12 +40,12 @@ BUTTON, STORE, BLE, TCP, WIFI, ADC, CONSOLE.
 
 ### SYS / LOG
 
-    [  412 ms] [INFO] [SYS] event=boot fw=rinalink-2.0.0 build=a1b2c3d4 built=Nov_13_2026_10:11:12 idf=v5.5.1 reset=poweron rst_code=1 board=80B54EF48E09 boot_id=0000019c1f2a
+    [  412 ms] [INFO] [SYS] event=boot fw=rinalink-2.0.0 build=a1b2c3d4 built=Nov_13_2026_10:11:12 idf=v5.5.1 reset=poweron rst_code=1 board=80B54EF48E09 boot_id=a91c33e0 replay=0
     [  412 ms] [INFO] [SYS] event=boot_mem heap=221044 heap_min=221044 int_blk=110580 psram=8388608 psram_free=8100000 flash=16777216 cpu_mhz=240 rev=2
     [ 2210 ms] [INFO] [SYS] event=boot stage=ready faces=12 mode=auto ivl=3000 bri=60 fs=1 sync=1 render_task=1 level=INFO boot_ms=1998 heap=190000
     [ 2210 ms] [INFO] [SYS] event=scroll_buffer ok=1 bytes=1048576 where=psram text_buf=1
     [ 9000 ms] [WARN] [LOG] event=dropped port=usb lines=4 bytes=520 detached=0
-    [ 9100 ms] [INFO] [LOG] event=usb_attached missed=12
+    [ 9100 ms] [INFO] [LOG] event=usb_attached missed=12  (boot lines are replayed with replay=1; replay only on first attach or after loss, at most every 5 s)
     [ 9300 ms] [INFO] [LOG] event=mark text=step_3_group_start
     [ 9400 ms] [WARN] [LOG] event=config on=1->1 level=INFO->DEBUG origin=serial
     [ 9500 ms] [INFO] [LOG] event=state mode=manual out=text stream=- playback=scroll paused=0 owner=ble#0 scroll=1 up=0 sp=0 grp=1 idx=14/120 ivl=80 auto_ivl=3000 face=3/12 bri=60 color=#f971d4
@@ -57,7 +57,7 @@ BUTTON, STORE, BLE, TCP, WIFI, ADC, CONSOLE.
     [10000 ms] [INFO] [PROTO] event=client_connect client=ble#0 conn=3 clients=1
     [10010 ms] [INFO] [PROTO] event=subscribe client=ble#0 preview=1 status=1 power=1 log=0
     [10100 ms] [DEBUG] [PROTO] event=cmd_rx client=ble#0 seq=7 cmd=group_start bytes=96
-    [10102 ms] [INFO] [PROTO] event=cmd client=ble#0 seq=7 cmd=group_start res=ok us=1800 err=-
+    [10102 ms] [INFO] [PROTO] event=cmd client=ble#0 seq=7 cmd=group_start res=ok us=1800 err=- val=-
     [10200 ms] [WARN] [PROTO] event=cmd client=tcp#2 seq=9 cmd=group_start res=err code=409 err=boot_mismatch xoff=-1 suppressed=0
     [10300 ms] [WARN] [PROTO] event=reply client=tcp#2 seq=12 type=set_frame cmd=- res=err code=400 err=invalid_frame xoff=-1 suppressed=14
     [10400 ms] [WARN] [PROTO] event=cmd client=ble#0 seq=3 cmd=x res=noreply us=40
@@ -101,7 +101,7 @@ BUTTON, STORE, BLE, TCP, WIFI, ADC, CONSOLE.
 
     [17000 ms] [INFO] [MODE] event=change from=auto to=manual origin=ble#0:set_mode persist=1 take_output=1 playback=idle ends_pending_auto=0
     [17010 ms] [INFO] [MODE] event=toggle origin=gpio:B3 target=auto path=direct
-    [17020 ms] [INFO] [AUTO] event=interval from=3000 to=5000 req=5000 clamped=0 persist=1 origin=ble#0:set_auto_interval
+    [17020 ms] [INFO] [AUTO] event=interval from=3000 to=5000 req=5000 clamped=0 persist=1 sup=0 origin=ble#0:set_auto_interval
     [17030 ms] [INFO] [AUTO] event=hold reason=scroll ivl=3000 idx=3/12
     [17040 ms] [DEBUG] [AUTO] event=step idx=4/12 id=face_4 ivl=3000 late_ms=2
     [17050 ms] [INFO] [FACE] event=apply idx=4/12 prev=3 req=3 id=face_4 playback=idle origin=gpio:B1
@@ -111,13 +111,13 @@ BUTTON, STORE, BLE, TCP, WIFI, ADC, CONSOLE.
     [17090 ms] [INFO] [LED] event=overlay_end kind=battery reason=expired resumed_scroll=1
     [17100 ms] [INFO] [BUTTON] source=physical id=B2 event=press
     [17110 ms] [INFO] [BUTTON] source=physical id=B2 event=action handled=1 reason=- mode=manual->manual bri=60->60 ivl=3000->3000 face=3->2 scroll=0->0 grp=0->0
-    [17400 ms] [INFO] [BUTTON] source=physical id=B2 event=release held_ms=300 repeats=0 combo=0 long=0
+    [17400 ms] [INFO] [BUTTON] source=physical id=B2 event=release held_ms=300 repeats=0 combo=0 long=0 bri=80 face=3 ivl=3000
 
 ### STORE / FACE library / ADC
 
     [18000 ms] [INFO] [STORE] event=write path=/resources/saved_faces.json bytes=48210 ok=1 dur_ms=85
     [18000 ms] [INFO] [FACE] event=library_write ok=1 faces=12 bytes=48210 gen=7
-    [18010 ms] [INFO] [STORE] event=settings_saved mode=auto ivl=3000 custom_name=0
+    [18010 ms] [DEBUG] [STORE] event=settings_saved mode=auto ivl=3000 custom_name=0
     [18020 ms] [ERROR] [STORE] event=write path=/resources/x.json ok=0 err=commit bytes=10
     [18030 ms] [INFO] [FACE] event=library_loaded count=12 idx=0 startup=1
     [18040 ms] [INFO] [ADC] event=calib_loaded v_min=6.200 v_max=8.400
@@ -150,3 +150,11 @@ See the build report. In short: WIFI link/join/credential lines, WEB lines,
 BLE link_stats/reply_dropped, TCP link_stats, several SCROLL detail lines
 (step/seek/interval/replace/append), group `go` latch, `faces_*` PROTO lines,
 `wifi_scan_*` requester lines, and the optional blob CRC are not yet logged.
+
+## Rate limits and resulting values (repair round)
+
+- `boot_id` is the protocol `bootId` (`boardBootId()`), so it can be compared with `group_start`/`clock_sample` values. `fs=` in `stage=ready` reflects the real LittleFS mount result.
+- Slider commands (`set_brightness`, `set_color`, `set_auto_interval`, `set_scroll_interval`, `scroll_seek`): `cmd_rx` is DEBUG; the OK result is at most one INFO line per second with `val=` (the board value after the command: `bri=`, `color=`, `ivl=`) and `sup=` (suppressed results). A pending suppressed result is always flushed within 1 s, so the final value is logged. `set_mode` and `apply_saved_face` results also carry `val=mode=...` / `val=face=...`.
+- Held buttons (B1/B2/B4/B5 auto-repeat): `LED overlay_start`, `FACE apply` and brightness lines are DEBUG when the origin ends in `:rep`; the `BUTTON release` INFO line carries the final `bri=`, `face=`, `ivl=`.
+- `AUTO event=interval` and `STORE event=write path=/resources/runtime_settings.json` are limited to 1/s with `sup=`; `STORE settings_saved` is DEBUG.
+- Two clients alternating SET_FRAME: instead of stop/start/owner per frame, one `[WARN] [STREAM] event=contended a=<client> b=<client> kind=.. switches=N` line per second (a change within 1 s of the previous one counts as contention; the owner label is still updated silently).

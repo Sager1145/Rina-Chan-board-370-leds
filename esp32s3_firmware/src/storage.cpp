@@ -180,8 +180,18 @@ bool writeJsonFileAtomic(const char* path, JsonVariant document, size_t& written
         return false;
     }
     written = expected;
-    RLOG_INFO("STORE", "event=write path=%s bytes=%u ok=1 dur_ms=%lu", path, static_cast<unsigned>(expected),
-              static_cast<unsigned long>(millis() - writeStartMs));
+    {
+        // Settings are rewritten on every slider tick; rate-limit that path only.
+        static uint32_t sSetLast = 0;
+        static uint32_t sSetSuppressed = 0;
+        const bool isSettings = strcmp(path, SETTINGS_PATH) == 0;
+        if (!isSettings || rinaLogRateReadyCount(sSetLast, 1000, sSetSuppressed)) {
+            RLOG_INFO("STORE", "event=write path=%s bytes=%u ok=1 dur_ms=%lu sup=%lu", path,
+                      static_cast<unsigned>(expected), static_cast<unsigned long>(millis() - writeStartMs),
+                      static_cast<unsigned long>(isSettings ? sSetSuppressed : 0));
+            if (isSettings) sSetSuppressed = 0;
+        }
+    }
     return true;
 }
 
@@ -214,9 +224,9 @@ bool saveRuntimeSettings() {
         RLOG_ERROR("STORE", "event=settings_save_failed err=%.60s", error.c_str());
         return false;
     }
-    RLOG_INFO("STORE", "event=settings_saved mode=%s ivl=%lu custom_name=%d", runtimeState().mode.c_str(),
-              static_cast<unsigned long>(runtimeState().autoIntervalMs),
-              runtimeState().deviceName.length() ? 1 : 0);
+    RLOG_DEBUG("STORE", "event=settings_saved mode=%s ivl=%lu custom_name=%d", runtimeState().mode.c_str(),
+               static_cast<unsigned long>(runtimeState().autoIntervalMs),
+               runtimeState().deviceName.length() ? 1 : 0);
     ++runtimeState().settingsWrites;
     g_runtimeSettingsSavePending = false;
     touchRuntimeState();
