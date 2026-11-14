@@ -921,9 +921,11 @@ void wifiManagerFactoryReset() {
         // alone keeps same-SSID AP clients and their previous DHCP leases.
         // AP.end removes only the AP bit; station erasure below keeps its
         // existing factory-reset behavior.
+        const bool apWas = g_apActive;
         if (WiFi.AP.end()) {
             g_apActive = false;
-            RLOG_INFO("WIFI", "event=ap state=stop reason=factory_reset");
+            if (apWas)
+                RLOG_INFO("WIFI", "event=ap state=stop reason=factory_reset");
         }
     }
     const bool cleared = prefs.clear();
@@ -967,10 +969,12 @@ bool wifiManagerSetAp(const String& ssid, const String& password, const char* ip
         // Existing same-SSID clients otherwise keep their previous DHCP lease
         // after a subnet edit. Remove only the AP bit so they must reassociate;
         // Arduino preserves an active STA interface and Bluetooth throughout.
+        const bool apWas = g_apActive;
         if (!WiFi.AP.end())
             return false;
         g_apActive = false;
-        RLOG_INFO("WIFI", "event=ap state=stop reason=subnet_edit");
+        if (apWas)
+            RLOG_INFO("WIFI", "event=ap state=stop reason=subnet_edit");
     }
     const auto restorePreviousAp = [&]() {
         g_apSsid = previousSsid;
