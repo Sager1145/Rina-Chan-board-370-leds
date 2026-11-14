@@ -92,4 +92,68 @@ final class GroupSheetStabilityTests: XCTestCase {
         rig.scope.refresh()
         try await check("a board leaving")
     }
+
+    // MARK: 新建多板组… cleanup
+
+    /// What the control centre's 新建多板组… does, then waits for the sheet.
+    private func openNewGroupSheet() async throws -> BoardGroup {
+        let group = rig.boards.groups.create()
+        rig.boards.selection.target = .group(group.id)
+        try rig.mount(Window())
+        rig.router.groupSheetHost = AppRouter.windowSheetHost
+        rig.router.pendingNewGroupID = group.id
+        rig.router.pendingNewGroupName = group.name
+        rig.router.newGroupID = group.id
+        await waitUntilTrue("the new-group sheet never came up", timeout: 10) {
+            self.settled(self.rig.hostController?.presentedViewController)
+        }
+        XCTAssertNotNil(rig.hostController?.presentedViewController)
+        return group
+    }
+
+    private func closeNewGroupSheet() async {
+        rig.router.newGroupID = nil
+        // The sheet's onDismiss clears the pending id once it has run.
+        await waitUntilTrue("the new-group sheet's dismissal never ran", timeout: 10) {
+            self.rig.router.pendingNewGroupID == nil
+        }
+    }
+
+    func testDismissingAnUntouchedNewGroupDeletesIt() async throws {
+        rig = PageRig(defaults: makeIsolatedDefaults())
+        let group = try await openNewGroupSheet()
+        await closeNewGroupSheet()
+        XCTAssertFalse(rig.boards.groups.groups.contains { $0.id == group.id })
+        XCTAssertEqual(rig.boards.selection.target, .single)
+        XCTAssertNil(rig.router.pendingNewGroupID)
+        XCTAssertNil(rig.router.pendingNewGroupName)
+    }
+
+    func testDismissingARenamedNewGroupKeepsIt() async throws {
+        rig = PageRig(defaults: makeIsolatedDefaults())
+        let group = try await openNewGroupSheet()
+        try rig.boards.groups.rename(id: group.id, to: "舞台")
+        await closeNewGroupSheet()
+        XCTAssertTrue(rig.boards.groups.groups.contains { $0.id == group.id })
+        XCTAssertEqual(rig.boards.selection.target, .group(group.id))
+    }
+
+    func testDismissingANewGroupWithAMemberKeepsIt() async throws {
+        rig = PageRig(defaults: makeIsolatedDefaults())
+        await rig.boards.connect("AAAA")
+        let group = try await openNewGroupSheet()
+        try rig.boards.groups.addMember(groupID: group.id, member: .init(physicalBoardID: "AAAA", displayName: "A"))
+        await closeNewGroupSheet()
+        XCTAssertTrue(rig.boards.groups.groups.contains { $0.id == group.id })
+    }
+
+    func testUnmountingTheHostWithAnUntouchedNewGroupDeletesIt() async throws {
+        rig = PageRig(defaults: makeIsolatedDefaults())
+        let group = try await openNewGroupSheet()
+        rig.unmount()
+        await waitUntilTrue("the untouched group was not cleaned up", timeout: 10) {
+            !self.rig.boards.groups.groups.contains { $0.id == group.id }
+        }
+        XCTAssertFalse(rig.router.hasGroupSheet)
+    }
 }
