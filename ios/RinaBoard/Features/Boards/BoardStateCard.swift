@@ -357,6 +357,10 @@ struct BoardPagePreview<Draft: View>: View {
     /// The page's own copy of the entry snapshot below, for a page whose
     /// status line has to describe the same picture (表情).
     var entrySnapshot: Binding<Bool?>?
+    /// The page draws the 板上/草稿 picker itself (`PreviewSourcePicker`), as
+    /// the 表情 page does in its status line: an overlay would sit on the
+    /// editable grid.
+    var drawsOwnPicker = false
     @ViewBuilder var draft: Draft
 
     @Environment(PageScope.self) private var scope: PageScope?
@@ -382,14 +386,11 @@ struct BoardPagePreview<Draft: View>: View {
                 }
             }
             .overlay(alignment: .topTrailing) {
-                Picker("预览内容", selection: Binding(get: { showsDraft }, set: { selection.wrappedValue = $0 })) {
-                    Text("板上").tag(false)
-                    Text("草稿").tag(true)
+                if !drawsOwnPicker {
+                    PreviewSourcePicker(showsDraft: Binding(get: { showsDraft }, set: { selection.wrappedValue = $0 }))
+                        .padding(8)
+                        .statusProbe("previewPickerOverlay")
                 }
-                .pickerStyle(.segmented)
-                .fixedSize()
-                .padding(8)
-                .accessibilityIdentifier("board.previewSource")
             }
             // Offline boards drop out of `connectedBoards`, so the scope's
             // own list decides when the scope is a new one.
@@ -401,6 +402,22 @@ struct BoardPagePreview<Draft: View>: View {
         } else {
             draft.statusProbe("previewDraft")
         }
+    }
+}
+
+/// 板上 or 草稿: which picture a page's preview draws.
+struct PreviewSourcePicker: View {
+    @Binding var showsDraft: Bool
+
+    var body: some View {
+        Picker("预览内容", selection: $showsDraft) {
+            Text("板上").tag(false)
+            Text("草稿").tag(true)
+        }
+        .pickerStyle(.segmented)
+        .fixedSize()
+        .accessibilityIdentifier("board.previewSource")
+        .statusProbe("previewSourcePicker")
     }
 }
 

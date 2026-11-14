@@ -133,7 +133,8 @@ struct ControlView: View {
     @ViewBuilder
     private var previewBoard: some View {
         BoardPagePreview(page: .control, draftIsEmpty: model.draftFrame.litCount == 0,
-                         choice: $previewChoice, entrySnapshot: $openedOnEmptyDraft) { editorBoard }
+                         choice: $previewChoice, entrySnapshot: $openedOnEmptyDraft,
+                         drawsOwnPicker: true) { editorBoard }
             .bootReveal(index: 0)
     }
 
@@ -195,6 +196,10 @@ struct ControlView: View {
         let showsDraft = PagePreviewChoice.showsDraft(choice: previewChoice, page: .control, scope: scope,
                                                       draftIsEmpty: openedOnEmptyDraft ?? (model.draftFrame.litCount == 0))
         VStack(alignment: .leading, spacing: 4) {
+            // Beside the picture, not on the grid being drawn on.
+            if PagePreviewChoice.offersBoardView(page: .control, scope: scope) {
+                PreviewSourcePicker(showsDraft: Binding(get: { showsDraft }, set: { previewChoice = $0 }))
+            }
             if !showsDraft {
                 boardPictureStatus.statusProbe("controlStatusBoard")
             } else if model.hasUnsentChanges {

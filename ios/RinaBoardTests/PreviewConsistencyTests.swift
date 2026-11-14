@@ -128,6 +128,17 @@ final class PreviewConsistencyTests: XCTestCase {
         XCTAssertEqual(BoardStatusProbe.count("groupDarkNote"), 0)
     }
 
+    /// The 板上/草稿 picker sits with the status line, never over the grid that
+    /// is being drawn on.
+    func testThePickerIsInTheStatusLineNotOverTheEditableGrid() async throws {
+        let rig = try await makeRig()
+        rig.editor.toggle(led: 5, connection: rig.current)
+        try rig.mount(ControlView())
+        await rig.settle()
+        XCTAssertEqual(BoardStatusProbe.count("previewSourcePicker"), 1)
+        XCTAssertEqual(BoardStatusProbe.count("previewPickerOverlay"), 0)
+    }
+
     // MARK: A6: turning on 即时预览 never pushes a blank face
 
     func testLivePreviewOverAScrollingBoardWithAnEmptyDraftSendsNothing() async throws {
