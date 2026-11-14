@@ -112,7 +112,7 @@ struct ConnectionView: View {
     private func boardRow(_ row: SettingsBoard, isControlled: Bool) -> some View {
         let link = BoardRowLink(row, connectingSavedBoardID: viewModel.connectingSavedBoardID)
         let isActive = row.id == settingsBoard.current?.id
-        let name = row.name
+        let name = row.labelledName(in: [selectionStore.targetedGroup].compactMap { $0 } + runtimes.engagedGroups())
         let boardID = link.status == .online ? row.session?.connection.boardIdentity : nil
         let stateValue = isControlled
             ? rowStateText(link) + Text(verbatim: ", ") + Text("控制中")

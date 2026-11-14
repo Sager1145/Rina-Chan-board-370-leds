@@ -35,11 +35,15 @@ final class ControlTargetSwitcher {
     private let sessions: BoardSessionStore
     private let groups: BoardGroupStore
     private let selection: BoardSelectionStore
+    /// The stitches the app is starting or playing, which name their boards too.
+    private let engagedGroups: () -> [BoardGroup]
     /// Built on the first switch, as the control centre's own was.
     private var connecting: ConnectionViewModel?
 
     init(boardStore: BoardStore, sessions: BoardSessionStore,
-         groups: BoardGroupStore, selection: BoardSelectionStore) {
+         groups: BoardGroupStore, selection: BoardSelectionStore,
+         engagedGroups: @escaping () -> [BoardGroup] = { [] }) {
+        self.engagedGroups = engagedGroups
         self.boardStore = boardStore
         self.sessions = sessions
         self.groups = groups
@@ -124,7 +128,7 @@ final class ControlTargetSwitcher {
     var entries: [ControlTargetEntry] {
         Self.entries(rows: boardRows, groups: groups.groups, checked: checkedChoice,
                      unsavedBoardName: unsavedConnectedBoardName,
-                     labelGroups: [selection.targetedGroup].compactMap { $0 })
+                     labelGroups: [selection.targetedGroup].compactMap { $0 } + engagedGroups())
     }
 
     nonisolated static func entries(rows: [ControlTargetBoardRow], groups: [BoardGroup],

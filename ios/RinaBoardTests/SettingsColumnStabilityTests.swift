@@ -218,12 +218,14 @@ final class SettingsColumnStabilityTests: XCTestCase {
         let coordinator = BoardGroupCoordinator(store: groups, sessions: sessions)
         let runtimes = BoardRuntimeStore(sessions: sessions, groups: groups, coordinator: coordinator,
                                          isInSyncedAuto: { _ in false })
+        let selection = BoardSelectionStore(groups: groups, sessions: sessions, boards: boards, lastBoardID: nil)
         let workspace = SettingsWorkspace(initialSelection: .network)
         let window = UIWindow(windowScene: scene)
         window.rootViewController = UIHostingController(rootView: List { BoardLinkSection() }
             .frame(width: 500, height: 800)
             .environment(workspace).environment(store).environment(sessions)
-            .environment(boards).environment(groups).environment(coordinator).environment(runtimes))
+            .environment(boards).environment(groups).environment(coordinator).environment(runtimes)
+            .environment(selection))
         window.isHidden = true
         window.isHidden = false
         addTeardownBlock { @MainActor in window.isHidden = true }

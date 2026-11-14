@@ -111,6 +111,21 @@ final class ModeBannerMatrixTests: XCTestCase {
         }
     }
 
+    /// Fixed expectations, so a change to the formula itself cannot go unseen.
+    func testFlagsOfFixedCellsAreWrittenOutNotDerived() {
+        func flags(_ page: ContentPage, _ mode: OutputArbitration.BoardMode) -> (Bool, Bool, Bool) {
+            let banner = ModeBanner.resolve(page: page, boards: [B(id: "A", name: "A", mode: mode)])
+            let p = ModeBannerPresentation.make(banner: banner, page: page, hasAction: true, switchTitle: "按钮")
+            return (p.isWarning, p.showsTakeOver, p.showsConnect)
+        }
+        XCTAssertTrue(flags(.text, .observedTimeline) == (true, true, false))
+        XCTAssertTrue(flags(.video, .observedTimeline) == (true, false, false))
+        XCTAssertTrue(flags(.text, .offline) == (false, false, true))
+        XCTAssertTrue(flags(.lipSync, .offline) == (false, false, true))
+        XCTAssertTrue(flags(.text, .textScroll) == (false, false, false))
+        XCTAssertTrue(flags(.lipSync, .textScroll) == (true, false, false))
+    }
+
     func testTwoBoardsInDifferentModesAreMixedAndSayHowManyAreOff() {
         let boards = [B(id: "A", name: "A", mode: .manualFace), B(id: "B", name: "B", mode: .textScroll)]
         for surface in surfaces {

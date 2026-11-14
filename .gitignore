@@ -19,3 +19,6 @@ docs/acceptance-*/evidence/
 # Raw stress-run logs (serial captures, xcodebuild output, ~20 MB). Reports,
 # case CSVs, metrics and tools next to them are tracked.
 docs/stress-*/logs/
+
+# iCloud conflict copies
+* 2.*

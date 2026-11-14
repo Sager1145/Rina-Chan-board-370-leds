@@ -20,6 +20,11 @@ struct SettingsBoard: Identifiable {
         (isConnected ? session?.connection.deviceName : nil) ?? saved?.name ?? session?.name ?? ""
     }
 
+    /// F1: the board's name, with its group and place when it is in one of `groups`.
+    func labelledName(in groups: [BoardGroup]) -> String {
+        BoardGroupLabel.membership(groups: groups) { slot(in: $0) }?.text(boardName: name) ?? name
+    }
+
     /// The board's 0-based place in `group`, or `nil` when it is not a member.
     func slot(in group: BoardGroup) -> Int? {
         let identity = (session?.connection.boardIdentity ?? session?.connection.lastKnownBoardIdentity

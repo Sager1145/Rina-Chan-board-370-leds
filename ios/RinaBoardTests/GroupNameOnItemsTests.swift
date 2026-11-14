@@ -103,6 +103,14 @@ final class StartingStitchLineTests: XCTestCase {
         XCTAssertNil(rig.boards.coordinator.joinOffer(boardID: "BBBB"), "playing: nothing to offer")
     }
 
+    func testAControlCentreMemberRowDoesNotRepeatTheProgressItsStatusLineShows() async throws {
+        let (group, play) = try await startHeldStitch()
+        try rig.mount(List { GroupMemberStatusList(group: group) })
+        await rig.settle()
+        XCTAssertEqual(BoardStatusProbe.count("joinProgress"), 0)
+        try await finish(play)
+    }
+
     func testTheBannerLineShowsTheProgressOfTheBoardThatUploads() async throws {
         let (_, play) = try await startHeldStitch()
         try rig.mount(List { BoardStateCard(page: .text, action: {}) })

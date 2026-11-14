@@ -169,12 +169,7 @@ private struct BoardModeBanner: View {
         if statusOwner == .page, !sharesPageList { JoinStitchButton(boardID: boardID) }
     }
 
-    private var isWarning: Bool {
-        switch banner.tone {
-        case .switchNeeded, .mixed, .lockedByOtherDevice: return true
-        case .neutral, .notConnected, .reading: return false
-        }
-    }
+    private var isWarning: Bool { presentation.isWarning }
 
     private var tint: Color? {
         switch banner.tone {
@@ -208,7 +203,7 @@ private struct BoardModeBanner: View {
                         BoardModeBannerLine(line: line) { joinButton(line.id) }
                     }
                 }
-                if banner.tone == .notConnected, let launcher {
+                if presentation.showsConnect, let launcher {
                     Button("连接面板") { launcher.open() }
                         .font(.footnote)
                         .accessibilityIdentifier("board.banner.connect")
@@ -255,7 +250,7 @@ private struct BoardModeBanner: View {
             // On the text page another device's timeline counts as the page's own
             // mode, so no switch button exists; taking it over is its own
             // question, asked through the same confirmation.
-            if banner.tone == .lockedByOtherDevice, page == .text, let textModel, let viewedConnection {
+            if presentation.showsTakeOver, let textModel, let viewedConnection {
                 Button("接管…") {
                     let ids = banner.lines.filter { $0.activity == .otherDeviceTimeline }.map(\.id)
                     confirmations.requestTakeOver(boards: ids) {

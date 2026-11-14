@@ -101,7 +101,8 @@ struct RinaBoardApp: App {
         )
         _selectionStore = State(initialValue: selectionStore)
         _targetSwitcher = State(initialValue: ControlTargetSwitcher(
-            boardStore: boardStore, sessions: sessions, groups: boardGroupStore, selection: selectionStore
+            boardStore: boardStore, sessions: sessions, groups: boardGroupStore, selection: selectionStore,
+            engagedGroups: { [boardRuntimes] in boardRuntimes.engagedGroups() }
         ))
         // An output started from a page goes to the boards in scope.
         sessions.arbiter.scope = { [selectionStore] in selectionStore.outputMembers }
@@ -240,7 +241,8 @@ struct RinaBoardApp: App {
                             sessions: sessions, controlCenter: controlCenter, lipSync: lipSyncModel,
                             text: textModel, groupStore: boardGroupStore,
                             groupAutoCycle: groupAutoCycle, groupCoordinator: boardGroupCoordinator,
-                            controlTarget: { [selectionStore] in selectionStore.resolvedTarget }
+                            controlTarget: { [selectionStore] in selectionStore.resolvedTarget },
+                            engagedGroups: { [boardRuntimes] in boardRuntimes.engagedGroups() }
                         ))
                         service.activate()
                         watchLink = service

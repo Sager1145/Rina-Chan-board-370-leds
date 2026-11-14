@@ -41,7 +41,7 @@ struct GroupMemberStatusList: View {
             VStack(alignment: .leading, spacing: 6) {
                 header(index: index, name: name)
                 statusLine(status, connection: connection, member: member)
-                JoinStitchButton(boardID: member.physicalBoardID)
+                JoinStitchButton(boardID: member.physicalBoardID, showsProgress: false)
                 batteryLine(connection, member: member)
                 errorLine(error)
                 BoardSettingDifferences(boardID: member.physicalBoardID)
@@ -53,7 +53,7 @@ struct GroupMemberStatusList: View {
                     Spacer(minLength: 8)
                     statusLine(status, connection: connection, member: member)
                 }
-                JoinStitchButton(boardID: member.physicalBoardID)
+                JoinStitchButton(boardID: member.physicalBoardID, showsProgress: false)
                 batteryLine(connection, member: member)
                 errorLine(error)
                 BoardSettingDifferences(boardID: member.physicalBoardID)
@@ -146,6 +146,8 @@ struct GroupMemberStatusList: View {
 /// upload progress while it runs, and nothing when there is nothing to offer.
 struct JoinStitchButton: View {
     let boardID: String
+    /// False where the line beside it already shows the upload progress.
+    var showsProgress = true
 
     @Environment(BoardGroupCoordinator.self) private var coordinator
     @Environment(ConfirmationPresenter.self) private var confirmations: ConfirmationPresenter?
@@ -156,13 +158,13 @@ struct JoinStitchButton: View {
             button(String(localized: "加入拼接"))
         case .rejoin?:
             button(String(localized: "重新加入"))
-        case .joining(let progress)?:
+        case .joining(let progress)? where showsProgress:
             Text(BoardGroupStatusFormatting.text(.uploading(progress: progress)))
                 .font(.caption)
                 .foregroundStyle(.orange)
                 .accessibilityIdentifier("board.join.progress")
                 .statusProbe("joinProgress")
-        case nil:
+        case .joining?, nil:
             EmptyView()
         }
     }

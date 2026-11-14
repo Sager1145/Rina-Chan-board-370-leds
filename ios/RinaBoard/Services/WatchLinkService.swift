@@ -38,6 +38,8 @@ final class WatchLinkService {
         /// The phone's "控制对象", with a deleted group read as `.single`
         /// (`BoardSelectionStore.resolvedTarget`).
         let controlTarget: () -> ControlTarget
+        /// The stitches the app is starting or playing; their boards are named with them.
+        var engagedGroups: () -> [BoardGroup] = { [] }
     }
 
     private let deps: Dependencies
@@ -173,7 +175,7 @@ final class WatchLinkService {
             let boardName = session.connection.deviceName ?? session.name
             // F1: a board of the group the phone targets is named with it.
             let label = session.connection.boardIdentity.flatMap {
-                BoardGroupLabel.membership(ofBoard: $0, target: targetedGroup, engaged: [])
+                BoardGroupLabel.membership(ofBoard: $0, target: targetedGroup, engaged: deps.engagedGroups())
             }
             choices.append(WatchTargetChoice(id: "board:\(session.id.uuidString)", kind: .board,
                                              name: label?.text(boardName: boardName) ?? boardName,

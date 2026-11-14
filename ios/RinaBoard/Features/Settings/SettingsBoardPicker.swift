@@ -162,8 +162,7 @@ private struct SettingsBoardPickerList: View {
     /// F1: a board of the targeted or a running group is named with it.
     private func title(for board: SettingsBoard) -> String {
         let groups = [selectionStore.targetedGroup].compactMap { $0 } + (runtimes?.engagedGroups() ?? [])
-        return BoardGroupLabel.membership(groups: groups) { board.slot(in: $0) }?
-            .text(boardName: board.name) ?? board.name
+        return board.labelledName(in: groups)
     }
 
     /// The link and battery ("蓝牙 · 86%"), else "未连接".

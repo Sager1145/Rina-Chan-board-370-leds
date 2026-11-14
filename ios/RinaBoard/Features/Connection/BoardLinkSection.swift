@@ -13,6 +13,7 @@ struct BoardLinkSection: View {
     @Environment(BoardGroupStore.self) private var groupStore
     @Environment(BoardGroupCoordinator.self) private var coordinator
     @Environment(BoardRuntimeStore.self) private var runtimes
+    @Environment(BoardSelectionStore.self) private var selectionStore
 
     private var viewModel: ConnectionViewModel { workspace.connection }
     private var board: SettingsBoard? { settingsBoard.current }
@@ -27,7 +28,8 @@ struct BoardLinkSection: View {
                     .foregroundStyle(stateColor)
                     .frame(width: 36)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(board?.name ?? String(localized: "未选择璃奈板"))
+                    Text(board?.labelledName(in: [selectionStore.targetedGroup].compactMap { $0 } + runtimes.engagedGroups())
+                     ?? String(localized: "未选择璃奈板"))
                         .font(.headline)
                         .lineLimit(1)
                         .truncationMode(.middle)
