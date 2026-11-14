@@ -18,22 +18,13 @@ final class GroupSheetStabilityTests: XCTestCase {
         rig = nil
     }
 
-    /// Presents the editor of `AppRouter.editingGroupID` as a sheet, the way
-    /// the control centre's group sheets do.
-    private struct EditorSheetHost: View {
-        @Environment(AppRouter.self) private var router
-
+    /// The embedded control centre on its page's list, as the iPad and Mac
+    /// mount it, with the window's group-sheet host on top.
+    private struct Window: View {
         var body: some View {
-            Color.clear.sheet(isPresented: Binding(
-                get: { router.editingGroupID != nil },
-                set: { if !$0 { router.editingGroupID = nil } }
-            )) {
-                NavigationStack {
-                    if let id = router.editingGroupID {
-                        BoardGroupEditorView(groupID: id, instanceIDOverride: GroupSheetStabilityTests.editorID)
-                    }
-                }
-            }
+            List { BoardControlCenterView(isEmbedded: true) }
+                .groupSheetsHost(id: AppRouter.windowSheetHost)
+                .environment(\.groupEditorInstanceOverride, GroupSheetStabilityTests.editorID)
         }
     }
 
@@ -59,8 +50,10 @@ final class GroupSheetStabilityTests: XCTestCase {
         await rig.boards.connect("BBBB")
         rig.look(at: "AAAA")
         let group = rig.boards.groups.create(name: "pair")
-        try rig.mount(EditorSheetHost())
+        try rig.mount(Window())
 
+        // What the control centre's 编辑组 does.
+        rig.router.groupSheetHost = AppRouter.windowSheetHost
         rig.router.editingGroupID = group.id
         await waitUntilTrue("the editor sheet never came up", timeout: 10) {
             self.settled(rig.hostController?.presentedViewController)
@@ -88,6 +81,9 @@ final class GroupSheetStabilityTests: XCTestCase {
         rig.faceLibrary.errorMessage = "后台错误"
         try await check("a face library error")
         rig.faceLibrary.errorMessage = nil
+        rig.targetSwitcher.lastErrorMessage = "切换失败"
+        try await check("a board switch error")
+        rig.targetSwitcher.lastErrorMessage = nil
 
         await rig.boards.connect("CCCC")
         rig.scope.refresh()

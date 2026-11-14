@@ -30,7 +30,7 @@ struct BoardGroupEditorView: View {
     /// binding writing `false`, must not close this one's list.
     @State private var generatedInstanceID = UUID()
     /// Lets a test know which editor's add-board list it opens.
-    var instanceIDOverride: UUID?
+    @Environment(\.groupEditorInstanceOverride) private var instanceIDOverride
     private var editorInstanceID: UUID { instanceIDOverride ?? generatedInstanceID }
     private var isPresentingAddSheet: Bool {
         get { router.addingMember?.editor == editorInstanceID }
@@ -413,4 +413,15 @@ private extension Array {
                                    isInSyncedAuto: { _ in false }))
     .environment(BoardSelectionStore(groups: store, sessions: sessions, boards: BoardStore(), lastBoardID: nil))
     .environment(AppRouter())
+}
+
+private struct GroupEditorInstanceOverrideKey: EnvironmentKey {
+    static let defaultValue: UUID? = nil
+}
+
+extension EnvironmentValues {
+    var groupEditorInstanceOverride: UUID? {
+        get { self[GroupEditorInstanceOverrideKey.self] }
+        set { self[GroupEditorInstanceOverrideKey.self] = newValue }
+    }
 }

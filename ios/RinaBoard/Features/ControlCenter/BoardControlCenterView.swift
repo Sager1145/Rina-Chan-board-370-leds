@@ -78,35 +78,14 @@ struct BoardControlCenterView: View {
     /// Which board(s) the sections below act on (BOARD_GROUP_SPEC.md §3's
     /// "控制对象" menu).
     @Environment(BoardSelectionStore.self) private var selectionStore
-    /// This copy's identity: of the several copies of the panel, the one
-    /// that opens a group sheet presents it (`AppRouter.groupSheetHost`).
+    /// This copy's identity, for hosting its own group sheets when it is a
+    /// sheet itself. The embedded copies ride a lazy list row, so the root
+    /// view hosts theirs (`AppRouter.windowSheetHost`).
     @State private var copyID = UUID()
-
-    private func groupSheetBinding<T>(get: @escaping () -> T, set: @escaping (T) -> Void,
-                                      off: T) -> Binding<T> {
-        Binding(get: { router.groupSheetHost == copyID ? get() : off },
-                set: { newValue in
-                    guard router.groupSheetHost == copyID else { return }
-                    set(newValue)
-                })
-    }
-
-    private var isPresentingGroupManage: Binding<Bool> {
-        groupSheetBinding(get: { router.isManagingGroups }, set: { router.isManagingGroups = $0 }, off: false)
-    }
-
-    private var newGroupEditorTarget: Binding<GroupSheetTarget?> {
-        groupSheetBinding(get: { router.newGroupID.map(GroupSheetTarget.init) },
-                          set: { router.newGroupID = $0?.id }, off: nil)
-    }
-
-    private var editingGroupTarget: Binding<GroupSheetTarget?> {
-        groupSheetBinding(get: { router.editingGroupID.map(GroupSheetTarget.init) },
-                          set: { router.editingGroupID = $0?.id }, off: nil)
-    }
+    private var sheetHostID: UUID { isEmbedded ? AppRouter.windowSheetHost : copyID }
 
     private func presentGroupSheet(manage: Bool = false, newGroup: UUID? = nil, editing: UUID? = nil) {
-        router.groupSheetHost = copyID
+        router.groupSheetHost = sheetHostID
         router.isManagingGroups = manage
         router.pendingNewGroupID = newGroup
         router.newGroupID = newGroup
@@ -197,73 +176,11 @@ struct BoardControlCenterView: View {
         content
     }
 
-    /// A group's id captured at the moment a sheet was presented — see the
-    /// `newGroupEditorTarget`/`editingGroupTarget`
-    /// declarations above (B1).
-    private struct GroupSheetTarget: Identifiable {
-        let id: UUID
-    }
-
-    /// The four group sheets plus the §3 "Item 7" validation, factored out so
-    /// both `content` branches can attach exactly one copy each (B1): on a
-    /// `Group` of `Section`s every modifier is applied per-section, so
-    /// attaching these to the `Group` itself would open/close four sheets and
-    /// run the validation once per section instead of once.
     /// Playback moved to the Text tab: take down every sheet above it, this
     /// panel's own included.
     private func closeForPlayback() {
-        router.isManagingGroups = false
-        router.newGroupID = nil
-        router.editingGroupID = nil
-        router.addingMember = nil
         onDismiss?()
     }
-
-    @ViewBuilder
-    private func groupSheets<V: View>(_ view: V) -> some View {
-        view
-            .onChange(of: groupStore.groups) { _, _ in
-                // Item 7: a group deleted out from under the current target
-                // must not keep this menu (and the Text tab) pointed at a
-                // dead id.
-                selectionStore.validate()
-            }
-            .sheet(isPresented: isPresentingGroupManage) {
-                NavigationStack { BoardGroupListView(onPlayed: closeForPlayback).sheetDoneButton() }
-            }
-            .sheet(item: newGroupEditorTarget, onDismiss: groupSheetDismissed(cleanupNewGroupIfUnused)) { target in
-                NavigationStack { BoardGroupEditorView(groupID: target.id, onPlayed: closeForPlayback).sheetDoneButton() }
-            }
-            .sheet(item: editingGroupTarget, onDismiss: groupSheetDismissed({})) { target in
-                NavigationStack { BoardGroupEditorView(groupID: target.id, onPlayed: closeForPlayback).sheetDoneButton() }
-            }
-    }
-
-    /// "新建多板组…" creates the group immediately (so the editor has an id
-    /// to work with) but the user may simply dismiss without naming or
-    /// adding a member to it. If the sheet closes and the group it created
-    /// is still exactly that — no members, still the default name — delete
-    /// it rather than leave an empty phantom group in "管理多板组…".
-    private func groupSheetDismissed(_ then: @escaping () -> Void) -> () -> Void {
-        {
-            // The editor's add-board list went with its sheet.
-            router.addingMember = nil
-            then()
-        }
-    }
-
-    private func cleanupNewGroupIfUnused() {
-        guard let id = router.pendingNewGroupID else { return }
-        router.pendingNewGroupID = nil
-        guard let group = groupStore.groups.first(where: { $0.id == id }) else { return }
-        guard group.members.isEmpty, group.name == Self.defaultNewGroupName else { return }
-        groupStore.remove(id: id)
-        if selectionStore.target == .group(id) {
-            selectionStore.target = .single
-        }
-    }
-
-    private static var defaultNewGroupName: String { String(localized: "多板组") }
 
     @ViewBuilder
     private var content: some View {
@@ -296,18 +213,17 @@ struct BoardControlCenterView: View {
     }
 
     private var ownList: some View {
-        groupSheets(
-            List {
-                Group {
-                    statusSection
-                    groupControlSection
-                    brightnessSection
-                    modeSection
-                    colorSection
-                }
-                .rinaTranslucentRows(onDismiss == nil || usesAppBackground)
+        List {
+            Group {
+                statusSection
+                groupControlSection
+                brightnessSection
+                modeSection
+                colorSection
             }
-        )
+            .rinaTranslucentRows(onDismiss == nil || usesAppBackground)
+        }
+        .groupSheetsHost(id: sheetHostID, onPlayed: closeForPlayback)
         .listSectionSpacing(.compact)
         // Pushed from Settings before iOS 26; with `onDismiss` it is the
         // tab-bar accessory's sheet, which keeps its presentation background.
@@ -344,12 +260,10 @@ struct BoardControlCenterView: View {
             if isEmbedded {
                 // The one row that hosts the embedded panel's lifecycle:
                 // exactly one copy of each sheet, alert and task (`content`).
-                groupSheets(
-                    controlTargetRow
-                        .errorAlert(errorMessage)
-                        .task { await loadPanelContents() }
-                        .task { await HotspotJoiner.revalidateLastJoinedSSID() }
-                )
+                controlTargetRow
+                    .errorAlert(errorMessage)
+                    .task { await loadPanelContents() }
+                    .task { await HotspotJoiner.revalidateLastJoinedSSID() }
             } else {
                 controlTargetRow
             }
@@ -536,7 +450,7 @@ struct BoardControlCenterView: View {
 
             Section {
                 Button {
-                    let group = groupStore.create(name: Self.defaultNewGroupName)
+                    let group = groupStore.create(name: BoardGroupStore.defaultNewGroupName)
                     presentGroupSheet(newGroup: group.id)
                 } label: {
                     Label("新建多板组…", systemImage: "plus")
@@ -1064,22 +978,4 @@ struct BoardControlCenterView: View {
         }
         return candidate == current
     }
-}
-
-/// A 完成 button for the group sheets opened from the Control Center, so
-/// they close without a swipe (pointer and keyboard on iPad, VoiceOver).
-private struct SheetDoneButton: ViewModifier {
-    @Environment(\.dismiss) private var dismiss
-
-    func body(content: Content) -> some View {
-        content.toolbar {
-            MenuToolbarItem(placement: .confirmationAction) {
-                Button("完成") { dismiss() }
-            }
-        }
-    }
-}
-
-private extension View {
-    func sheetDoneButton() -> some View { modifier(SheetDoneButton()) }
 }

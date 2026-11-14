@@ -142,6 +142,7 @@ struct RootTabView: View {
         }
         .errorAlert($reconnectModel.lastErrorMessage)
         .confirmationHost()
+        .groupSheetsHost(id: AppRouter.windowSheetHost)
         .onChange(of: scenePhase, initial: true) { _, phase in
             liveScenePhase = phase
         }
