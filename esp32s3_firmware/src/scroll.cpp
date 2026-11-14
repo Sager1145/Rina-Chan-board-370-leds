@@ -90,7 +90,7 @@ bool startScrollRenderTask() {
 
     if (ok != pdPASS) {
         sScrollTaskHandle = nullptr;
-        Serial.println("Failed to start LED scroll render task; using main-loop renderer");
+        RLOG_ERROR("SYS", "event=render_task ok=0 fallback=main_loop");
         return false;
     }
     return true;

@@ -51,3 +51,8 @@ void tcpTransportBegin() {}
 void tcpTransportService() {}
 void initSerialConsole() {}
 void serviceSerialConsole() {}
+// serial_log.cpp internals that main.cpp (included by the audit TUs) calls.
+// The stress fake defines the older rinaLog* surface only.
+#include "serial_log.h"
+void rinaLogEmitForced(RinaLogLevel, const char*, const char*, ...) {}
+void rinaLogSetBootSummary(void (*)()) {}

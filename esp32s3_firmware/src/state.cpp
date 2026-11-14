@@ -1,4 +1,5 @@
 #include "state.h"
+#include "serial_log.h"
 #include "utils.h"
 #include <esp_heap_caps.h>
 #include <string.h>
@@ -49,7 +50,7 @@ bool initRuntimeScrollFrameBuffer() {
         if (sScrollSourceText != nullptr) {
             sScrollSourceText[0] = '\0';
         } else {
-            Serial.println("WARN: scroll source-text buffer unavailable; text-backed uploads will return 507");
+            RLOG_WARN("SYS", "event=scroll_buffer kind=text ok=0 text_buf=0");
         }
     }
 
@@ -67,20 +68,17 @@ bool initRuntimeScrollFrameBuffer() {
             heap_caps_malloc(SCROLL_FRAME_BUFFER_BYTES, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
         sScrollFrameBitsInPsram = false;
         if (sScrollFrameBits == nullptr) {
-            Serial.printf("WARN: scroll buffer unavailable; need %u bytes of PSRAM or internal SRAM\n",
-                          static_cast<unsigned>(SCROLL_FRAME_BUFFER_BYTES));
+            RLOG_ERROR("SYS", "event=scroll_buffer ok=0 need=%u",
+                       static_cast<unsigned>(SCROLL_FRAME_BUFFER_BYTES));
             return false; // 说明文字滚动、帧缓存或播放状态处理。
         }
-        Serial.printf("WARN: PSRAM scroll buffer unavailable; using %u-byte internal SRAM heap fallback\n",
-                      static_cast<unsigned>(SCROLL_FRAME_BUFFER_BYTES));
     }
 
     memset(sScrollFrameBits, 0, SCROLL_FRAME_BUFFER_BYTES);
-    Serial.printf("Scroll buffer ready: %u bytes in %s, psram total=%u free=%u\n",
-                  static_cast<unsigned>(SCROLL_FRAME_BUFFER_BYTES),
-                  sScrollFrameBitsInPsram ? "PSRAM" : "internal SRAM heap fallback",
-                  static_cast<unsigned>(ESP.getPsramSize()),
-                  static_cast<unsigned>(ESP.getFreePsram()));
+    RLOG_AT(sScrollFrameBitsInPsram && sScrollSourceText ? RINA_LOG_INFO : RINA_LOG_WARN, "SYS",
+            "event=scroll_buffer ok=1 bytes=%u where=%s text_buf=%d",
+            static_cast<unsigned>(SCROLL_FRAME_BUFFER_BYTES),
+            sScrollFrameBitsInPsram ? "psram" : "sram", sScrollSourceText ? 1 : 0);
     return true;
 }
 
@@ -247,10 +245,26 @@ void setRuntimeOutputMode(const char* mode, const char* streamID, uint32_t posit
                          state.outputPositionMs != positionMs;
     if (!changed)
         return;
+    const bool modeOrStream = state.outputMode != mode || strcmp(state.outputStreamID, streamID) != 0;
+#if ENABLE_SERIAL_DIAGNOSTICS
+    char oldMode[16];
+    char oldStream[9];
+    if (modeOrStream) {
+        snprintf(oldMode, sizeof(oldMode), "%s", state.outputMode.c_str());
+        snprintf(oldStream, sizeof(oldStream), "%s", state.outputStreamID);
+    }
+#endif
     state.outputMode = mode;
     strlcpy(state.outputStreamID, streamID, sizeof(state.outputStreamID));
     state.outputPositionMs = positionMs;
     touchRuntimeState();
+#if ENABLE_SERIAL_DIAGNOSTICS
+    if (modeOrStream)
+        RLOG_INFO("OUTPUT", "event=change from=%s to=%s from_stream=%.8s stream=%.8s origin=%.32s",
+                  oldMode, state.outputMode.c_str(), oldStream, state.outputStreamID, rinaLogOrigin());
+#else
+    (void)modeOrStream;
+#endif
 }
 
 void setRuntimeOutputFromFrameReason(const char* reason) {

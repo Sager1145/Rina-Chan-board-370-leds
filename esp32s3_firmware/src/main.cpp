@@ -19,6 +19,17 @@
 #include "serial_log.h"
 #include "serial_console.h"
 #include <freertos/task.h>
+#include "board_identity.h"
+// Host tests include this file against fake platform headers; the detailed boot
+// summary needs the real ESP-IDF headers.
+#if __has_include(<esp_app_desc.h>) && __has_include(<esp_system.h>)
+#define RINA_BOOT_DETAIL 1
+#include <esp_system.h>
+#include <esp_app_desc.h>
+#include <esp_heap_caps.h>
+#else
+#define RINA_BOOT_DETAIL 0
+#endif
 
 static bool g_syncReady = false;
 static bool g_renderTaskReady = false;
@@ -26,6 +37,58 @@ static bool g_renderTaskReady = false;
 // LED、LittleFS、按钮、电源监控和 Web API，并在 Core 0 主循环中调度控制面。
 
 // Setup
+
+#if RINA_BOOT_DETAIL
+static const char* resetReasonName(esp_reset_reason_t r) {
+    switch (r) {
+    case ESP_RST_POWERON: return "poweron";
+    case ESP_RST_EXT: return "ext";
+    case ESP_RST_SW: return "sw";
+    case ESP_RST_PANIC: return "panic";
+    case ESP_RST_INT_WDT: return "int_wdt";
+    case ESP_RST_TASK_WDT: return "task_wdt";
+    case ESP_RST_WDT: return "wdt";
+    case ESP_RST_DEEPSLEEP: return "deepsleep";
+    case ESP_RST_BROWNOUT: return "brownout";
+    case ESP_RST_SDIO: return "sdio";
+    case ESP_RST_USB: return "usb";
+    default: return "unknown";
+    }
+}
+
+static void logBootSummary() {
+    char sha[9] = "--------";
+    char built[24];
+    const esp_reset_reason_t rr = esp_reset_reason();
+    char build[17] = {0};
+    if (esp_app_get_elf_sha256(build, sizeof(build)) > 0)
+        memcpy(sha, build, 8);
+    snprintf(built, sizeof(built), "%s_%s", __DATE__, __TIME__);
+    for (char* c = built; *c; ++c)
+        if (*c == ' ') *c = '_';
+    char id[13];
+    snprintf(id, sizeof(id), "%08lx%04x", static_cast<unsigned long>(runtimeState().bootMs),
+             static_cast<unsigned>(esp_random() & 0xffff));
+    static char sBootId[13] = {0};
+    if (!sBootId[0]) memcpy(sBootId, id, sizeof(sBootId));
+    rinaLogEmitForced(RINA_LOG_INFO, "SYS",
+        "event=boot fw=%s build=%.8s built=%s idf=%s reset=%s rst_code=%d board=%.12s boot_id=%.12s",
+        FIRMWARE_VERSION, sha, built, ESP.getSdkVersion(), resetReasonName(rr), static_cast<int>(rr),
+        boardId(), sBootId);
+    rinaLogEmitForced(RINA_LOG_INFO, "SYS",
+        "event=boot_mem heap=%u heap_min=%u int_blk=%u psram=%u psram_free=%u flash=%u cpu_mhz=%u rev=%u",
+        static_cast<unsigned>(ESP.getFreeHeap()), static_cast<unsigned>(ESP.getMinFreeHeap()),
+        static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
+        static_cast<unsigned>(ESP.getPsramSize()), static_cast<unsigned>(ESP.getFreePsram()),
+        static_cast<unsigned>(ESP.getFlashChipSize()), static_cast<unsigned>(ESP.getCpuFreqMHz()),
+        static_cast<unsigned>(ESP.getChipRevision()));
+}
+
+#else
+static void logBootSummary() {
+    rinaLogEmitForced(RINA_LOG_INFO, "SYS", "event=boot fw=%s board=%.12s", FIRMWARE_VERSION, boardId());
+}
+#endif
 
 void setup() {
     // 读到漂浮电平并锁存随机亮点。
@@ -44,7 +107,9 @@ void setup() {
     // optional UART0 mirror and resets the LED command history ring.
     rinaLogInit();
     initSerialConsole();
-    RLOG_INFO("SYS", "event=boot stage=serial_ready");
+    RinaLogOriginScope bootOrigin("boot");
+    rinaLogSetBootSummary(logBootSummary);
+    logBootSummary();
 
     // 都依赖 RuntimeStore 已经拥有这块内存。
     initRuntimeScrollFrameBuffer();
@@ -52,7 +117,7 @@ void setup() {
     // LittleFS 和 LED 总线访问都要靠这些锁保护。
     g_syncReady = initSyncPrimitives();
     if (!g_syncReady) {
-        Serial.println("FATAL: FreeRTOS mutexes unavailable; render task disabled, running single-core");
+        RLOG_ERROR("SYS", "event=sync_init ok=0 render=single_core");
         showFilesystemErrorPattern();
     }
 
@@ -94,8 +159,14 @@ void setup() {
     tcpTransportBegin();
     bleTransportBegin();
 
-    RLOG_INFO("SYS", "event=boot stage=ready faces=%u mode=%s",
-              static_cast<unsigned>(runtimeAutoFaceCount()), runtimeState().mode.c_str());
+    RLOG_INFO("SYS",
+              "event=boot stage=ready faces=%u mode=%s ivl=%lu bri=%u fs=%d sync=%d render_task=%d level=%s boot_ms=%lu heap=%u",
+              static_cast<unsigned>(runtimeAutoFaceCount()), runtimeState().mode.c_str(),
+              static_cast<unsigned long>(runtimeState().autoIntervalMs),
+              static_cast<unsigned>(runtimeState().brightness), 1, g_syncReady ? 1 : 0,
+              g_renderTaskReady ? 1 : 0, rinaLogLevelName(rinaLogLevel()),
+              static_cast<unsigned long>(millis() - runtimeState().bootMs),
+              static_cast<unsigned>(ESP.getFreeHeap()));
 }
 
 // Main loop

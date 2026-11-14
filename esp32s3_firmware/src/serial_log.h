@@ -1,5 +1,8 @@
 #pragma once
 #include <Arduino.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <string.h>
 #include "config.h"
 
 // =============================================================================
@@ -71,6 +74,59 @@ void rinaSerialWrite(const uint8_t* data, size_t len);
 // true at most once per `intervalMs`; pass a static uint32_t cursor.
 bool rinaLogRateReady(uint32_t& lastMs, uint32_t intervalMs);
 
+// Forced emit: ignores enabled/level, uses the console reserve, skips the sink.
+// Only for serial_console.cpp, protocol.cpp, main.cpp and serial_log.cpp.
+void rinaLogEmitForced(RinaLogLevel level, const char* category, const char* fmt, ...)
+    __attribute__((format(printf, 3, 4)));
+// Boot-summary callback, re-run on `log boot` and when a USB host attaches.
+void rinaLogSetBootSummary(void (*fn)());
+void rinaLogRunBootSummary();
+void rinaLogDropStats(unsigned long& usbLines, unsigned long& uart0Lines);
+
+// Origin context (loop task only): who caused the side effect being logged.
+inline char g_rinaLogOrigin[33] = "loop";
+inline const char* rinaLogOrigin() { return g_rinaLogOrigin; }
+struct RinaLogOriginScope {
+    char prev[33];
+    explicit RinaLogOriginScope(const char* fmt, ...) __attribute__((format(printf, 2, 3))) {
+        memcpy(prev, g_rinaLogOrigin, sizeof(prev));
+        va_list a;
+        va_start(a, fmt);
+        vsnprintf(g_rinaLogOrigin, sizeof(g_rinaLogOrigin), fmt, a);
+        va_end(a);
+    }
+    ~RinaLogOriginScope() { memcpy(g_rinaLogOrigin, prev, sizeof(prev)); }
+    RinaLogOriginScope(const RinaLogOriginScope&) = delete;
+    RinaLogOriginScope& operator=(const RinaLogOriginScope&) = delete;
+};
+
+// Like rinaLogRateReady, but counts calls refused since the last print.
+inline bool rinaLogRateReadyCount(uint32_t& lastMs, uint32_t intervalMs, uint32_t& suppressed) {
+    const uint32_t now = millis();
+    if (lastMs != 0 && (now - lastMs) < intervalMs) {
+        ++suppressed;
+        return false;
+    }
+    lastMs = now;
+    return true;
+}
+
+// Replace bytes <= 0x20, '=' and '"' with '_' so a value stays one token.
+inline const char* rinaLogToken(char* dst, size_t n, const char* src) {
+    if (!dst || n == 0) return "";
+    size_t i = 0;
+    for (; src && src[i] && i + 1 < n; ++i) {
+        const unsigned char c = static_cast<unsigned char>(src[i]);
+        dst[i] = (c <= 0x20 || c == '=' || c == '"' || c == 0x7f) ? '_' : static_cast<char>(c);
+    }
+    dst[i] = 0;
+    return dst;
+}
+
+// Output-owner tracker (log-only label for the last client that took the pixels).
+inline char g_rinaLogOwner[33] = "boot";
+inline const char* rinaLogOwner() { return g_rinaLogOwner; }
+
 #define RLOG_AT(level, cat, ...)                                                \
     do {                                                                        \
         if (rinaLogShouldEmit(level)) rinaLogEmit((level), (cat), __VA_ARGS__); \
@@ -81,6 +137,15 @@ bool rinaLogRateReady(uint32_t& lastMs, uint32_t intervalMs);
 #define RLOG_INFO(cat, ...)  RLOG_AT(RINA_LOG_INFO, cat, __VA_ARGS__)
 #define RLOG_DEBUG(cat, ...) RLOG_AT(RINA_LOG_DEBUG, cat, __VA_ARGS__)
 #define RLOG_TRACE(cat, ...) RLOG_AT(RINA_LOG_TRACE, cat, __VA_ARGS__)
+
+inline void rinaLogNoteOwner(const char* who) {
+    if (!who || strncmp(g_rinaLogOwner, who, sizeof(g_rinaLogOwner) - 1) == 0) return;
+    char old[33];
+    memcpy(old, g_rinaLogOwner, sizeof(old));
+    snprintf(g_rinaLogOwner, sizeof(g_rinaLogOwner), "%s", who);
+    RLOG_INFO("OUTPUT", "event=owner from=%s to=%s origin=%.32s", old, g_rinaLogOwner,
+              rinaLogOrigin());
+}
 
 #else // ENABLE_SERIAL_DIAGNOSTICS == 0  -> all calls compile away
 
@@ -96,6 +161,21 @@ static inline void rinaSerialInit() {}
 static inline void rinaSerialWrite(const uint8_t*, size_t) {}
 static inline bool rinaLogRateReady(uint32_t&, uint32_t) { return false; }
 static inline void rinaLogSetSink(RinaLogSink) {}
+static inline void rinaLogEmitForced(RinaLogLevel, const char*, const char*, ...) {}
+static inline void rinaLogSetBootSummary(void (*)()) {}
+static inline void rinaLogRunBootSummary() {}
+static inline void rinaLogDropStats(unsigned long&, unsigned long&) {}
+static inline const char* rinaLogOrigin() { return ""; }
+struct RinaLogOriginScope {
+    explicit RinaLogOriginScope(const char*, ...) {}
+};
+static inline bool rinaLogRateReadyCount(uint32_t&, uint32_t, uint32_t&) { return false; }
+static inline const char* rinaLogToken(char* dst, size_t n, const char*) {
+    if (dst && n) dst[0] = 0;
+    return dst ? dst : "";
+}
+static inline const char* rinaLogOwner() { return ""; }
+static inline void rinaLogNoteOwner(const char*) {}
 
 #define RLOG_ERROR(cat, ...) do {} while (0)
 #define RLOG_WARN(cat, ...)  do {} while (0)
