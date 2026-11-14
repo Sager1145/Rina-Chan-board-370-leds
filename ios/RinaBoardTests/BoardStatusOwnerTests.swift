@@ -161,7 +161,10 @@ final class BoardStatusOwnerTests: XCTestCase {
             BoardStatusProbe.reset()
             try rig.mount(page)
             await rig.settle()
+            #if !targetEnvironment(macCatalyst)
+            // A wide Mac window states it in the control centre instead.
             XCTAssertEqual(BoardStatusProbe.count("banner"), 1, name)
+            #endif
             XCTAssertEqual(BoardStatusProbe.count("modeLine"), 0, "\(name): the mode line repeats it")
             XCTAssertEqual(BoardStatusProbe.count("footerState"), 0, "\(name): the footer repeats it")
             rig.unmount()

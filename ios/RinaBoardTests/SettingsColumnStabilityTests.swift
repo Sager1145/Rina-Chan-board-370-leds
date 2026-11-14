@@ -246,6 +246,9 @@ final class SettingsColumnStabilityTests: XCTestCase {
     /// The detail column's margin is for its own pages: a sheet presented
     /// from inside it lays its list out as it does anywhere else.
     func testTheDetailMarginDoesNotReachASheet() async throws {
+        #if targetEnvironment(macCatalyst)
+        throw XCTSkip("a Catalyst sheet is not part of the window's view tree; measured on iOS")
+        #endif
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         func sheetRowMinX(margin: CGFloat?) async throws -> CGFloat {
             struct Host: View {
