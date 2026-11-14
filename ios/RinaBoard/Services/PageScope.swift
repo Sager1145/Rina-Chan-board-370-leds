@@ -18,6 +18,10 @@ final class PageScope {
         let mode: OutputArbitration.BoardMode
         /// The interval an auto cycle runs at, for "自动 2.5 秒".
         var autoIntervalMs: Int?
+        /// The face cycle is the app's synced one, not the firmware's.
+        var isSyncedCycle = false
+        /// How many boards the stitch this board plays in has.
+        var stitchSize: Int?
     }
 
     /// How long a connected board that has not said what it is doing is
@@ -69,9 +73,29 @@ final class PageScope {
         }
         return PageModeStatus.resolve(
             page: page,
-            boards: boards.map { PageModeStatus.Board(id: $0.id, name: $0.name, mode: $0.mode,
-                                                      autoIntervalMs: $0.autoIntervalMs) },
+            boards: statusBoards,
             stitches: stitches)
+    }
+
+    private var statusBoards: [PageModeStatus.Board] {
+        boards.map { PageModeStatus.Board(id: $0.id, name: $0.name, mode: $0.mode,
+                                          autoIntervalMs: $0.autoIntervalMs,
+                                          isSyncedCycle: $0.isSyncedCycle, stitchSize: $0.stitchSize) }
+    }
+
+    /// The banner `page` shows: its tone and what each board is doing.
+    func banner(for page: ContentPage) -> ModeBanner {
+        ModeBanner.resolve(page: page, boards: statusBoards)
+    }
+
+    /// Whether the targeted group plays as one stitched display.
+    var targetsStitchedGroup: Bool {
+        selection.targetedGroup.map { $0.mode == .stitched && $0.members.count >= EngagedStitch.minMembers } ?? false
+    }
+
+    /// How `page` draws the boards in scope (A9).
+    func previewKind(for page: ContentPage) -> PagePreviewKind {
+        PagePreviewKind.resolve(page: page, targetIsStitched: targetsStitchedGroup)
     }
 
     /// At least one board of the scope has a link: the pages' output
@@ -148,7 +172,8 @@ final class PageScope {
             ? connection.map { runtimes.runtime(on: $0) } ?? BoardRuntime(physicalBoardID: id, mode: .offline)
             : runtimes.runtime(for: id)
         return Board(id: id.isEmpty ? Self.currentBoardID : id, name: name, mode: runtime.mode,
-                     autoIntervalMs: runtime.autoIntervalMs)
+                     autoIntervalMs: runtime.autoIntervalMs, isSyncedCycle: runtime.isSyncedCycle,
+                     stitchSize: runtime.stitchSize)
     }
 
     private func track() {

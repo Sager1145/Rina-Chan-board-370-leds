@@ -407,6 +407,21 @@ final class ControlViewModel {
         sentGeneration == connection.connectionGeneration && !hasUnsentChanges
     }
 
+    /// What the line under the draft preview says: "synced" only after a
+    /// real send on this connection that the board's last read bears out.
+    func syncStatus(connection: BoardConnection) -> PreviewSyncStatus {
+        PreviewSyncStatus.forDraft(
+            hasUnsentChanges: hasUnsentChanges,
+            isConnected: connection.connectionState == .connected,
+            wasSent: wasSent(in: connection),
+            draft: draftFrame,
+            boardFrame: connection.hasCurrentFrame ? connection.currentFrame : nil,
+            readAt: connection.currentFrameReadAt)
+    }
+
+    /// A blank face is never sent: it would turn the board dark (A6).
+    var canSend: Bool { draftFrame.litCount > 0 }
+
     func loadForEditing(_ request: FaceEditRequest) {
         loadForEditing(request.face)
         editingLocation = request.location
@@ -663,6 +678,7 @@ final class ControlViewModel {
             errorMessage = NSLocalizedString("设备未连接", comment: "not connected")
             return
         }
+        guard canSend else { return }
         claimDraft(for: connection)
         clearSendConfirmation()
         isSending = true

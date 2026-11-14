@@ -27,28 +27,10 @@ struct BoardModeBadge: View {
     }
 
     static func text(for runtime: BoardRuntime) -> String? {
-        switch runtime.mode {
-        case .offline: return nil
-        case .unknown: return String(localized: "读取中…")
-        case .idle: return String(localized: "空闲")
-        case .manualFace: return String(localized: "表情")
-        case .auto:
-            guard let ms = runtime.autoIntervalMs else { return String(localized: "自动") }
-            // The interval is set in tenths of a second, from 0.5 s up.
-            let seconds = (Double(ms) / 1000).formatted(.number.precision(.fractionLength(0...1)))
-            return String(localized: "自动 \(seconds) 秒")
-        case .liveStream: return String(localized: "实时预览")
-        case .textScroll: return String(localized: "文字")
-        case .syncedText: return String(localized: "同步文字")
-        case .performance: return String(localized: "演出")
-        case .video: return String(localized: "视频")
-        case .lipSync: return String(localized: "口型")
-        case .debug: return String(localized: "调试")
-        case .stitched(let slot, _):
-            guard let size = runtime.stitchSize else { return String(localized: "拼接") }
-            return String(localized: "拼接 \(slot + 1)/\(size)")
-        case .observedTimeline: return String(localized: "同步滚动")
-        }
+        guard runtime.mode != .offline else { return nil }
+        return ModeSwitchText.chip(BoardActivity(mode: runtime.mode, isSyncedCycle: runtime.isSyncedCycle,
+                                                 stitchSize: runtime.stitchSize,
+                                                 autoIntervalMs: runtime.autoIntervalMs))
     }
 }
 

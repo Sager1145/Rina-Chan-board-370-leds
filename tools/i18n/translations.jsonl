@@ -965,7 +965,7 @@
 {"en": "Text", "k": "文字滚动"}
 {"en": "Speak", "k": "嘴形识别", "hant": "嘴型辨識", "hans": "口型识别"}
 {"en": "%1$lld / %2$lld boards in sync", "hant": "%1$lld / %2$lld 塊同步", "ja": "%1$lld / %2$lld 台が同期中", "k": "%1$lld / %2$lld 块同步"}
-{"en": "%lld boards · %@", "hant": "%lld 塊面板 · %@", "ja": "ボード %lld 台 · %@", "k": "%lld 块面板 · %@"}
+{"k": "%lld 块面板 · %@", "en_plural": {"one": "%1$lld board · %2$@", "other": "%1$lld boards · %2$@"}, "hant": "%1$lld 塊面板 · %2$@", "ja": "ボード %1$lld 台 · %2$@"}
 {"en": "Primary", "hant": "主控", "ja": "メイン", "k": "主控"}
 {"en": "Info and above", "hant": "資訊及以上", "ja": "情報以上", "k": "信息及以上"}
 {"en": "Stop showing numbers", "hant": "停止顯示編號", "ja": "番号表示を止める", "k": "停止识别编号"}
@@ -1421,3 +1421,31 @@
 {"k": "在本页操作会把它切换到%@；本页的内容还没有发送。", "en": "Acting on this page will switch it to %@; this page's content has not been sent yet.", "hant": "在本頁操作會把它切換到%@；本頁的內容還沒有傳送。", "ja": "このページで操作すると、それを%@に切り替えます。このページの内容はまだ送信されていません。"}
 {"k": "拼接 %lld 块", "en": "Stitched, %lld boards", "hant": "拼接 %lld 塊", "ja": "結合 %lld 枚"}
 {"k": "混合", "en": "Mixed", "hant": "混合", "ja": "混在"}
+{"k": "%lld 块面板处于不同模式", "en_plural": {"one": "%lld board is in a different mode", "other": "%lld boards are in different modes"}, "hant": "%lld 塊面板處於不同模式", "ja": "%lld 枚のボードが異なるモードです"}
+{"k": "上次读取 %@", "en": "Last read %@", "hant": "上次讀取 %@", "ja": "最終読み取り %@"}
+{"k": "另一台设备正在控制面板", "en": "Another device is controlling the board", "hant": "另一台裝置正在控制面板", "ja": "別のデバイスがボードを操作しています"}
+{"k": "同步轮播", "en": "Synced cycle", "hant": "同步輪播", "ja": "同期切り替え"}
+{"k": "在本页操作会把其中 %lld 块切换到%@；本页的内容还没有发送。", "en_plural": {"one": "Acting on this page will switch %1$lld of them to %2$@; this page's content has not been sent yet.", "other": "Acting on this page will switch %1$lld of them to %2$@; this page's content has not been sent yet."}, "hant": "在本頁操作會把其中 %1$lld 塊切換到%2$@；本頁的內容還沒有傳送。", "ja": "このページで操作すると、そのうち %1$lld 枚を%2$@に切り替えます。このページの内容はまだ送信されていません。"}
+{"k": "在本页操作会让它离开拼接，并切换到%@；本页的内容还没有发送。", "en": "Acting on this page will take it out of the stitch and switch it to %@; this page's content has not been sent yet.", "hant": "在本頁操作會讓它離開拼接，並切換到%@；本頁的內容還沒有傳送。", "ja": "このページで操作すると、結合から外して%@に切り替えます。このページの内容はまだ送信されていません。"}
+{"k": "开始", "en": "Start", "hant": "開始", "ja": "開始"}
+{"k": "拼接滚动文字已暂停", "en": "is paused in a stitched scroll", "hant": "拼接滾動文字已暫停", "ja": "結合スクロールを一時停止中です"}
+{"k": "接管会停止另一台设备的播放，并切换到%@；本页的内容还没有发送。", "en": "Taking over stops the other device's playback and switches to %@; this page's content has not been sent yet.", "hant": "接管會停止另一台裝置的播放，並切換到%@；本頁的內容還沒有傳送。", "ja": "引き継ぐと、別のデバイスの再生を止めて%@に切り替えます。このページの内容はまだ送信されていません。"}
+{"k": "接管并%@", "en": "Take Over and %@", "hant": "接管並%@", "ja": "引き継いで%@"}
+{"k": "让此面板离开拼接并%@", "en": "Take This Board Out of the Stitch and %@", "hant": "讓此面板離開拼接並%@", "ja": "このボードを結合から外して%@"}
+{"k": "有 %lld 块面板读取失败", "en_plural": {"one": "%lld board could not be read", "other": "%lld boards could not be read"}, "hant": "有 %lld 塊面板讀取失敗", "ja": "%lld 枚のボードの読み取りに失敗しました"}
+{"k": "未同步", "en": "Not synced", "hant": "未同步", "ja": "未同期"}
+{"k": "正在与其他面板同步滚动文字", "en": "is scrolling text in sync with the other boards", "hant": "正在與其他面板同步滾動文字", "ja": "他のボードと同期して文字をスクロール中です"}
+{"k": "正在与其他面板同步轮播表情", "en": "is cycling faces in sync with the other boards", "hant": "正在與其他面板同步輪播表情", "ja": "他のボードと同期して表情を切り替え中です"}
+{"k": "正在与另外 %lld 块面板拼接滚动文字", "en_plural": {"one": "is stitching scrolling text with %lld other board", "other": "is stitching scrolling text with %lld other boards"}, "hant": "正在與另外 %lld 塊面板拼接滾動文字", "ja": "他の %lld 枚のボードと結合して文字をスクロール中です"}
+{"k": "正在准备拼接滚动文字", "en": "is preparing a stitched scroll", "hant": "正在準備拼接滾動文字", "ja": "結合スクロールを準備中です"}
+{"k": "正在拼接滚动文字", "en": "is scrolling text as part of a stitch", "hant": "正在拼接滾動文字", "ja": "結合して文字をスクロール中です"}
+{"k": "正在播放另一台设备的同步时间线", "en": "is playing another device's synced timeline", "hant": "正在播放另一台裝置的同步時間線", "ja": "別のデバイスの同期タイムラインを再生中です"}
+{"k": "正在显示表情 · 手动", "en": "is showing a face · manual", "hant": "正在顯示表情 · 手動", "ja": "表情を表示中 · 手動"}
+{"k": "正在显示表情 · 空闲", "en": "is showing a face · idle", "hant": "正在顯示表情 · 閒置", "ja": "表情を表示中 · 待機"}
+{"k": "正在自动轮播表情 · 每 %@ 秒", "en": "is cycling faces automatically · every %@ s", "hant": "正在自動輪播表情 · 每 %@ 秒", "ja": "表情を自動で切り替え中 · %@ 秒ごと"}
+{"k": "正在读取面板状态…", "en": "Reading board status…", "hant": "正在讀取面板狀態…", "ja": "ボードの状態を読み取り中…"}
+{"k": "第 %lld/%lld 帧", "en": "Frame %1$lld of %2$lld", "hant": "第 %1$lld/%2$lld 幀", "ja": "フレーム %1$lld/%2$lld"}
+{"k": "草稿为空，不会发送：空白画面会让面板变暗。请先绘制表情或选择部件。", "en": "The draft is empty and will not be sent: a blank picture would turn the board dark. Draw a face or choose parts first.", "hant": "草稿為空，不會傳送：空白畫面會讓面板變暗。請先繪製表情或選擇部件。", "ja": "下書きが空のため送信しません。空白の画面はボードを暗くします。先に表情を描くかパーツを選んでください。"}
+{"k": "要接管，请使用下方的“接管控制”。", "en": "To take over, use “Take Over” below.", "hant": "要接管，請使用下方的「接管控制」。", "ja": "引き継ぐには、下の「引き継ぐ」を使ってください。"}
+{"k": "读取面板现在显示的画面，不会改动面板", "en": "Reads what the board shows now; nothing on the board is changed", "hant": "讀取面板現在顯示的畫面，不會改動面板", "ja": "ボードが今表示している画面を読み取ります。ボードは変更されません"}
+{"k": "连接面板", "en": "Connect a Board", "hant": "連線面板", "ja": "ボードに接続"}

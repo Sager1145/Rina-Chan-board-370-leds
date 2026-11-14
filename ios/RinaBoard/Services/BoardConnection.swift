@@ -138,9 +138,18 @@ public final class BoardConnection {
     public private(set) var power: PowerStatus?
     public private(set) var wifi: WifiStatus?
     public private(set) var currentFrame: PackedFrame = PackedFrame() {
-        didSet { hasCurrentFrame = true }
+        didSet {
+            hasCurrentFrame = true
+            currentFrameReadAt = Date()
+            currentFrameStatusVersion = status?.v ?? status?.version
+        }
     }
     public private(set) var hasCurrentFrame = false
+    /// When `currentFrame` was last set from the board (a read, or a frame
+    /// this app sent), and the status version the board reported then.
+    /// The preview says "not synced" once the board reports a newer one.
+    public private(set) var currentFrameReadAt: Date?
+    public private(set) var currentFrameStatusVersion: Int?
     public private(set) var lastError: String?
     public private(set) var lastLog: RinaLogEvent?
     public private(set) var lastWifiScan: WifiScanReply?
@@ -819,6 +828,8 @@ public final class BoardConnection {
         wifi = nil
         currentFrame = PackedFrame()
         hasCurrentFrame = false
+        currentFrameReadAt = nil
+        currentFrameStatusVersion = nil
         deviceName = nil
         protocolVersion = nil
         boardIdentity = nil

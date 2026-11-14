@@ -142,7 +142,11 @@ struct ScrollTextView: View {
 
     @ViewBuilder
     private var previewBoard: some View {
-        if let group = targetedGroup {
+        // Only a stitched set is drawn board beside board (A9); a mirror
+        // group sends the same text to every board, so one board shows it.
+        if let group = targetedGroup,
+           PagePreviewKind.resolve(page: .text, targetIsStitched: group.mode == .stitched
+                                    && group.members.count >= EngagedStitch.minMembers) == .stitched {
             GroupScrollPreview(
                 group: group,
                 onMove: { sourceID, targetID in

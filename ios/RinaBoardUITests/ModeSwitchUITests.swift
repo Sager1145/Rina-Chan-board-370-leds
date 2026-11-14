@@ -88,6 +88,31 @@ final class ModeSwitchUITests: XCTestCase {
         }
     }
 
+    /// A1: the banner is on every content page, in every state, not only
+    /// while a board is in another mode.
+    func testEveryContentPageShowsTheModeBanner() throws {
+        for tab in ["control", "text", "lipSync", "presetLive"] {
+            let app = try launch(boards: 1, tab: tab)
+            let banner = app.descendants(matching: .any)["board.banner"]
+            XCTAssertTrue(banner.waitForExistence(timeout: 20), "\(tab) shows no mode banner")
+            app.terminate()
+        }
+    }
+
+    /// A10: 同步 is in the first row of the expression page and only reads:
+    /// neither emulated board is written anything.
+    func testTheSyncButtonOnlyReadsFromTheBoards() throws {
+        let app = try launch(boards: 2, tab: "control")
+        defer { app.terminate() }
+        let sync = app.buttons["control.sync"]
+        XCTAssertTrue(sync.waitForExistence(timeout: 20), "no 同步 button")
+        XCTAssertTrue(app.buttons["control.sync"].isHittable)
+        let before = try [1, 2].map { try writes(board: $0) }
+        sync.tap()
+        sleep(2)
+        XCTAssertEqual(try [1, 2].map { try writes(board: $0) }, before, "同步 wrote to a board")
+    }
+
     func testWithOneConnectedBoardTheLabelledButtonSwitchesWithoutADialog() throws {
         let app = try launch(boards: 1)
         defer { app.terminate() }

@@ -566,6 +566,8 @@ final class GroupControlFakeTransport: @MainActor RinaTransport {
     var rendererBrightness: Int?
     var rendererColor: String?
     var rendererAutoIntervalMs: Int?
+    /// The `v` of the status reply, as the firmware's state version.
+    var statusVersion: Int?
     /// Firmware `renderer.mode`, as reported by `getStatus`.
     var rendererMode = "manual"
     /// Further `renderer` fields of the status reply, e.g. scroll state.
@@ -687,6 +689,7 @@ final class GroupControlFakeTransport: @MainActor RinaTransport {
             var wifi: [String: Any] = ["ip": "192.168.4.1"]
             if let wifiBoardId { wifi["boardId"] = wifiBoardId }
             var object: [String: Any] = ["ok": true, "power": [:], "wifi": wifi]
+            if let statusVersion { object["v"] = statusVersion }
             var renderer = rendererFields.merging(["mode": rendererMode]) { $1 }
             if let rendererBrightness { renderer["brightness"] = rendererBrightness }
             if let rendererColor { renderer["color"] = rendererColor }

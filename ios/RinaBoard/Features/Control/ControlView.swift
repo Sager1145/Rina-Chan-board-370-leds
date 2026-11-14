@@ -49,6 +49,12 @@ struct ControlView: View {
     @State private var adoptedMultiOperationID: UUID?
     @State private var adoptingMultiOperationID: UUID?
     @State private var confirmingDiscardPendingSave = false
+    /// The picture the preview draws, once the user or 同步 chose one; nil
+    /// follows the default (C7).
+    @State private var previewChoice: Bool?
+    @State private var isSyncing = false
+    /// How many boards the last 同步 could not read.
+    @State private var syncFailures = 0
 
     private var isConnected: Bool { connection.connectionState == .connected }
     private var canSaveToBoard: Bool { !FrozenFaceSaveDestination.connected(in: sessions).isEmpty }
@@ -74,7 +80,8 @@ struct ControlView: View {
             } status: {
                 previewStatus
             } controls: {
-                BoardStateCard(page: .control, isEnabled: isConnected && !model.isSending, action: requestSend)
+                BoardStateCard(page: .control, isEnabled: isConnected && !model.isSending && model.canSend,
+                               disabledReason: model.canSend ? nil : Self.emptyDraftReason, action: requestSend)
                 commandSection
                 partsSection
             }
@@ -193,7 +200,8 @@ struct ControlView: View {
     /// in one stroke; the brush toggle has no say over taps.
     @ViewBuilder
     private var previewBoard: some View {
-        BoardPagePreview(page: .control) { editorBoard }
+        BoardPagePreview(page: .control, draftIsEmpty: model.draftFrame.litCount == 0,
+                         choice: $previewChoice) { editorBoard }
             .bootReveal(index: 0)
     }
 
@@ -226,18 +234,40 @@ struct ControlView: View {
     /// Sending the draft is the page's explicit output. Over boards in
     /// another mode it asks first, under the labelled "switch" title.
     private func requestSend() {
+        guard model.canSend else { return }
         confirmations.request(.showFace) {
             Task { await model.send(connection: connection) }
         }
     }
 
-    /// Draft state is never shown as board-confirmed state (§37), so an
-    /// unsent draft wins over every other state.
+    private static let emptyDraftReason = String(localized: "草稿为空，不会发送：空白画面会让面板变暗。请先绘制表情或选择部件。")
+
+    /// 同步: reads what each board in scope shows now and puts it in the
+    /// 板上 picture. Read-only: nothing is written to a board.
+    private func syncNow() {
+        guard let scope, !isSyncing else { return }
+        previewChoice = false
+        isSyncing = true
+        Task {
+            let outcome = await OnBoardFrameSync.refresh(scope: scope)
+            syncFailures = outcome.failed
+            isSyncing = false
+        }
+    }
+
+    /// The line under the preview describes the picture on screen. Draft
+    /// state is never shown as board-confirmed state (§37), so an unsent
+    /// draft wins over every other state, and "已同步" needs a real send
+    /// that the board's last read bears out (C7).
     @ViewBuilder
     private var previewStatus: some View {
         let litCount = Text("点亮 \(model.draftFrame.litCount) / \(PackedFrame.ledCount)")
+        let showsDraft = PagePreviewChoice.showsDraft(choice: previewChoice, page: .control, scope: scope,
+                                                      draftIsEmpty: model.draftFrame.litCount == 0)
         VStack(alignment: .leading, spacing: 4) {
-            if model.hasUnsentChanges {
+            if !showsDraft {
+                boardPictureStatus
+            } else if model.hasUnsentChanges {
                 BoardPreviewStatus("未发送", systemImage: "pencil.circle", tone: .pending) { litCount }
             } else if !isConnected {
                 BoardPreviewStatus("未连接", systemImage: "circle.slash", tone: .neutral) { litCount }
@@ -245,7 +275,19 @@ struct ControlView: View {
                 // Identify the feature whose current frame the preview follows.
                 BoardOwnerStatus(source: source)
             } else {
-                BoardPreviewStatus("已同步", systemImage: "checkmark.circle", tone: .live) { litCount }
+                let status = model.syncStatus(connection: connection)
+                if status.state == .synced {
+                    BoardPreviewStatus("已同步", systemImage: "checkmark.circle", tone: .live) { litCount }
+                } else {
+                    BoardPreviewStatus("未同步", systemImage: "arrow.triangle.2.circlepath", tone: .pending) {
+                        readDetail(status.readAt, fallback: litCount)
+                    }
+                }
+            }
+            if syncFailures > 0 {
+                Text("有 \(syncFailures) 块面板读取失败")
+                    .font(.caption)
+                    .foregroundStyle(.red)
             }
             // A caption for the empty-canvas / new-face state only: a fresh
             // editor that has never been assigned a saved-face identity and
@@ -255,12 +297,45 @@ struct ControlView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+            if !model.canSend, isConnected {
+                Text(verbatim: Self.emptyDraftReason)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("control.emptyDraftReason")
+            }
             if let confirmation = model.sendConfirmationMessage {
                 Text(confirmation)
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
         }
+    }
+
+    /// Under the 板上 picture: whether it is what the board shows, and when
+    /// the board was last read.
+    @ViewBuilder
+    private var boardPictureStatus: some View {
+        let shown = PagePreviewChoice.connectedBoards(scope).first.flatMap { scope?.connection(of: $0.id) }
+        let status = PreviewSyncStatus.forBoard(
+            isConnected: shown?.connectionState == .connected,
+            readVersion: shown?.currentFrameStatusVersion,
+            currentVersion: shown?.status.flatMap { $0.v ?? $0.version },
+            readAt: shown?.currentFrameReadAt)
+        let lit = Text("点亮 \(shown?.currentFrame.litCount ?? 0) / \(PackedFrame.ledCount)")
+        if status.state == .synced {
+            BoardPreviewStatus("同步", systemImage: "checkmark.circle", tone: .live) {
+                readDetail(status.readAt, fallback: lit)
+            }
+        } else {
+            BoardPreviewStatus("未同步", systemImage: "arrow.triangle.2.circlepath", tone: .pending) {
+                readDetail(status.readAt, fallback: lit)
+            }
+        }
+    }
+
+    private func readDetail(_ date: Date?, fallback: Text) -> Text {
+        guard let date else { return fallback }
+        return Text("上次读取 \(date.formatted(date: .omitted, time: .standard))")
     }
 
     private var previewAccessibilityDescription: String {
@@ -293,16 +368,25 @@ struct ControlView: View {
                 Button(action: requestSend) {
                     CommandChip("发送", systemImage: "paperplane.fill")
                 }
-                .disabled(!isConnected || model.isSending || scope?.isReading(for: .control) == true)
+                .disabled(!isConnected || model.isSending || !model.canSend || scope?.isReading(for: .control) == true)
                 // The chip has no room for the long title; the state card
                 // above carries the same action under it in full.
                 .accessibilityLabel(scope?.switchTitle(for: .control).map { Text(verbatim: $0) } ?? Text("发送"))
+                .accessibilityHint(model.canSend ? Text(verbatim: "") : Text(verbatim: Self.emptyDraftReason))
 
-                if isConnected {
-                    Button { isShowingSavedFaces = true } label: {
-                        CommandChip("板上表情", systemImage: "list.bullet.rectangle")
-                    }
+                // Reads what each board shows now into the 板上 picture and
+                // writes nothing to a board.
+                Button(action: syncNow) {
+                    CommandChip("同步", systemImage: "arrow.triangle.2.circlepath")
                 }
+                .disabled(!isConnected || isSyncing || scope == nil)
+                .accessibilityIdentifier("control.sync")
+                .accessibilityHint(Text("读取面板现在显示的画面，不会改动面板"))
+
+                Button { isShowingSavedFaces = true } label: {
+                    CommandChip("板上表情", systemImage: "list.bullet.rectangle")
+                }
+                .disabled(!isConnected)
 
                 Button {
                     beginSave()
