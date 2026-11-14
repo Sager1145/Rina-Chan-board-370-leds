@@ -560,11 +560,19 @@ struct BoardControlCenterView: View {
     @ViewBuilder
     private var groupControlSection: some View {
         if let group = targetedGroup {
-            Section("多板组控制") {
-                LabeledContent("名称", value: group.name)
-                LabeledContent("模式") {
+            Section {
+                // F5: the group and its kind in one row, under no heading.
+                LabeledContent {
                     Text(group.mode == .stitched ? "拼接" : "镜像")
+                } label: {
+                    Label {
+                        Text(verbatim: group.name).lineLimit(1).truncationMode(.middle)
+                    } icon: {
+                        Image(systemName: group.mode == .stitched ? "rectangle.split.3x1" : "rectangle.on.rectangle")
+                    }
                 }
+                .statusProbe("groupStatusRow")
+                .accessibilityIdentifier("controlCenter.groupStatus")
                 // H1: this group is targeted but the board shown isn't one
                 // of its members — the mode row/prev/next below fell back to
                 // the ordinary single-board path; say so rather than leaving
