@@ -11172,7 +11172,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "目前面板"
+            "value" : "目前的面板"
           }
         }
       }
@@ -32443,7 +32443,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "このボードは再生中の結合表示の一部です。再起動すると再生から外れ、画面はこの1枚分欠けます。結合内の他のボードは再生を続けます。"
+            "value" : "このボードは再生中の連結表示の一部です。再起動すると再生から外れ、画面はこの1枚分欠けます。連結内の他のボードは再生を続けます。"
           }
         },
         "zh-Hant" : {
@@ -32465,7 +32465,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "「%@」は結合表示で再生中です"
+            "value" : "「%@」は連結表示で再生中です"
           }
         },
         "zh-Hant" : {
@@ -32487,7 +32487,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "接続方法を切り替えると、一時的に「%@」の結合画面から外れます。完了後、自動的に同期に戻ります。"
+            "value" : "接続方法を切り替えると、一時的に「%@」の連結画面から外れます。完了後、自動的に同期に戻ります。"
           }
         },
         "zh-Hant" : {
@@ -32509,7 +32509,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "このボードは%@。続けると今回の再生から外れ、画面はこの1枚分欠けます。結合内の他のボードは再生を続けます。"
+            "value" : "このボードは%@。続けると今回の再生から外れ、画面はこの1枚分欠けます。連結内の他のボードは再生を続けます。"
           }
         },
         "zh-Hant" : {
@@ -32531,7 +32531,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "このボードは「%@」の一部です。切断すると結合画面はこの1枚分欠け、他のボードは再生を続けます。再接続すると自動的に同期に戻ります。"
+            "value" : "このボードは「%@」の一部です。切断すると連結画面はこの1枚分欠け、他のボードは再生を続けます。再接続すると自動的に同期に戻ります。"
           }
         },
         "zh-Hant" : {
@@ -32575,7 +32575,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wi-Fi を変更すると、一時的に「%@」の結合画面から外れます。完了後、自動的に同期に戻ります。"
+            "value" : "Wi-Fi を変更すると、一時的に「%@」の連結画面から外れます。完了後、自動的に同期に戻ります。"
           }
         },
         "zh-Hant" : {
@@ -32597,7 +32597,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "この結合"
+            "value" : "この連結"
           }
         },
         "zh-Hant" : {
@@ -32707,7 +32707,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "結合 %lld 枚"
+            "value" : "連結 %lld 枚"
           }
         },
         "zh-Hant" : {
@@ -32930,7 +32930,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "このページで操作すると、結合から外して%@に切り替えます。このページの内容はまだ送信されていません。"
+            "value" : "このページで操作すると、連結から外して%@に切り替えます。このページの内容はまだ送信されていません。"
           }
         },
         "zh-Hant" : {
@@ -32974,7 +32974,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "結合スクロールを一時停止中です"
+            "value" : "連結スクロールを一時停止中です"
           }
         },
         "zh-Hant" : {
@@ -33152,7 +33152,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "他の %lld 枚のボードと結合して文字をスクロール中です"
+            "value" : "他の %lld 枚のボードと連結して文字をスクロール中です"
           }
         },
         "zh-Hant" : {
@@ -33174,7 +33174,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "結合スクロールを準備中です"
+            "value" : "連結スクロールを準備中です"
           }
         },
         "zh-Hant" : {
@@ -33196,7 +33196,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "結合して文字をスクロール中です"
+            "value" : "連結して文字をスクロール中です"
           }
         },
         "zh-Hant" : {
@@ -33394,7 +33394,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "このボードを結合から外して%@"
+            "value" : "このボードを連結から外して%@"
           }
         },
         "zh-Hant" : {
@@ -33477,13 +33477,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@. Only these panels leave: they switch to %@ and the rest keep stitching. Stop the whole stitch: every panel stops."
+            "value" : "%@. Only these boards leave: they switch to %@ and the rest keep stitching. Stop the whole stitch: every board stops."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@。これらのパネルだけ離れる：%@に切り替わり、残りのパネルは連結を続けます。連結全体を停止：すべてのパネルが止まります。"
+            "value" : "%@。これらのボードだけ離れる：%@に切り替わり、残りのボードは連結を続けます。連結全体を停止：すべてのボードが止まります。"
           }
         },
         "zh-Hant" : {
@@ -33543,13 +33543,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Only this panel leaves"
+            "value" : "Only this board leaves"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "このパネルだけ離れる"
+            "value" : "このボードだけ離れる"
           }
         },
         "zh-Hant" : {
@@ -33609,13 +33609,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "It %@. Only this panel leaves: it switches to %@ and the other panels keep stitching. Stop the whole stitch: every panel stops."
+            "value" : "It %@. Only this board leaves: it switches to %@ and the other boards keep stitching. Stop the whole stitch: every board stops."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@。このパネルだけ離れる：%@に切り替わり、ほかのパネルは連結を続けます。連結全体を停止：すべてのパネルが止まります。"
+            "value" : "%@。このボードだけ離れる：%@に切り替わり、ほかのボードは連結を続けます。連結全体を停止：すべてのボードが止まります。"
           }
         },
         "zh-Hant" : {
@@ -33653,13 +33653,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Take over the scroll on %lld panels?"
+            "value" : "Take over the scroll on %lld boards?"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%lld 枚のパネルのスクロールを引き継ぎますか？"
+            "value" : "%lld 枚のボードのスクロールを引き継ぎますか？"
           }
         },
         "zh-Hant" : {
@@ -33675,13 +33675,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Take %lld panels out of the stitch?"
+            "value" : "Take %lld boards out of the stitch?"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%lld 枚のパネルを連結から外しますか？"
+            "value" : "%lld 枚のボードを連結から外しますか？"
           }
         },
         "zh-Hant" : {
@@ -35052,6 +35052,578 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已取代並核對"
+          }
+        }
+      }
+    },
+    "%@ 已连接" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ is connected"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ は接続済みです"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 已連線"
+          }
+        }
+      }
+    },
+    "“%@”已离开拼接。继续后整个拼接会停止，并带着所有面板重新开始。想只让它回到拼接，请先在它所在的行点“重新加入”。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ has left the stitch. Continuing stops the whole stitch and restarts it with every board. To bring just that board back, tap Rejoin on its row first."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%@」は連結から外れています。続けると連結全体が止まり、すべてのボードで最初からやり直します。そのボードだけを戻すには、先にその行の「再参加」をタップしてください。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%@」已離開拼接。繼續後整個拼接會停止，並帶著所有面板重新開始。想只讓它回到拼接，請先在它所在的列點「重新加入」。"
+          }
+        }
+      }
+    },
+    "不适用" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not applicable"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "該当なし"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不適用"
+          }
+        }
+      }
+    },
+    "仅这些面板离开" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only these boards leave"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "これらのボードだけ外す"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "僅這些面板離開"
+          }
+        }
+      }
+    },
+    "加入并接管" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Join and take over"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "参加して引き継ぐ"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "加入並接管"
+          }
+        }
+      }
+    },
+    "另一台设备正在播放同步时间线" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Another device is playing a synced timeline"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "別のデバイスが同期タイムラインを再生中です"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "另一台裝置正在播放同步時間軸"
+          }
+        }
+      }
+    },
+    "它正在播放另一台设备的时间线。加入后，那边的播放会被打断。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It is playing another device's timeline. Joining interrupts that playback."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "別のデバイスのタイムラインを再生中です。参加すると、そちらの再生が中断されます。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "它正在播放另一台裝置的時間軸。加入後，那邊的播放會被打斷。"
+          }
+        }
+      }
+    },
+    "接管…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Take over…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "引き継ぐ…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "接管…"
+          }
+        }
+      }
+    },
+    "接管并发送" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Take Over and Send"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "引き継いで送信"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "接管並傳送"
+          }
+        }
+      }
+    },
+    "接管并开始" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Take Over and Start"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "引き継いで開始"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "接管並開始"
+          }
+        }
+      }
+    },
+    "接管并播放" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Take Over and Play"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "引き継いで再生"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "接管並播放"
+          }
+        }
+      }
+    },
+    "接管并显示" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Take Over and Show"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "引き継いで表示"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "接管並顯示"
+          }
+        }
+      }
+    },
+    "来自面板" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "From the board"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ボードから"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "來自面板"
+          }
+        }
+      }
+    },
+    "让“%@”加入这个拼接？" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add “%@” to this stitch?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%@」をこの連結に参加させますか？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "讓「%@」加入這個拼接？"
+          }
+        }
+      }
+    },
+    "让此面板离开拼接并发送" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Take This Board Out of the Stitch and Send"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このボードを連結から外して送信"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "讓此面板離開拼接並傳送"
+          }
+        }
+      }
+    },
+    "让此面板离开拼接并开始" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Take This Board Out of the Stitch and Start"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このボードを連結から外して開始"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "讓此面板離開拼接並開始"
+          }
+        }
+      }
+    },
+    "让此面板离开拼接并播放" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Take This Board Out of the Stitch and Play"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このボードを連結から外して再生"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "讓此面板離開拼接並播放"
+          }
+        }
+      }
+    },
+    "让此面板离开拼接并显示" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Take This Board Out of the Stitch and Show"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このボードを連結から外して表示"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "讓此面板離開拼接並顯示"
+          }
+        }
+      }
+    },
+    "让这些面板离开拼接并发送" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Take These Boards Out of the Stitch and Send"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "これらのボードを連結から外して送信"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "讓這些面板離開拼接並傳送"
+          }
+        }
+      }
+    },
+    "让这些面板离开拼接并开始" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Take These Boards Out of the Stitch and Start"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "これらのボードを連結から外して開始"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "讓這些面板離開拼接並開始"
+          }
+        }
+      }
+    },
+    "让这些面板离开拼接并播放" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Take These Boards Out of the Stitch and Play"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "これらのボードを連結から外して再生"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "讓這些面板離開拼接並播放"
+          }
+        }
+      }
+    },
+    "让这些面板离开拼接并显示" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Take These Boards Out of the Stitch and Show"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "これらのボードを連結から外して表示"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "讓這些面板離開拼接並顯示"
+          }
+        }
+      }
+    },
+    "重新开始拼接" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restart the stitch"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "連結をやり直す"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新開始拼接"
+          }
+        }
+      }
+    },
+    "重新开始拼接？" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restart the stitch?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "連結をやり直しますか？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新開始拼接？"
+          }
+        }
+      }
+    },
+    "面板%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The board %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ボードは%@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "面板%@"
+          }
+        }
+      }
+    },
+    "面板已改变" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Board changed"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ボードが変更されました"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "面板已改變"
           }
         }
       }

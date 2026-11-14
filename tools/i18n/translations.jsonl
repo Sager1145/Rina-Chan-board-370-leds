@@ -359,499 +359,499 @@
 {"en": "This one has no audio file. Run tools/fetch_preset_live_audio.sh to fetch it locally, or switch to \"Custom…\" and import your own.", "hant": "這首沒有音訊檔案。執行 tools/fetch_preset_live_audio.sh 取得，或改選「自訂…」匯入你自己的音訊。", "ja": "この曲にはオーディオファイルがありません。tools/fetch_preset_live_audio.sh で取得するか、「カスタム…」から自分のオーディオを読み込んでください。", "k": "这首没有音频文件。运行 tools/fetch_preset_live_audio.sh 获取，或改选「自定义…」导入你自己的音频。"}
 {"en": "The built-in performance timelines come from 738NGX/RinaChanBoard and flyAkari/RinaChanBoard. The audio is third-party commercial material, is not distributed with this app, and must be supplied locally. Each script line is frame!leftEye,rightEye,mouth,cheek.", "hant": "內建演出的時間軸來自 738NGX/RinaChanBoard 與 flyAkari/RinaChanBoard；音訊是第三方商業錄音，未隨本 App 散布，需自行在本機準備。腳本每行格式為 影格號!左眼,右眼,嘴巴,臉頰。", "ja": "内蔵パフォーマンスのタイムラインは 738NGX/RinaChanBoard と flyAkari/RinaChanBoard によるものです。オーディオは第三者の商業音源で、本アプリには同梱されておらず、各自でご用意ください。スクリプトの各行は フレーム番号!左目,右目,口,頬 の形式です。", "k": "内置演出的时间轴来自 738NGX/RinaChanBoard 与 flyAkari/RinaChanBoard；音频是第三方商业录音，未随本 App 分发，需自行在本地准备。脚本每行格式为 帧号!左眼,右眼,嘴巴,脸颊。"}
 {"en": "The board disconnected; sync is still running on this device. Tap Stop Sync to release the microphone.", "hant": "璃奈板已斷線，同步仍在本機執行。點「停止同步」可關閉麥克風。", "ja": "璃奈ちゃんボードが切断されましたが、同期はこの端末で動作中です。「同期を停止」でマイクを解放できます。", "k": "璃奈板已断开，同步仍在本机运行。点「停止同步」可关闭麦克风。"}
-{"k":"%.0f Hz","nt":true}
-{"k":"%.0f dB","nt":true}
-{"k":"演出脚本加载失败：%@","en":"Could not load the performance script: %@","hant":"演出腳本載入失敗：%@","ja":"パフォーマンススクリプトを読み込めませんでした：%@"}
+{"k": "%.0f Hz", "nt": true}
+{"k": "%.0f dB", "nt": true}
+{"k": "演出脚本加载失败：%@", "en": "Could not load the performance script: %@", "hant": "演出腳本載入失敗：%@", "ja": "パフォーマンススクリプトを読み込めませんでした：%@"}
 {"en": "The performance script is not valid text", "hant": "演出腳本編碼無效", "ja": "ライブ用スクリプトが有効なテキストではありません", "k": "演出脚本编码无效"}
-{"k":"partGroup.leye","hans":"左眼","en":"Left eye","hant":"左眼","ja":"左目"}
-{"k":"partGroup.reye","hans":"右眼","en":"Right eye","hant":"右眼","ja":"右目"}
-{"k":"partGroup.mouth","hans":"嘴巴","en":"Mouth","hant":"嘴巴","ja":"口"}
-{"k":"partGroup.cheek","hans":"脸颊","en":"Cheeks","hant":"臉頰","ja":"頬"}
-{"k":"%@ · %lld dBm","nt":true}
-{"k":"Wi-Fi TCP · %@","en":"Wi-Fi TCP · %@","hant":"Wi-Fi TCP · %@","ja":"Wi-Fi TCP · %@"}
-{"k":"Wi-Fi 名称只在你点按读取时请求。读取不到名称不代表 iPhone 已断开网络。","en":"The Wi-Fi name is requested only when you tap Read. If no name is returned, it does not mean your iPhone is offline.","hant":"只有在你點一下讀取時，App 才會要求取得 Wi-Fi 名稱。讀不到名稱不代表 iPhone 已中斷網路連線。","ja":"Wi-Fi 名は「読み取る」をタップしたときだけ取得します。名前を取得できなくても、iPhone がオフラインとは限りません。"}
-{"k":"Wi-Fi 密码","en":"Wi-Fi password","hant":"Wi-Fi 密碼","ja":"Wi-Fi パスワード"}
-{"k":"iOS 不向 App 提供个人热点名称或密码。名称不会从 iPhone 设备名猜测；密码由你输入，并按热点名称保存在钥匙串中。","en":"iOS does not provide the Personal Hotspot name or password to apps. The name is not guessed from the iPhone device name; you enter the password, and it is saved in the Keychain for that hotspot name.","hant":"iOS 不會向 App 提供個人熱點名稱或密碼。App 不會根據 iPhone 裝置名稱猜測熱點名稱；密碼由你輸入，並依熱點名稱儲存在鑰匙圈中。","ja":"iOS はインターネット共有のネットワーク名やパスワードを App に提供しません。iPhone のデバイス名からネットワーク名を推測することもありません。入力したパスワードは、そのネットワーク名ごとにキーチェーンへ保存されます。"}
-{"k":"iOS 会显示加入网络的系统确认。加入后，App 还需要单独建立到璃奈板的控制连接。","en":"iOS will ask you to confirm joining the network. After joining, the app still needs to establish a separate control connection to the Rina board.","hant":"iOS 會顯示加入網路的系統確認。加入後，App 仍需另外建立與璃奈板之間的控制連線。","ja":"iOS のシステム画面でネットワークへの接続を確認します。接続後、App は璃奈ちゃんボードへの制御接続を別途確立します。"}
-{"k":"iPhone 个人热点","en":"iPhone Personal Hotspot","hant":"iPhone 個人熱點","ja":"iPhone のインターネット共有"}
-{"k":"iPhone 个人热点 · %@","en":"iPhone Personal Hotspot · %@","hant":"iPhone 個人熱點 · %@","ja":"iPhone のインターネット共有 · %@"}
-{"k":"iPhone 网络","en":"iPhone network","hant":"iPhone 網路","ja":"iPhone のネットワーク"}
-{"k":"“发送凭据”“等待板子入网”和“建立 App 控制连接”是三个独立阶段。","en":"Sending credentials, waiting for the board to join, and establishing the app control connection are three separate stages.","hant":"「傳送憑證」、「等待板子加入網路」和「建立 App 控制連線」是三個獨立階段。","ja":"認証情報の送信、ボードのネットワーク接続待ち、App の制御接続の確立は、それぞれ別の段階です。"}
-{"k":"个人热点","en":"Personal Hotspot","hant":"個人熱點","ja":"インターネット共有"}
-{"k":"个人热点名称","en":"Personal Hotspot name","hant":"個人熱點名稱","ja":"インターネット共有のネットワーク名"}
-{"k":"个人热点密码","en":"Personal Hotspot password","hant":"個人熱點密碼","ja":"インターネット共有のパスワード"}
-{"k":"个人热点配置","en":"Personal Hotspot profile","hant":"個人熱點設定","ja":"インターネット共有の設定"}
-{"k":"主机名或 IP","en":"Host name or IP address","hant":"主機名稱或 IP 位址","ja":"ホスト名または IP アドレス"}
-{"k":"仅直连热点","en":"Direct hotspot only","hant":"僅直連熱點","ja":"直接接続用ホットスポットのみ"}
-{"k":"从板子的扫描结果选择","en":"Choose from the board's scan results","hant":"從板子的掃描結果中選擇","ja":"ボードのスキャン結果から選択"}
-{"k":"你确认的个人热点","en":"Your confirmed Personal Hotspot","hant":"你確認的個人熱點","ja":"確認したインターネット共有"}
-{"k":"保存名称","en":"Save name","hant":"儲存名稱","ja":"名前を保存"}
-{"k":"保存的是板子的连接地址和偏好方式，不包含 Wi-Fi 密码。","en":"The board's connection address and preferred method are saved. Wi-Fi passwords are not included.","hant":"儲存的是板子的連線位址和偏好方式，不包含 Wi-Fi 密碼。","ja":"ボードの接続先と優先する接続方法を保存します。Wi-Fi パスワードは含まれません。"}
-{"k":"保存直连热点配置","en":"Save direct hotspot configuration","hant":"儲存直連熱點設定","ja":"直接接続用ホットスポットの設定を保存"}
-{"k":"信号强度 %lld 格，%lld dBm","en":"Signal strength %lld of 4, %lld dBm","hant":"訊號強度 %lld 格，%lld dBm","ja":"電波強度 %lld／4、%lld dBm"}
-{"k":"修改板载 Wi-Fi 模式、直连热点配置，以及璃奈板名称。","en":"Change the board's Wi-Fi mode, direct hotspot configuration, and name.","hant":"修改板載 Wi-Fi 模式、直連熱點設定，以及璃奈板名稱。","ja":"ボードの Wi-Fi モード、直接接続用ホットスポットの設定、璃奈ちゃんボードの名前を変更します。"}
-{"k":"停止扫描","en":"Stop scanning","hant":"停止掃描","ja":"スキャンを停止"}
-{"k":"先通过蓝牙连接璃奈板，才能在不断开当前控制通道的情况下让板子扫描。也可以直接手动输入热点名称。","en":"Connect to the Rina board over Bluetooth first so it can scan without interrupting the current control connection. You can also enter the hotspot name manually.","hant":"請先透過藍牙連線璃奈板，才能在不中斷目前控制通道的情況下讓板子掃描。你也可以直接手動輸入熱點名稱。","ja":"現在の制御接続を切らずにボードからスキャンするには、先に Bluetooth で璃奈ちゃんボードへ接続してください。ネットワーク名を手入力することもできます。"}
-{"k":"列表来自璃奈板自己的扫描结果。iPhone App 不会扫描附近的 Wi-Fi，也无法读取任何 Wi-Fi 密码。","en":"This list comes from the Rina board's own scan. The iPhone app does not scan nearby Wi-Fi networks and cannot read any Wi-Fi passwords.","hant":"此列表來自璃奈板本身的掃描結果。iPhone App 不會掃描附近的 Wi-Fi，也無法讀取任何 Wi-Fi 密碼。","ja":"このリストは璃奈ちゃんボード自身のスキャン結果です。iPhone App は周辺の Wi-Fi をスキャンせず、Wi-Fi パスワードを読み取ることもできません。"}
-{"k":"加入热点并连接","en":"Join hotspot and connect","hant":"加入熱點並連線","ja":"ホットスポットに参加して接続"}
-{"k":"发送并连接","en":"Send and connect","hant":"傳送並連線","ja":"送信して接続"}
-{"k":"只显示通过 RinaLink Bonjour 服务广播、且与 iPhone 网络可达的璃奈板。","en":"Only Rina boards advertising the RinaLink Bonjour service and reachable from the iPhone's network are shown.","hant":"只顯示透過 RinaLink Bonjour 服務廣播，且可從 iPhone 網路連線的璃奈板。","ja":"RinaLink Bonjour サービスを通知し、iPhone のネットワークから到達できる璃奈ちゃんボードだけを表示します。"}
-{"k":"可手动填写；App 不会把缺少权限当作断网","en":"You can enter it manually; the app does not treat missing permission as being offline","hant":"可手動填寫；App 不會把缺少權限視為斷線","ja":"手入力できます。App は権限がないことをオフラインとは見なしません"}
-{"k":"可能是权限、能力或当前网络条件不满足","en":"Permission, capability, or current network conditions may not meet the requirements","hant":"可能是權限、功能或目前網路條件不符合要求","ja":"権限、機能、または現在のネットワーク状況が要件を満たしていない可能性があります"}
-{"k":"名称上限 %lld 字节；留空可恢复出厂名称。","en":"The name is limited to %lld bytes; leave it blank to restore the factory name.","hant":"名稱上限為 %lld 位元組；留空可恢復出廠名稱。","ja":"名前は %lld バイトまでです。空欄にすると出荷時の名前へ戻ります。"}
-{"k":"名称过长（%1$lld 字节，上限 %2$lld 字节，中文约 8 个字）","en":"The name is too long (%1$lld bytes; the limit is %2$lld bytes)","hant":"名稱過長（%1$lld 位元組，上限為 %2$lld 位元組，中文約 8 個字）","ja":"名前が長すぎます（%1$lld バイト、上限 %2$lld バイト）"}
-{"k":"在“设置 › 个人热点”中打开“允许其他人加入”，然后在这里确认热点名称和密码。","en":"In Settings › Personal Hotspot, turn on Allow Others to Join, then confirm the hotspot name and password here.","hant":"在「設定 › 個人熱點」中開啟「允許其他人加入」，然後在這裡確認熱點名稱和密碼。","ja":"「設定 › インターネット共有」で「ほかの人の接続を許可」をオンにしてから、ここでネットワーク名とパスワードを確認してください。"}
-{"k":"地址未知","en":"Address unknown","hant":"位址未知","ja":"アドレス不明"}
-{"k":"定位权限被拒绝","en":"Location permission denied","hant":"定位權限遭到拒絕","ja":"位置情報の使用が許可されていません"}
-{"k":"定位权限被拒绝；可手动填写","en":"Location permission denied; you can enter the name manually","hant":"定位權限遭到拒絕；可手動填寫","ja":"位置情報の使用が許可されていません。名前は手入力できます"}
-{"k":"家庭 Wi-Fi · %@","en":"Home Wi-Fi · %@","hant":"家用 Wi-Fi · %@","ja":"自宅の Wi-Fi · %@"}
-{"k":"家庭网络配置","en":"Home network profile","hant":"家用網路設定","ja":"自宅ネットワークの設定"}
-{"k":"密码直接发送给璃奈板；App 不会从 iPhone 读取密码。","en":"The password is sent directly to the Rina board; the app does not read it from the iPhone.","hant":"密碼會直接傳送給璃奈板；App 不會從 iPhone 讀取密碼。","ja":"パスワードは璃奈ちゃんボードへ直接送信されます。App が iPhone からパスワードを読み取ることはありません。"}
-{"k":"密码（留空为开放网络）","en":"Password (leave blank for an open network)","hant":"密碼（留空表示開放網路）","ja":"パスワード（オープンネットワークの場合は空欄）"}
-{"k":"尚未解析主机地址","en":"The host address has not been resolved yet","hant":"尚未解析主機位址","ja":"ホストアドレスがまだ解決されていません"}
-{"k":"尚未请求读取","en":"Not requested yet","hant":"尚未要求讀取","ja":"まだ読み取りを要求していません"}
-{"k":"尚未读取","en":"Not read yet","hant":"尚未讀取","ja":"まだ読み取っていません"}
-{"k":"局域网内暂未发现璃奈板","en":"No Rina boards found on the local network yet","hant":"區域網路內暫未找到璃奈板","ja":"ローカルネットワーク上に璃奈ちゃんボードがまだ見つかりません"}
-{"k":"局域网发现","en":"Local network discovery","hant":"區域網路探索","ja":"ローカルネットワークで検出"}
-{"k":"已保存","en":"Saved","hant":"已儲存","ja":"保存済み"}
+{"k": "partGroup.leye", "hans": "左眼", "en": "Left eye", "hant": "左眼", "ja": "左目"}
+{"k": "partGroup.reye", "hans": "右眼", "en": "Right eye", "hant": "右眼", "ja": "右目"}
+{"k": "partGroup.mouth", "hans": "嘴巴", "en": "Mouth", "hant": "嘴巴", "ja": "口"}
+{"k": "partGroup.cheek", "hans": "脸颊", "en": "Cheeks", "hant": "臉頰", "ja": "頬"}
+{"k": "%@ · %lld dBm", "nt": true}
+{"k": "Wi-Fi TCP · %@", "en": "Wi-Fi TCP · %@", "hant": "Wi-Fi TCP · %@", "ja": "Wi-Fi TCP · %@"}
+{"k": "Wi-Fi 名称只在你点按读取时请求。读取不到名称不代表 iPhone 已断开网络。", "en": "The Wi-Fi name is requested only when you tap Read. If no name is returned, it does not mean your iPhone is offline.", "hant": "只有在你點一下讀取時，App 才會要求取得 Wi-Fi 名稱。讀不到名稱不代表 iPhone 已中斷網路連線。", "ja": "Wi-Fi 名は「読み取る」をタップしたときだけ取得します。名前を取得できなくても、iPhone がオフラインとは限りません。"}
+{"k": "Wi-Fi 密码", "en": "Wi-Fi password", "hant": "Wi-Fi 密碼", "ja": "Wi-Fi パスワード"}
+{"k": "iOS 不向 App 提供个人热点名称或密码。名称不会从 iPhone 设备名猜测；密码由你输入，并按热点名称保存在钥匙串中。", "en": "iOS does not provide the Personal Hotspot name or password to apps. The name is not guessed from the iPhone device name; you enter the password, and it is saved in the Keychain for that hotspot name.", "hant": "iOS 不會向 App 提供個人熱點名稱或密碼。App 不會根據 iPhone 裝置名稱猜測熱點名稱；密碼由你輸入，並依熱點名稱儲存在鑰匙圈中。", "ja": "iOS はインターネット共有のネットワーク名やパスワードを App に提供しません。iPhone のデバイス名からネットワーク名を推測することもありません。入力したパスワードは、そのネットワーク名ごとにキーチェーンへ保存されます。"}
+{"k": "iOS 会显示加入网络的系统确认。加入后，App 还需要单独建立到璃奈板的控制连接。", "en": "iOS will ask you to confirm joining the network. After joining, the app still needs to establish a separate control connection to the Rina board.", "hant": "iOS 會顯示加入網路的系統確認。加入後，App 仍需另外建立與璃奈板之間的控制連線。", "ja": "iOS のシステム画面でネットワークへの接続を確認します。接続後、App は璃奈ちゃんボードへの制御接続を別途確立します。"}
+{"k": "iPhone 个人热点", "en": "iPhone Personal Hotspot", "hant": "iPhone 個人熱點", "ja": "iPhone のインターネット共有"}
+{"k": "iPhone 个人热点 · %@", "en": "iPhone Personal Hotspot · %@", "hant": "iPhone 個人熱點 · %@", "ja": "iPhone のインターネット共有 · %@"}
+{"k": "iPhone 网络", "en": "iPhone network", "hant": "iPhone 網路", "ja": "iPhone のネットワーク"}
+{"k": "“发送凭据”“等待板子入网”和“建立 App 控制连接”是三个独立阶段。", "en": "Sending credentials, waiting for the board to join, and establishing the app control connection are three separate stages.", "hant": "「傳送憑證」、「等待板子加入網路」和「建立 App 控制連線」是三個獨立階段。", "ja": "認証情報の送信、ボードのネットワーク接続待ち、App の制御接続の確立は、それぞれ別の段階です。"}
+{"k": "个人热点", "en": "Personal Hotspot", "hant": "個人熱點", "ja": "インターネット共有"}
+{"k": "个人热点名称", "en": "Personal Hotspot name", "hant": "個人熱點名稱", "ja": "インターネット共有のネットワーク名"}
+{"k": "个人热点密码", "en": "Personal Hotspot password", "hant": "個人熱點密碼", "ja": "インターネット共有のパスワード"}
+{"k": "个人热点配置", "en": "Personal Hotspot profile", "hant": "個人熱點設定", "ja": "インターネット共有の設定"}
+{"k": "主机名或 IP", "en": "Host name or IP address", "hant": "主機名稱或 IP 位址", "ja": "ホスト名または IP アドレス"}
+{"k": "仅直连热点", "en": "Direct hotspot only", "hant": "僅直連熱點", "ja": "直接接続用ホットスポットのみ"}
+{"k": "从板子的扫描结果选择", "en": "Choose from the board's scan results", "hant": "從板子的掃描結果中選擇", "ja": "ボードのスキャン結果から選択"}
+{"k": "你确认的个人热点", "en": "Your confirmed Personal Hotspot", "hant": "你確認的個人熱點", "ja": "確認したインターネット共有"}
+{"k": "保存名称", "en": "Save name", "hant": "儲存名稱", "ja": "名前を保存"}
+{"k": "保存的是板子的连接地址和偏好方式，不包含 Wi-Fi 密码。", "en": "The board's connection address and preferred method are saved. Wi-Fi passwords are not included.", "hant": "儲存的是板子的連線位址和偏好方式，不包含 Wi-Fi 密碼。", "ja": "ボードの接続先と優先する接続方法を保存します。Wi-Fi パスワードは含まれません。"}
+{"k": "保存直连热点配置", "en": "Save direct hotspot configuration", "hant": "儲存直連熱點設定", "ja": "直接接続用ホットスポットの設定を保存"}
+{"k": "信号强度 %lld 格，%lld dBm", "en": "Signal strength %lld of 4, %lld dBm", "hant": "訊號強度 %lld 格，%lld dBm", "ja": "電波強度 %lld／4、%lld dBm"}
+{"k": "修改板载 Wi-Fi 模式、直连热点配置，以及璃奈板名称。", "en": "Change the board's Wi-Fi mode, direct hotspot configuration, and name.", "hant": "修改板載 Wi-Fi 模式、直連熱點設定，以及璃奈板名稱。", "ja": "ボードの Wi-Fi モード、直接接続用ホットスポットの設定、璃奈ちゃんボードの名前を変更します。"}
+{"k": "停止扫描", "en": "Stop scanning", "hant": "停止掃描", "ja": "スキャンを停止"}
+{"k": "先通过蓝牙连接璃奈板，才能在不断开当前控制通道的情况下让板子扫描。也可以直接手动输入热点名称。", "en": "Connect to the Rina board over Bluetooth first so it can scan without interrupting the current control connection. You can also enter the hotspot name manually.", "hant": "請先透過藍牙連線璃奈板，才能在不中斷目前控制通道的情況下讓板子掃描。你也可以直接手動輸入熱點名稱。", "ja": "現在の制御接続を切らずにボードからスキャンするには、先に Bluetooth で璃奈ちゃんボードへ接続してください。ネットワーク名を手入力することもできます。"}
+{"k": "列表来自璃奈板自己的扫描结果。iPhone App 不会扫描附近的 Wi-Fi，也无法读取任何 Wi-Fi 密码。", "en": "This list comes from the Rina board's own scan. The iPhone app does not scan nearby Wi-Fi networks and cannot read any Wi-Fi passwords.", "hant": "此列表來自璃奈板本身的掃描結果。iPhone App 不會掃描附近的 Wi-Fi，也無法讀取任何 Wi-Fi 密碼。", "ja": "このリストは璃奈ちゃんボード自身のスキャン結果です。iPhone App は周辺の Wi-Fi をスキャンせず、Wi-Fi パスワードを読み取ることもできません。"}
+{"k": "加入热点并连接", "en": "Join hotspot and connect", "hant": "加入熱點並連線", "ja": "ホットスポットに参加して接続"}
+{"k": "发送并连接", "en": "Send and connect", "hant": "傳送並連線", "ja": "送信して接続"}
+{"k": "只显示通过 RinaLink Bonjour 服务广播、且与 iPhone 网络可达的璃奈板。", "en": "Only Rina boards advertising the RinaLink Bonjour service and reachable from the iPhone's network are shown.", "hant": "只顯示透過 RinaLink Bonjour 服務廣播，且可從 iPhone 網路連線的璃奈板。", "ja": "RinaLink Bonjour サービスを通知し、iPhone のネットワークから到達できる璃奈ちゃんボードだけを表示します。"}
+{"k": "可手动填写；App 不会把缺少权限当作断网", "en": "You can enter it manually; the app does not treat missing permission as being offline", "hant": "可手動填寫；App 不會把缺少權限視為斷線", "ja": "手入力できます。App は権限がないことをオフラインとは見なしません"}
+{"k": "可能是权限、能力或当前网络条件不满足", "en": "Permission, capability, or current network conditions may not meet the requirements", "hant": "可能是權限、功能或目前網路條件不符合要求", "ja": "権限、機能、または現在のネットワーク状況が要件を満たしていない可能性があります"}
+{"k": "名称上限 %lld 字节；留空可恢复出厂名称。", "en": "The name is limited to %lld bytes; leave it blank to restore the factory name.", "hant": "名稱上限為 %lld 位元組；留空可恢復出廠名稱。", "ja": "名前は %lld バイトまでです。空欄にすると出荷時の名前へ戻ります。"}
+{"k": "名称过长（%1$lld 字节，上限 %2$lld 字节，中文约 8 个字）", "en": "The name is too long (%1$lld bytes; the limit is %2$lld bytes)", "hant": "名稱過長（%1$lld 位元組，上限為 %2$lld 位元組，中文約 8 個字）", "ja": "名前が長すぎます（%1$lld バイト、上限 %2$lld バイト）"}
+{"k": "在“设置 › 个人热点”中打开“允许其他人加入”，然后在这里确认热点名称和密码。", "en": "In Settings › Personal Hotspot, turn on Allow Others to Join, then confirm the hotspot name and password here.", "hant": "在「設定 › 個人熱點」中開啟「允許其他人加入」，然後在這裡確認熱點名稱和密碼。", "ja": "「設定 › インターネット共有」で「ほかの人の接続を許可」をオンにしてから、ここでネットワーク名とパスワードを確認してください。"}
+{"k": "地址未知", "en": "Address unknown", "hant": "位址未知", "ja": "アドレス不明"}
+{"k": "定位权限被拒绝", "en": "Location permission denied", "hant": "定位權限遭到拒絕", "ja": "位置情報の使用が許可されていません"}
+{"k": "定位权限被拒绝；可手动填写", "en": "Location permission denied; you can enter the name manually", "hant": "定位權限遭到拒絕；可手動填寫", "ja": "位置情報の使用が許可されていません。名前は手入力できます"}
+{"k": "家庭 Wi-Fi · %@", "en": "Home Wi-Fi · %@", "hant": "家用 Wi-Fi · %@", "ja": "自宅の Wi-Fi · %@"}
+{"k": "家庭网络配置", "en": "Home network profile", "hant": "家用網路設定", "ja": "自宅ネットワークの設定"}
+{"k": "密码直接发送给璃奈板；App 不会从 iPhone 读取密码。", "en": "The password is sent directly to the Rina board; the app does not read it from the iPhone.", "hant": "密碼會直接傳送給璃奈板；App 不會從 iPhone 讀取密碼。", "ja": "パスワードは璃奈ちゃんボードへ直接送信されます。App が iPhone からパスワードを読み取ることはありません。"}
+{"k": "密码（留空为开放网络）", "en": "Password (leave blank for an open network)", "hant": "密碼（留空表示開放網路）", "ja": "パスワード（オープンネットワークの場合は空欄）"}
+{"k": "尚未解析主机地址", "en": "The host address has not been resolved yet", "hant": "尚未解析主機位址", "ja": "ホストアドレスがまだ解決されていません"}
+{"k": "尚未请求读取", "en": "Not requested yet", "hant": "尚未要求讀取", "ja": "まだ読み取りを要求していません"}
+{"k": "尚未读取", "en": "Not read yet", "hant": "尚未讀取", "ja": "まだ読み取っていません"}
+{"k": "局域网内暂未发现璃奈板", "en": "No Rina boards found on the local network yet", "hant": "區域網路內暫未找到璃奈板", "ja": "ローカルネットワーク上に璃奈ちゃんボードがまだ見つかりません"}
+{"k": "局域网发现", "en": "Local network discovery", "hant": "區域網路探索", "ja": "ローカルネットワークで検出"}
+{"k": "已保存", "en": "Saved", "hant": "已儲存", "ja": "保存済み"}
 {"en": "Saved Rina-chan Boards", "hant": "已儲存的璃奈板", "ja": "保存した璃奈ちゃんボード", "k": "已保存的璃奈板"}
-{"k":"已关闭","en":"Off","hant":"已關閉","ja":"オフ"}
-{"k":"已加入板子热点，但未能连接璃奈板","en":"Joined the board's hotspot, but could not connect to the Rina board","hant":"已加入板子熱點，但無法連線璃奈板","ja":"ボードのホットスポットには参加しましたが、璃奈ちゃんボードへ接続できませんでした"}
-{"k":"已开启","en":"On","hant":"已開啟","ja":"オン"}
-{"k":"已恢复默认名称“%@”","en":"Restored the default name “%@”","hant":"已恢復預設名稱「%@」","ja":"デフォルト名「%@」に戻しました"}
-{"k":"已接入，名称未报告","en":"Joined; name not reported","hant":"已加入，未回報名稱","ja":"接続済み（名前は未報告）"}
-{"k":"已生效，但未能写入板子存储（重启后会丢失）","en":"The name is active, but could not be saved on the board (it will be lost after restarting)","hant":"名稱已生效，但無法寫入板子儲存空間（重新啟動後會遺失）","ja":"名前は反映されましたが、ボードに保存できませんでした（再起動すると失われます）"}
-{"k":"已重命名为“%@”","en":"Renamed to “%@”","hant":"已重新命名為「%@」","ja":"名前を「%@」に変更しました"}
-{"k":"忘记家庭 Wi-Fi","en":"Forget home Wi-Fi","hant":"忘記家用 Wi-Fi","ja":"自宅の Wi-Fi 設定を削除"}
-{"k":"恢复默认名称","en":"Restore default name","hant":"恢復預設名稱","ja":"デフォルト名に戻す"}
-{"k":"成功连接过的璃奈板会显示在这里","en":"Rina boards you have connected to successfully will appear here","hant":"曾成功連線的璃奈板會顯示在這裡","ja":"接続に成功した璃奈ちゃんボードがここに表示されます"}
-{"k":"手动填写当前 Wi-Fi 名称","en":"Enter current Wi-Fi name manually","hant":"手動填寫目前的 Wi-Fi 名稱","ja":"現在の Wi-Fi 名を手入力"}
-{"k":"手动填写的名称仅供你核对，未经系统验证。","en":"A manually entered name is for your reference and is not verified by the system.","hant":"手動填寫的名稱僅供你核對，未經系統驗證。","ja":"手入力した名前は確認用であり、システムによる検証は行われません。"}
-{"k":"手动填写，未经系统验证","en":"Entered manually; not verified by the system","hant":"手動填寫，未經系統驗證","ja":"手入力（システム未検証）"}
-{"k":"扫描仅查找支持 RinaLink 的璃奈板；不会扫描 iPhone 附近的 Wi-Fi。","en":"Scanning only finds Rina boards that support RinaLink; it does not scan Wi-Fi networks near the iPhone.","hant":"掃描只會尋找支援 RinaLink 的璃奈板；不會掃描 iPhone 附近的 Wi-Fi。","ja":"スキャンでは RinaLink 対応の璃奈ちゃんボードだけを検索します。iPhone 周辺の Wi-Fi はスキャンしません。"}
-{"k":"扫描已自动停止。可以再次扫描。","en":"Scanning stopped automatically. You can scan again.","hant":"掃描已自動停止。你可以再次掃描。","ja":"スキャンは自動的に停止しました。もう一度スキャンできます。"}
-{"k":"把家庭 Wi-Fi 发送给璃奈板","en":"Send home Wi-Fi to the Rina board","hant":"將家用 Wi-Fi 傳送給璃奈板","ja":"自宅の Wi-Fi を璃奈ちゃんボードに送信"}
-{"k":"按名称或设备编号筛选","en":"Filter by name or device ID","hant":"依名稱或裝置編號篩選","ja":"名前またはデバイス ID で絞り込む"}
-{"k":"控制通道已连接","en":"Control channel connected","hant":"控制通道已連線","ja":"制御チャンネル接続済み"}
-{"k":"改用 Wi-Fi 控制板子","en":"Control the board over Wi-Fi","hant":"改用 Wi-Fi 控制板子","ja":"Wi-Fi でボードを制御"}
-{"k":"断开璃奈板","en":"Disconnect from Rina board","hant":"中斷璃奈板連線","ja":"璃奈ちゃんボードから切断"}
-{"k":"无法确认定位权限状态","en":"Could not determine location permission status","hant":"無法確認定位權限狀態","ja":"位置情報の権限状態を確認できませんでした"}
-{"k":"暂未发现设备","en":"No devices found yet","hant":"暫未找到裝置","ja":"デバイスがまだ見つかりません"}
-{"k":"未报告","en":"Not reported","hant":"未回報","ja":"未報告"}
-{"k":"未接入","en":"Not joined","hant":"未加入","ja":"未接続"}
-{"k":"未连接璃奈板","en":"Not connected to a Rina board","hant":"尚未連線璃奈板","ja":"璃奈ちゃんボードに未接続"}
-{"k":"板子尚未报告","en":"The board has not reported yet","hant":"板子尚未回報","ja":"ボードからまだ報告されていません"}
-{"k":"板子尚未报告 Wi-Fi 状态","en":"The board has not reported its Wi-Fi status yet","hant":"板子尚未回報 Wi-Fi 狀態","ja":"ボードから Wi-Fi の状態がまだ報告されていません"}
-{"k":"板子已加入热点，但 App 未能建立连接。","en":"The board joined the hotspot, but the app could not establish a connection.","hant":"板子已加入熱點，但 App 無法建立連線。","ja":"ボードはホットスポットに接続しましたが、App は接続を確立できませんでした。"}
-{"k":"板子已接入 Wi-Fi，但 App 连接失败","en":"The board joined Wi-Fi, but the app could not connect","hant":"板子已加入 Wi-Fi，但 App 連線失敗","ja":"ボードは Wi-Fi に接続しましたが、App から接続できませんでした"}
-{"k":"板子未接入 Wi-Fi","en":"The board is not connected to Wi-Fi","hant":"板子未加入 Wi-Fi","ja":"ボードは Wi-Fi に接続していません"}
-{"k":"板子未能加入热点。请确认个人热点已开启，名称和密码正确，并按需打开“最大兼容性”。","en":"The board could not join the hotspot. Make sure Personal Hotspot is on, the name and password are correct, and Maximize Compatibility is enabled if needed.","hant":"板子無法加入熱點。請確認個人熱點已開啟、名稱和密碼正確，並視需要開啟「最大化相容性」。","ja":"ボードがインターネット共有に接続できませんでした。インターネット共有がオンで、ネットワーク名とパスワードが正しいことを確認し、必要に応じて「互換性を優先」をオンにしてください。"}
-{"k":"板子未能加入这个网络，请检查密码和信号后重试。","en":"The board could not join this network. Check the password and signal, then try again.","hant":"板子無法加入此網路。請檢查密碼和訊號後再試一次。","ja":"ボードがこのネットワークに接続できませんでした。パスワードと電波状況を確認して、もう一度お試しください。"}
-{"k":"板子直连","en":"Direct board connection","hant":"板子直連","ja":"ボードへ直接接続"}
-{"k":"板子直连热点 · %@","en":"Board direct hotspot · %@","hant":"板子直連熱點 · %@","ja":"ボードの直接接続用ホットスポット · %@"}
-{"k":"板载 Wi-Fi 模式","en":"Board Wi-Fi mode","hant":"板載 Wi-Fi 模式","ja":"ボードの Wi-Fi モード"}
-{"k":"正在使用此热点名称对应的钥匙串密码","en":"Using the Keychain password saved for this hotspot name","hant":"正在使用此熱點名稱對應的鑰匙圈密碼","ja":"このネットワーク名用にキーチェーンへ保存したパスワードを使用中"}
-{"k":"正在建立实际控制连接","en":"Establishing the control connection","hant":"正在建立實際控制連線","ja":"制御接続を確立中"}
-{"k":"正在搜索支持 RinaLink 的蓝牙设备…","en":"Searching for Bluetooth devices that support RinaLink…","hant":"正在搜尋支援 RinaLink 的藍牙裝置…","ja":"RinaLink 対応の Bluetooth デバイスを検索中…"}
-{"k":"正在解析地址","en":"Resolving address","hant":"正在解析位址","ja":"アドレスを解決中"}
-{"k":"正在请求权限","en":"Requesting permission","hant":"正在要求權限","ja":"権限を要求中"}
-{"k":"正在读取","en":"Reading","hant":"正在讀取","ja":"読み取り中"}
-{"k":"正在读取地址","en":"Reading address","hant":"正在讀取位址","ja":"アドレスを取得中"}
-{"k":"正在连接","en":"Connecting","hant":"正在連線","ja":"接続中"}
-{"k":"没有匹配的璃奈板","en":"No matching Rina boards","hant":"沒有相符的璃奈板","ja":"一致する璃奈ちゃんボードがありません"}
-{"k":"没有活动连接","en":"No active connection","hant":"沒有作用中的連線","ja":"有効な接続はありません"}
-{"k":"清除板子和本机保存的热点密码","en":"Clear hotspot password from the board and this device","hant":"清除板子和本機儲存的熱點密碼","ja":"ボードとこのデバイスに保存したホットスポットのパスワードを消去"}
-{"k":"点按下方按钮后才会请求读取","en":"Reading is requested only after you tap the button below","hant":"只有在你點一下下方按鈕後，App 才會要求讀取","ja":"下のボタンをタップした場合にのみ読み取りを要求します"}
-{"k":"状态未知","en":"Status unknown","hant":"狀態未知","ja":"状態不明"}
+{"k": "已关闭", "en": "Off", "hant": "已關閉", "ja": "オフ"}
+{"k": "已加入板子热点，但未能连接璃奈板", "en": "Joined the board's hotspot, but could not connect to the Rina board", "hant": "已加入板子熱點，但無法連線璃奈板", "ja": "ボードのホットスポットには参加しましたが、璃奈ちゃんボードへ接続できませんでした"}
+{"k": "已开启", "en": "On", "hant": "已開啟", "ja": "オン"}
+{"k": "已恢复默认名称“%@”", "en": "Restored the default name “%@”", "hant": "已恢復預設名稱「%@」", "ja": "デフォルト名「%@」に戻しました"}
+{"k": "已接入，名称未报告", "en": "Joined; name not reported", "hant": "已加入，未回報名稱", "ja": "接続済み（名前は未報告）"}
+{"k": "已生效，但未能写入板子存储（重启后会丢失）", "en": "The name is active, but could not be saved on the board (it will be lost after restarting)", "hant": "名稱已生效，但無法寫入板子儲存空間（重新啟動後會遺失）", "ja": "名前は反映されましたが、ボードに保存できませんでした（再起動すると失われます）"}
+{"k": "已重命名为“%@”", "en": "Renamed to “%@”", "hant": "已重新命名為「%@」", "ja": "名前を「%@」に変更しました"}
+{"k": "忘记家庭 Wi-Fi", "en": "Forget home Wi-Fi", "hant": "忘記家用 Wi-Fi", "ja": "自宅の Wi-Fi 設定を削除"}
+{"k": "恢复默认名称", "en": "Restore default name", "hant": "恢復預設名稱", "ja": "デフォルト名に戻す"}
+{"k": "成功连接过的璃奈板会显示在这里", "en": "Rina boards you have connected to successfully will appear here", "hant": "曾成功連線的璃奈板會顯示在這裡", "ja": "接続に成功した璃奈ちゃんボードがここに表示されます"}
+{"k": "手动填写当前 Wi-Fi 名称", "en": "Enter current Wi-Fi name manually", "hant": "手動填寫目前的 Wi-Fi 名稱", "ja": "現在の Wi-Fi 名を手入力"}
+{"k": "手动填写的名称仅供你核对，未经系统验证。", "en": "A manually entered name is for your reference and is not verified by the system.", "hant": "手動填寫的名稱僅供你核對，未經系統驗證。", "ja": "手入力した名前は確認用であり、システムによる検証は行われません。"}
+{"k": "手动填写，未经系统验证", "en": "Entered manually; not verified by the system", "hant": "手動填寫，未經系統驗證", "ja": "手入力（システム未検証）"}
+{"k": "扫描仅查找支持 RinaLink 的璃奈板；不会扫描 iPhone 附近的 Wi-Fi。", "en": "Scanning only finds Rina boards that support RinaLink; it does not scan Wi-Fi networks near the iPhone.", "hant": "掃描只會尋找支援 RinaLink 的璃奈板；不會掃描 iPhone 附近的 Wi-Fi。", "ja": "スキャンでは RinaLink 対応の璃奈ちゃんボードだけを検索します。iPhone 周辺の Wi-Fi はスキャンしません。"}
+{"k": "扫描已自动停止。可以再次扫描。", "en": "Scanning stopped automatically. You can scan again.", "hant": "掃描已自動停止。你可以再次掃描。", "ja": "スキャンは自動的に停止しました。もう一度スキャンできます。"}
+{"k": "把家庭 Wi-Fi 发送给璃奈板", "en": "Send home Wi-Fi to the Rina board", "hant": "將家用 Wi-Fi 傳送給璃奈板", "ja": "自宅の Wi-Fi を璃奈ちゃんボードに送信"}
+{"k": "按名称或设备编号筛选", "en": "Filter by name or device ID", "hant": "依名稱或裝置編號篩選", "ja": "名前またはデバイス ID で絞り込む"}
+{"k": "控制通道已连接", "en": "Control channel connected", "hant": "控制通道已連線", "ja": "制御チャンネル接続済み"}
+{"k": "改用 Wi-Fi 控制板子", "en": "Control the board over Wi-Fi", "hant": "改用 Wi-Fi 控制板子", "ja": "Wi-Fi でボードを制御"}
+{"k": "断开璃奈板", "en": "Disconnect from Rina board", "hant": "中斷璃奈板連線", "ja": "璃奈ちゃんボードから切断"}
+{"k": "无法确认定位权限状态", "en": "Could not determine location permission status", "hant": "無法確認定位權限狀態", "ja": "位置情報の権限状態を確認できませんでした"}
+{"k": "暂未发现设备", "en": "No devices found yet", "hant": "暫未找到裝置", "ja": "デバイスがまだ見つかりません"}
+{"k": "未报告", "en": "Not reported", "hant": "未回報", "ja": "未報告"}
+{"k": "未接入", "en": "Not joined", "hant": "未加入", "ja": "未接続"}
+{"k": "未连接璃奈板", "en": "Not connected to a Rina board", "hant": "尚未連線璃奈板", "ja": "璃奈ちゃんボードに未接続"}
+{"k": "板子尚未报告", "en": "The board has not reported yet", "hant": "板子尚未回報", "ja": "ボードからまだ報告されていません"}
+{"k": "板子尚未报告 Wi-Fi 状态", "en": "The board has not reported its Wi-Fi status yet", "hant": "板子尚未回報 Wi-Fi 狀態", "ja": "ボードから Wi-Fi の状態がまだ報告されていません"}
+{"k": "板子已加入热点，但 App 未能建立连接。", "en": "The board joined the hotspot, but the app could not establish a connection.", "hant": "板子已加入熱點，但 App 無法建立連線。", "ja": "ボードはホットスポットに接続しましたが、App は接続を確立できませんでした。"}
+{"k": "板子已接入 Wi-Fi，但 App 连接失败", "en": "The board joined Wi-Fi, but the app could not connect", "hant": "板子已加入 Wi-Fi，但 App 連線失敗", "ja": "ボードは Wi-Fi に接続しましたが、App から接続できませんでした"}
+{"k": "板子未接入 Wi-Fi", "en": "The board is not connected to Wi-Fi", "hant": "板子未加入 Wi-Fi", "ja": "ボードは Wi-Fi に接続していません"}
+{"k": "板子未能加入热点。请确认个人热点已开启，名称和密码正确，并按需打开“最大兼容性”。", "en": "The board could not join the hotspot. Make sure Personal Hotspot is on, the name and password are correct, and Maximize Compatibility is enabled if needed.", "hant": "板子無法加入熱點。請確認個人熱點已開啟、名稱和密碼正確，並視需要開啟「最大化相容性」。", "ja": "ボードがインターネット共有に接続できませんでした。インターネット共有がオンで、ネットワーク名とパスワードが正しいことを確認し、必要に応じて「互換性を優先」をオンにしてください。"}
+{"k": "板子未能加入这个网络，请检查密码和信号后重试。", "en": "The board could not join this network. Check the password and signal, then try again.", "hant": "板子無法加入此網路。請檢查密碼和訊號後再試一次。", "ja": "ボードがこのネットワークに接続できませんでした。パスワードと電波状況を確認して、もう一度お試しください。"}
+{"k": "板子直连", "en": "Direct board connection", "hant": "板子直連", "ja": "ボードへ直接接続"}
+{"k": "板子直连热点 · %@", "en": "Board direct hotspot · %@", "hant": "板子直連熱點 · %@", "ja": "ボードの直接接続用ホットスポット · %@"}
+{"k": "板载 Wi-Fi 模式", "en": "Board Wi-Fi mode", "hant": "板載 Wi-Fi 模式", "ja": "ボードの Wi-Fi モード"}
+{"k": "正在使用此热点名称对应的钥匙串密码", "en": "Using the Keychain password saved for this hotspot name", "hant": "正在使用此熱點名稱對應的鑰匙圈密碼", "ja": "このネットワーク名用にキーチェーンへ保存したパスワードを使用中"}
+{"k": "正在建立实际控制连接", "en": "Establishing the control connection", "hant": "正在建立實際控制連線", "ja": "制御接続を確立中"}
+{"k": "正在搜索支持 RinaLink 的蓝牙设备…", "en": "Searching for Bluetooth devices that support RinaLink…", "hant": "正在搜尋支援 RinaLink 的藍牙裝置…", "ja": "RinaLink 対応の Bluetooth デバイスを検索中…"}
+{"k": "正在解析地址", "en": "Resolving address", "hant": "正在解析位址", "ja": "アドレスを解決中"}
+{"k": "正在请求权限", "en": "Requesting permission", "hant": "正在要求權限", "ja": "権限を要求中"}
+{"k": "正在读取", "en": "Reading", "hant": "正在讀取", "ja": "読み取り中"}
+{"k": "正在读取地址", "en": "Reading address", "hant": "正在讀取位址", "ja": "アドレスを取得中"}
+{"k": "正在连接", "en": "Connecting", "hant": "正在連線", "ja": "接続中"}
+{"k": "没有匹配的璃奈板", "en": "No matching Rina boards", "hant": "沒有相符的璃奈板", "ja": "一致する璃奈ちゃんボードがありません"}
+{"k": "没有活动连接", "en": "No active connection", "hant": "沒有作用中的連線", "ja": "有効な接続はありません"}
+{"k": "清除板子和本机保存的热点密码", "en": "Clear hotspot password from the board and this device", "hant": "清除板子和本機儲存的熱點密碼", "ja": "ボードとこのデバイスに保存したホットスポットのパスワードを消去"}
+{"k": "点按下方按钮后才会请求读取", "en": "Reading is requested only after you tap the button below", "hant": "只有在你點一下下方按鈕後，App 才會要求讀取", "ja": "下のボタンをタップした場合にのみ読み取りを要求します"}
+{"k": "状态未知", "en": "Status unknown", "hant": "狀態未知", "ja": "状態不明"}
 {"en": "Rina-chan Board name", "hant": "璃奈板名稱", "ja": "璃奈ちゃんボードの名前", "k": "璃奈板名称"}
-{"k":"璃奈板直连热点","en":"Rina board direct hotspot","hant":"璃奈板直連熱點","ja":"璃奈ちゃんボードの直接接続用ホットスポット"}
-{"k":"璃奈板网络与名称","en":"Rina board network and name","hant":"璃奈板網路與名稱","ja":"璃奈ちゃんボードのネットワークと名前"}
-{"k":"直连热点名称","en":"Direct hotspot name","hant":"直連熱點名稱","ja":"直接接続用ホットスポット名"}
-{"k":"移除","en":"Remove","hant":"移除","ja":"削除"}
-{"k":"第 %lld 次重新连接","en":"Reconnect attempt %lld","hant":"第 %lld 次重新連線","ja":"再接続 %lld 回目"}
-{"k":"等待","en":"Waiting","hant":"等待","ja":"待機中"}
-{"k":"精确位置权限未开启；可手动填写","en":"Precise Location is off; you can enter the name manually","hant":"精確位置權限未開啟；可手動填寫","ja":"正確な位置情報がオフです。名前は手入力できます"}
-{"k":"系统只允许在满足隐私条件时读取当前 SSID；无结果不等于没有网络。","en":"The system discloses the current SSID only when its privacy requirements are met; no result does not mean there is no network connection.","hant":"系統只會在符合隱私條件時提供目前的 SSID；沒有結果不代表沒有網路連線。","ja":"システムはプライバシー要件を満たす場合にのみ現在の SSID を提供します。結果がなくても、ネットワークに接続していないとは限りません。"}
-{"k":"系统无法提供名称时，可在这里手动记录","en":"If the system cannot provide the name, you can record it here manually","hant":"若系統無法提供名稱，可在這裡手動記錄","ja":"システムから名前を取得できない場合は、ここに手入力できます"}
-{"k":"系统未提供名称","en":"The system did not provide a name","hant":"系統未提供名稱","ja":"システムから名前を取得できませんでした"}
-{"k":"系统未提供名称；可手动填写","en":"The system did not provide a name; you can enter it manually","hant":"系統未提供名稱；可手動填寫","ja":"システムから名前を取得できませんでした。名前は手入力できます"}
-{"k":"系统要求精确位置才能披露 Wi-Fi 名称","en":"The system requires Precise Location to disclose the Wi-Fi name","hant":"系統要求精確位置權限才能提供 Wi-Fi 名稱","ja":"Wi-Fi 名を取得するには、システムの「正確な位置情報」が必要です"}
-{"k":"网络与名称","en":"Network and name","hant":"網路與名稱","ja":"ネットワークと名前"}
-{"k":"自定义板子直连热点","en":"Customize board direct hotspot","hant":"自訂板子直連熱點","ja":"ボードの直接接続用ホットスポットをカスタマイズ"}
-{"k":"蓝牙 · %@","en":"Bluetooth · %@","hant":"藍牙 · %@","ja":"Bluetooth · %@"}
-{"k":"让璃奈板扫描热点","en":"Have the Rina board scan for hotspots","hant":"讓璃奈板掃描熱點","ja":"璃奈ちゃんボードでホットスポットをスキャン"}
-{"k":"让璃奈板扫描网络","en":"Have the Rina board scan for networks","hant":"讓璃奈板掃描網路","ja":"璃奈ちゃんボードでネットワークをスキャン"}
+{"k": "璃奈板直连热点", "en": "Rina board direct hotspot", "hant": "璃奈板直連熱點", "ja": "璃奈ちゃんボードの直接接続用ホットスポット"}
+{"k": "璃奈板网络与名称", "en": "Rina board network and name", "hant": "璃奈板網路與名稱", "ja": "璃奈ちゃんボードのネットワークと名前"}
+{"k": "直连热点名称", "en": "Direct hotspot name", "hant": "直連熱點名稱", "ja": "直接接続用ホットスポット名"}
+{"k": "移除", "en": "Remove", "hant": "移除", "ja": "削除"}
+{"k": "第 %lld 次重新连接", "en": "Reconnect attempt %lld", "hant": "第 %lld 次重新連線", "ja": "再接続 %lld 回目"}
+{"k": "等待", "en": "Waiting", "hant": "等待", "ja": "待機中"}
+{"k": "精确位置权限未开启；可手动填写", "en": "Precise Location is off; you can enter the name manually", "hant": "精確位置權限未開啟；可手動填寫", "ja": "正確な位置情報がオフです。名前は手入力できます"}
+{"k": "系统只允许在满足隐私条件时读取当前 SSID；无结果不等于没有网络。", "en": "The system discloses the current SSID only when its privacy requirements are met; no result does not mean there is no network connection.", "hant": "系統只會在符合隱私條件時提供目前的 SSID；沒有結果不代表沒有網路連線。", "ja": "システムはプライバシー要件を満たす場合にのみ現在の SSID を提供します。結果がなくても、ネットワークに接続していないとは限りません。"}
+{"k": "系统无法提供名称时，可在这里手动记录", "en": "If the system cannot provide the name, you can record it here manually", "hant": "若系統無法提供名稱，可在這裡手動記錄", "ja": "システムから名前を取得できない場合は、ここに手入力できます"}
+{"k": "系统未提供名称", "en": "The system did not provide a name", "hant": "系統未提供名稱", "ja": "システムから名前を取得できませんでした"}
+{"k": "系统未提供名称；可手动填写", "en": "The system did not provide a name; you can enter it manually", "hant": "系統未提供名稱；可手動填寫", "ja": "システムから名前を取得できませんでした。名前は手入力できます"}
+{"k": "系统要求精确位置才能披露 Wi-Fi 名称", "en": "The system requires Precise Location to disclose the Wi-Fi name", "hant": "系統要求精確位置權限才能提供 Wi-Fi 名稱", "ja": "Wi-Fi 名を取得するには、システムの「正確な位置情報」が必要です"}
+{"k": "网络与名称", "en": "Network and name", "hant": "網路與名稱", "ja": "ネットワークと名前"}
+{"k": "自定义板子直连热点", "en": "Customize board direct hotspot", "hant": "自訂板子直連熱點", "ja": "ボードの直接接続用ホットスポットをカスタマイズ"}
+{"k": "蓝牙 · %@", "en": "Bluetooth · %@", "hant": "藍牙 · %@", "ja": "Bluetooth · %@"}
+{"k": "让璃奈板扫描热点", "en": "Have the Rina board scan for hotspots", "hant": "讓璃奈板掃描熱點", "ja": "璃奈ちゃんボードでホットスポットをスキャン"}
+{"k": "让璃奈板扫描网络", "en": "Have the Rina board scan for networks", "hant": "讓璃奈板掃描網路", "ja": "璃奈ちゃんボードでネットワークをスキャン"}
 {"en": "Connect to a Rina-chan Board first", "hant": "請先連線璃奈板", "ja": "先に璃奈ちゃんボードへ接続してください", "k": "请先连接璃奈板"}
 {"en": "Connect to the Rina-chan Board over Bluetooth or another method first", "hant": "請先透過藍牙或其他方式連線璃奈板", "ja": "先に Bluetooth または別の方法で璃奈ちゃんボードへ接続してください", "k": "请先通过蓝牙或其他方式连接璃奈板"}
-{"k":"请输入热点名称","en":"Enter the hotspot name","hant":"請輸入熱點名稱","ja":"ホットスポット名を入力してください"}
-{"k":"读取 iPhone 当前 Wi-Fi","en":"Read iPhone's current Wi-Fi","hant":"讀取 iPhone 目前的 Wi-Fi","ja":"iPhone の現在の Wi-Fi を読み取る"}
-{"k":"读取失败","en":"Could not read","hant":"讀取失敗","ja":"読み取りに失敗しました"}
-{"k":"读取失败：%@","en":"Could not read: %@","hant":"讀取失敗：%@","ja":"読み取りに失敗しました：%@"}
-{"k":"读取当前 Wi-Fi","en":"Read current Wi-Fi","hant":"讀取目前的 Wi-Fi","ja":"現在の Wi-Fi を読み取る"}
-{"k":"这个列表由璃奈板扫描，不是 iPhone 扫描。请自行选择属于你的个人热点；App 无法识别热点所有者。","en":"This list is scanned by the Rina board, not the iPhone. Choose your Personal Hotspot yourself; the app cannot identify a hotspot's owner.","hant":"此列表由璃奈板掃描，不是由 iPhone 掃描。請自行選擇你的個人熱點；App 無法辨識熱點擁有者。","ja":"このリストは iPhone ではなく璃奈ちゃんボードがスキャンしたものです。自分のインターネット共有を選択してください。App はホットスポットの所有者を識別できません。"}
-{"k":"这个已保存设备没有可用的连接地址，请重新扫描","en":"This saved device has no usable connection address. Scan again.","hant":"這個已儲存的裝置沒有可用的連線位址，請重新掃描。","ja":"この保存済みデバイスには使用できる接続先がありません。もう一度スキャンしてください。"}
-{"k":"连接同一网络中的璃奈板","en":"Connect to a Rina board on the same network","hant":"連線同一網路中的璃奈板","ja":"同じネットワーク上の璃奈ちゃんボードに接続"}
-{"k":"连接失败，请重试","en":"Connection failed. Try again.","hant":"連線失敗，請再試一次。","ja":"接続に失敗しました。もう一度お試しください。"}
-{"k":"连接失败：%@","en":"Connection failed: %@","hant":"連線失敗：%@","ja":"接続に失敗しました：%@"}
-{"k":"连接手动地址","en":"Connect to entered address","hant":"連線手動輸入的位址","ja":"入力したアドレスに接続"}
-{"k":"连接期间 iPhone 的互联网访问可能暂停。","en":"Your iPhone's internet access may be interrupted while connected.","hant":"連線期間，iPhone 的網際網路連線可能會暫停。","ja":"接続中は iPhone からインターネットを利用できない場合があります。"}
-{"k":"连接板子后可读取","en":"Available after connecting to the board","hant":"連線板子後可讀取","ja":"ボードへの接続後に読み取れます"}
-{"k":"连接概览","en":"Connection overview","hant":"連線概覽","ja":"接続の概要"}
-{"k":"选择连接方式","en":"Choose a connection method","hant":"選擇連線方式","ja":"接続方法を選択"}
-{"k":"配置家庭网络","en":"Configure home network","hant":"設定家用網路","ja":"自宅ネットワークを設定"}
-{"k":"配置进度","en":"Configuration progress","hant":"設定進度","ja":"設定の進行状況"}
-{"k":"重命名失败","en":"Could not rename","hant":"重新命名失敗","ja":"名前を変更できませんでした"}
-{"k":"重命名失败：%@","en":"Could not rename: %@","hant":"重新命名失敗：%@","ja":"名前を変更できませんでした：%@"}
-{"k":"重新读取当前 Wi-Fi","en":"Read current Wi-Fi again","hant":"重新讀取目前的 Wi-Fi","ja":"現在の Wi-Fi をもう一度読み取る"}
-{"k":"重试加入并连接","en":"Try joining and connecting again","hant":"重新嘗試加入並連線","ja":"ホットスポットへの参加と接続を再試行"}
-{"k":"附近的蓝牙璃奈板","en":"Nearby Bluetooth Rina boards","hant":"附近的藍牙璃奈板","ja":"近くの Bluetooth 璃奈ちゃんボード"}
-{"k":"需要密码","en":"Password required","hant":"需要密碼","ja":"パスワードが必要"}
-{"k":"需要精确位置权限","en":"Precise Location required","hant":"需要精確位置權限","ja":"正確な位置情報が必要"}
-{"k":"高级","en":"Advanced","hant":"進階","ja":"詳細設定"}
-{"k":"App 实际连接方式","en":"Actual app connection","hant":"App 實際連線方式","ja":"App の実際の接続方法"}
-{"k":"App 已通过网络连接璃奈板","en":"The app is connected to the Rina board over the network","hant":"App 已透過網路連線璃奈板","ja":"App はネットワーク経由で璃奈ちゃんボードに接続しました"}
-{"k":"iPhone 当前 Wi-Fi","en":"iPhone's current Wi-Fi","hant":"iPhone 目前的 Wi-Fi","ja":"iPhone の現在の Wi-Fi"}
-{"k":"凭据已发送，正在等待璃奈板加入网络","en":"Credentials sent; waiting for the Rina board to join the network","hant":"憑證已傳送，正在等待璃奈板加入網路","ja":"認証情報を送信しました。璃奈ちゃんボードのネットワーク接続を待っています"}
-{"k":"发现同一网络中的板子，或把家庭网络发送给板子","en":"Find boards on the same network, or send your home network to a board","hant":"尋找同一網路中的板子，或將家用網路傳送給板子","ja":"同じネットワーク上のボードを検出するか、自宅のネットワークをボードに送信します"}
-{"k":"已加入热点，正在建立 App 控制连接","en":"Hotspot joined; establishing the app control connection","hant":"已加入熱點，正在建立 App 控制連線","ja":"ホットスポットに参加しました。App の制御接続を確立中です"}
-{"k":"已通过璃奈板直连热点建立控制连接","en":"Control connection established through the Rina board's direct hotspot","hant":"已透過璃奈板直連熱點建立控制連線","ja":"璃奈ちゃんボードの直接接続用ホットスポット経由で制御接続を確立しました"}
-{"k":"当前 Wi-Fi 名称","en":"Current Wi-Fi name","hant":"目前的 Wi-Fi 名稱","ja":"現在の Wi-Fi 名"}
-{"k":"当前或家庭 Wi-Fi","en":"Current or home Wi-Fi","hant":"目前或家用 Wi-Fi","ja":"現在または自宅の Wi-Fi"}
-{"k":"板子 Wi-Fi","en":"Board Wi-Fi","hant":"板子 Wi-Fi","ja":"ボードの Wi-Fi"}
-{"k":"板子保存的家庭网络","en":"Home network saved on the board","hant":"板子儲存的家用網路","ja":"ボードに保存した自宅ネットワーク"}
-{"k":"板子保存的手机热点","en":"Phone hotspot saved on the board","hant":"板子儲存的手機熱點","ja":"ボードに保存したスマートフォンのホットスポット"}
-{"k":"板子地址","en":"Board address","hant":"板子位址","ja":"ボードのアドレス"}
-{"k":"板子当前配置","en":"Board's current profile","hant":"板子目前的設定","ja":"ボードの現在の設定"}
-{"k":"正在把凭据发送给璃奈板","en":"Sending credentials to the Rina board","hant":"正在將憑證傳送給璃奈板","ja":"璃奈ちゃんボードへ認証情報を送信中"}
-{"k":"正在等待 iPhone 加入璃奈板热点","en":"Waiting for the iPhone to join the Rina board's hotspot","hant":"正在等待 iPhone 加入璃奈板熱點","ja":"iPhone が璃奈ちゃんボードのホットスポットに参加するのを待っています"}
-{"k":"璃奈板已入网，正在建立 App 控制连接","en":"The Rina board joined the network; establishing the app control connection","hant":"璃奈板已加入網路，正在建立 App 控制連線","ja":"璃奈ちゃんボードがネットワークに接続しました。App の制御接続を確立中です"}
-{"k":"璃奈板已加入网络；App 仍使用原来的控制连接","en":"The Rina board joined the network; the app is still using its original control connection","hant":"璃奈板已加入網路；App 仍使用原本的控制連線","ja":"璃奈ちゃんボードがネットワークに接続しました。App は引き続き元の制御接続を使用しています"}
-{"k":"璃奈板当前 Wi-Fi","en":"Rina board's current Wi-Fi","hant":"璃奈板目前的 Wi-Fi","ja":"璃奈ちゃんボードの現在の Wi-Fi"}
-{"k":"由你确认热点名称和密码，再发送给板子","en":"Confirm the hotspot name and password, then send them to the board","hant":"由你確認熱點名稱和密碼，再傳送給板子","ja":"ホットスポット名とパスワードを確認してからボードに送信します"}
-{"k":"直连热点","en":"Direct hotspot","hant":"直連熱點","ja":"直接接続用ホットスポット"}
-{"k":"直连热点 IP","en":"Direct hotspot IP","hant":"直連熱點 IP","ja":"直接接続用ホットスポットの IP"}
-{"k":"网络名称","en":"Network name","hant":"網路名稱","ja":"ネットワーク名"}
-{"k":"让 iPhone 加入板子发出的 Wi-Fi 后直接连接","en":"Join the board's Wi-Fi from the iPhone, then connect directly","hant":"讓 iPhone 加入板子發出的 Wi-Fi 後直接連線","ja":"iPhone をボードの Wi-Fi に参加させて直接接続します"}
-{"k":"默认名称","en":"Default name","hant":"預設名稱","ja":"デフォルト名"}
-{"k":"%@ · %@","nt":true}
-{"k":"0–4095","nt":true}
-{"k":"ADC 原始值","en":"Raw ADC value","hant":"ADC 原始值","ja":"ADC の生値"}
-{"k":"ADC 模拟只在本机计算，不读取或修改面板。","en":"ADC simulation is calculated only on this device. It does not read or change the board.","hant":"ADC 模擬只在本機計算，不會讀取或修改面板。","ja":"ADC シミュレーションはこのデバイス内だけで計算されます。ボードの読み取りや変更は行いません。"}
-{"k":"JSON 对象无效","en":"Invalid JSON object","hant":"JSON 物件無效","ja":"JSON オブジェクトが無効です"}
-{"k":"JSON 对象有效","en":"Valid JSON object","hant":"JSON 物件有效","ja":"JSON オブジェクトは有効です"}
-{"k":"JSON 指令","en":"JSON command","hant":"JSON 指令","ja":"JSON コマンド"}
-{"k":"LED %lld / %lld","nt":true}
-{"k":"上移","en":"Move up","hant":"上移","ja":"上へ移動"}
-{"k":"下移","en":"Move down","hant":"下移","ja":"下へ移動"}
-{"k":"为当前歌曲导入音频","en":"Import audio for the current song","hant":"為目前歌曲匯入音訊","ja":"現在の曲のオーディオを読み込む"}
-{"k":"为这首歌导入音频","en":"Import audio for this song","hant":"為這首歌匯入音訊","ja":"この曲のオーディオを読み込む"}
-{"k":"仅本机播放 · 尚未同步到面板","en":"Playing on this device only · Not synced to the board","hant":"僅在本機播放 · 尚未同步到面板","ja":"このデバイスだけで再生 · ボードとは未同期"}
-{"k":"仅本机播放，尚未同步到面板","en":"Playing on this device only, not synced to the board","hant":"僅在本機播放，尚未同步到面板","ja":"このデバイスだけで再生中。ボードとは未同期です"}
-{"k":"仅统计从本页发起的操作；不代表设备或整个 App 的累计通信量。","en":"Counts only operations started from this screen, not cumulative traffic for the device or the entire app.","hant":"只統計從此頁面發起的操作；不代表裝置或整個 App 的累計通訊量。","ja":"この画面から開始した操作だけを集計します。デバイスや App 全体の累積通信量ではありません。"}
-{"k":"位置","en":"Position","hant":"位置","ja":"位置"}
-{"k":"使用已保存的自定义演出","en":"Use saved custom performance","hant":"使用已儲存的自訂演出","ja":"保存したカスタム演出を使用"}
-{"k":"使用此演出","en":"Use this performance","hant":"使用此演出","ja":"この演出を使用"}
-{"k":"保存中","en":"Saving","hant":"儲存中","ja":"保存中"}
-{"k":"保存位置","en":"Save position","hant":"儲存位置","ja":"位置を保存"}
-{"k":"修改仅保存在本机，点击发送表情后才更新面板。","en":"Changes are saved only on this device. The board updates after you tap Send Face.","hant":"修改只會儲存在本機，點一下「傳送表情」後才會更新面板。","ja":"変更はこのデバイスにのみ保存されます。「表情を送信」をタップするとボードが更新されます。"}
-{"k":"停止口型同步","en":"Stop lip sync","hant":"停止嘴型同步","ja":"リップシンクを停止"}
+{"k": "请输入热点名称", "en": "Enter the hotspot name", "hant": "請輸入熱點名稱", "ja": "ホットスポット名を入力してください"}
+{"k": "读取 iPhone 当前 Wi-Fi", "en": "Read iPhone's current Wi-Fi", "hant": "讀取 iPhone 目前的 Wi-Fi", "ja": "iPhone の現在の Wi-Fi を読み取る"}
+{"k": "读取失败", "en": "Could not read", "hant": "讀取失敗", "ja": "読み取りに失敗しました"}
+{"k": "读取失败：%@", "en": "Could not read: %@", "hant": "讀取失敗：%@", "ja": "読み取りに失敗しました：%@"}
+{"k": "读取当前 Wi-Fi", "en": "Read current Wi-Fi", "hant": "讀取目前的 Wi-Fi", "ja": "現在の Wi-Fi を読み取る"}
+{"k": "这个列表由璃奈板扫描，不是 iPhone 扫描。请自行选择属于你的个人热点；App 无法识别热点所有者。", "en": "This list is scanned by the Rina board, not the iPhone. Choose your Personal Hotspot yourself; the app cannot identify a hotspot's owner.", "hant": "此列表由璃奈板掃描，不是由 iPhone 掃描。請自行選擇你的個人熱點；App 無法辨識熱點擁有者。", "ja": "このリストは iPhone ではなく璃奈ちゃんボードがスキャンしたものです。自分のインターネット共有を選択してください。App はホットスポットの所有者を識別できません。"}
+{"k": "这个已保存设备没有可用的连接地址，请重新扫描", "en": "This saved device has no usable connection address. Scan again.", "hant": "這個已儲存的裝置沒有可用的連線位址，請重新掃描。", "ja": "この保存済みデバイスには使用できる接続先がありません。もう一度スキャンしてください。"}
+{"k": "连接同一网络中的璃奈板", "en": "Connect to a Rina board on the same network", "hant": "連線同一網路中的璃奈板", "ja": "同じネットワーク上の璃奈ちゃんボードに接続"}
+{"k": "连接失败，请重试", "en": "Connection failed. Try again.", "hant": "連線失敗，請再試一次。", "ja": "接続に失敗しました。もう一度お試しください。"}
+{"k": "连接失败：%@", "en": "Connection failed: %@", "hant": "連線失敗：%@", "ja": "接続に失敗しました：%@"}
+{"k": "连接手动地址", "en": "Connect to entered address", "hant": "連線手動輸入的位址", "ja": "入力したアドレスに接続"}
+{"k": "连接期间 iPhone 的互联网访问可能暂停。", "en": "Your iPhone's internet access may be interrupted while connected.", "hant": "連線期間，iPhone 的網際網路連線可能會暫停。", "ja": "接続中は iPhone からインターネットを利用できない場合があります。"}
+{"k": "连接板子后可读取", "en": "Available after connecting to the board", "hant": "連線板子後可讀取", "ja": "ボードへの接続後に読み取れます"}
+{"k": "连接概览", "en": "Connection overview", "hant": "連線概覽", "ja": "接続の概要"}
+{"k": "选择连接方式", "en": "Choose a connection method", "hant": "選擇連線方式", "ja": "接続方法を選択"}
+{"k": "配置家庭网络", "en": "Configure home network", "hant": "設定家用網路", "ja": "自宅ネットワークを設定"}
+{"k": "配置进度", "en": "Configuration progress", "hant": "設定進度", "ja": "設定の進行状況"}
+{"k": "重命名失败", "en": "Could not rename", "hant": "重新命名失敗", "ja": "名前を変更できませんでした"}
+{"k": "重命名失败：%@", "en": "Could not rename: %@", "hant": "重新命名失敗：%@", "ja": "名前を変更できませんでした：%@"}
+{"k": "重新读取当前 Wi-Fi", "en": "Read current Wi-Fi again", "hant": "重新讀取目前的 Wi-Fi", "ja": "現在の Wi-Fi をもう一度読み取る"}
+{"k": "重试加入并连接", "en": "Try joining and connecting again", "hant": "重新嘗試加入並連線", "ja": "ホットスポットへの参加と接続を再試行"}
+{"k": "附近的蓝牙璃奈板", "en": "Nearby Bluetooth Rina boards", "hant": "附近的藍牙璃奈板", "ja": "近くの Bluetooth 璃奈ちゃんボード"}
+{"k": "需要密码", "en": "Password required", "hant": "需要密碼", "ja": "パスワードが必要"}
+{"k": "需要精确位置权限", "en": "Precise Location required", "hant": "需要精確位置權限", "ja": "正確な位置情報が必要"}
+{"k": "高级", "en": "Advanced", "hant": "進階", "ja": "詳細設定"}
+{"k": "App 实际连接方式", "en": "Actual app connection", "hant": "App 實際連線方式", "ja": "App の実際の接続方法"}
+{"k": "App 已通过网络连接璃奈板", "en": "The app is connected to the Rina board over the network", "hant": "App 已透過網路連線璃奈板", "ja": "App はネットワーク経由で璃奈ちゃんボードに接続しました"}
+{"k": "iPhone 当前 Wi-Fi", "en": "iPhone's current Wi-Fi", "hant": "iPhone 目前的 Wi-Fi", "ja": "iPhone の現在の Wi-Fi"}
+{"k": "凭据已发送，正在等待璃奈板加入网络", "en": "Credentials sent; waiting for the Rina board to join the network", "hant": "憑證已傳送，正在等待璃奈板加入網路", "ja": "認証情報を送信しました。璃奈ちゃんボードのネットワーク接続を待っています"}
+{"k": "发现同一网络中的板子，或把家庭网络发送给板子", "en": "Find boards on the same network, or send your home network to a board", "hant": "尋找同一網路中的板子，或將家用網路傳送給板子", "ja": "同じネットワーク上のボードを検出するか、自宅のネットワークをボードに送信します"}
+{"k": "已加入热点，正在建立 App 控制连接", "en": "Hotspot joined; establishing the app control connection", "hant": "已加入熱點，正在建立 App 控制連線", "ja": "ホットスポットに参加しました。App の制御接続を確立中です"}
+{"k": "已通过璃奈板直连热点建立控制连接", "en": "Control connection established through the Rina board's direct hotspot", "hant": "已透過璃奈板直連熱點建立控制連線", "ja": "璃奈ちゃんボードの直接接続用ホットスポット経由で制御接続を確立しました"}
+{"k": "当前 Wi-Fi 名称", "en": "Current Wi-Fi name", "hant": "目前的 Wi-Fi 名稱", "ja": "現在の Wi-Fi 名"}
+{"k": "当前或家庭 Wi-Fi", "en": "Current or home Wi-Fi", "hant": "目前或家用 Wi-Fi", "ja": "現在または自宅の Wi-Fi"}
+{"k": "板子 Wi-Fi", "en": "Board Wi-Fi", "hant": "板子 Wi-Fi", "ja": "ボードの Wi-Fi"}
+{"k": "板子保存的家庭网络", "en": "Home network saved on the board", "hant": "板子儲存的家用網路", "ja": "ボードに保存した自宅ネットワーク"}
+{"k": "板子保存的手机热点", "en": "Phone hotspot saved on the board", "hant": "板子儲存的手機熱點", "ja": "ボードに保存したスマートフォンのホットスポット"}
+{"k": "板子地址", "en": "Board address", "hant": "板子位址", "ja": "ボードのアドレス"}
+{"k": "板子当前配置", "en": "Board's current profile", "hant": "板子目前的設定", "ja": "ボードの現在の設定"}
+{"k": "正在把凭据发送给璃奈板", "en": "Sending credentials to the Rina board", "hant": "正在將憑證傳送給璃奈板", "ja": "璃奈ちゃんボードへ認証情報を送信中"}
+{"k": "正在等待 iPhone 加入璃奈板热点", "en": "Waiting for the iPhone to join the Rina board's hotspot", "hant": "正在等待 iPhone 加入璃奈板熱點", "ja": "iPhone が璃奈ちゃんボードのホットスポットに参加するのを待っています"}
+{"k": "璃奈板已入网，正在建立 App 控制连接", "en": "The Rina board joined the network; establishing the app control connection", "hant": "璃奈板已加入網路，正在建立 App 控制連線", "ja": "璃奈ちゃんボードがネットワークに接続しました。App の制御接続を確立中です"}
+{"k": "璃奈板已加入网络；App 仍使用原来的控制连接", "en": "The Rina board joined the network; the app is still using its original control connection", "hant": "璃奈板已加入網路；App 仍使用原本的控制連線", "ja": "璃奈ちゃんボードがネットワークに接続しました。App は引き続き元の制御接続を使用しています"}
+{"k": "璃奈板当前 Wi-Fi", "en": "Rina board's current Wi-Fi", "hant": "璃奈板目前的 Wi-Fi", "ja": "璃奈ちゃんボードの現在の Wi-Fi"}
+{"k": "由你确认热点名称和密码，再发送给板子", "en": "Confirm the hotspot name and password, then send them to the board", "hant": "由你確認熱點名稱和密碼，再傳送給板子", "ja": "ホットスポット名とパスワードを確認してからボードに送信します"}
+{"k": "直连热点", "en": "Direct hotspot", "hant": "直連熱點", "ja": "直接接続用ホットスポット"}
+{"k": "直连热点 IP", "en": "Direct hotspot IP", "hant": "直連熱點 IP", "ja": "直接接続用ホットスポットの IP"}
+{"k": "网络名称", "en": "Network name", "hant": "網路名稱", "ja": "ネットワーク名"}
+{"k": "让 iPhone 加入板子发出的 Wi-Fi 后直接连接", "en": "Join the board's Wi-Fi from the iPhone, then connect directly", "hant": "讓 iPhone 加入板子發出的 Wi-Fi 後直接連線", "ja": "iPhone をボードの Wi-Fi に参加させて直接接続します"}
+{"k": "默认名称", "en": "Default name", "hant": "預設名稱", "ja": "デフォルト名"}
+{"k": "%@ · %@", "nt": true}
+{"k": "0–4095", "nt": true}
+{"k": "ADC 原始值", "en": "Raw ADC value", "hant": "ADC 原始值", "ja": "ADC の生値"}
+{"k": "ADC 模拟只在本机计算，不读取或修改面板。", "en": "ADC simulation is calculated only on this device. It does not read or change the board.", "hant": "ADC 模擬只在本機計算，不會讀取或修改面板。", "ja": "ADC シミュレーションはこのデバイス内だけで計算されます。ボードの読み取りや変更は行いません。"}
+{"k": "JSON 对象无效", "en": "Invalid JSON object", "hant": "JSON 物件無效", "ja": "JSON オブジェクトが無効です"}
+{"k": "JSON 对象有效", "en": "Valid JSON object", "hant": "JSON 物件有效", "ja": "JSON オブジェクトは有効です"}
+{"k": "JSON 指令", "en": "JSON command", "hant": "JSON 指令", "ja": "JSON コマンド"}
+{"k": "LED %lld / %lld", "nt": true}
+{"k": "上移", "en": "Move up", "hant": "上移", "ja": "上へ移動"}
+{"k": "下移", "en": "Move down", "hant": "下移", "ja": "下へ移動"}
+{"k": "为当前歌曲导入音频", "en": "Import audio for the current song", "hant": "為目前歌曲匯入音訊", "ja": "現在の曲のオーディオを読み込む"}
+{"k": "为这首歌导入音频", "en": "Import audio for this song", "hant": "為這首歌匯入音訊", "ja": "この曲のオーディオを読み込む"}
+{"k": "仅本机播放 · 尚未同步到面板", "en": "Playing on this device only · Not synced to the board", "hant": "僅在本機播放 · 尚未同步到面板", "ja": "このデバイスだけで再生 · ボードとは未同期"}
+{"k": "仅本机播放，尚未同步到面板", "en": "Playing on this device only, not synced to the board", "hant": "僅在本機播放，尚未同步到面板", "ja": "このデバイスだけで再生中。ボードとは未同期です"}
+{"k": "仅统计从本页发起的操作；不代表设备或整个 App 的累计通信量。", "en": "Counts only operations started from this screen, not cumulative traffic for the device or the entire app.", "hant": "只統計從此頁面發起的操作；不代表裝置或整個 App 的累計通訊量。", "ja": "この画面から開始した操作だけを集計します。デバイスや App 全体の累積通信量ではありません。"}
+{"k": "位置", "en": "Position", "hant": "位置", "ja": "位置"}
+{"k": "使用已保存的自定义演出", "en": "Use saved custom performance", "hant": "使用已儲存的自訂演出", "ja": "保存したカスタム演出を使用"}
+{"k": "使用此演出", "en": "Use this performance", "hant": "使用此演出", "ja": "この演出を使用"}
+{"k": "保存中", "en": "Saving", "hant": "儲存中", "ja": "保存中"}
+{"k": "保存位置", "en": "Save position", "hant": "儲存位置", "ja": "位置を保存"}
+{"k": "修改仅保存在本机，点击发送表情后才更新面板。", "en": "Changes are saved only on this device. The board updates after you tap Send Face.", "hant": "修改只會儲存在本機，點一下「傳送表情」後才會更新面板。", "ja": "変更はこのデバイスにのみ保存されます。「表情を送信」をタップするとボードが更新されます。"}
+{"k": "停止口型同步", "en": "Stop lip sync", "hant": "停止嘴型同步", "ja": "リップシンクを停止"}
 {"k": "全亮会点亮全部 370 颗 LED，估算功耗可能超过 40 W。", "en": "Turning on all 370 LEDs may draw more than 40 W.", "hant": "全亮會點亮全部 370 顆 LED，估算功耗可能超過 40 W。", "ja": "370 個すべての LED が点灯し、推定消費電力が 40 W を超える場合があります。"}
-{"k":"全部","en":"All","hant":"全部","ja":"すべて"}
-{"k":"关键帧","en":"Keyframes","hant":"關鍵影格","ja":"キーフレーム"}
-{"k":"关闭错误提示","en":"Dismiss error","hant":"關閉錯誤提示","ja":"エラーを閉じる"}
-{"k":"分享脱敏日志","en":"Share redacted log","hant":"分享已遮蔽敏感資訊的記錄","ja":"機密情報を伏せたログを共有"}
-{"k":"列表已冻结，日志仍在后台收集。复制和分享会隐藏密码、令牌等敏感字段。","en":"The list is frozen, but logs are still collected in the background. Copying and sharing hide sensitive fields such as passwords and tokens.","hant":"列表已凍結，但記錄仍會在背景收集。複製和分享時會隱藏密碼、權杖等敏感欄位。","ja":"リストは停止中ですが、ログはバックグラウンドで収集されています。コピーや共有時には、パスワードやトークンなどの機密フィールドが伏せられます。"}
-{"k":"创建副本","en":"Create copy","hant":"建立副本","ja":"コピーを作成"}
-{"k":"删除“%@”？","en":"Delete “%@”?","hant":"刪除「%@」？","ja":"「%@」を削除しますか？"}
-{"k":"删除后可在表情库底部撤销。","en":"You can undo from the bottom of the face library after deleting.","hant":"刪除後可在表情庫底部復原。","ja":"削除後、表情ライブラリの下部から取り消せます。"}
-{"k":"删除表情","en":"Delete face","hant":"刪除表情","ja":"表情を削除"}
-{"k":"刷新全部","en":"Refresh all","hant":"全部重新整理","ja":"すべて更新"}
-{"k":"原始 JSON","en":"Raw JSON","hant":"原始 JSON","ja":"生の JSON"}
-{"k":"原始命令","en":"Raw command","hant":"原始指令","ja":"raw コマンド"}
-{"k":"原始命令控制台","en":"Raw command console","hant":"原始指令主控台","ja":"raw コマンドコンソール"}
-{"k":"原始回复","en":"Raw reply","hant":"原始回覆","ja":"生の応答"}
-{"k":"原始字段（%lld）","en":"Raw fields (%lld)","hant":"原始欄位（%lld）","ja":"未加工フィールド（%lld）"}
-{"k":"原始数据","en":"Raw data","hant":"原始資料","ja":"生データ"}
-{"k":"双眼同步","en":"Sync both eyes","hant":"雙眼同步","ja":"両目を同期"}
-{"k":"发送中","en":"Sending","hant":"傳送中","ja":"送信中"}
-{"k":"发送原始指令","en":"Send raw command","hant":"傳送原始指令","ja":"raw コマンドを送信"}
-{"k":"发送当前预览","en":"Send current preview","hant":"傳送目前預覽","ja":"現在のプレビューを送信"}
-{"k":"发送表情","en":"Send face","hant":"傳送表情","ja":"表情を送信"}
-{"k":"受保护","en":"Protected","hant":"受保護","ja":"保護済み"}
-{"k":"只在当前 App 中重放启动动画，不向面板发送数据。","en":"Replays the launch animation only in the app. No data is sent to the board.","hant":"只會在目前 App 中重播啟動動畫，不會向面板傳送資料。","ja":"起動アニメーションを現在の App 内だけで再生します。ボードにはデータを送信しません。"}
-{"k":"可以从另一个表情库复制表情。","en":"You can copy faces from another face library.","hant":"你可以從另一個表情庫複製表情。","ja":"別の表情ライブラリから表情をコピーできます。"}
-{"k":"名称最多 64 个字符。","en":"Names can contain up to 64 characters.","hant":"名稱最多 64 個字元。","ja":"名前は 64 文字までです。"}
-{"k":"命令尝试","en":"Command attempts","hant":"指令嘗試","ja":"コマンド試行"}
-{"k":"回退到编辑起点","en":"Revert to start of edit","hant":"回復到編輯起點","ja":"編集開始時点に戻す"}
-{"k":"固件","en":"Firmware","hant":"韌體","ja":"ファームウェア"}
-{"k":"固件日志不可用：%@","en":"Firmware logs unavailable: %@","hant":"韌體記錄無法使用：%@","ja":"ファームウェアログを利用できません：%@"}
-{"k":"图案","en":"Pattern","hant":"圖樣","ja":"パターン"}
-{"k":"在面板上拖动可连续点亮 LED，切换为「画灭」则擦除。","en":"Drag across the board to light LEDs continuously. Switch to Erase to turn them off.","hant":"在面板上拖曳可連續點亮 LED，切換為「畫滅」即可擦除。","ja":"ボード上をドラッグすると LED を連続して点灯できます。「消灯」に切り替えると消去できます。"}
-{"k":"在面板上拖动可连续熄灭 LED，切换为「画亮」则点亮。","en":"Drag across the board to turn LEDs off continuously. Switch to Draw to light them.","hant":"在面板上拖曳可連續熄滅 LED，切換為「畫亮」即可點亮。","ja":"ボード上をドラッグすると LED を連続して消灯できます。「点灯」に切り替えると点灯できます。"}
-{"k":"复制到本机","en":"Copy to this device","hant":"複製到本機","ja":"このデバイスにコピー"}
-{"k":"复制到面板","en":"Copy to board","hant":"複製到面板","ja":"ボードにコピー"}
-{"k":"复制脱敏快照","en":"Copy redacted snapshot","hant":"複製已遮蔽敏感資訊的快照","ja":"機密情報を伏せたスナップショットをコピー"}
-{"k":"复制脱敏日志","en":"Copy redacted log","hant":"複製已遮蔽敏感資訊的記錄","ja":"機密情報を伏せたログをコピー"}
-{"k":"复制诊断摘要","en":"Copy diagnostic summary","hant":"複製診斷摘要","ja":"診断サマリーをコピー"}
-{"k":"字段直接来自固件回复，包含当前 App 尚未建模的未知键。原始命令可能改变面板输出。","en":"Fields come directly from firmware replies and include unknown keys the app does not yet model. Raw commands may change the board's output.","hant":"欄位直接來自韌體回覆，包含目前 App 尚未建模的未知鍵。原始指令可能會改變面板輸出。","ja":"フィールドはファームウェアの応答から直接取得され、App がまだモデル化していない未知のキーも含まれます。raw コマンドはボードの出力を変更する場合があります。"}
-{"k":"它可能已被删除，或当前面板已更换。","en":"It may have been deleted, or the current board may have changed.","hant":"它可能已被刪除，或目前的面板已更換。","ja":"削除されたか、現在のボードが変更された可能性があります。"}
-{"k":"实时同步到面板","en":"Sync to board live","hant":"即時同步到面板","ja":"ボードへリアルタイム同期"}
-{"k":"实际速度","en":"Actual speed","hant":"實際速度","ja":"実際の速度"}
-{"k":"客户端估算功耗","en":"Client-estimated power","hant":"用戶端估算功耗","ja":"クライアント推定消費電力"}
-{"k":"对着手机说话，板子上的嘴巴会跟着动。离开此页面将停止同步。","en":"Speak into your phone and the mouth on the board will move with you. Syncing stops when you leave this screen.","hant":"對著手機說話，板子上的嘴巴會跟著動。離開此頁面將停止同步。","ja":"iPhone に向かって話すと、ボードの口が声に合わせて動きます。この画面を離れると同期は停止します。"}
-{"k":"导入","en":"Import","hant":"匯入","ja":"読み込む"}
-{"k":"导入会先验证并复制文件；无效文件不会替换当前演出。","en":"Files are validated before being copied. Invalid files will not replace the current performance.","hant":"匯入時會先驗證並複製檔案；無效檔案不會取代目前的演出。","ja":"ファイルは検証してからコピーされます。無効なファイルで現在の演出が置き換わることはありません。"}
-{"k":"导入脚本","en":"Import script","hant":"匯入腳本","ja":"スクリプトを読み込む"}
-{"k":"导入音频","en":"Import audio","hant":"匯入音訊","ja":"オーディオを読み込む"}
-{"k":"导出","en":"Export","hant":"匯出","ja":"書き出す"}
-{"k":"将从当前面板永久删除所选表情。","en":"The selected face will be permanently deleted from the current board.","hant":"將從目前面板永久刪除所選表情。","ja":"選択した表情を現在のボードから完全に削除します。"}
-{"k":"将从当前面板永久删除此表情。","en":"This face will be permanently deleted from the current board.","hant":"將從目前面板永久刪除此表情。","ja":"この表情を現在のボードから完全に削除します。"}
-{"k":"已从本机删除表情","en":"Face deleted from this device","hant":"已從本機刪除表情","ja":"このデバイスから表情を削除しました"}
-{"k":"已选择","en":"Selected","hant":"已選擇","ja":"選択済み"}
-{"k":"帧尝试 / 失败","en":"Frame attempts / failures","hant":"影格嘗試／失敗","ja":"フレーム試行／失敗"}
-{"k":"应用到面板","en":"Apply to board","hant":"套用到面板","ja":"ボードに適用"}
-{"k":"应用日志记录本页操作；固件日志来自 EV_LOG。这里不是完整的收发数据包跟踪。","en":"The app log records actions from this screen; firmware logs come from EV_LOG. This is not a complete packet trace.","hant":"應用程式記錄會記下此頁面的操作；韌體記錄來自 EV_LOG。這裡不是完整的封包收發追蹤。","ja":"App ログにはこの画面での操作が記録され、ファームウェアログは EV_LOG から取得されます。完全なパケットトレースではありません。"}
-{"k":"开始接收固件日志","en":"Start receiving firmware logs","hant":"開始接收韌體記錄","ja":"ファームウェアログの受信を開始"}
-{"k":"当前帧","en":"Current frame","hant":"目前影格","ja":"現在のフレーム"}
-{"k":"当前灯已点亮","en":"Current LED is on","hant":"目前燈號已點亮","ja":"現在の LED は点灯中"}
-{"k":"当前灯已熄灭","en":"Current LED is off","hant":"目前燈號已熄滅","ja":"現在の LED は消灯中"}
-{"k":"当前输出","en":"Current output","hant":"目前輸出","ja":"現在の出力"}
-{"k":"当前面板","en":"Current board","hant":"目前面板","ja":"現在のボード"}
-{"k":"当前面板播放预览 · 新草稿尚未发送","en":"Current board is playing the preview · New draft not sent","hant":"目前面板正在播放預覽 · 新草稿尚未傳送","ja":"現在のボードでプレビューを再生中 · 新しい下書きは未送信"}
-{"k":"恢复同步到面板","en":"Resume syncing to board","hant":"恢復同步到面板","ja":"ボードとの同期を再開"}
-{"k":"所选歌曲已改变，请重新导入","en":"The selected song changed. Import it again.","hant":"所選歌曲已變更，請重新匯入。","ja":"選択した曲が変更されました。もう一度読み込んでください。"}
+{"k": "全部", "en": "All", "hant": "全部", "ja": "すべて"}
+{"k": "关键帧", "en": "Keyframes", "hant": "關鍵影格", "ja": "キーフレーム"}
+{"k": "关闭错误提示", "en": "Dismiss error", "hant": "關閉錯誤提示", "ja": "エラーを閉じる"}
+{"k": "分享脱敏日志", "en": "Share redacted log", "hant": "分享已遮蔽敏感資訊的記錄", "ja": "機密情報を伏せたログを共有"}
+{"k": "列表已冻结，日志仍在后台收集。复制和分享会隐藏密码、令牌等敏感字段。", "en": "The list is frozen, but logs are still collected in the background. Copying and sharing hide sensitive fields such as passwords and tokens.", "hant": "列表已凍結，但記錄仍會在背景收集。複製和分享時會隱藏密碼、權杖等敏感欄位。", "ja": "リストは停止中ですが、ログはバックグラウンドで収集されています。コピーや共有時には、パスワードやトークンなどの機密フィールドが伏せられます。"}
+{"k": "创建副本", "en": "Create copy", "hant": "建立副本", "ja": "コピーを作成"}
+{"k": "删除“%@”？", "en": "Delete “%@”?", "hant": "刪除「%@」？", "ja": "「%@」を削除しますか？"}
+{"k": "删除后可在表情库底部撤销。", "en": "You can undo from the bottom of the face library after deleting.", "hant": "刪除後可在表情庫底部復原。", "ja": "削除後、表情ライブラリの下部から取り消せます。"}
+{"k": "删除表情", "en": "Delete face", "hant": "刪除表情", "ja": "表情を削除"}
+{"k": "刷新全部", "en": "Refresh all", "hant": "全部重新整理", "ja": "すべて更新"}
+{"k": "原始 JSON", "en": "Raw JSON", "hant": "原始 JSON", "ja": "生の JSON"}
+{"k": "原始命令", "en": "Raw command", "hant": "原始指令", "ja": "raw コマンド"}
+{"k": "原始命令控制台", "en": "Raw command console", "hant": "原始指令主控台", "ja": "raw コマンドコンソール"}
+{"k": "原始回复", "en": "Raw reply", "hant": "原始回覆", "ja": "生の応答"}
+{"k": "原始字段（%lld）", "en": "Raw fields (%lld)", "hant": "原始欄位（%lld）", "ja": "未加工フィールド（%lld）"}
+{"k": "原始数据", "en": "Raw data", "hant": "原始資料", "ja": "生データ"}
+{"k": "双眼同步", "en": "Sync both eyes", "hant": "雙眼同步", "ja": "両目を同期"}
+{"k": "发送中", "en": "Sending", "hant": "傳送中", "ja": "送信中"}
+{"k": "发送原始指令", "en": "Send raw command", "hant": "傳送原始指令", "ja": "raw コマンドを送信"}
+{"k": "发送当前预览", "en": "Send current preview", "hant": "傳送目前預覽", "ja": "現在のプレビューを送信"}
+{"k": "发送表情", "en": "Send face", "hant": "傳送表情", "ja": "表情を送信"}
+{"k": "受保护", "en": "Protected", "hant": "受保護", "ja": "保護済み"}
+{"k": "只在当前 App 中重放启动动画，不向面板发送数据。", "en": "Replays the launch animation only in the app. No data is sent to the board.", "hant": "只會在目前 App 中重播啟動動畫，不會向面板傳送資料。", "ja": "起動アニメーションを現在の App 内だけで再生します。ボードにはデータを送信しません。"}
+{"k": "可以从另一个表情库复制表情。", "en": "You can copy faces from another face library.", "hant": "你可以從另一個表情庫複製表情。", "ja": "別の表情ライブラリから表情をコピーできます。"}
+{"k": "名称最多 64 个字符。", "en": "Names can contain up to 64 characters.", "hant": "名稱最多 64 個字元。", "ja": "名前は 64 文字までです。"}
+{"k": "命令尝试", "en": "Command attempts", "hant": "指令嘗試", "ja": "コマンド試行"}
+{"k": "回退到编辑起点", "en": "Revert to start of edit", "hant": "回復到編輯起點", "ja": "編集開始時点に戻す"}
+{"k": "固件", "en": "Firmware", "hant": "韌體", "ja": "ファームウェア"}
+{"k": "固件日志不可用：%@", "en": "Firmware logs unavailable: %@", "hant": "韌體記錄無法使用：%@", "ja": "ファームウェアログを利用できません：%@"}
+{"k": "图案", "en": "Pattern", "hant": "圖樣", "ja": "パターン"}
+{"k": "在面板上拖动可连续点亮 LED，切换为「画灭」则擦除。", "en": "Drag across the board to light LEDs continuously. Switch to Erase to turn them off.", "hant": "在面板上拖曳可連續點亮 LED，切換為「畫滅」即可擦除。", "ja": "ボード上をドラッグすると LED を連続して点灯できます。「消灯」に切り替えると消去できます。"}
+{"k": "在面板上拖动可连续熄灭 LED，切换为「画亮」则点亮。", "en": "Drag across the board to turn LEDs off continuously. Switch to Draw to light them.", "hant": "在面板上拖曳可連續熄滅 LED，切換為「畫亮」即可點亮。", "ja": "ボード上をドラッグすると LED を連続して消灯できます。「点灯」に切り替えると点灯できます。"}
+{"k": "复制到本机", "en": "Copy to this device", "hant": "複製到本機", "ja": "このデバイスにコピー"}
+{"k": "复制到面板", "en": "Copy to board", "hant": "複製到面板", "ja": "ボードにコピー"}
+{"k": "复制脱敏快照", "en": "Copy redacted snapshot", "hant": "複製已遮蔽敏感資訊的快照", "ja": "機密情報を伏せたスナップショットをコピー"}
+{"k": "复制脱敏日志", "en": "Copy redacted log", "hant": "複製已遮蔽敏感資訊的記錄", "ja": "機密情報を伏せたログをコピー"}
+{"k": "复制诊断摘要", "en": "Copy diagnostic summary", "hant": "複製診斷摘要", "ja": "診断サマリーをコピー"}
+{"k": "字段直接来自固件回复，包含当前 App 尚未建模的未知键。原始命令可能改变面板输出。", "en": "Fields come directly from firmware replies and include unknown keys the app does not yet model. Raw commands may change the board's output.", "hant": "欄位直接來自韌體回覆，包含目前 App 尚未建模的未知鍵。原始指令可能會改變面板輸出。", "ja": "フィールドはファームウェアの応答から直接取得され、App がまだモデル化していない未知のキーも含まれます。raw コマンドはボードの出力を変更する場合があります。"}
+{"k": "它可能已被删除，或当前面板已更换。", "en": "It may have been deleted, or the current board may have changed.", "hant": "它可能已被刪除，或目前的面板已更換。", "ja": "削除されたか、現在のボードが変更された可能性があります。"}
+{"k": "实时同步到面板", "en": "Sync to board live", "hant": "即時同步到面板", "ja": "ボードへリアルタイム同期"}
+{"k": "实际速度", "en": "Actual speed", "hant": "實際速度", "ja": "実際の速度"}
+{"k": "客户端估算功耗", "en": "Client-estimated power", "hant": "用戶端估算功耗", "ja": "クライアント推定消費電力"}
+{"k": "对着手机说话，板子上的嘴巴会跟着动。离开此页面将停止同步。", "en": "Speak into your phone and the mouth on the board will move with you. Syncing stops when you leave this screen.", "hant": "對著手機說話，板子上的嘴巴會跟著動。離開此頁面將停止同步。", "ja": "iPhone に向かって話すと、ボードの口が声に合わせて動きます。この画面を離れると同期は停止します。"}
+{"k": "导入", "en": "Import", "hant": "匯入", "ja": "読み込む"}
+{"k": "导入会先验证并复制文件；无效文件不会替换当前演出。", "en": "Files are validated before being copied. Invalid files will not replace the current performance.", "hant": "匯入時會先驗證並複製檔案；無效檔案不會取代目前的演出。", "ja": "ファイルは検証してからコピーされます。無効なファイルで現在の演出が置き換わることはありません。"}
+{"k": "导入脚本", "en": "Import script", "hant": "匯入腳本", "ja": "スクリプトを読み込む"}
+{"k": "导入音频", "en": "Import audio", "hant": "匯入音訊", "ja": "オーディオを読み込む"}
+{"k": "导出", "en": "Export", "hant": "匯出", "ja": "書き出す"}
+{"k": "将从当前面板永久删除所选表情。", "en": "The selected face will be permanently deleted from the current board.", "hant": "將從目前面板永久刪除所選表情。", "ja": "選択した表情を現在のボードから完全に削除します。"}
+{"k": "将从当前面板永久删除此表情。", "en": "This face will be permanently deleted from the current board.", "hant": "將從目前面板永久刪除此表情。", "ja": "この表情を現在のボードから完全に削除します。"}
+{"k": "已从本机删除表情", "en": "Face deleted from this device", "hant": "已從本機刪除表情", "ja": "このデバイスから表情を削除しました"}
+{"k": "已选择", "en": "Selected", "hant": "已選擇", "ja": "選択済み"}
+{"k": "帧尝试 / 失败", "en": "Frame attempts / failures", "hant": "影格嘗試／失敗", "ja": "フレーム試行／失敗"}
+{"k": "应用到面板", "en": "Apply to board", "hant": "套用到面板", "ja": "ボードに適用"}
+{"k": "应用日志记录本页操作；固件日志来自 EV_LOG。这里不是完整的收发数据包跟踪。", "en": "The app log records actions from this screen; firmware logs come from EV_LOG. This is not a complete packet trace.", "hant": "應用程式記錄會記下此頁面的操作；韌體記錄來自 EV_LOG。這裡不是完整的封包收發追蹤。", "ja": "App ログにはこの画面での操作が記録され、ファームウェアログは EV_LOG から取得されます。完全なパケットトレースではありません。"}
+{"k": "开始接收固件日志", "en": "Start receiving firmware logs", "hant": "開始接收韌體記錄", "ja": "ファームウェアログの受信を開始"}
+{"k": "当前帧", "en": "Current frame", "hant": "目前影格", "ja": "現在のフレーム"}
+{"k": "当前灯已点亮", "en": "Current LED is on", "hant": "目前燈號已點亮", "ja": "現在の LED は点灯中"}
+{"k": "当前灯已熄灭", "en": "Current LED is off", "hant": "目前燈號已熄滅", "ja": "現在の LED は消灯中"}
+{"k": "当前输出", "en": "Current output", "hant": "目前輸出", "ja": "現在の出力"}
+{"k": "当前面板", "en": "Current board", "hant": "目前的面板", "ja": "現在のボード"}
+{"k": "当前面板播放预览 · 新草稿尚未发送", "en": "Current board is playing the preview · New draft not sent", "hant": "目前面板正在播放預覽 · 新草稿尚未傳送", "ja": "現在のボードでプレビューを再生中 · 新しい下書きは未送信"}
+{"k": "恢复同步到面板", "en": "Resume syncing to board", "hant": "恢復同步到面板", "ja": "ボードとの同期を再開"}
+{"k": "所选歌曲已改变，请重新导入", "en": "The selected song changed. Import it again.", "hant": "所選歌曲已變更，請重新匯入。", "ja": "選択した曲が変更されました。もう一度読み込んでください。"}
 {"en": "Manual expression", "hant": "手動表情", "ja": "手動表情", "k": "手动表情"}
-{"k":"打开应用设置","en":"Open app settings","hant":"開啟 App 設定","ja":"App の設定を開く"}
-{"k":"排列我的表情","en":"Reorder my faces","hant":"排列我的表情","ja":"マイ表情を並べ替える"}
-{"k":"搜索字段、值或来源","en":"Search fields, values, or sources","hant":"搜尋欄位、值或來源","ja":"フィールド、値、ソースを検索"}
-{"k":"搜索日志","en":"Search logs","hant":"搜尋記錄","ja":"ログを検索"}
+{"k": "打开应用设置", "en": "Open app settings", "hant": "開啟 App 設定", "ja": "App の設定を開く"}
+{"k": "排列我的表情", "en": "Reorder my faces", "hant": "排列我的表情", "ja": "マイ表情を並べ替える"}
+{"k": "搜索字段、值或来源", "en": "Search fields, values, or sources", "hant": "搜尋欄位、值或來源", "ja": "フィールド、値、ソースを検索"}
+{"k": "搜索日志", "en": "Search logs", "hant": "搜尋記錄", "ja": "ログを検索"}
 {"en": "Search expressions", "hant": "搜尋表情", "ja": "表情を検索", "k": "搜索表情"}
-{"k":"撤销","en":"Undo","hant":"復原","ja":"取り消す"}
-{"k":"新表情","en":"New face","hant":"新表情","ja":"新しい表情"}
-{"k":"无法开始播放音频","en":"Could not start audio playback","hant":"無法開始播放音訊","ja":"オーディオを再生できませんでした"}
-{"k":"无法读取表情库","en":"Could not read the face library","hant":"無法讀取表情庫","ja":"表情ライブラリを読み取れませんでした"}
+{"k": "撤销", "en": "Undo", "hant": "復原", "ja": "取り消す"}
+{"k": "新表情", "en": "New face", "hant": "新表情", "ja": "新しい表情"}
+{"k": "无法开始播放音频", "en": "Could not start audio playback", "hant": "無法開始播放音訊", "ja": "オーディオを再生できませんでした"}
+{"k": "无法读取表情库", "en": "Could not read the face library", "hant": "無法讀取表情庫", "ja": "表情ライブラリを読み取れませんでした"}
 {"en": "Could not load performance: %@", "hant": "無法載入演出：%@", "ja": "ライブを読み込めませんでした：%@", "k": "无法载入演出：%@"}
-{"k":"无法选择脚本：%@","en":"Could not select script: %@","hant":"無法選擇腳本：%@","ja":"スクリプトを選択できませんでした：%@"}
-{"k":"无法选择音频：%@","en":"Could not select audio: %@","hant":"無法選擇音訊：%@","ja":"オーディオを選択できませんでした：%@"}
-{"k":"日志","en":"Logs","hant":"記錄","ja":"ログ"}
-{"k":"时长","en":"Duration","hant":"時長","ja":"長さ"}
-{"k":"时间轴已就绪，需要这首歌的音频","en":"Timeline ready; audio for this song is required","hant":"時間軸已就緒，需要這首歌的音訊","ja":"タイムラインの準備ができました。この曲のオーディオが必要です"}
-{"k":"暂停列表更新","en":"Pause list updates","hant":"暫停列表更新","ja":"リストの更新を一時停止"}
-{"k":"暂停当前活动","en":"Pause current activity","hant":"暫停目前活動","ja":"現在の動作を一時停止"}
-{"k":"更多编辑","en":"More editing","hant":"更多編輯","ja":"その他の編集"}
-{"k":"更换这首歌的音频","en":"Replace audio for this song","hant":"更換這首歌的音訊","ja":"この曲のオーディオを変更"}
-{"k":"更新并播放","en":"Update and play","hant":"更新並播放","ja":"更新して再生"}
-{"k":"最低级别","en":"Minimum level","hant":"最低層級","ja":"最低レベル"}
-{"k":"最近发送成功","en":"Most recent send succeeded","hant":"最近一次傳送成功","ja":"直近の送信に成功"}
-{"k":"有效帧，点亮 %lld 颗","en":"Valid frame, %lld LEDs on","hant":"有效影格，點亮 %lld 顆","ja":"有効なフレーム、%lld 個点灯"}
-{"k":"未连接面板","en":"Board not connected","hant":"尚未連線面板","ja":"ボードに未接続"}
-{"k":"未选择","en":"Not selected","hant":"未選擇","ja":"未選択"}
-{"k":"本地草稿 · 尚未发送到当前面板","en":"Local draft · Not sent to the current board","hant":"本機草稿 · 尚未傳送到目前面板","ja":"ローカル下書き · 現在のボードには未送信"}
-{"k":"本地计算电压","en":"Locally calculated voltage","hant":"本機計算電壓","ja":"ローカル計算の電圧"}
-{"k":"本机","en":"This device","hant":"本機","ja":"このデバイス"}
-{"k":"本次 Debug 会话","en":"This Debug session","hant":"本次 Debug 工作階段","ja":"今回のデバッグセッション"}
-{"k":"来源","en":"Source","hant":"來源","ja":"ソース"}
-{"k":"构建","en":"Build","hant":"組建","ja":"ビルド"}
-{"k":"查看","en":"View","hant":"查看","ja":"表示"}
-{"k":"查看表情库","en":"View face library","hant":"查看表情庫","ja":"表情ライブラリを表示"}
-{"k":"查看设备诊断、日志、测试工具与原始数据。","en":"View device diagnostics, logs, test tools, and raw data.","hant":"查看裝置診斷、記錄、測試工具與原始資料。","ja":"デバイス診断、ログ、テストツール、生データを表示します。"}
-{"k":"概览","en":"Overview","hant":"概覽","ja":"概要"}
-{"k":"正在发送…","en":"Sending…","hant":"正在傳送…","ja":"送信中…"}
-{"k":"正在接收固件日志","en":"Receiving firmware logs","hant":"正在接收韌體記錄","ja":"ファームウェアログを受信中"}
-{"k":"正在编辑：%@","en":"Editing: %@","hant":"正在編輯：%@","ja":"編集中：%@"}
-{"k":"正在订阅固件日志…","en":"Subscribing to firmware logs…","hant":"正在訂閱韌體記錄…","ja":"ファームウェアログを購読中…"}
-{"k":"正在读取面板快照…","en":"Reading board snapshot…","hant":"正在讀取面板快照…","ja":"ボードのスナップショットを読み取り中…"}
-{"k":"没有匹配字段","en":"No matching fields","hant":"沒有相符的欄位","ja":"一致するフィールドがありません"}
-{"k":"没有匹配的日志","en":"No matching logs","hant":"沒有相符的記錄","ja":"一致するログがありません"}
-{"k":"没有搜索结果","en":"No search results","hant":"沒有搜尋結果","ja":"検索結果がありません"}
-{"k":"测试","en":"Tests","hant":"測試","ja":"テスト"}
-{"k":"测试图案先在本机预览；只有“发送当前预览”会改变面板输出。","en":"Test patterns are previewed on this device first; only Send Current Preview changes the board's output.","hant":"測試圖樣會先在本機預覽；只有「傳送目前預覽」會改變面板輸出。","ja":"テストパターンは最初にこのデバイスでプレビューされます。「現在のプレビューを送信」を実行した場合だけボードの出力が変わります。"}
-{"k":"滚动速度","en":"Scroll speed","hant":"捲動速度","ja":"スクロール速度"}
-{"k":"演出进度","en":"Performance progress","hant":"演出進度","ja":"演出の進行状況"}
-{"k":"演出预览，显示当前表情","en":"Performance preview showing the current face","hant":"演出預覽，顯示目前表情","ja":"現在の表情を表示する演出プレビュー"}
+{"k": "无法选择脚本：%@", "en": "Could not select script: %@", "hant": "無法選擇腳本：%@", "ja": "スクリプトを選択できませんでした：%@"}
+{"k": "无法选择音频：%@", "en": "Could not select audio: %@", "hant": "無法選擇音訊：%@", "ja": "オーディオを選択できませんでした：%@"}
+{"k": "日志", "en": "Logs", "hant": "記錄", "ja": "ログ"}
+{"k": "时长", "en": "Duration", "hant": "時長", "ja": "長さ"}
+{"k": "时间轴已就绪，需要这首歌的音频", "en": "Timeline ready; audio for this song is required", "hant": "時間軸已就緒，需要這首歌的音訊", "ja": "タイムラインの準備ができました。この曲のオーディオが必要です"}
+{"k": "暂停列表更新", "en": "Pause list updates", "hant": "暫停列表更新", "ja": "リストの更新を一時停止"}
+{"k": "暂停当前活动", "en": "Pause current activity", "hant": "暫停目前活動", "ja": "現在の動作を一時停止"}
+{"k": "更多编辑", "en": "More editing", "hant": "更多編輯", "ja": "その他の編集"}
+{"k": "更换这首歌的音频", "en": "Replace audio for this song", "hant": "更換這首歌的音訊", "ja": "この曲のオーディオを変更"}
+{"k": "更新并播放", "en": "Update and play", "hant": "更新並播放", "ja": "更新して再生"}
+{"k": "最低级别", "en": "Minimum level", "hant": "最低層級", "ja": "最低レベル"}
+{"k": "最近发送成功", "en": "Most recent send succeeded", "hant": "最近一次傳送成功", "ja": "直近の送信に成功"}
+{"k": "有效帧，点亮 %lld 颗", "en": "Valid frame, %lld LEDs on", "hant": "有效影格，點亮 %lld 顆", "ja": "有効なフレーム、%lld 個点灯"}
+{"k": "未连接面板", "en": "Board not connected", "hant": "尚未連線面板", "ja": "ボードに未接続"}
+{"k": "未选择", "en": "Not selected", "hant": "未選擇", "ja": "未選択"}
+{"k": "本地草稿 · 尚未发送到当前面板", "en": "Local draft · Not sent to the current board", "hant": "本機草稿 · 尚未傳送到目前面板", "ja": "ローカル下書き · 現在のボードには未送信"}
+{"k": "本地计算电压", "en": "Locally calculated voltage", "hant": "本機計算電壓", "ja": "ローカル計算の電圧"}
+{"k": "本机", "en": "This device", "hant": "本機", "ja": "このデバイス"}
+{"k": "本次 Debug 会话", "en": "This Debug session", "hant": "本次 Debug 工作階段", "ja": "今回のデバッグセッション"}
+{"k": "来源", "en": "Source", "hant": "來源", "ja": "ソース"}
+{"k": "构建", "en": "Build", "hant": "組建", "ja": "ビルド"}
+{"k": "查看", "en": "View", "hant": "查看", "ja": "表示"}
+{"k": "查看表情库", "en": "View face library", "hant": "查看表情庫", "ja": "表情ライブラリを表示"}
+{"k": "查看设备诊断、日志、测试工具与原始数据。", "en": "View device diagnostics, logs, test tools, and raw data.", "hant": "查看裝置診斷、記錄、測試工具與原始資料。", "ja": "デバイス診断、ログ、テストツール、生データを表示します。"}
+{"k": "概览", "en": "Overview", "hant": "概覽", "ja": "概要"}
+{"k": "正在发送…", "en": "Sending…", "hant": "正在傳送…", "ja": "送信中…"}
+{"k": "正在接收固件日志", "en": "Receiving firmware logs", "hant": "正在接收韌體記錄", "ja": "ファームウェアログを受信中"}
+{"k": "正在编辑：%@", "en": "Editing: %@", "hant": "正在編輯：%@", "ja": "編集中：%@"}
+{"k": "正在订阅固件日志…", "en": "Subscribing to firmware logs…", "hant": "正在訂閱韌體記錄…", "ja": "ファームウェアログを購読中…"}
+{"k": "正在读取面板快照…", "en": "Reading board snapshot…", "hant": "正在讀取面板快照…", "ja": "ボードのスナップショットを読み取り中…"}
+{"k": "没有匹配字段", "en": "No matching fields", "hant": "沒有相符的欄位", "ja": "一致するフィールドがありません"}
+{"k": "没有匹配的日志", "en": "No matching logs", "hant": "沒有相符的記錄", "ja": "一致するログがありません"}
+{"k": "没有搜索结果", "en": "No search results", "hant": "沒有搜尋結果", "ja": "検索結果がありません"}
+{"k": "测试", "en": "Tests", "hant": "測試", "ja": "テスト"}
+{"k": "测试图案先在本机预览；只有“发送当前预览”会改变面板输出。", "en": "Test patterns are previewed on this device first; only Send Current Preview changes the board's output.", "hant": "測試圖樣會先在本機預覽；只有「傳送目前預覽」會改變面板輸出。", "ja": "テストパターンは最初にこのデバイスでプレビューされます。「現在のプレビューを送信」を実行した場合だけボードの出力が変わります。"}
+{"k": "滚动速度", "en": "Scroll speed", "hant": "捲動速度", "ja": "スクロール速度"}
+{"k": "演出进度", "en": "Performance progress", "hant": "演出進度", "ja": "演出の進行状況"}
+{"k": "演出预览，显示当前表情", "en": "Performance preview showing the current face", "hant": "演出預覽，顯示目前表情", "ja": "現在の表情を表示する演出プレビュー"}
 {"k": "点亮 LED", "en": "Lit LEDs", "hant": "已點亮 LED 數", "ja": "点灯 LED 数", "hans": "已点亮 LED 数"}
-{"k":"点亮此灯","en":"Turn on this LED","hant":"點亮此燈","ja":"この LED を点灯"}
-{"k":"热点已开启","en":"Hotspot is on","hant":"熱點已開啟","ja":"ホットスポットはオンです"}
-{"k":"熄灭此灯","en":"Turn off this LED","hant":"熄滅此燈","ja":"この LED を消灯"}
-{"k":"电池","en":"Battery","hant":"電池","ja":"バッテリー"}
-{"k":"电源","en":"Power","hant":"電源","ja":"電源"}
-{"k":"电源维护与 ADC 模拟","en":"Power maintenance and ADC simulation","hant":"電源維護與 ADC 模擬","ja":"電源メンテナンスと ADC シミュレーション"}
-{"k":"电源：%@","en":"Power: %@","hant":"電源：%@","ja":"電源：%@"}
-{"k":"画亮","en":"Draw on","hant":"畫亮","ja":"点灯"}
-{"k":"画灭","en":"Erase","hant":"畫滅","ja":"消灯"}
-{"k":"画笔","en":"Brush","hant":"畫筆","ja":"ブラシ"}
-{"k":"硬件与网络详情","en":"Hardware and network details","hant":"硬體與網路詳細資料","ja":"ハードウェアとネットワークの詳細"}
-{"k":"空闲 PSRAM","en":"Free PSRAM","hant":"可用 PSRAM","ja":"空き PSRAM"}
-{"k":"空闲堆内存","en":"Free heap memory","hant":"可用堆積記憶體","ja":"空きヒープメモリ"}
-{"k":"第 %lld 行，第 %lld 列","en":"Row %lld, column %lld","hant":"第 %lld 列，第 %lld 欄","ja":"%lld 行、%lld 列"}
-{"k":"类型","en":"Type","hant":"類型","ja":"種類"}
-{"k":"绘制和选择部件会更新已连接面板，并结束其他输出模式。","en":"Drawing and selecting parts updates the connected board and ends other output modes.","hant":"繪製和選擇部件會更新已連線的面板，並結束其他輸出模式。","ja":"描画やパーツの選択を行うと、接続中のボードが更新され、ほかの出力モードは終了します。"}
-{"k":"编辑副本","en":"Edit copy","hant":"編輯副本","ja":"コピーを編集"}
-{"k":"缺少音频","en":"Audio missing","hant":"缺少音訊","ja":"オーディオがありません"}
-{"k":"网络模式","en":"Network mode","hant":"網路模式","ja":"ネットワークモード"}
-{"k":"脚本已就绪 · 需要导入音频","en":"Script ready · Audio import required","hant":"腳本已就緒 · 需要匯入音訊","ja":"スクリプト準備完了 · オーディオの読み込みが必要"}
+{"k": "点亮此灯", "en": "Turn on this LED", "hant": "點亮此燈", "ja": "この LED を点灯"}
+{"k": "热点已开启", "en": "Hotspot is on", "hant": "熱點已開啟", "ja": "ホットスポットはオンです"}
+{"k": "熄灭此灯", "en": "Turn off this LED", "hant": "熄滅此燈", "ja": "この LED を消灯"}
+{"k": "电池", "en": "Battery", "hant": "電池", "ja": "バッテリー"}
+{"k": "电源", "en": "Power", "hant": "電源", "ja": "電源"}
+{"k": "电源维护与 ADC 模拟", "en": "Power maintenance and ADC simulation", "hant": "電源維護與 ADC 模擬", "ja": "電源メンテナンスと ADC シミュレーション"}
+{"k": "电源：%@", "en": "Power: %@", "hant": "電源：%@", "ja": "電源：%@"}
+{"k": "画亮", "en": "Draw on", "hant": "畫亮", "ja": "点灯"}
+{"k": "画灭", "en": "Erase", "hant": "畫滅", "ja": "消灯"}
+{"k": "画笔", "en": "Brush", "hant": "畫筆", "ja": "ブラシ"}
+{"k": "硬件与网络详情", "en": "Hardware and network details", "hant": "硬體與網路詳細資料", "ja": "ハードウェアとネットワークの詳細"}
+{"k": "空闲 PSRAM", "en": "Free PSRAM", "hant": "可用 PSRAM", "ja": "空き PSRAM"}
+{"k": "空闲堆内存", "en": "Free heap memory", "hant": "可用堆積記憶體", "ja": "空きヒープメモリ"}
+{"k": "第 %lld 行，第 %lld 列", "en": "Row %lld, column %lld", "hant": "第 %lld 列，第 %lld 欄", "ja": "%lld 行、%lld 列"}
+{"k": "类型", "en": "Type", "hant": "類型", "ja": "種類"}
+{"k": "绘制和选择部件会更新已连接面板，并结束其他输出模式。", "en": "Drawing and selecting parts updates the connected board and ends other output modes.", "hant": "繪製和選擇部件會更新已連線的面板，並結束其他輸出模式。", "ja": "描画やパーツの選択を行うと、接続中のボードが更新され、ほかの出力モードは終了します。"}
+{"k": "编辑副本", "en": "Edit copy", "hant": "編輯副本", "ja": "コピーを編集"}
+{"k": "缺少音频", "en": "Audio missing", "hant": "缺少音訊", "ja": "オーディオがありません"}
+{"k": "网络模式", "en": "Network mode", "hant": "網路模式", "ja": "ネットワークモード"}
+{"k": "脚本已就绪 · 需要导入音频", "en": "Script ready · Audio import required", "hant": "腳本已就緒 · 需要匯入音訊", "ja": "スクリプト準備完了 · オーディオの読み込みが必要"}
 {"en": "Automatic expressions", "hant": "自動表情", "ja": "自動表情", "k": "自动表情"}
-{"k":"自定义演出","en":"Custom performance","hant":"自訂演出","ja":"カスタム演出"}
-{"k":"自定义素材","en":"Custom media","hant":"自訂素材","ja":"カスタム素材"}
-{"k":"自定义脚本和音频分别导入；只有两者都有效时才能播放。","en":"Import the custom script and audio separately. Playback is available only when both are valid.","hant":"自訂腳本和音訊需分別匯入；只有兩者都有效時才能播放。","ja":"カスタムスクリプトとオーディオは別々に読み込みます。両方が有効な場合にのみ再生できます。"}
-{"k":"艺人","en":"Artist","hant":"藝人","ja":"アーティスト"}
-{"k":"表情位置","en":"Face position","hant":"表情位置","ja":"表情の位置"}
-{"k":"表情已不可用","en":"Face is no longer available","hant":"表情已無法使用","ja":"この表情は利用できなくなりました"}
-{"k":"设备拒绝","en":"Rejected by device","hant":"裝置拒絕","ja":"デバイスが拒否"}
-{"k":"识别与高级设置","en":"Identification and advanced settings","hant":"識別與進階設定","ja":"識別と詳細設定"}
-{"k":"请先连接面板，或保存到本机。","en":"Connect to a board first, or save to this device.","hant":"請先連線面板，或儲存到本機。","ja":"先にボードへ接続するか、このデバイスに保存してください。"}
-{"k":"请先选择有效的脚本和音频","en":"Select a valid script and audio file first","hant":"請先選擇有效的腳本和音訊","ja":"先に有効なスクリプトとオーディオを選択してください"}
-{"k":"请尝试其他名称。","en":"Try a different name.","hant":"請嘗試其他名稱。","ja":"別の名前をお試しください。"}
-{"k":"读数来自最近一次 GET_STATUS、GET_POWER 与 get_info；功耗由状态中的点亮数、亮度和颜色在本机估算。","en":"Readings come from the latest GET_STATUS, GET_POWER, and get_info responses. Power is estimated on this device from the reported LED count, brightness, and color.","hant":"讀數來自最近一次 GET_STATUS、GET_POWER 與 get_info；功耗會依狀態中的點亮數、亮度和顏色在本機估算。","ja":"値は直近の GET_STATUS、GET_POWER、get_info から取得します。消費電力は、報告された点灯数、明るさ、色を使ってこのデバイス上で推定します。"}
+{"k": "自定义演出", "en": "Custom performance", "hant": "自訂演出", "ja": "カスタム演出"}
+{"k": "自定义素材", "en": "Custom media", "hant": "自訂素材", "ja": "カスタム素材"}
+{"k": "自定义脚本和音频分别导入；只有两者都有效时才能播放。", "en": "Import the custom script and audio separately. Playback is available only when both are valid.", "hant": "自訂腳本和音訊需分別匯入；只有兩者都有效時才能播放。", "ja": "カスタムスクリプトとオーディオは別々に読み込みます。両方が有効な場合にのみ再生できます。"}
+{"k": "艺人", "en": "Artist", "hant": "藝人", "ja": "アーティスト"}
+{"k": "表情位置", "en": "Face position", "hant": "表情位置", "ja": "表情の位置"}
+{"k": "表情已不可用", "en": "Face is no longer available", "hant": "表情已無法使用", "ja": "この表情は利用できなくなりました"}
+{"k": "设备拒绝", "en": "Rejected by device", "hant": "裝置拒絕", "ja": "デバイスが拒否"}
+{"k": "识别与高级设置", "en": "Identification and advanced settings", "hant": "識別與進階設定", "ja": "識別と詳細設定"}
+{"k": "请先连接面板，或保存到本机。", "en": "Connect to a board first, or save to this device.", "hant": "請先連線面板，或儲存到本機。", "ja": "先にボードへ接続するか、このデバイスに保存してください。"}
+{"k": "请先选择有效的脚本和音频", "en": "Select a valid script and audio file first", "hant": "請先選擇有效的腳本和音訊", "ja": "先に有効なスクリプトとオーディオを選択してください"}
+{"k": "请尝试其他名称。", "en": "Try a different name.", "hant": "請嘗試其他名稱。", "ja": "別の名前をお試しください。"}
+{"k": "读数来自最近一次 GET_STATUS、GET_POWER 与 get_info；功耗由状态中的点亮数、亮度和颜色在本机估算。", "en": "Readings come from the latest GET_STATUS, GET_POWER, and get_info responses. Power is estimated on this device from the reported LED count, brightness, and color.", "hant": "讀數來自最近一次 GET_STATUS、GET_POWER 與 get_info；功耗會依狀態中的點亮數、亮度和顏色在本機估算。", "ja": "値は直近の GET_STATUS、GET_POWER、get_info から取得します。消費電力は、報告された点灯数、明るさ、色を使ってこのデバイス上で推定します。"}
 {"en": "Debug workspace", "hant": "除錯工作區", "ja": "デバッグワークスペース", "k": "调试工作区"}
 {"en": "Debug output", "hant": "除錯輸出", "ja": "デバッグ出力", "k": "调试输出"}
-{"k":"连接与设备","en":"Connection and device","hant":"連線與裝置","ja":"接続とデバイス"}
-{"k":"连接后可查看和管理当前面板的表情。","en":"Connect to view and manage faces on the current board.","hant":"連線後可查看和管理目前面板的表情。","ja":"接続すると、現在のボードにある表情を表示して管理できます。"}
-{"k":"选择","en":"Choose","hant":"選擇","ja":"選択"}
-{"k":"选择图案…","en":"Choose pattern…","hant":"選擇圖樣…","ja":"パターンを選択…"}
-{"k":"选择并导入音频","en":"Choose and import audio","hant":"選擇並匯入音訊","ja":"オーディオを選択して読み込む"}
-{"k":"选择歌曲","en":"Choose song","hant":"選擇歌曲","ja":"曲を選択"}
-{"k":"选择歌曲并导入对应的本地音频即可播放。内置演出仅提供时间轴，音频需自行准备。","en":"Choose a song and import its local audio to play it. Built-in performances provide only the timeline; you supply the audio.","hant":"選擇歌曲並匯入對應的本機音訊即可播放。內建演出只提供時間軸，音訊需自行準備。","ja":"曲を選び、対応するローカルオーディオを読み込むと再生できます。内蔵演出に含まれるのはタイムラインだけです。オーディオは別途用意してください。"}
-{"k":"逐灯编辑","en":"Edit individual LEDs","hant":"逐燈編輯","ja":"LED ごとに編集"}
-{"k":"通信失败","en":"Communication failed","hant":"通訊失敗","ja":"通信に失敗しました"}
-{"k":"重试","en":"Try again","hant":"再試一次","ja":"再試行"}
-{"k":"面板播放预览","en":"Board preview playback","hant":"面板播放預覽","ja":"ボードでプレビューを再生"}
-{"k":"音频已就绪","en":"Audio ready","hant":"音訊已就緒","ja":"オーディオ準備完了"}
-{"k":"高级与同步详情","en":"Advanced and sync details","hant":"進階與同步詳細資料","ja":"詳細設定と同期情報"}
-{"k":"麦克风权限已被拒绝，请在系统设置中允许访问。","en":"Microphone permission was denied. Allow access in System Settings.","hant":"麥克風權限遭到拒絕，請在系統設定中允許存取。","ja":"マイクの使用が許可されていません。システム設定でアクセスを許可してください。"}
-{"k":"%@ · 仅本机播放","en":"%@ · Playing on this device only","hant":"%@ · 僅在本機播放","ja":"%@ · このデバイスのみで再生"}
-{"k":"%@ · 同步到面板","en":"%@ · Synced to the board","hant":"%@ · 已同步到面板","ja":"%@ · ボードと同期済み"}
-{"k":"实时同步失败：%@","en":"Live sync failed: %@","hant":"即時同步失敗：%@","ja":"リアルタイム同期に失敗しました：%@"}
-{"k":"已保存到本机","en":"Saved on this device","hant":"已儲存到本機","ja":"このデバイスに保存しました"}
-{"k":"已保存到面板表情库","en":"Saved to the board's face library","hant":"已儲存到面板表情庫","ja":"ボードの表情ライブラリに保存しました"}
-{"k":"已连接 · 设备当前内容","en":"Connected · Current device content","hant":"已連線 · 裝置目前內容","ja":"接続済み · デバイスで表示中の内容"}
-{"k":"文字草稿尚未保存：%@","en":"The text draft could not be saved: %@","hant":"文字草稿尚未儲存：%@","ja":"テキストの下書きを保存できませんでした：%@"}
-{"k":"无法恢复文字草稿：%@","en":"The text draft could not be restored: %@","hant":"無法還原文字草稿：%@","ja":"テキストの下書きを復元できませんでした：%@"}
-{"k":"无法恢复草稿：%@","en":"The draft could not be restored: %@","hant":"無法還原草稿：%@","ja":"下書きを復元できませんでした：%@"}
-{"k":"未连接 · 可继续编辑本地草稿","en":"Not connected · You can keep editing the local draft","hant":"未連線 · 可繼續編輯本機草稿","ja":"未接続 · ローカルの下書きは引き続き編集できます"}
-{"k":"未连接 · 点此连接面板","en":"Not connected · Tap to connect the board","hant":"未連線 · 點一下以連接面板","ja":"未接続 · タップしてボードに接続"}
+{"k": "连接与设备", "en": "Connection and device", "hant": "連線與裝置", "ja": "接続とデバイス"}
+{"k": "连接后可查看和管理当前面板的表情。", "en": "Connect to view and manage faces on the current board.", "hant": "連線後可查看和管理目前面板的表情。", "ja": "接続すると、現在のボードにある表情を表示して管理できます。"}
+{"k": "选择", "en": "Choose", "hant": "選擇", "ja": "選択"}
+{"k": "选择图案…", "en": "Choose pattern…", "hant": "選擇圖樣…", "ja": "パターンを選択…"}
+{"k": "选择并导入音频", "en": "Choose and import audio", "hant": "選擇並匯入音訊", "ja": "オーディオを選択して読み込む"}
+{"k": "选择歌曲", "en": "Choose song", "hant": "選擇歌曲", "ja": "曲を選択"}
+{"k": "选择歌曲并导入对应的本地音频即可播放。内置演出仅提供时间轴，音频需自行准备。", "en": "Choose a song and import its local audio to play it. Built-in performances provide only the timeline; you supply the audio.", "hant": "選擇歌曲並匯入對應的本機音訊即可播放。內建演出只提供時間軸，音訊需自行準備。", "ja": "曲を選び、対応するローカルオーディオを読み込むと再生できます。内蔵演出に含まれるのはタイムラインだけです。オーディオは別途用意してください。"}
+{"k": "逐灯编辑", "en": "Edit individual LEDs", "hant": "逐燈編輯", "ja": "LED ごとに編集"}
+{"k": "通信失败", "en": "Communication failed", "hant": "通訊失敗", "ja": "通信に失敗しました"}
+{"k": "重试", "en": "Try again", "hant": "再試一次", "ja": "再試行"}
+{"k": "面板播放预览", "en": "Board preview playback", "hant": "面板播放預覽", "ja": "ボードでプレビューを再生"}
+{"k": "音频已就绪", "en": "Audio ready", "hant": "音訊已就緒", "ja": "オーディオ準備完了"}
+{"k": "高级与同步详情", "en": "Advanced and sync details", "hant": "進階與同步詳細資料", "ja": "詳細設定と同期情報"}
+{"k": "麦克风权限已被拒绝，请在系统设置中允许访问。", "en": "Microphone permission was denied. Allow access in System Settings.", "hant": "麥克風權限遭到拒絕，請在系統設定中允許存取。", "ja": "マイクの使用が許可されていません。システム設定でアクセスを許可してください。"}
+{"k": "%@ · 仅本机播放", "en": "%@ · Playing on this device only", "hant": "%@ · 僅在本機播放", "ja": "%@ · このデバイスのみで再生"}
+{"k": "%@ · 同步到面板", "en": "%@ · Synced to the board", "hant": "%@ · 已同步到面板", "ja": "%@ · ボードと同期済み"}
+{"k": "实时同步失败：%@", "en": "Live sync failed: %@", "hant": "即時同步失敗：%@", "ja": "リアルタイム同期に失敗しました：%@"}
+{"k": "已保存到本机", "en": "Saved on this device", "hant": "已儲存到本機", "ja": "このデバイスに保存しました"}
+{"k": "已保存到面板表情库", "en": "Saved to the board's face library", "hant": "已儲存到面板表情庫", "ja": "ボードの表情ライブラリに保存しました"}
+{"k": "已连接 · 设备当前内容", "en": "Connected · Current device content", "hant": "已連線 · 裝置目前內容", "ja": "接続済み · デバイスで表示中の内容"}
+{"k": "文字草稿尚未保存：%@", "en": "The text draft could not be saved: %@", "hant": "文字草稿尚未儲存：%@", "ja": "テキストの下書きを保存できませんでした：%@"}
+{"k": "无法恢复文字草稿：%@", "en": "The text draft could not be restored: %@", "hant": "無法還原文字草稿：%@", "ja": "テキストの下書きを復元できませんでした：%@"}
+{"k": "无法恢复草稿：%@", "en": "The draft could not be restored: %@", "hant": "無法還原草稿：%@", "ja": "下書きを復元できませんでした：%@"}
+{"k": "未连接 · 可继续编辑本地草稿", "en": "Not connected · You can keep editing the local draft", "hant": "未連線 · 可繼續編輯本機草稿", "ja": "未接続 · ローカルの下書きは引き続き編集できます"}
+{"k": "未连接 · 点此连接面板", "en": "Not connected · Tap to connect the board", "hant": "未連線 · 點一下以連接面板", "ja": "未接続 · タップしてボードに接続"}
 {"k": "璃奈板", "en": "Rina-chan Board", "hant": "璃奈板", "ja": "璃奈ちゃんボード"}
-{"k":"草稿尚未保存到本机：%@","en":"The draft could not be saved on this device: %@","hant":"草稿尚未儲存到本機：%@","ja":"下書きをこのデバイスに保存できませんでした：%@"}
-{"k":"表情草稿，%lld 颗灯点亮。可使用下方逐灯编辑。","en":"Face draft with %lld LEDs lit. Use the controls below to edit individual LEDs.","hant":"表情草稿，%lld 顆燈已點亮。可使用下方控制項逐燈編輯。","ja":"表情の下書き。%lld 個の LED が点灯しています。下のコントロールで LED ごとに編集できます。"}
-{"k":"连接失败 · 点此重试","en":"Connection failed · Tap to try again","hant":"連線失敗 · 點一下以重試","ja":"接続に失敗 · タップして再試行"}
-{"k":"连接璃奈板","en":"Connect Rina Board","hant":"連接璃奈板","ja":"璃奈ボードに接続"}
+{"k": "草稿尚未保存到本机：%@", "en": "The draft could not be saved on this device: %@", "hant": "草稿尚未儲存到本機：%@", "ja": "下書きをこのデバイスに保存できませんでした：%@"}
+{"k": "表情草稿，%lld 颗灯点亮。可使用下方逐灯编辑。", "en": "Face draft with %lld LEDs lit. Use the controls below to edit individual LEDs.", "hant": "表情草稿，%lld 顆燈已點亮。可使用下方控制項逐燈編輯。", "ja": "表情の下書き。%lld 個の LED が点灯しています。下のコントロールで LED ごとに編集できます。"}
+{"k": "连接失败 · 点此重试", "en": "Connection failed · Tap to try again", "hant": "連線失敗 · 點一下以重試", "ja": "接続に失敗 · タップして再試行"}
+{"k": "连接璃奈板", "en": "Connect Rina Board", "hant": "連接璃奈板", "ja": "璃奈ボードに接続"}
 {"en": "The connected board changed. Select the expression again.", "hant": "已連接其他面板，請重新選擇表情。", "ja": "接続先のボードが変わりました。表情を選び直してください。", "k": "面板已更换，请重新选择表情"}
-{"k":"仅错误","en":"Errors only","hant":"僅錯誤","ja":"エラーのみ"}
-{"k":"信息","en":"Info","hant":"資訊","ja":"情報"}
-{"k":"全黑","en":"All off","hant":"全暗","ja":"全消灯"}
+{"k": "仅错误", "en": "Errors only", "hant": "僅錯誤", "ja": "エラーのみ"}
+{"k": "信息", "en": "Info", "hant": "資訊", "ja": "情報"}
+{"k": "全黑", "en": "All off", "hant": "全暗", "ja": "全消灯"}
 {"en": "Currently saved expression", "hant": "目前儲存的表情", "ja": "現在保存されている表情", "k": "当前保存表情"}
-{"k":"棋盘","en":"Checkerboard","hant":"棋盤","ja":"市松模様"}
-{"k":"正常","en":"Normal","hant":"一般","ja":"通常"}
-{"k":"警告","en":"Warning","hant":"警告","ja":"警告"}
-{"k":"警告以上","en":"Warnings and errors","hant":"警告與錯誤","ja":"警告以上"}
-{"k":"详细","en":"Verbose","hant":"詳細","ja":"詳細"}
-{"k":"边框","en":"Border","hant":"邊框","ja":"枠線"}
-{"k":"错误","en":"Error","hant":"錯誤","ja":"エラー"}
-{"k":"%@ -> 成功","en":"%@ -> Success","hant":"%@ -> 成功","ja":"%@ → 成功"}
-{"k":"%@ 副本","en":"Copy of %@","hant":"%@ 副本","ja":"%@のコピー"}
-{"k":"%@ 失败：%@","en":"%@ failed: %@","hant":"%@ 失敗：%@","ja":"%@に失敗しました：%@"}
-{"k":"%@ 已被新的输出操作替代","en":"%@ was replaced by a newer output operation","hant":"%@ 已被新的輸出操作取代","ja":"%@は新しい出力操作に置き換えられました"}
-{"k":"%@ 被设备拒绝：%@","en":"The device rejected %@: %@","hant":"裝置拒絕 %@：%@","ja":"デバイスが%@を拒否しました：%@"}
-{"k":"<已隐藏>","en":"<hidden>","hant":"<已隱藏>","ja":"<非表示>"}
-{"k":"PING 失败：%@","en":"PING failed: %@","hant":"PING 失敗：%@","ja":"PING に失敗しました：%@"}
-{"k":"PING 往返 %.1f ms，运行时间 %lld ms","en":"PING round trip %.1f ms, uptime %lld ms","hant":"PING 往返 %.1f ms，運作時間 %lld ms","ja":"PING 往復 %.1f ms、稼働時間 %lld ms"}
-{"k":"关闭固件日志订阅失败：%@","en":"Failed to close the firmware log subscription: %@","hant":"關閉韌體記錄訂閱失敗：%@","ja":"ファームウェアログの購読を終了できませんでした：%@"}
-{"k":"删除 %lld 个表情？","en":"Delete %lld faces?","hant":"刪除 %lld 個表情？","ja":"%lld 個の表情を削除しますか？"}
-{"k":"删除失败","en":"Delete failed","hant":"刪除失敗","ja":"削除に失敗しました"}
+{"k": "棋盘", "en": "Checkerboard", "hant": "棋盤", "ja": "市松模様"}
+{"k": "正常", "en": "Normal", "hant": "一般", "ja": "通常"}
+{"k": "警告", "en": "Warning", "hant": "警告", "ja": "警告"}
+{"k": "警告以上", "en": "Warnings and errors", "hant": "警告與錯誤", "ja": "警告以上"}
+{"k": "详细", "en": "Verbose", "hant": "詳細", "ja": "詳細"}
+{"k": "边框", "en": "Border", "hant": "邊框", "ja": "枠線"}
+{"k": "错误", "en": "Error", "hant": "錯誤", "ja": "エラー"}
+{"k": "%@ -> 成功", "en": "%@ -> Success", "hant": "%@ -> 成功", "ja": "%@ → 成功"}
+{"k": "%@ 副本", "en": "Copy of %@", "hant": "%@ 副本", "ja": "%@のコピー"}
+{"k": "%@ 失败：%@", "en": "%@ failed: %@", "hant": "%@ 失敗：%@", "ja": "%@に失敗しました：%@"}
+{"k": "%@ 已被新的输出操作替代", "en": "%@ was replaced by a newer output operation", "hant": "%@ 已被新的輸出操作取代", "ja": "%@は新しい出力操作に置き換えられました"}
+{"k": "%@ 被设备拒绝：%@", "en": "The device rejected %@: %@", "hant": "裝置拒絕 %@：%@", "ja": "デバイスが%@を拒否しました：%@"}
+{"k": "<已隐藏>", "en": "<hidden>", "hant": "<已隱藏>", "ja": "<非表示>"}
+{"k": "PING 失败：%@", "en": "PING failed: %@", "hant": "PING 失敗：%@", "ja": "PING に失敗しました：%@"}
+{"k": "PING 往返 %.1f ms，运行时间 %lld ms", "en": "PING round trip %.1f ms, uptime %lld ms", "hant": "PING 往返 %.1f ms，運作時間 %lld ms", "ja": "PING 往復 %.1f ms、稼働時間 %lld ms"}
+{"k": "关闭固件日志订阅失败：%@", "en": "Failed to close the firmware log subscription: %@", "hant": "關閉韌體記錄訂閱失敗：%@", "ja": "ファームウェアログの購読を終了できませんでした：%@"}
+{"k": "删除 %lld 个表情？", "en": "Delete %lld faces?", "hant": "刪除 %lld 個表情？", "ja": "%lld 個の表情を削除しますか？"}
+{"k": "删除失败", "en": "Delete failed", "hant": "刪除失敗", "ja": "削除に失敗しました"}
 {"k": "删除表情？", "en": "Delete expression?", "hant": "刪除表情？", "ja": "表情を削除しますか？"}
-{"k":"刷新状态失败：%@","en":"Failed to refresh status: %@","hant":"重新整理狀態失敗：%@","ja":"状態を更新できませんでした：%@"}
-{"k":"刷新状态成功","en":"Status refreshed","hant":"狀態已重新整理","ja":"状態を更新しました"}
-{"k":"刷新电源失败：%@","en":"Failed to refresh power data: %@","hant":"重新整理電源資料失敗：%@","ja":"電源情報を更新できませんでした：%@"}
-{"k":"刷新电源成功","en":"Power data refreshed","hant":"電源資料已重新整理","ja":"電源情報を更新しました"}
-{"k":"原始指令失败：%@","en":"Raw command failed: %@","hant":"原始指令失敗：%@","ja":"RAW コマンドに失敗しました：%@"}
-{"k":"原始指令已发送","en":"Raw command sent","hant":"原始指令已傳送","ja":"RAW コマンドを送信しました"}
-{"k":"原始指令已被新的输出操作替代","en":"The raw command was replaced by a newer output operation","hant":"原始指令已被新的輸出操作取代","ja":"RAW コマンドは新しい出力操作に置き換えられました"}
-{"k":"原始指令被设备拒绝","en":"The device rejected the raw command","hant":"裝置拒絕原始指令","ja":"デバイスが RAW コマンドを拒否しました"}
-{"k":"发送图案失败（%@）：%@","en":"Failed to send pattern (%@): %@","hant":"傳送圖案失敗（%@）：%@","ja":"パターン（%@）を送信できませんでした：%@"}
-{"k":"发送图案已被新的输出操作替代","en":"Sending the pattern was replaced by a newer output operation","hant":"傳送圖案已被新的輸出操作取代","ja":"パターンの送信は新しい出力操作に置き換えられました"}
-{"k":"发送图案被设备拒绝：%@","en":"The device rejected the pattern: %@","hant":"裝置拒絕圖案：%@","ja":"デバイスがパターンを拒否しました：%@"}
-{"k":"发送解析帧失败：%@","en":"Failed to send the parsed frame: %@","hant":"傳送解析影格失敗：%@","ja":"解析したフレームを送信できませんでした：%@"}
-{"k":"发送解析帧已被新的输出操作替代","en":"Sending the parsed frame was replaced by a newer output operation","hant":"傳送解析影格已被新的輸出操作取代","ja":"解析したフレームの送信は新しい出力操作に置き換えられました"}
-{"k":"发送解析帧被设备拒绝：%@","en":"The device rejected the parsed frame: %@","hant":"裝置拒絕解析影格：%@","ja":"デバイスが解析したフレームを拒否しました：%@"}
-{"k":"可能陈旧 · %@","en":"Possibly stale · %@","hant":"可能已過期 · %@","ja":"古い可能性あり · %@"}
-{"k":"否","en":"No","hant":"否","ja":"いいえ"}
-{"k":"固件拒绝订阅","en":"The firmware rejected the subscription","hant":"韌體拒絕訂閱","ja":"ファームウェアが購読を拒否しました"}
-{"k":"固件日志流已停止","en":"The firmware log stream stopped","hant":"韌體記錄串流已停止","ja":"ファームウェアログのストリームが停止しました"}
-{"k":"复制失败","en":"Copy failed","hant":"複製失敗","ja":"コピーに失敗しました"}
+{"k": "刷新状态失败：%@", "en": "Failed to refresh status: %@", "hant": "重新整理狀態失敗：%@", "ja": "状態を更新できませんでした：%@"}
+{"k": "刷新状态成功", "en": "Status refreshed", "hant": "狀態已重新整理", "ja": "状態を更新しました"}
+{"k": "刷新电源失败：%@", "en": "Failed to refresh power data: %@", "hant": "重新整理電源資料失敗：%@", "ja": "電源情報を更新できませんでした：%@"}
+{"k": "刷新电源成功", "en": "Power data refreshed", "hant": "電源資料已重新整理", "ja": "電源情報を更新しました"}
+{"k": "原始指令失败：%@", "en": "Raw command failed: %@", "hant": "原始指令失敗：%@", "ja": "RAW コマンドに失敗しました：%@"}
+{"k": "原始指令已发送", "en": "Raw command sent", "hant": "原始指令已傳送", "ja": "RAW コマンドを送信しました"}
+{"k": "原始指令已被新的输出操作替代", "en": "The raw command was replaced by a newer output operation", "hant": "原始指令已被新的輸出操作取代", "ja": "RAW コマンドは新しい出力操作に置き換えられました"}
+{"k": "原始指令被设备拒绝", "en": "The device rejected the raw command", "hant": "裝置拒絕原始指令", "ja": "デバイスが RAW コマンドを拒否しました"}
+{"k": "发送图案失败（%@）：%@", "en": "Failed to send pattern (%@): %@", "hant": "傳送圖案失敗（%@）：%@", "ja": "パターン（%@）を送信できませんでした：%@"}
+{"k": "发送图案已被新的输出操作替代", "en": "Sending the pattern was replaced by a newer output operation", "hant": "傳送圖案已被新的輸出操作取代", "ja": "パターンの送信は新しい出力操作に置き換えられました"}
+{"k": "发送图案被设备拒绝：%@", "en": "The device rejected the pattern: %@", "hant": "裝置拒絕圖案：%@", "ja": "デバイスがパターンを拒否しました：%@"}
+{"k": "发送解析帧失败：%@", "en": "Failed to send the parsed frame: %@", "hant": "傳送解析影格失敗：%@", "ja": "解析したフレームを送信できませんでした：%@"}
+{"k": "发送解析帧已被新的输出操作替代", "en": "Sending the parsed frame was replaced by a newer output operation", "hant": "傳送解析影格已被新的輸出操作取代", "ja": "解析したフレームの送信は新しい出力操作に置き換えられました"}
+{"k": "发送解析帧被设备拒绝：%@", "en": "The device rejected the parsed frame: %@", "hant": "裝置拒絕解析影格：%@", "ja": "デバイスが解析したフレームを拒否しました：%@"}
+{"k": "可能陈旧 · %@", "en": "Possibly stale · %@", "hant": "可能已過期 · %@", "ja": "古い可能性あり · %@"}
+{"k": "否", "en": "No", "hant": "否", "ja": "いいえ"}
+{"k": "固件拒绝订阅", "en": "The firmware rejected the subscription", "hant": "韌體拒絕訂閱", "ja": "ファームウェアが購読を拒否しました"}
+{"k": "固件日志流已停止", "en": "The firmware log stream stopped", "hant": "韌體記錄串流已停止", "ja": "ファームウェアログのストリームが停止しました"}
+{"k": "复制失败", "en": "Copy failed", "hant": "複製失敗", "ja": "コピーに失敗しました"}
 {"en": "Deleted %lld faces", "en_plural": {"one": "Deleted %lld expression", "other": "Deleted %lld expressions"}, "hant": "已刪除 %lld 個表情", "ja": "%lld 個の表情を削除しました", "k": "已删除 %lld 个表情"}
-{"k":"已删除 %lld 个，%lld 个失败","en":"Deleted %lld; %lld failed","hant":"已刪除 %lld 個，%lld 個失敗","ja":"%lld 個を削除、%lld 個は失敗しました"}
-{"k":"已发送图案：%@","en":"Pattern sent: %@","hant":"已傳送圖案：%@","ja":"パターンを送信しました：%@"}
-{"k":"已发送解析帧","en":"Parsed frame sent","hant":"已傳送解析影格","ja":"解析したフレームを送信しました"}
+{"k": "已删除 %lld 个，%lld 个失败", "en": "Deleted %lld; %lld failed", "hant": "已刪除 %lld 個，%lld 個失敗", "ja": "%lld 個を削除、%lld 個は失敗しました"}
+{"k": "已发送图案：%@", "en": "Pattern sent: %@", "hant": "已傳送圖案：%@", "ja": "パターンを送信しました：%@"}
+{"k": "已发送解析帧", "en": "Parsed frame sent", "hant": "已傳送解析影格", "ja": "解析したフレームを送信しました"}
 {"en": "Copied %lld faces", "en_plural": {"one": "Copied %lld expression", "other": "Copied %lld expressions"}, "hant": "已複製 %lld 個表情", "ja": "%lld 個の表情をコピーしました", "k": "已复制 %lld 个表情"}
-{"k":"已复制 %lld 个，%lld 个失败","en":"Copied %lld; %lld failed","hant":"已複製 %lld 個，%lld 個失敗","ja":"%lld 個をコピー、%lld 個は失敗しました"}
-{"k":"已复制脱敏原始快照","en":"Copied redacted raw snapshot","hant":"已複製已遮蔽敏感資訊的原始快照","ja":"機密情報を除いた RAW スナップショットをコピーしました"}
-{"k":"已复制诊断 JSON","en":"Copied diagnostic JSON","hant":"已複製診斷 JSON","ja":"診断 JSON をコピーしました"}
-{"k":"已复制预览帧 (hex94)","en":"Copied preview frame (hex94)","hant":"已複製預覽影格 (hex94)","ja":"プレビューフレーム（hex94）をコピーしました"}
+{"k": "已复制 %lld 个，%lld 个失败", "en": "Copied %lld; %lld failed", "hant": "已複製 %lld 個，%lld 個失敗", "ja": "%lld 個をコピー、%lld 個は失敗しました"}
+{"k": "已复制脱敏原始快照", "en": "Copied redacted raw snapshot", "hant": "已複製已遮蔽敏感資訊的原始快照", "ja": "機密情報を除いた RAW スナップショットをコピーしました"}
+{"k": "已复制诊断 JSON", "en": "Copied diagnostic JSON", "hant": "已複製診斷 JSON", "ja": "診断 JSON をコピーしました"}
+{"k": "已复制预览帧 (hex94)", "en": "Copied preview frame (hex94)", "hant": "已複製預覽影格 (hex94)", "ja": "プレビューフレーム（hex94）をコピーしました"}
 {"en": "Restored %lld local faces", "en_plural": {"one": "Restored %lld local expression", "other": "Restored %lld local expressions"}, "hant": "已還原 %lld 個本機表情", "ja": "%lld 個のローカル表情を復元しました", "k": "已恢复 %lld 个本机表情"}
 {"en": "Cleared user expressions; kept %lld default expressions (gen=%lld)", "hant": "已清除使用者表情，保留 %lld 個預設表情 (gen=%lld)", "ja": "ユーザー表情を消去し、%lld 個のデフォルト表情を保持しました（gen=%lld）", "k": "已清空用户表情，保留 %lld 个默认表情 (gen=%lld)"}
-{"k":"已解析为本地预览","en":"Parsed into the local preview","hant":"已解析為本機預覽","ja":"ローカルプレビューに反映しました"}
-{"k":"已请求重启设备","en":"Device restart requested","hant":"已要求重新啟動裝置","ja":"デバイスの再起動を要求しました"}
-{"k":"帧数据无效，无法保存到本机","en":"The frame data is invalid and cannot be saved on this device","hant":"影格資料無效，無法儲存到本機","ja":"フレームデータが無効なため、このデバイスに保存できません"}
-{"k":"排序列表已发生变化，请取消后重试","en":"The order changed. Cancel and try again.","hant":"排序清單已變更，請取消後再試一次。","ja":"並び順が変更されました。キャンセルしてやり直してください。"}
-{"k":"断线前 · %@","en":"Before disconnection · %@","hant":"斷線前 · %@","ja":"切断前 · %@"}
+{"k": "已解析为本地预览", "en": "Parsed into the local preview", "hant": "已解析為本機預覽", "ja": "ローカルプレビューに反映しました"}
+{"k": "已请求重启设备", "en": "Device restart requested", "hant": "已要求重新啟動裝置", "ja": "デバイスの再起動を要求しました"}
+{"k": "帧数据无效，无法保存到本机", "en": "The frame data is invalid and cannot be saved on this device", "hant": "影格資料無效，無法儲存到本機", "ja": "フレームデータが無効なため、このデバイスに保存できません"}
+{"k": "排序列表已发生变化，请取消后重试", "en": "The order changed. Cancel and try again.", "hant": "排序清單已變更，請取消後再試一次。", "ja": "並び順が変更されました。キャンセルしてやり直してください。"}
+{"k": "断线前 · %@", "en": "Before disconnection · %@", "hant": "斷線前 · %@", "ja": "切断前 · %@"}
 {"en": "The local expression library could not be saved: %@", "hant": "無法儲存本機表情庫：%@", "ja": "ローカル表情ライブラリを保存できませんでした：%@", "k": "无法保存本机表情库：%@"}
-{"k":"无法解析：需要 94 位十六进制 / 47 项整数 JSON 数组 / base64","en":"Could not parse. Enter 94 hexadecimal characters, a 47-item integer JSON array, or base64.","hant":"無法解析：需要 94 位十六進位字元、47 項整數 JSON 陣列或 base64。","ja":"解析できません。94 桁の16進数、47個の整数を含む JSON 配列、または base64 を入力してください。"}
-{"k":"无法读取文件：%@","en":"The file could not be read: %@","hant":"無法讀取檔案：%@","ja":"ファイルを読み込めませんでした：%@"}
+{"k": "无法解析：需要 94 位十六进制 / 47 项整数 JSON 数组 / base64", "en": "Could not parse. Enter 94 hexadecimal characters, a 47-item integer JSON array, or base64.", "hant": "無法解析：需要 94 位十六進位字元、47 項整數 JSON 陣列或 base64。", "ja": "解析できません。94 桁の16進数、47個の整数を含む JSON 配列、または base64 を入力してください。"}
+{"k": "无法读取文件：%@", "en": "The file could not be read: %@", "hant": "無法讀取檔案：%@", "ja": "ファイルを読み込めませんでした：%@"}
 {"en": "The local expression library could not be read: %@", "hant": "無法讀取本機表情庫：%@", "ja": "ローカル表情ライブラリを読み込めませんでした：%@", "k": "无法读取本机表情库：%@"}
-{"k":"是","en":"Yes","hant":"是","ja":"はい"}
-{"k":"更新于 %@","en":"Updated %@","hant":"更新於 %@","ja":"%@に更新"}
-{"k":"未知","en":"Unknown","hant":"未知","ja":"不明"}
-{"k":"未知原因","en":"Unknown reason","hant":"未知原因","ja":"不明な理由"}
-{"k":"未采样","en":"Not sampled","hant":"尚未取樣","ja":"未取得"}
-{"k":"本地预览：%@","en":"Local preview: %@","hant":"本機預覽：%@","ja":"ローカルプレビュー：%@"}
+{"k": "是", "en": "Yes", "hant": "是", "ja": "はい"}
+{"k": "更新于 %@", "en": "Updated %@", "hant": "更新於 %@", "ja": "%@に更新"}
+{"k": "未知", "en": "Unknown", "hant": "未知", "ja": "不明"}
+{"k": "未知原因", "en": "Unknown reason", "hant": "未知原因", "ja": "不明な理由"}
+{"k": "未采样", "en": "Not sampled", "hant": "尚未取樣", "ja": "未取得"}
+{"k": "本地预览：%@", "en": "Local preview: %@", "hant": "本機預覽：%@", "ja": "ローカルプレビュー：%@"}
 {"en": "Failed to clear user expressions: %@", "hant": "清除使用者表情失敗：%@", "ja": "ユーザー表情を消去できませんでした：%@", "k": "清空用户表情失败：%@"}
 {"en": "Clearing user expressions was replaced by a newer output operation", "hant": "清除使用者表情已被新的輸出操作取代", "ja": "ユーザー表情の消去は新しい出力操作に置き換えられました", "k": "清空用户表情已被新的输出操作替代"}
 {"en": "The device rejected clearing user expressions", "hant": "裝置拒絕清除使用者表情", "ja": "デバイスがユーザー表情の消去を拒否しました", "k": "清空用户表情被设备拒绝"}
-{"k":"获取设备信息失败：%@","en":"Failed to get device information: %@","hant":"取得裝置資訊失敗：%@","ja":"デバイス情報を取得できませんでした：%@"}
-{"k":"获取设备信息成功","en":"Device information retrieved","hant":"已取得裝置資訊","ja":"デバイス情報を取得しました"}
-{"k":"表情预览：%@","en":"Face preview: %@","hant":"表情預覽：%@","ja":"表情プレビュー：%@"}
+{"k": "获取设备信息失败：%@", "en": "Failed to get device information: %@", "hant": "取得裝置資訊失敗：%@", "ja": "デバイス情報を取得できませんでした：%@"}
+{"k": "获取设备信息成功", "en": "Device information retrieved", "hant": "已取得裝置資訊", "ja": "デバイス情報を取得しました"}
+{"k": "表情预览：%@", "en": "Face preview: %@", "hant": "表情預覽：%@", "ja": "表情プレビュー：%@"}
 {"en": "Failed to read board expressions: %@", "hant": "讀取面板表情失敗：%@", "ja": "ボードの表情を読み込めませんでした：%@", "k": "读取面板表情失败：%@"}
-{"k":"连接已断开","en":"The connection was lost","hant":"連線已中斷","ja":"接続が切れました"}
-{"k":"连接状态：%@","en":"Connection state: %@","hant":"連線狀態：%@","ja":"接続状態：%@"}
+{"k": "连接已断开", "en": "The connection was lost", "hant": "連線已中斷", "ja": "接続が切れました"}
+{"k": "连接状态：%@", "en": "Connection state: %@", "hant": "連線狀態：%@", "ja": "接続状態：%@"}
 {"k": "重连中 · 第 %lld 次", "en": "Reconnecting · Attempt %lld", "hant": "重新連線中 · 第 %lld 次", "ja": "再接続中 · %lld 回目"}
-{"k":"错误：%@","en":"Error: %@","hant":"錯誤：%@","ja":"エラー：%@"}
+{"k": "错误：%@", "en": "Error: %@", "hant": "錯誤：%@", "ja": "エラー：%@"}
 {"en": "Default or locked expressions cannot be deleted", "hant": "無法刪除預設或鎖定的表情", "ja": "デフォルトまたはロックされた表情は削除できません", "k": "默认或锁定表情不可删除"}
 {"en": "Default or locked expressions cannot be renamed. Create a copy first.", "hant": "無法重新命名預設或鎖定的表情，請先建立副本。", "ja": "デフォルトまたはロックされた表情は名前を変更できません。先にコピーを作成してください。", "k": "默认或锁定表情不可重命名，可先创建副本"}
-{"k":"无法恢复播放音频","en":"Could not resume audio playback","hant":"無法恢復播放音訊","ja":"オーディオ再生を再開できませんでした"}
-{"k":"仅本地预览","en":"Local preview only","hant":"僅本機預覽","ja":"ローカルプレビューのみ"}
-{"k":"已同步","en":"Synced","hant":"已同步","ja":"同期済み"}
-{"k":"未启动","en":"Not started","hant":"未啟動","ja":"未開始"}
-{"k":"未播放","en":"Not playing","hant":"未播放","ja":"再生していません"}
-{"k":"正在输出到面板","en":"Live on the board","hant":"正在輸出到面板","ja":"ボードに出力中"}
-{"k":"点亮 %lld / %lld","en":"%lld / %lld lit","hant":"點亮 %lld / %lld","ja":"点灯 %lld / %lld"}
-{"k":"草稿与面板不同","en":"Draft differs from the board","hant":"草稿與面板不同","ja":"下書きがボードと異なります"}
-{"k":"面板正在播放：%@","en":"Board is playing: %@","hant":"面板正在播放：%@","ja":"ボードで再生中：%@"}
-{"k":"灵敏度 %.0f dB","en":"Sensitivity %.0f dB","hant":"靈敏度 %.0f dB","ja":"感度 %.0f dB"}
-{"k":"从文件选择","en":"Choose from Files","hant":"從檔案選擇","ja":"ファイルから選択"}
-{"k":"从相册选择","en":"Choose from Photos","hant":"從相簿選擇","ja":"写真から選択"}
-{"k":"反相","en":"Invert","hant":"反相","ja":"反転"}
-{"k":"填充","en":"Fill","hant":"填滿","ja":"フィル"}
-{"k":"导入视频…","en":"Import Video…","hant":"匯入影片…","ja":"ビデオを読み込む…"}
-{"k":"导入视频失败：%@","en":"Couldn't import video: %@","hant":"匯入影片失敗：%@","ja":"ビデオを読み込めませんでした：%@"}
-{"k":"抖动","en":"Dither","hant":"抖動","ja":"ディザ"}
-{"k":"拉伸","en":"Stretch","hant":"拉伸","ja":"引き伸ばし"}
-{"k":"画面适配","en":"Scaling","hant":"畫面適配","ja":"画面の合わせ方"}
-{"k":"继续输出到面板","en":"Resume Output to Board","hant":"繼續輸出到面板","ja":"ボードへの出力を再開"}
-{"k":"自动阈值","en":"Auto Threshold","hant":"自動閾值","ja":"自動しきい値"}
-{"k":"自动阈值按每帧的平均亮度决定亮灭；抖动用点的疏密表现明暗。帧率越高越流畅，但蓝牙连接下面板可能跟不上，多余的帧会被丢弃。","en":"Auto threshold lights LEDs based on each frame's average brightness; dithering shows light and shade through dot density. Higher frame rates are smoother, but over Bluetooth the board may not keep up, and extra frames are dropped.","hant":"自動閾值依每幀的平均亮度決定亮滅；抖動以點的疏密表現明暗。影格率越高越流暢，但藍牙連線下面板可能跟不上，多餘的影格會被捨棄。","ja":"自動しきい値は各フレームの平均輝度で点灯を決めます。ディザはドットの密度で明暗を表現します。フレームレートが高いほど滑らかですが、Bluetooth 接続ではボードが追いつかない場合があり、余分なフレームは破棄されます。"}
-{"k":"视频","en":"Video","hant":"影片","ja":"ビデオ"}
-{"k":"视频会复制到 App 内保存，画面缩放到 22×18 点阵后按亮度转换为亮灭。","en":"Videos are copied into the app. Each frame is scaled to the 22×18 grid and converted to on/off LEDs by brightness.","hant":"影片會複製到 App 內保存，畫面縮放到 22×18 點陣後依亮度轉換為亮滅。","ja":"ビデオはアプリ内にコピーされます。各フレームは 22×18 のドットに縮小され、明るさに応じて点灯/消灯に変換されます。"}
-{"k":"视频预览，暂无内容","en":"Video preview, nothing loaded","hant":"影片預覽，暫無內容","ja":"ビデオプレビュー、内容なし"}
-{"k":"视频预览：%@","en":"Video preview: %@","hant":"影片預覽：%@","ja":"ビデオプレビュー：%@"}
-{"k":"该文件不包含视频画面","en":"This file has no video track","hant":"此檔案不包含影片畫面","ja":"このファイルには映像がありません"}
-{"k":"请先导入视频","en":"Import a video first","hant":"請先匯入影片","ja":"先にビデオを読み込んでください"}
-{"k":"转换","en":"Conversion","hant":"轉換","ja":"変換"}
-{"k":"转换方式","en":"Method","hant":"轉換方式","ja":"変換方式"}
-{"k":"适应","en":"Fit","hant":"適應","ja":"フィット"}
+{"k": "无法恢复播放音频", "en": "Could not resume audio playback", "hant": "無法恢復播放音訊", "ja": "オーディオ再生を再開できませんでした"}
+{"k": "仅本地预览", "en": "Local preview only", "hant": "僅本機預覽", "ja": "ローカルプレビューのみ"}
+{"k": "已同步", "en": "Synced", "hant": "已同步", "ja": "同期済み"}
+{"k": "未启动", "en": "Not started", "hant": "未啟動", "ja": "未開始"}
+{"k": "未播放", "en": "Not playing", "hant": "未播放", "ja": "再生していません"}
+{"k": "正在输出到面板", "en": "Live on the board", "hant": "正在輸出到面板", "ja": "ボードに出力中"}
+{"k": "点亮 %lld / %lld", "en": "%lld / %lld lit", "hant": "點亮 %lld / %lld", "ja": "点灯 %lld / %lld"}
+{"k": "草稿与面板不同", "en": "Draft differs from the board", "hant": "草稿與面板不同", "ja": "下書きがボードと異なります"}
+{"k": "面板正在播放：%@", "en": "Board is playing: %@", "hant": "面板正在播放：%@", "ja": "ボードで再生中：%@"}
+{"k": "灵敏度 %.0f dB", "en": "Sensitivity %.0f dB", "hant": "靈敏度 %.0f dB", "ja": "感度 %.0f dB"}
+{"k": "从文件选择", "en": "Choose from Files", "hant": "從檔案選擇", "ja": "ファイルから選択"}
+{"k": "从相册选择", "en": "Choose from Photos", "hant": "從相簿選擇", "ja": "写真から選択"}
+{"k": "反相", "en": "Invert", "hant": "反相", "ja": "反転"}
+{"k": "填充", "en": "Fill", "hant": "填滿", "ja": "フィル"}
+{"k": "导入视频…", "en": "Import Video…", "hant": "匯入影片…", "ja": "ビデオを読み込む…"}
+{"k": "导入视频失败：%@", "en": "Couldn't import video: %@", "hant": "匯入影片失敗：%@", "ja": "ビデオを読み込めませんでした：%@"}
+{"k": "抖动", "en": "Dither", "hant": "抖動", "ja": "ディザ"}
+{"k": "拉伸", "en": "Stretch", "hant": "拉伸", "ja": "引き伸ばし"}
+{"k": "画面适配", "en": "Scaling", "hant": "畫面適配", "ja": "画面の合わせ方"}
+{"k": "继续输出到面板", "en": "Resume Output to Board", "hant": "繼續輸出到面板", "ja": "ボードへの出力を再開"}
+{"k": "自动阈值", "en": "Auto Threshold", "hant": "自動閾值", "ja": "自動しきい値"}
+{"k": "自动阈值按每帧的平均亮度决定亮灭；抖动用点的疏密表现明暗。帧率越高越流畅，但蓝牙连接下面板可能跟不上，多余的帧会被丢弃。", "en": "Auto threshold lights LEDs based on each frame's average brightness; dithering shows light and shade through dot density. Higher frame rates are smoother, but over Bluetooth the board may not keep up, and extra frames are dropped.", "hant": "自動閾值依每幀的平均亮度決定亮滅；抖動以點的疏密表現明暗。影格率越高越流暢，但藍牙連線下面板可能跟不上，多餘的影格會被捨棄。", "ja": "自動しきい値は各フレームの平均輝度で点灯を決めます。ディザはドットの密度で明暗を表現します。フレームレートが高いほど滑らかですが、Bluetooth 接続ではボードが追いつかない場合があり、余分なフレームは破棄されます。"}
+{"k": "视频", "en": "Video", "hant": "影片", "ja": "ビデオ"}
+{"k": "视频会复制到 App 内保存，画面缩放到 22×18 点阵后按亮度转换为亮灭。", "en": "Videos are copied into the app. Each frame is scaled to the 22×18 grid and converted to on/off LEDs by brightness.", "hant": "影片會複製到 App 內保存，畫面縮放到 22×18 點陣後依亮度轉換為亮滅。", "ja": "ビデオはアプリ内にコピーされます。各フレームは 22×18 のドットに縮小され、明るさに応じて点灯/消灯に変換されます。"}
+{"k": "视频预览，暂无内容", "en": "Video preview, nothing loaded", "hant": "影片預覽，暫無內容", "ja": "ビデオプレビュー、内容なし"}
+{"k": "视频预览：%@", "en": "Video preview: %@", "hant": "影片預覽：%@", "ja": "ビデオプレビュー：%@"}
+{"k": "该文件不包含视频画面", "en": "This file has no video track", "hant": "此檔案不包含影片畫面", "ja": "このファイルには映像がありません"}
+{"k": "请先导入视频", "en": "Import a video first", "hant": "請先匯入影片", "ja": "先にビデオを読み込んでください"}
+{"k": "转换", "en": "Conversion", "hant": "轉換", "ja": "変換"}
+{"k": "转换方式", "en": "Method", "hant": "轉換方式", "ja": "変換方式"}
+{"k": "适应", "en": "Fit", "hant": "適應", "ja": "フィット"}
 {"en": "Mirror", "hant": "鏡像", "ja": "ミラー", "k": "镜像"}
-{"k":"阈值","en":"Threshold","hant":"閾值","ja":"しきい値"}
-{"k":"静音","en":"Mute","hant":"靜音","ja":"消音"}
-{"k":"恢复默认","en":"Reset to default","hant":"恢復預設","ja":"デフォルトに戻す"}
+{"k": "阈值", "en": "Threshold", "hant": "閾值", "ja": "しきい値"}
+{"k": "静音", "en": "Mute", "hant": "靜音", "ja": "消音"}
+{"k": "恢复默认", "en": "Reset to default", "hant": "恢復預設", "ja": "デフォルトに戻す"}
 {"k": "请输入指令名，或包含 cmd 字段的 JSON 对象。", "en": "Enter a command name or a JSON object containing cmd.", "hant": "請輸入指令名稱，或包含 cmd 欄位的 JSON 物件。", "ja": "コマンド名、または cmd フィールドを含む JSON オブジェクトを入力してください。"}
 {"k": "指令名或 JSON", "en": "Command name or JSON", "hant": "指令名稱或 JSON", "ja": "コマンド名または JSON"}
 {"k": "发送指令", "en": "Send command", "hant": "傳送指令", "ja": "コマンドを送信"}
@@ -1032,38 +1032,38 @@
 {"en": "Clear User Expressions on This Board", "hant": "清除此面板的使用者表情", "ja": "このボードのユーザー表情を消去", "k": "清空此面板的用户表情"}
 {"en": "Maintenance", "hant": "維護", "ja": "メンテナンス", "k": "维护"}
 {"en": "Restart This Board", "hant": "重新啟動此面板", "ja": "このボードを再起動", "k": "重启此面板"}
-{"k":"保存失败，请重试","en":"Save failed, please try again","hant":"儲存失敗，請重試","ja":"保存に失敗しました。もう一度お試しください"}
-{"k":"名称不能为空，且不能超过 64 个 UTF-8 字节","en":"Name cannot be empty and must not exceed 64 UTF-8 bytes","hant":"名稱不能為空，且不能超過 64 個 UTF-8 位元組","ja":"名前は空にできず、64 UTF-8 バイトを超えることはできません"}
-{"k":"名称最长 64 字节（约 21 个汉字），不能为空","en":"Name is at most 64 bytes (about 21 CJK characters) and cannot be empty","hant":"名稱最長 64 位元組（約 21 個漢字），不能為空","ja":"名前は最大 64 バイト（漢字約 21 文字）まで、空にはできません"}
-{"k":"复制到当前面板","en":"Copy to current board","hant":"複製到目前面板","ja":"現在のボードにコピー"}
-{"k":"导出失败","en":"Export failed","hant":"匯出失敗","ja":"エクスポートに失敗しました"}
+{"k": "保存失败，请重试", "en": "Save failed, please try again", "hant": "儲存失敗，請重試", "ja": "保存に失敗しました。もう一度お試しください"}
+{"k": "名称不能为空，且不能超过 64 个 UTF-8 字节", "en": "Name cannot be empty and must not exceed 64 UTF-8 bytes", "hant": "名稱不能為空，且不能超過 64 個 UTF-8 位元組", "ja": "名前は空にできず、64 UTF-8 バイトを超えることはできません"}
+{"k": "名称最长 64 字节（约 21 个汉字），不能为空", "en": "Name is at most 64 bytes (about 21 CJK characters) and cannot be empty", "hant": "名稱最長 64 位元組（約 21 個漢字），不能為空", "ja": "名前は最大 64 バイト（漢字約 21 文字）まで、空にはできません"}
+{"k": "复制到当前面板", "en": "Copy to current board", "hant": "複製到目前面板", "ja": "現在のボードにコピー"}
+{"k": "导出失败", "en": "Export failed", "hant": "匯出失敗", "ja": "エクスポートに失敗しました"}
 {"k": "将删除 %lld 个表情", "en": "Will delete %lld expression(s)", "hant": "將刪除 %lld 個表情", "ja": "%lld 個の表情を削除します"}
 {"k": "已发送表情", "en": "Expression sent", "hant": "已傳送表情", "ja": "表情を送信しました"}
-{"k":"搜索结果不能排序；请先清除搜索","en":"Search results can't be reordered; clear the search first","hant":"搜尋結果不能排序；請先清除搜尋","ja":"検索結果は並べ替えできません。先に検索をクリアしてください"}
-{"k":"撤销删除","en":"Undo delete","hant":"復原刪除","ja":"削除を元に戻す"}
-{"k":"操作失败，请重试","en":"Operation failed, please try again","hant":"操作失敗，請重試","ja":"操作に失敗しました。もう一度お試しください"}
+{"k": "搜索结果不能排序；请先清除搜索", "en": "Search results can't be reordered; clear the search first", "hant": "搜尋結果不能排序；請先清除搜尋", "ja": "検索結果は並べ替えできません。先に検索をクリアしてください"}
+{"k": "撤销删除", "en": "Undo delete", "hant": "復原刪除", "ja": "削除を元に戻す"}
+{"k": "操作失败，请重试", "en": "Operation failed, please try again", "hant": "操作失敗，請重試", "ja": "操作に失敗しました。もう一度お試しください"}
 {"k": "无法分配表情编号", "en": "Couldn't assign an expression number", "hant": "無法分配表情編號", "ja": "表情番号を割り当てられませんでした"}
 {"k": "无法读取表情编号；原始 ID 仍可使用", "en": "Couldn't read expression numbers; the original IDs still work", "hant": "無法讀取表情編號；原始 ID 仍可使用", "ja": "表情番号を読み込めませんでした。元の ID は引き続き使用できます"}
 {"k": "没有匹配的表情", "en": "No matching expressions", "hant": "沒有符合的表情", "ja": "一致する表情がありません"}
-{"k":"编号 F%@","en":"No. F%@","hant":"編號 F%@","ja":"番号 F%@"}
-{"k":"编辑内容已改变，请关闭后重新保存","en":"The edit has changed; close this and save again","hant":"編輯內容已變更，請關閉後重新儲存","ja":"編集内容が変更されました。閉じてから保存し直してください"}
+{"k": "编号 F%@", "en": "No. F%@", "hant": "編號 F%@", "ja": "番号 F%@"}
+{"k": "编辑内容已改变，请关闭后重新保存", "en": "The edit has changed; close this and save again", "hant": "編輯內容已變更，請關閉後重新儲存", "ja": "編集内容が変更されました。閉じてから保存し直してください"}
 {"k": "表情已不存在，请刷新列表", "en": "This expression no longer exists; refresh the list", "hant": "表情已不存在，請重新整理清單", "ja": "この表情は存在しません。リストを更新してください"}
-{"k":"顺序 %lld","en":"Rank %lld","hant":"順序 %lld","ja":"順序 %lld"}
+{"k": "顺序 %lld", "en": "Rank %lld", "hant": "順序 %lld", "ja": "順序 %lld"}
 {"k": "原表情已不存在，请另存为新表情", "en": "The original expression no longer exists; save as a new one", "hant": "原表情已不存在，請另存為新表情", "ja": "元の表情は存在しません。新しい表情として保存してください"}
-{"k":"至少需要 2 块板","en":"At least two boards are required.","hant":"至少需要 2 塊板","ja":"2 台以上のボードが必要です"}
-{"k":"有板子离线：%@","en":"Boards offline: %@","hant":"有板子離線：%@","ja":"接続されていないボード：%@"}
-{"k":"以下面板固件过旧，不支持多板组：%@","en":"These boards have outdated firmware that does not support board groups: %@","hant":"以下面板的韌體版本過舊，不支援多板組：%@","ja":"次のボードはファームウェアが古いため、ボードグループに対応していません：%@"}
-{"k":"多板组已变化，播放已取消","en":"The board group changed. Playback was canceled.","hant":"多板組已變更，播放已取消","ja":"ボードグループが変更されたため、再生をキャンセルしました"}
-{"k":"调整顺序失败：%@","en":"Could not reorder the boards: %@","hant":"調整順序失敗：%@","ja":"並べ替えに失敗しました：%@"}
-{"k":"添加失败：%@","en":"Could not add the board: %@","hant":"加入失敗：%@","ja":"追加に失敗しました：%@"}
-{"k":"设置间隔失败：%@","en":"Could not set the gap: %@","hant":"設定間隔失敗：%@","ja":"間隔を設定できませんでした：%@"}
+{"k": "至少需要 2 块板", "en": "At least two boards are required.", "hant": "至少需要 2 塊板", "ja": "2 台以上のボードが必要です"}
+{"k": "有板子离线：%@", "en": "Boards offline: %@", "hant": "有板子離線：%@", "ja": "接続されていないボード：%@"}
+{"k": "以下面板固件过旧，不支持多板组：%@", "en": "These boards have outdated firmware that does not support board groups: %@", "hant": "以下面板的韌體版本過舊，不支援多板組：%@", "ja": "次のボードはファームウェアが古いため、ボードグループに対応していません：%@"}
+{"k": "多板组已变化，播放已取消", "en": "The board group changed. Playback was canceled.", "hant": "多板組已變更，播放已取消", "ja": "ボードグループが変更されたため、再生をキャンセルしました"}
+{"k": "调整顺序失败：%@", "en": "Could not reorder the boards: %@", "hant": "調整順序失敗：%@", "ja": "並べ替えに失敗しました：%@"}
+{"k": "添加失败：%@", "en": "Could not add the board: %@", "hant": "加入失敗：%@", "ja": "追加に失敗しました：%@"}
+{"k": "设置间隔失败：%@", "en": "Could not set the gap: %@", "hant": "設定間隔失敗：%@", "ja": "間隔を設定できませんでした：%@"}
 {"k": "面板未提供原同步记录，无法自动恢复嘴形同步。", "en": "The board did not provide the original sync record, so Lip Sync cannot resume automatically.", "hant": "面板未提供原本的同步記錄，無法自動恢復嘴型同步。", "ja": "ボードから元の同期記録が得られなかったため、リップシンクを自動で再開できません。", "hans": "面板未提供原同步记录，无法自动恢复口型同步。"}
-{"k":"面板未提供原播放记录，无法自动恢复演出。","en":"The board did not provide the original playback record, so the performance cannot resume automatically.","hant":"面板未提供原本的播放記錄，無法自動恢復演出。","ja":"ボードから元の再生記録が得られなかったため、ライブを自動で再開できません。"}
-{"k":"面板未提供原播放记录，无法自动恢复视频。","en":"The board did not provide the original playback record, so the video cannot resume automatically.","hant":"面板未提供原本的播放記錄，無法自動恢復影片。","ja":"ボードから元の再生記録が得られなかったため、ビデオを自動で再開できません。"}
+{"k": "面板未提供原播放记录，无法自动恢复演出。", "en": "The board did not provide the original playback record, so the performance cannot resume automatically.", "hant": "面板未提供原本的播放記錄，無法自動恢復演出。", "ja": "ボードから元の再生記録が得られなかったため、ライブを自動で再開できません。"}
+{"k": "面板未提供原播放记录，无法自动恢复视频。", "en": "The board did not provide the original playback record, so the video cannot resume automatically.", "hant": "面板未提供原本的播放記錄，無法自動恢復影片。", "ja": "ボードから元の再生記録が得られなかったため、ビデオを自動で再開できません。"}
 {"k": "无法恢复原来的嘴形同步：本机没有对应的同步记录。", "en": "Cannot resume the previous Lip Sync: this device has no matching sync record.", "hant": "無法恢復原本的嘴型同步：本機沒有對應的同步記錄。", "ja": "以前のリップシンクを再開できません。この端末に対応する同期記録がありません。", "hans": "无法恢复原来的口型同步：本机没有对应的同步记录。"}
-{"k":"麦克风未传入音频数据，请检查输入设备后重新开始同步","en":"The microphone is not delivering audio. Check the input device, then start syncing again.","hant":"麥克風未傳入音訊資料，請檢查輸入裝置後重新開始同步","ja":"マイクから音声が届いていません。入力デバイスを確認してから、もう一度同期を開始してください"}
-{"k":"麦克风未传入音频数据，请检查输入设备后重新校准","en":"The microphone is not delivering audio. Check the input device, then calibrate again.","hant":"麥克風未傳入音訊資料，請檢查輸入裝置後重新校準","ja":"マイクから音声が届いていません。入力デバイスを確認してから、もう一度キャリブレーションしてください"}
-{"k":"麦克风传入的音频全部为静音，请检查输入设备是否被静音","en":"The microphone is delivering only silence. Check whether the input device is muted.","hant":"麥克風傳入的音訊全部為靜音，請檢查輸入裝置是否被靜音","ja":"マイクからの音声がすべて無音です。入力デバイスがミュートされていないか確認してください"}
+{"k": "麦克风未传入音频数据，请检查输入设备后重新开始同步", "en": "The microphone is not delivering audio. Check the input device, then start syncing again.", "hant": "麥克風未傳入音訊資料，請檢查輸入裝置後重新開始同步", "ja": "マイクから音声が届いていません。入力デバイスを確認してから、もう一度同期を開始してください"}
+{"k": "麦克风未传入音频数据，请检查输入设备后重新校准", "en": "The microphone is not delivering audio. Check the input device, then calibrate again.", "hant": "麥克風未傳入音訊資料，請檢查輸入裝置後重新校準", "ja": "マイクから音声が届いていません。入力デバイスを確認してから、もう一度キャリブレーションしてください"}
+{"k": "麦克风传入的音频全部为静音，请检查输入设备是否被静音", "en": "The microphone is delivering only silence. Check whether the input device is muted.", "hant": "麥克風傳入的音訊全部為靜音，請檢查輸入裝置是否被靜音", "ja": "マイクからの音声がすべて無音です。入力デバイスがミュートされていないか確認してください"}
 {"k": "面板配置帧率", "en": "Configured board FPS", "hant": "面板設定影格率", "ja": "ボード設定FPS"}
 {"k": "播放指令确认", "en": "Playback acknowledgments", "hant": "播放指令確認", "ja": "再生指令の応答"}
 {"k": "全部已确认", "en": "All acknowledged", "hant": "全部已確認", "ja": "すべて応答済み"}
@@ -1072,52 +1072,52 @@
 {"k": "同步队列已满", "en": "Sync queue is full", "hant": "同步佇列已滿", "ja": "同期キューがいっぱいです"}
 {"k": "多板组未同步时无法从手表开始口型同步", "en": "Lip sync can't start from the watch while the group isn't synced", "hant": "多板組未同步時無法從手錶開始嘴型同步", "ja": "グループが同期していない間は Watch からリップシンクを開始できません"}
 {"k": "此表情已在别处被修改：请另存为新表情，或重新载入该表情后再改", "en": "This expression was changed elsewhere. Save it as a new expression, or reload the expression and edit again.", "hant": "此表情已在別處被修改：請另存為新表情，或重新載入該表情後再改", "ja": "この表情は他の場所で変更されました。新しい表情として保存するか、表情を読み込み直してから編集してください。"}
-{"k":"%@ · %lld 块","en":"%@ · %lld boards","hant":"%@ · %lld 塊","ja":"%@ · %lld 台"}
-{"k":"%@ 的 Wi-Fi","en":"%@'s Wi-Fi","hant":"%@ 的 Wi-Fi","ja":"%@ の Wi-Fi"}
-{"k":"%@ 的更多操作","en":"More actions for %@","hant":"%@ 的更多操作","ja":"%@ のその他の操作"}
-{"k":"%lld 块 · 拼接 · %lld/%lld 在线","en":"%lld boards · Stitch · %lld/%lld online","hant":"%lld 塊 · 拼接 · %lld/%lld 在線","ja":"%lld 台 · 連結 · %lld/%lld 台オンライン"}
-{"k":"%lld 块 · 镜像 · %lld/%lld 在线","en":"%lld boards · Mirror · %lld/%lld online","hant":"%lld 塊 · 鏡像 · %lld/%lld 在線","ja":"%lld 台 · ミラー · %lld/%lld 台オンライン"}
-{"k":"%lld/%lld 在线","en":"%lld/%lld online","hant":"%lld/%lld 在線","ja":"%lld/%lld 台オンライン"}
-{"k":"%lld–%lld 间隙：%lld 列","en":"%lld–%lld gap: %lld columns","hant":"%lld–%lld 間隙：%lld 列","ja":"%lld～%lld の間隔：%lld 列"}
-{"k":"B6 电量","en":"B6 Battery","hant":"B6 電量","ja":"B6 バッテリー"}
-{"k":"B6 详情","en":"B6 Details","hant":"B6 詳細資料","ja":"B6 詳細"}
-{"k":"上传中 %lld%%","en":"Uploading %lld%%","hant":"上傳中 %lld%%","ja":"アップロード中 %lld%%"}
-{"k":"不支持","en":"Not supported","hant":"不支援","ja":"非対応"}
-{"k":"单板（未连接）","en":"Single board (not connected)","hant":"單板（未連線）","ja":"1 台（未接続）"}
-{"k":"单板：%@","en":"Single board: %@","hant":"單板：%@","ja":"1 台：%@"}
-{"k":"固件不支持 60 fps","en":"Firmware does not support 60 fps","hant":"韌體不支援 60 fps","ja":"ファームウェアは 60 fps に対応していません"}
-{"k":"多板组 · %@","en":"Board group · %@","hant":"多板組 · %@","ja":"ボードグループ · %@"}
+{"k": "%@ · %lld 块", "en": "%@ · %lld boards", "hant": "%@ · %lld 塊", "ja": "%@ · %lld 台"}
+{"k": "%@ 的 Wi-Fi", "en": "%@'s Wi-Fi", "hant": "%@ 的 Wi-Fi", "ja": "%@ の Wi-Fi"}
+{"k": "%@ 的更多操作", "en": "More actions for %@", "hant": "%@ 的更多操作", "ja": "%@ のその他の操作"}
+{"k": "%lld 块 · 拼接 · %lld/%lld 在线", "en": "%lld boards · Stitch · %lld/%lld online", "hant": "%lld 塊 · 拼接 · %lld/%lld 在線", "ja": "%lld 台 · 連結 · %lld/%lld 台オンライン"}
+{"k": "%lld 块 · 镜像 · %lld/%lld 在线", "en": "%lld boards · Mirror · %lld/%lld online", "hant": "%lld 塊 · 鏡像 · %lld/%lld 在線", "ja": "%lld 台 · ミラー · %lld/%lld 台オンライン"}
+{"k": "%lld/%lld 在线", "en": "%lld/%lld online", "hant": "%lld/%lld 在線", "ja": "%lld/%lld 台オンライン"}
+{"k": "%lld–%lld 间隙：%lld 列", "en": "%lld–%lld gap: %lld columns", "hant": "%lld–%lld 間隙：%lld 列", "ja": "%lld～%lld の間隔：%lld 列"}
+{"k": "B6 电量", "en": "B6 Battery", "hant": "B6 電量", "ja": "B6 バッテリー"}
+{"k": "B6 详情", "en": "B6 Details", "hant": "B6 詳細資料", "ja": "B6 詳細"}
+{"k": "上传中 %lld%%", "en": "Uploading %lld%%", "hant": "上傳中 %lld%%", "ja": "アップロード中 %lld%%"}
+{"k": "不支持", "en": "Not supported", "hant": "不支援", "ja": "非対応"}
+{"k": "单板（未连接）", "en": "Single board (not connected)", "hant": "單板（未連線）", "ja": "1 台（未接続）"}
+{"k": "单板：%@", "en": "Single board: %@", "hant": "單板：%@", "ja": "1 台：%@"}
+{"k": "固件不支持 60 fps", "en": "Firmware does not support 60 fps", "hant": "韌體不支援 60 fps", "ja": "ファームウェアは 60 fps に対応していません"}
+{"k": "多板组 · %@", "en": "Board group · %@", "hant": "多板組 · %@", "ja": "ボードグループ · %@"}
 {"k": "多板组未同步时无法从手表切换表情", "en": "Expressions can't be switched from the watch while the group isn't synced", "hant": "多板組未同步時無法從手錶切換表情", "ja": "グループが同期していない間は Watch から表情を切り替えられません"}
-{"k":"多板组未同步时无法从手表开启自动播放","en":"Autoplay can't be enabled from the watch while the group isn't synced","hant":"多板組未同步時無法從手錶開啟自動播放","ja":"グループが同期していない間は Watch から自動再生を開始できません"}
-{"k":"它也会从 %lld 个多板组中移除","en":"It will also be removed from %lld board groups","hant":"也會從 %lld 個多板組中移除","ja":"%lld 個のボードグループからも削除されます"}
-{"k":"家庭","en":"Home","hant":"家庭","ja":"ホーム"}
-{"k":"就绪","en":"Ready","hant":"就緒","ja":"準備完了"}
-{"k":"已连接到板子","en":"Connected to board","hant":"已連線到板子","ja":"ボードに接続済み"}
-{"k":"已连接到板子（手机热点）","en":"Connected to board (phone hotspot)","hant":"已連線到板子（手機熱點）","ja":"ボードに接続済み（スマートフォンのホットスポット）"}
-{"k":"布局无效","en":"Invalid layout","hant":"版面配置無效","ja":"レイアウトが無効です"}
-{"k":"当前板子不在该组中，操作只作用于 %@","en":"The current board isn't in this group. Actions apply only to %@","hant":"目前板子不在此群組中，操作只會套用到 %@","ja":"現在のボードはこのグループに含まれていません。操作は %@ にのみ適用されます"}
-{"k":"忘记“%@”？","en":"Forget “%@”?","hant":"忘記「%@」？","ja":"「%@」を削除しますか？"}
+{"k": "多板组未同步时无法从手表开启自动播放", "en": "Autoplay can't be enabled from the watch while the group isn't synced", "hant": "多板組未同步時無法從手錶開啟自動播放", "ja": "グループが同期していない間は Watch から自動再生を開始できません"}
+{"k": "它也会从 %lld 个多板组中移除", "en": "It will also be removed from %lld board groups", "hant": "也會從 %lld 個多板組中移除", "ja": "%lld 個のボードグループからも削除されます"}
+{"k": "家庭", "en": "Home", "hant": "家庭", "ja": "ホーム"}
+{"k": "就绪", "en": "Ready", "hant": "就緒", "ja": "準備完了"}
+{"k": "已连接到板子", "en": "Connected to board", "hant": "已連線到板子", "ja": "ボードに接続済み"}
+{"k": "已连接到板子（手机热点）", "en": "Connected to board (phone hotspot)", "hant": "已連線到板子（手機熱點）", "ja": "ボードに接続済み（スマートフォンのホットスポット）"}
+{"k": "布局无效", "en": "Invalid layout", "hant": "版面配置無效", "ja": "レイアウトが無効です"}
+{"k": "当前板子不在该组中，操作只作用于 %@", "en": "The current board isn't in this group. Actions apply only to %@", "hant": "目前板子不在此群組中，操作只會套用到 %@", "ja": "現在のボードはこのグループに含まれていません。操作は %@ にのみ適用されます"}
+{"k": "忘记“%@”？", "en": "Forget “%@”?", "hant": "忘記「%@」？", "ja": "「%@」を削除しますか？"}
 {"k": "忘记璃奈板？", "en": "Forget Rina-chan Board?", "hant": "忘記璃奈板？", "ja": "璃奈ちゃんボードを削除しますか？"}
-{"k":"所有板子均已离线，重新连接后会自动继续","en":"All boards are offline. It will continue automatically after reconnecting","hant":"所有板子均已離線，重新連線後會自動繼續","ja":"すべてのボードがオフラインです。再接続すると自動的に再開します"}
-{"k":"时钟同步失败：%@","en":"Clock sync failed: %@","hant":"時鐘同步失敗：%@","ja":"時刻の同期に失敗しました：%@"}
-{"k":"更换视频","en":"Change video","hant":"更換影片","ja":"ビデオを変更"}
-{"k":"更改 Wi-Fi 模式？","en":"Change Wi-Fi mode?","hant":"更改 Wi-Fi 模式？","ja":"Wi-Fi モードを変更しますか？"}
-{"k":"更改后会断开与“%@”的当前连接。","en":"Changing this will disconnect the current connection to “%@”.","hant":"更改後會中斷與「%@」的目前連線。","ja":"変更すると「%@」との現在の接続が切断されます。"}
-{"k":"更改模式","en":"Change mode","hant":"更改模式","ja":"モードを変更"}
-{"k":"板子已加入网络","en":"Board joined the network","hant":"板子已加入網路","ja":"ボードがネットワークに接続しました"}
-{"k":"正在连接板子…","en":"Connecting to board…","hant":"正在連線板子…","ja":"ボードに接続中…"}
-{"k":"热点直连的板需手动连接","en":"Boards using a direct hotspot require manual connection","hant":"熱點直連的板子需手動連線","ja":"ホットスポットに直接接続するボードは手動で接続する必要があります"}
-{"k":"等待板子加入热点…","en":"Waiting for board to join the hotspot…","hant":"等待板子加入熱點…","ja":"ボードがホットスポットに接続するのを待っています…"}
-{"k":"等待板子加入网络…","en":"Waiting for board to join the network…","hant":"等待板子加入網路…","ja":"ボードがネットワークに接続するのを待っています…"}
-{"k":"读取中…","en":"Loading…","hant":"讀取中…","ja":"読み込み中…"}
-{"k":"输入不足","en":"Insufficient input","hant":"輸入不足","ja":"入力不足"}
-{"k":"这首没有音频文件。运行 tools/fetch_preset_live_audio.sh 获取，或改选「自定义」导入你自己的音频。","en":"This one has no audio file. Run tools/fetch_preset_live_audio.sh to fetch it locally, or switch to \"Custom\" and import your own.","hant":"這首沒有音訊檔案。執行 tools/fetch_preset_live_audio.sh 取得，或改選「自訂」匯入你自己的音訊。","ja":"この曲にはオーディオファイルがありません。tools/fetch_preset_live_audio.sh で取得するか、「カスタム」から自分のオーディオを読み込んでください。"}
-{"k":"连接失败，点击重试","en":"Connection failed. Tap to retry","hant":"連線失敗，點一下重試","ja":"接続に失敗しました。タップして再試行"}
-{"k":"面板拒绝指令：group_start","en":"Board rejected command: group_start","hant":"面板拒絕指令：group_start","ja":"ボードがコマンドを拒否しました：group_start"}
-{"k":"正在播放的多板组会停止。","en":"The board group that's playing will stop.","hant":"正在播放的多板組會停止。","ja":"再生中のボードグループは停止します。"}
-{"k":"没有可用的面板，无法恢复多板组播放","en":"No boards available, so group playback can't resume","hant":"沒有可用的面板，無法恢復多板組播放","ja":"使用できるボードがないため、グループの再生を再開できません"}
-{"k":"没有可用的面板，无法逐帧控制多板组","en":"No boards available, so the group can't be stepped frame by frame","hant":"沒有可用的面板，無法逐格控制多板組","ja":"使用できるボードがないため、グループをコマ送りできません"}
-{"k":"面板拒绝指令：%@","en":"The board rejected the command: %@","hant":"面板拒絕指令：%@","ja":"ボードがコマンドを拒否しました：%@"}
+{"k": "所有板子均已离线，重新连接后会自动继续", "en": "All boards are offline. It will continue automatically after reconnecting", "hant": "所有板子均已離線，重新連線後會自動繼續", "ja": "すべてのボードがオフラインです。再接続すると自動的に再開します"}
+{"k": "时钟同步失败：%@", "en": "Clock sync failed: %@", "hant": "時鐘同步失敗：%@", "ja": "時刻の同期に失敗しました：%@"}
+{"k": "更换视频", "en": "Change video", "hant": "更換影片", "ja": "ビデオを変更"}
+{"k": "更改 Wi-Fi 模式？", "en": "Change Wi-Fi mode?", "hant": "更改 Wi-Fi 模式？", "ja": "Wi-Fi モードを変更しますか？"}
+{"k": "更改后会断开与“%@”的当前连接。", "en": "Changing this will disconnect the current connection to “%@”.", "hant": "更改後會中斷與「%@」的目前連線。", "ja": "変更すると「%@」との現在の接続が切断されます。"}
+{"k": "更改模式", "en": "Change mode", "hant": "更改模式", "ja": "モードを変更"}
+{"k": "板子已加入网络", "en": "Board joined the network", "hant": "板子已加入網路", "ja": "ボードがネットワークに接続しました"}
+{"k": "正在连接板子…", "en": "Connecting to board…", "hant": "正在連線板子…", "ja": "ボードに接続中…"}
+{"k": "热点直连的板需手动连接", "en": "Boards using a direct hotspot require manual connection", "hant": "熱點直連的板子需手動連線", "ja": "ホットスポットに直接接続するボードは手動で接続する必要があります"}
+{"k": "等待板子加入热点…", "en": "Waiting for board to join the hotspot…", "hant": "等待板子加入熱點…", "ja": "ボードがホットスポットに接続するのを待っています…"}
+{"k": "等待板子加入网络…", "en": "Waiting for board to join the network…", "hant": "等待板子加入網路…", "ja": "ボードがネットワークに接続するのを待っています…"}
+{"k": "读取中…", "en": "Loading…", "hant": "讀取中…", "ja": "読み込み中…"}
+{"k": "输入不足", "en": "Insufficient input", "hant": "輸入不足", "ja": "入力不足"}
+{"k": "这首没有音频文件。运行 tools/fetch_preset_live_audio.sh 获取，或改选「自定义」导入你自己的音频。", "en": "This one has no audio file. Run tools/fetch_preset_live_audio.sh to fetch it locally, or switch to \"Custom\" and import your own.", "hant": "這首沒有音訊檔案。執行 tools/fetch_preset_live_audio.sh 取得，或改選「自訂」匯入你自己的音訊。", "ja": "この曲にはオーディオファイルがありません。tools/fetch_preset_live_audio.sh で取得するか、「カスタム」から自分のオーディオを読み込んでください。"}
+{"k": "连接失败，点击重试", "en": "Connection failed. Tap to retry", "hant": "連線失敗，點一下重試", "ja": "接続に失敗しました。タップして再試行"}
+{"k": "面板拒绝指令：group_start", "en": "Board rejected command: group_start", "hant": "面板拒絕指令：group_start", "ja": "ボードがコマンドを拒否しました：group_start"}
+{"k": "正在播放的多板组会停止。", "en": "The board group that's playing will stop.", "hant": "正在播放的多板組會停止。", "ja": "再生中のボードグループは停止します。"}
+{"k": "没有可用的面板，无法恢复多板组播放", "en": "No boards available, so group playback can't resume", "hant": "沒有可用的面板，無法恢復多板組播放", "ja": "使用できるボードがないため、グループの再生を再開できません"}
+{"k": "没有可用的面板，无法逐帧控制多板组", "en": "No boards available, so the group can't be stepped frame by frame", "hant": "沒有可用的面板，無法逐格控制多板組", "ja": "使用できるボードがないため、グループをコマ送りできません"}
+{"k": "面板拒绝指令：%@", "en": "The board rejected the command: %@", "hant": "面板拒絕指令：%@", "ja": "ボードがコマンドを拒否しました：%@"}
 {"k": "仅保存热点 IP，不改变热点名称、密码或开启状态。", "en": "Saves only the hotspot IP. Keeps its name, password, and enabled state.", "hant": "僅儲存熱點 IP，不會變更熱點名稱、密碼或開啟狀態。", "ja": "ホットスポット IP のみを保存します。名前、パスワード、有効状態は変更しません。"}
 {"k": "保存 IP", "en": "Save IP", "hant": "儲存 IP", "ja": "IP を保存"}
 {"k": "停止自动重试", "en": "Stop automatic retries", "hant": "停止自動重試", "ja": "自動再試行を停止"}
@@ -1361,7 +1361,7 @@
 {"k": "正在读取 %@ 的状态…", "en": "Reading the state of %@…", "hant": "正在讀取 %@ 的狀態…", "ja": "%@ の状態を読み込み中…"}
 {"k": "状态已变化，请重试", "en": "The state has changed. Please try again.", "hant": "狀態已變化，請重試", "ja": "状態が変わりました。もう一度お試しください。"}
 {"k": "，", "en": ", ", "hant": "，", "ja": "、"}
-{"k":"settingsSection.app","hans":"应用","en":"App","hant":"應用程式","ja":"アプリ"}
+{"k": "settingsSection.app", "hans": "应用", "en": "App", "hant": "應用程式", "ja": "アプリ"}
 {"en": "General", "hant": "一般", "ja": "一般", "k": "通用"}
 {"en": "Setting Up", "hant": "正在設定", "ja": "設定するボード", "k": "正在设置"}
 {"en": "No boards yet", "hant": "還沒有璃奈板", "ja": "璃奈ボードはまだありません", "k": "还没有璃奈板"}
@@ -1405,19 +1405,19 @@
 {"k": "全部同步", "en": "Match All", "hant": "全部同步", "ja": "すべて揃える"}
 {"k": "正在其他面板上播放", "en": "Playing on other boards", "hant": "正在其他面板上播放", "ja": "他のボードで再生中"}
 {"k": "正在其他面板上同步", "en": "Syncing on other boards", "hant": "正在其他面板上同步", "ja": "他のボードで同期中"}
-{"k": "这块璃奈板是正在播放的拼接的一员。重启后它退出这次播放，画面会缺少这一块；拼接里的其他璃奈板继续播放。", "en": "This board is part of a stitch that is playing. After the restart it leaves the playback and the picture will miss this piece; the other boards in the stitch keep playing.", "hant": "這塊璃奈板是正在播放的拼接的一員。重啟後它退出這次播放，畫面會缺少這一塊；拼接裡的其他璃奈板繼續播放。", "ja": "このボードは再生中の結合表示の一部です。再起動すると再生から外れ、画面はこの1枚分欠けます。結合内の他のボードは再生を続けます。"}
-{"k": "「%@」正在拼接播放", "en": "\"%@\" is playing in a stitch", "hant": "「%@」正在拼接播放", "ja": "「%@」は結合表示で再生中です"}
-{"k": "切换连接方式会让它暂时离开「%@」的拼接画面，完成后自动回到同步。", "en": "Switching how it connects takes it out of the picture of \"%@\" for a moment; it rejoins in sync when done.", "hant": "切換連線方式會讓它暫時離開「%@」的拼接畫面，完成後自動回到同步。", "ja": "接続方法を切り替えると、一時的に「%@」の結合画面から外れます。完了後、自動的に同期に戻ります。"}
-{"k": "它%@。继续后它退出这次播放，画面会缺少这一块；拼接里的其他面板继续播放。", "en": "It is %@. If you continue it leaves this playback and the picture will miss this piece; the other boards in the stitch keep playing.", "hant": "它%@。繼續後它退出這次播放，畫面會缺少這一塊；拼接裡的其他面板繼續播放。", "ja": "このボードは%@。続けると今回の再生から外れ、画面はこの1枚分欠けます。結合内の他のボードは再生を続けます。"}
-{"k": "它是「%@」的一部分。断开后拼接画面会缺少这一块，其余面板继续播放；重新连接后会自动回到同步。", "en": "It is part of \"%@\". After disconnecting, the stitched picture will miss this piece and the other boards keep playing; after it reconnects it rejoins in sync automatically.", "hant": "它是「%@」的一部分。斷開後拼接畫面會缺少這一塊，其餘面板繼續播放；重新連線後會自動回到同步。", "ja": "このボードは「%@」の一部です。切断すると結合画面はこの1枚分欠け、他のボードは再生を続けます。再接続すると自動的に同期に戻ります。"}
+{"k": "这块璃奈板是正在播放的拼接的一员。重启后它退出这次播放，画面会缺少这一块；拼接里的其他璃奈板继续播放。", "en": "This board is part of a stitch that is playing. After the restart it leaves the playback and the picture will miss this piece; the other boards in the stitch keep playing.", "hant": "這塊璃奈板是正在播放的拼接的一員。重啟後它退出這次播放，畫面會缺少這一塊；拼接裡的其他璃奈板繼續播放。", "ja": "このボードは再生中の連結表示の一部です。再起動すると再生から外れ、画面はこの1枚分欠けます。連結内の他のボードは再生を続けます。"}
+{"k": "「%@」正在拼接播放", "en": "\"%@\" is playing in a stitch", "hant": "「%@」正在拼接播放", "ja": "「%@」は連結表示で再生中です"}
+{"k": "切换连接方式会让它暂时离开「%@」的拼接画面，完成后自动回到同步。", "en": "Switching how it connects takes it out of the picture of \"%@\" for a moment; it rejoins in sync when done.", "hant": "切換連線方式會讓它暫時離開「%@」的拼接畫面，完成後自動回到同步。", "ja": "接続方法を切り替えると、一時的に「%@」の連結画面から外れます。完了後、自動的に同期に戻ります。"}
+{"k": "它%@。继续后它退出这次播放，画面会缺少这一块；拼接里的其他面板继续播放。", "en": "It is %@. If you continue it leaves this playback and the picture will miss this piece; the other boards in the stitch keep playing.", "hant": "它%@。繼續後它退出這次播放，畫面會缺少這一塊；拼接裡的其他面板繼續播放。", "ja": "このボードは%@。続けると今回の再生から外れ、画面はこの1枚分欠けます。連結内の他のボードは再生を続けます。"}
+{"k": "它是「%@」的一部分。断开后拼接画面会缺少这一块，其余面板继续播放；重新连接后会自动回到同步。", "en": "It is part of \"%@\". After disconnecting, the stitched picture will miss this piece and the other boards keep playing; after it reconnects it rejoins in sync automatically.", "hant": "它是「%@」的一部分。斷開後拼接畫面會缺少這一塊，其餘面板繼續播放；重新連線後會自動回到同步。", "ja": "このボードは「%@」の一部です。切断すると連結画面はこの1枚分欠け、他のボードは再生を続けます。再接続すると自動的に同期に戻ります。"}
 {"k": "断开「%@」？", "en": "Disconnect \"%@\"?", "hant": "斷開「%@」？", "ja": "「%@」を切断しますか？"}
-{"k": "更改 Wi-Fi 会让它暂时离开「%@」的拼接画面，完成后自动回到同步。", "en": "Changing Wi-Fi takes it out of the picture of \"%@\" for a moment; it rejoins in sync when done.", "hant": "更改 Wi-Fi 會讓它暫時離開「%@」的拼接畫面，完成後自動回到同步。", "ja": "Wi-Fi を変更すると、一時的に「%@」の結合画面から外れます。完了後、自動的に同期に戻ります。"}
-{"k": "这个拼接", "en": "this stitch", "hant": "這個拼接", "ja": "この結合"}
+{"k": "更改 Wi-Fi 会让它暂时离开「%@」的拼接画面，完成后自动回到同步。", "en": "Changing Wi-Fi takes it out of the picture of \"%@\" for a moment; it rejoins in sync when done.", "hant": "更改 Wi-Fi 會讓它暫時離開「%@」的拼接畫面，完成後自動回到同步。", "ja": "Wi-Fi を変更すると、一時的に「%@」の連結画面から外れます。完了後、自動的に同期に戻ります。"}
+{"k": "这个拼接", "en": "this stitch", "hant": "這個拼接", "ja": "この連結"}
 {"k": "%@，模式：%@", "en": "%@, mode: %@", "hant": "%@，模式：%@", "ja": "%@、モード：%@"}
 {"k": "上一个、下一个与自动会把面板切换到%@。", "en": "Previous, next and auto will switch the board to %@.", "hant": "上一個、下一個與自動會把面板切換到%@。", "ja": "前へ・次へ・自動は、ボードを%@に切り替えます。"}
 {"k": "在本页操作会把它们切换到%@；本页的内容还没有发送。", "en": "Acting on this page will switch them to %@; this page's content has not been sent yet.", "hant": "在本頁操作會把它們切換到%@；本頁的內容還沒有傳送。", "ja": "このページで操作すると、それらを%@に切り替えます。このページの内容はまだ送信されていません。"}
 {"k": "在本页操作会把它切换到%@；本页的内容还没有发送。", "en": "Acting on this page will switch it to %@; this page's content has not been sent yet.", "hant": "在本頁操作會把它切換到%@；本頁的內容還沒有傳送。", "ja": "このページで操作すると、それを%@に切り替えます。このページの内容はまだ送信されていません。"}
-{"k": "拼接 %lld 块", "en": "Stitched, %lld boards", "hant": "拼接 %lld 塊", "ja": "結合 %lld 枚"}
+{"k": "拼接 %lld 块", "en": "Stitched, %lld boards", "hant": "拼接 %lld 塊", "ja": "連結 %lld 枚"}
 {"k": "混合", "en": "Mixed", "hant": "混合", "ja": "混在"}
 {"k": "最多同时连接 %lld 块面板。请先在设定中断开一块，再连接“%@”。", "en": "At most %lld boards can be connected at once. Disconnect one in Settings first, then connect “%@”.", "hant": "最多同時連接 %lld 塊面板。請先在設定中中斷一塊，再連接「%@」。", "ja": "同時に接続できるボードは最大 %lld 枚です。設定で 1 枚切断してから「%@」に接続してください。"}
 {"k": "已达连接上限，请先断开一块", "en": "Connection limit reached. Disconnect a board first", "hant": "已達連線上限，請先中斷一塊", "ja": "接続数の上限です。先にボードを1台切断してください"}
@@ -1428,19 +1428,19 @@
 {"k": "另一台设备正在控制面板", "en": "Another device is controlling the board", "hant": "另一台裝置正在控制面板", "ja": "別のデバイスがボードを操作しています"}
 {"k": "同步轮播", "en": "Synced cycle", "hant": "同步輪播", "ja": "同期切り替え"}
 {"k": "在本页操作会把其中 %lld 块切换到%@；本页的内容还没有发送。", "en_plural": {"one": "Acting on this page will switch %1$lld of them to %2$@; this page's content has not been sent yet.", "other": "Acting on this page will switch %1$lld of them to %2$@; this page's content has not been sent yet."}, "hant": "在本頁操作會把其中 %1$lld 塊切換到%2$@；本頁的內容還沒有傳送。", "ja": "このページで操作すると、そのうち %1$lld 枚を%2$@に切り替えます。このページの内容はまだ送信されていません。"}
-{"k": "在本页操作会让它离开拼接，并切换到%@；本页的内容还没有发送。", "en": "Acting on this page will take it out of the stitch and switch it to %@; this page's content has not been sent yet.", "hant": "在本頁操作會讓它離開拼接，並切換到%@；本頁的內容還沒有傳送。", "ja": "このページで操作すると、結合から外して%@に切り替えます。このページの内容はまだ送信されていません。"}
+{"k": "在本页操作会让它离开拼接，并切换到%@；本页的内容还没有发送。", "en": "Acting on this page will take it out of the stitch and switch it to %@; this page's content has not been sent yet.", "hant": "在本頁操作會讓它離開拼接，並切換到%@；本頁的內容還沒有傳送。", "ja": "このページで操作すると、連結から外して%@に切り替えます。このページの内容はまだ送信されていません。"}
 {"k": "开始", "en": "Start", "hant": "開始", "ja": "開始"}
-{"k": "拼接滚动文字已暂停", "en": "is paused in a stitched scroll", "hant": "拼接滾動文字已暫停", "ja": "結合スクロールを一時停止中です"}
+{"k": "拼接滚动文字已暂停", "en": "is paused in a stitched scroll", "hant": "拼接滾動文字已暫停", "ja": "連結スクロールを一時停止中です"}
 {"k": "接管会停止另一台设备的播放，并切换到%@；本页的内容还没有发送。", "en": "Taking over stops the other device's playback and switches to %@; this page's content has not been sent yet.", "hant": "接管會停止另一台裝置的播放，並切換到%@；本頁的內容還沒有傳送。", "ja": "引き継ぐと、別のデバイスの再生を止めて%@に切り替えます。このページの内容はまだ送信されていません。"}
 {"k": "接管并%@", "en": "Take Over and %@", "hant": "接管並%@", "ja": "引き継いで%@"}
-{"k": "让此面板离开拼接并%@", "en": "Take This Board Out of the Stitch and %@", "hant": "讓此面板離開拼接並%@", "ja": "このボードを結合から外して%@"}
+{"k": "让此面板离开拼接并%@", "en": "Take This Board Out of the Stitch and %@", "hant": "讓此面板離開拼接並%@", "ja": "このボードを連結から外して%@"}
 {"k": "有 %lld 块面板读取失败", "en_plural": {"one": "%lld board could not be read", "other": "%lld boards could not be read"}, "hant": "有 %lld 塊面板讀取失敗", "ja": "%lld 枚のボードの読み取りに失敗しました"}
 {"k": "未同步", "en": "Not synced", "hant": "未同步", "ja": "未同期"}
 {"k": "正在与其他面板同步滚动文字", "en": "is scrolling text in sync with the other boards", "hant": "正在與其他面板同步滾動文字", "ja": "他のボードと同期して文字をスクロール中です"}
 {"k": "正在与其他面板同步轮播表情", "en": "is cycling faces in sync with the other boards", "hant": "正在與其他面板同步輪播表情", "ja": "他のボードと同期して表情を切り替え中です"}
-{"k": "正在与另外 %lld 块面板拼接滚动文字", "en_plural": {"one": "is stitching scrolling text with %lld other board", "other": "is stitching scrolling text with %lld other boards"}, "hant": "正在與另外 %lld 塊面板拼接滾動文字", "ja": "他の %lld 枚のボードと結合して文字をスクロール中です"}
-{"k": "正在准备拼接滚动文字", "en": "is preparing a stitched scroll", "hant": "正在準備拼接滾動文字", "ja": "結合スクロールを準備中です"}
-{"k": "正在拼接滚动文字", "en": "is scrolling text as part of a stitch", "hant": "正在拼接滾動文字", "ja": "結合して文字をスクロール中です"}
+{"k": "正在与另外 %lld 块面板拼接滚动文字", "en_plural": {"one": "is stitching scrolling text with %lld other board", "other": "is stitching scrolling text with %lld other boards"}, "hant": "正在與另外 %lld 塊面板拼接滾動文字", "ja": "他の %lld 枚のボードと連結して文字をスクロール中です"}
+{"k": "正在准备拼接滚动文字", "en": "is preparing a stitched scroll", "hant": "正在準備拼接滾動文字", "ja": "連結スクロールを準備中です"}
+{"k": "正在拼接滚动文字", "en": "is scrolling text as part of a stitch", "hant": "正在拼接滾動文字", "ja": "連結して文字をスクロール中です"}
 {"k": "正在播放另一台设备的同步时间线", "en": "is playing another device's synced timeline", "hant": "正在播放另一台裝置的同步時間線", "ja": "別のデバイスの同期タイムラインを再生中です"}
 {"k": "正在显示表情 · 手动", "en": "is showing a face · manual", "hant": "正在顯示表情 · 手動", "ja": "表情を表示中 · 手動"}
 {"k": "正在显示表情 · 空闲", "en": "is showing a face · idle", "hant": "正在顯示表情 · 閒置", "ja": "表情を表示中 · 待機"}
@@ -1452,17 +1452,17 @@
 {"k": "读取面板现在显示的画面，不会改动面板", "en": "Reads what the board shows now; nothing on the board is changed", "hant": "讀取面板現在顯示的畫面，不會改動面板", "ja": "ボードが今表示している画面を読み取ります。ボードは変更されません"}
 {"k": "连接面板", "en": "Connect a Board", "hant": "連線面板", "ja": "ボードに接続"}
 {"k": "这些面板正在播放另一台设备发起的同步时间线。", "en": "These boards are playing a synced timeline started by another device.", "hant": "這些面板正在播放另一台裝置發起的同步時間軸。", "ja": "これらのボードは、別のデバイスが開始した同期タイムラインを再生中です。"}
-{"k": "它%@。仅此面板离开：它改为%@，其他面板继续拼接。停止整个拼接：所有面板都会停止。", "en": "It %@. Only this panel leaves: it switches to %@ and the other panels keep stitching. Stop the whole stitch: every panel stops.", "hant": "它%@。僅此面板離開：它會改為%@，其他面板繼續拼接。停止整個拼接：所有面板都會停止。", "ja": "%@。このパネルだけ離れる：%@に切り替わり、ほかのパネルは連結を続けます。連結全体を停止：すべてのパネルが止まります。"}
+{"k": "它%@。仅此面板离开：它改为%@，其他面板继续拼接。停止整个拼接：所有面板都会停止。", "en": "It %@. Only this board leaves: it switches to %@ and the other boards keep stitching. Stop the whole stitch: every board stops.", "hant": "它%@。僅此面板離開：它會改為%@，其他面板繼續拼接。停止整個拼接：所有面板都會停止。", "ja": "%@。このボードだけ離れる：%@に切り替わり、ほかのボードは連結を続けます。連結全体を停止：すべてのボードが止まります。"}
 {"k": "它%@。继续后拼接会停止，它改为%@。", "en": "It %@. Going on stops the stitch, and it switches to %@.", "hant": "它%@。繼續後拼接會停止，它會改為%@。", "ja": "%@。続けると連結が止まり、%@に切り替わります。"}
-{"k": "%@。仅这些面板离开：它们改为%@，其余面板继续拼接。停止整个拼接：所有面板都会停止。", "en": "%@. Only these panels leave: they switch to %@ and the rest keep stitching. Stop the whole stitch: every panel stops.", "hant": "%@。僅這些面板離開：它們會改為%@，其餘面板繼續拼接。停止整個拼接：所有面板都會停止。", "ja": "%@。これらのパネルだけ離れる：%@に切り替わり、残りのパネルは連結を続けます。連結全体を停止：すべてのパネルが止まります。"}
+{"k": "%@。仅这些面板离开：它们改为%@，其余面板继续拼接。停止整个拼接：所有面板都会停止。", "en": "%@. Only these boards leave: they switch to %@ and the rest keep stitching. Stop the whole stitch: every board stops.", "hant": "%@。僅這些面板離開：它們會改為%@，其餘面板繼續拼接。停止整個拼接：所有面板都會停止。", "ja": "%@。これらのボードだけ離れる：%@に切り替わり、残りのボードは連結を続けます。連結全体を停止：すべてのボードが止まります。"}
 {"k": "%@。继续后拼接会停止，它们改为%@。", "en": "%@. Going on stops the stitch, and they switch to %@.", "hant": "%@。繼續後拼接會停止，它們會改為%@。", "ja": "%@。続けると連結が止まり、%@に切り替わります。"}
 {"k": "%@。继续后它们会改为%@，对方的播放会被打断。", "en": "%@. Going on switches them to %@ and interrupts the other device's playback.", "hant": "%@。繼續後它們會改為%@，對方的播放會被中斷。", "ja": "%@。続けると%@に切り替わり、相手側の再生は中断されます。"}
-{"k": "仅此面板离开", "en": "Only this panel leaves", "hant": "僅此面板離開", "ja": "このパネルだけ離れる"}
+{"k": "仅此面板离开", "en": "Only this board leaves", "hant": "僅此面板離開", "ja": "このボードだけ離れる"}
 {"k": "停止整个拼接", "en": "Stop the whole stitch", "hant": "停止整個拼接", "ja": "連結全体を停止"}
 {"k": "加入拼接", "en": "Join the stitch", "hant": "加入拼接", "ja": "連結に参加"}
 {"k": "重新加入", "en": "Rejoin", "hant": "重新加入", "ja": "再参加"}
-{"k": "接管 %lld 块面板的滚动？", "en": "Take over the scroll on %lld panels?", "hant": "接管 %lld 塊面板的滾動？", "ja": "%lld 枚のパネルのスクロールを引き継ぎますか？"}
-{"k": "让 %lld 块面板离开拼接？", "en": "Take %lld panels out of the stitch?", "hant": "讓 %lld 塊面板離開拼接？", "ja": "%lld 枚のパネルを連結から外しますか？"}
+{"k": "接管 %lld 块面板的滚动？", "en": "Take over the scroll on %lld boards?", "hant": "接管 %lld 塊面板的滾動？", "ja": "%lld 枚のボードのスクロールを引き継ぎますか？"}
+{"k": "让 %lld 块面板离开拼接？", "en": "Take %lld boards out of the stitch?", "hant": "讓 %lld 塊面板離開拼接？", "ja": "%lld 枚のボードを連結から外しますか？"}
 {"k": "让“%@”离开拼接？", "en": "Take “%@” out of the stitch?", "hant": "讓「%@」離開拼接？", "ja": "「%@」を連結から外しますか？"}
 {"k": "上次保存已完成，请先查看保存结果并点击完成", "en": "The last save finished. Review the result and tap Done first.", "hant": "上次的儲存已完成，請先查看儲存結果並點選「完成」。", "ja": "前回の保存は完了しています。先に結果を確認して「完了」を押してください。"}
 {"k": "上次保存已核对；当前编辑尚未保存，请再次保存", "en": "The last save was verified. The current edit is not saved yet; save again.", "hant": "上次的儲存已核對；目前的編輯尚未儲存，請再儲存一次。", "ja": "前回の保存は確認済みです。現在の編集はまだ保存されていないので、もう一度保存してください。"}
@@ -1522,3 +1522,29 @@
 {"k": "面板组 %lld", "en": "Board Group %lld", "hant": "面板組 %lld", "ja": "ボードグループ %lld"}
 {"k": "表情", "en": "Faces", "hant": "表情", "ja": "表情"}
 {"k": "已替换并核对", "en": "Replaced and verified", "hant": "已取代並核對", "ja": "置き換えて確認済み"}
+{"k": "%@ 已连接", "en": "%@ is connected", "hant": "%@ 已連線", "ja": "%@ は接続済みです"}
+{"k": "不适用", "en": "Not applicable", "hant": "不適用", "ja": "該当なし"}
+{"k": "来自面板", "en": "From the board", "hant": "來自面板", "ja": "ボードから"}
+{"k": "面板已改变", "en": "Board changed", "hant": "面板已改變", "ja": "ボードが変更されました"}
+{"k": "接管并显示", "en": "Take Over and Show", "hant": "接管並顯示", "ja": "引き継いで表示"}
+{"k": "接管并发送", "en": "Take Over and Send", "hant": "接管並傳送", "ja": "引き継いで送信"}
+{"k": "接管并开始", "en": "Take Over and Start", "hant": "接管並開始", "ja": "引き継いで開始"}
+{"k": "接管并播放", "en": "Take Over and Play", "hant": "接管並播放", "ja": "引き継いで再生"}
+{"k": "让这些面板离开拼接并显示", "en": "Take These Boards Out of the Stitch and Show", "hant": "讓這些面板離開拼接並顯示", "ja": "これらのボードを連結から外して表示"}
+{"k": "让这些面板离开拼接并发送", "en": "Take These Boards Out of the Stitch and Send", "hant": "讓這些面板離開拼接並傳送", "ja": "これらのボードを連結から外して送信"}
+{"k": "让这些面板离开拼接并开始", "en": "Take These Boards Out of the Stitch and Start", "hant": "讓這些面板離開拼接並開始", "ja": "これらのボードを連結から外して開始"}
+{"k": "让这些面板离开拼接并播放", "en": "Take These Boards Out of the Stitch and Play", "hant": "讓這些面板離開拼接並播放", "ja": "これらのボードを連結から外して再生"}
+{"k": "让此面板离开拼接并显示", "en": "Take This Board Out of the Stitch and Show", "hant": "讓此面板離開拼接並顯示", "ja": "このボードを連結から外して表示"}
+{"k": "让此面板离开拼接并发送", "en": "Take This Board Out of the Stitch and Send", "hant": "讓此面板離開拼接並傳送", "ja": "このボードを連結から外して送信"}
+{"k": "让此面板离开拼接并开始", "en": "Take This Board Out of the Stitch and Start", "hant": "讓此面板離開拼接並開始", "ja": "このボードを連結から外して開始"}
+{"k": "让此面板离开拼接并播放", "en": "Take This Board Out of the Stitch and Play", "hant": "讓此面板離開拼接並播放", "ja": "このボードを連結から外して再生"}
+{"k": "面板%@", "en": "The board %@", "hant": "面板%@", "ja": "ボードは%@"}
+{"k": "重新开始拼接？", "en": "Restart the stitch?", "hant": "重新開始拼接？", "ja": "連結をやり直しますか？"}
+{"k": "重新开始拼接", "en": "Restart the stitch", "hant": "重新開始拼接", "ja": "連結をやり直す"}
+{"k": "“%@”已离开拼接。继续后整个拼接会停止，并带着所有面板重新开始。想只让它回到拼接，请先在它所在的行点“重新加入”。", "en": "%@ has left the stitch. Continuing stops the whole stitch and restarts it with every board. To bring just that board back, tap Rejoin on its row first.", "hant": "「%@」已離開拼接。繼續後整個拼接會停止，並帶著所有面板重新開始。想只讓它回到拼接，請先在它所在的列點「重新加入」。", "ja": "「%@」は連結から外れています。続けると連結全体が止まり、すべてのボードで最初からやり直します。そのボードだけを戻すには、先にその行の「再参加」をタップしてください。"}
+{"k": "仅这些面板离开", "en": "Only these boards leave", "hant": "僅這些面板離開", "ja": "これらのボードだけ外す"}
+{"k": "另一台设备正在播放同步时间线", "en": "Another device is playing a synced timeline", "hant": "另一台裝置正在播放同步時間軸", "ja": "別のデバイスが同期タイムラインを再生中です"}
+{"k": "接管…", "en": "Take over…", "hant": "接管…", "ja": "引き継ぐ…"}
+{"k": "让“%@”加入这个拼接？", "en": "Add “%@” to this stitch?", "hant": "讓「%@」加入這個拼接？", "ja": "「%@」をこの連結に参加させますか？"}
+{"k": "它正在播放另一台设备的时间线。加入后，那边的播放会被打断。", "en": "It is playing another device's timeline. Joining interrupts that playback.", "hant": "它正在播放另一台裝置的時間軸。加入後，那邊的播放會被打斷。", "ja": "別のデバイスのタイムラインを再生中です。参加すると、そちらの再生が中断されます。"}
+{"k": "加入并接管", "en": "Join and take over", "hant": "加入並接管", "ja": "参加して引き継ぐ"}
