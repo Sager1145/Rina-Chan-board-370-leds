@@ -106,7 +106,7 @@ final class ConfirmationPresenter {
             default: modes[board.id] = board.mode
             }
         }
-        return OutputArbitration.Context(modes: modes, knownBoardCount: scope.knownBoardCount)
+        return OutputArbitration.Context(modes: modes, connectedBoardCount: scope.connectedBoardCount)
     }
 
     private func presentation(of conflict: OutputArbitration.Conflict, request: OutputArbitration.Request,

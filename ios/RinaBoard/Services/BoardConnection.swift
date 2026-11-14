@@ -101,8 +101,7 @@ public final class BoardConnection {
     /// same fallback key. A same-board reconnect whose handshake reads
     /// (`wifi.boardId` / `get_info.defaultName`) both time out reuses it
     /// instead of falling back to the transport-derived key, which would look
-    /// like a different board to `ControlViewModel.boardDidChange(to:)` and
-    /// discard the in-progress face draft. Never consulted across a different
+    /// like a different board to the editor's draft identity. Never consulted across a different
     /// fallback key (a genuinely different board over the same transport kind).
     private var rememberedIdentityByFallbackKey: [String: String] = [:]
     /// Set true this `establish()` attempt when `GET_STATUS` itself failed to

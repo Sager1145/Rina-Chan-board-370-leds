@@ -87,7 +87,7 @@ final class ModeSwitchConfirmationTests: XCTestCase {
         XCTAssertEqual(rig.boards.connection("AAAA").output.source, .text)
     }
 
-    func testWithOneKnownBoardTheLabelledButtonIsTheConfirmation() async throws {
+    func testWithOneConnectedBoardTheLabelledButtonIsTheConfirmation() async throws {
         let rig = try await makeRig(["AAAA"])
         XCTAssertEqual(rig.scope.relation(for: .text).boards.map(\.relation), [.other(.manualFace)])
         XCTAssertEqual(rig.scope.switchTitle(for: .text), ModeSwitchText.switchTitle(.text, asks: false),
@@ -96,7 +96,34 @@ final class ModeSwitchConfirmationTests: XCTestCase {
 
         var sent = false
         sendText(rig) { sent = true }
-        XCTAssertNil(rig.confirmations.pending, "one known board: no dialog")
+        XCTAssertNil(rig.confirmations.pending, "one connected board: no dialog")
+        await waitUntilTrue("the send never finished") { sent }
+        XCTAssertEqual(rig.current.output.source, .text)
+    }
+
+    func testTwoSavedBoardsWithOneConnectedSwitchWithoutAsking() async throws {
+        let rig = try await makeRig(["AAAA"])
+        rig.knownBoards.upsert(KnownBoard(id: "b.local", name: "B", preferredTransport: "wifi", lastHost: "b.local"))
+        XCTAssertEqual(rig.scope.connectedBoardCount, 1)
+        XCTAssertEqual(rig.scope.switchTitle(for: .text), ModeSwitchText.switchTitle(.text, asks: false))
+        XCTAssertFalse(rig.scope.switchTitle(for: .text)?.hasSuffix("…") == true)
+        var sent = false
+        sendText(rig) { sent = true }
+        XCTAssertNil(rig.confirmations.pending, "a saved board that is not connected asks nothing")
+        await waitUntilTrue("the send never finished") { sent }
+        XCTAssertEqual(rig.current.output.source, .text)
+    }
+
+    func testASecondBoardThatDisconnectedNoLongerBringsTheQuestion() async throws {
+        let rig = try await makeRig(["AAAA", "BBBB"])
+        XCTAssertEqual(rig.scope.connectedBoardCount, 2)
+        rig.boards.connection("BBBB").disconnect()
+        await rig.settle()
+        rig.look(at: "AAAA")
+        XCTAssertEqual(rig.scope.connectedBoardCount, 1)
+        var sent = false
+        sendText(rig) { sent = true }
+        XCTAssertNil(rig.confirmations.pending)
         await waitUntilTrue("the send never finished") { sent }
         XCTAssertEqual(rig.current.output.source, .text)
     }

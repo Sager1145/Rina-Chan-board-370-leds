@@ -167,8 +167,8 @@ final class ControlViewModel {
         let generation: UUID
         let connection: BoardConnection
     }
-    /// The board this draft was drawn for, as `RootTabView` identifies the
-    /// current link. Nil until the editor first sees a connected board.
+    /// The first board this draft was claimed for. Looking at another board
+    /// never changes it (M13).
     private(set) var draftBoardID: String?
 
     /// One live edit as handed to `liveSender`: everything `sendLive` needs to
@@ -295,7 +295,7 @@ final class ControlViewModel {
         guard force || draftRestoreCompleted || userHasEdited || pendingBoardSave != nil else { return true }
         let draft = Draft(frame: draftFrame.hex94, name: saveName, fromParts: fromParts,
                           call: selectedCall, localFaceID: editingLocation == .local ? editingFaceId : nil,
-                          boardID: draftBoardID,
+                          boardID: editingBoardID ?? draftBoardID,
                           baseName: editingBaseline?.name, baseFrame: editingBaseline?.frameHex,
                           boardFaceID: editingLocation == .board ? editingFaceId : nil,
                           boardGeneration: editingBoardGeneration,
@@ -354,7 +354,7 @@ final class ControlViewModel {
     func setLivePreview(_ enabled: Bool, connection: BoardConnection) {
         livePreview = enabled
         guard enabled else { return releaseOutput() }
-        guard connection.connectionState == .connected, draftBelongs(to: connection),
+        guard connection.connectionState == .connected,
               liveOutput?.isCurrent != true, !BoardRuntimeStore.showsPlainFaces(around: connection) else { return }
         beginLiveOutput(connection: connection)
         submitLive(connection: connection)
@@ -380,70 +380,14 @@ final class ControlViewModel {
         displayRefreshTrigger?.yield()
     }
 
-    /// An unsaved drawing never follows the user to another board: when a
-    /// different board becomes current, the editor starts over as if never
-    /// touched, so that board's display can populate it (user decision,
-    /// 2026-09-13). Reconnecting to the same board keeps the draft, and a
-    /// draft drawn before any board was seen belongs to the first one.
+    /// A draft drawn before any board was seen belongs to the first one.
+    /// Looking at another board keeps the draft, its undo history and its
+    /// save target (M13): only an explicit send, or turning 即时预览 on,
+    /// puts it on a board.
     func boardDidChange(to boardID: String) {
-        guard draftBoardID != boardID else { return }
-        guard draftBoardID != nil else {
-            draftBoardID = boardID
-            if userHasEdited { scheduleDraftSave() }
-            return
-        }
-        discardDraft(newBoardID: boardID)
-    }
-
-    private func discardDraft(newBoardID: String) {
-        releaseOutput()
-        let fresh = library?.compose(call: .defaultCall) ?? PackedFrame()
-        draftBoardID = newBoardID
-        selectedCall = .defaultCall
-        fromParts = library != nil
-        draftFrame = fresh
-        lastSentFrame = fresh
-        saveName = "parts_face"
-        userHasEdited = false
-        editingFaceId = nil
-        editingBaseline = nil
-        editingExpectedBootId = nil
-        editingExpectedGen = nil
-        editingLocation = .local
-        editingBoardID = nil
-        editingBoardGeneration = nil
-        editingFaceCanOverwrite = false
-        sentGeneration = nil
-        errorMessage = nil
-        resetUndoHistory()
-        // The assignments above scheduled a save of the blank editor; a
-        // relaunch must find no draft at all, not an "edited" empty one.
-        draftSaveTask?.cancel()
-        draftSaveTask = nil
-        if pendingBoardSave != nil {
-            Task { await persistDraft() }
-            return
-        }
-        let storage = draftStorage
-        Task { [weak self] in
-            do {
-                try await storage.remove("face")
-            } catch {
-                // Never leave the old board's drawing on disk: overwrite it
-                // with the blank editor instead.
-                await self?.persistDraft()
-            }
-        }
-    }
-
-    /// Checked right before anything is sent, so an edit in the moment
-    /// between a board switch and `RootTabView`'s synchronization cannot
-    /// carry the old board's drawing to the new one.
-    private func draftBelongs(to connection: BoardConnection) -> Bool {
-        guard let key = connection.boardKey else { return true }
-        let owner = draftBoardID
-        boardDidChange(to: key)
-        return owner == nil || owner == key
+        guard draftBoardID == nil else { return }
+        draftBoardID = boardID
+        if userHasEdited { scheduleDraftSave() }
     }
     func wasSent(in connection: BoardConnection) -> Bool {
         sentGeneration == connection.connectionGeneration && !hasUnsentChanges
@@ -705,19 +649,15 @@ final class ControlViewModel {
             errorMessage = NSLocalizedString("设备未连接", comment: "not connected")
             return
         }
-        guard draftBelongs(to: connection) else { return }
         clearSendConfirmation()
         isSending = true
         defer { isSending = false }
         let frame = draftFrame
-        let owner = draftBoardID
         let output = connection.arbiter.begin(.manual, by: .user, around: connection)
         // The boards keep the face, and the lease it was sent under.
         defer { output.detach() }
         do {
             try await output.send(frame, playback: .idle, reason: "custom_face_send")
-            // A board switch during the send discarded this draft.
-            guard draftBoardID == owner else { return }
             lastSentFrame = frame
             sentGeneration = connection.connectionGeneration
             errorMessage = nil
@@ -756,8 +696,7 @@ final class ControlViewModel {
     /// the person asking for them; over anything else the frame is dropped
     /// and only the draft changes.
     private func pushLiveIfNeeded(connection: BoardConnection) {
-        guard livePreview, connection.arbiter.anyConnected(around: connection),
-              draftBelongs(to: connection) else { return }
+        guard livePreview, connection.arbiter.anyConnected(around: connection) else { return }
         // A member that dropped and came back is not in the stream again by
         // itself: while some board of the scope is outside it and every
         // connected board shows a plain face, the stream is rebuilt over them.
@@ -840,7 +779,6 @@ final class ControlViewModel {
     func syncBoardHint(connection: BoardConnection) {
         var target = hoveredLED.map { HintTarget(led: $0, mirror: pencilHoverMirror(of: $0)) }
         if target != nil, !(isLivePreviewOn(connection: connection)
-                            && draftBelongs(to: connection)
                             // Not over another feature's output (a scroll, a
                             // performance) that the board is showing instead.
                             && (connection.output.source ?? .manual) == .manual) {

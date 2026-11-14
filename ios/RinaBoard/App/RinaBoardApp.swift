@@ -105,8 +105,7 @@ struct RinaBoardApp: App {
         )
         controlCenter.peerSettings = peerSettings
         _peerSettings = State(initialValue: peerSettings)
-        let pageScope = PageScope(selection: selectionStore, sessions: sessions,
-                                  runtimes: boardRuntimes, knownBoards: boardStore)
+        let pageScope = PageScope(selection: selectionStore, sessions: sessions, runtimes: boardRuntimes)
         _pageScope = State(initialValue: pageScope)
         let confirmations = ConfirmationPresenter(scope: pageScope)
         _confirmations = State(initialValue: confirmations)

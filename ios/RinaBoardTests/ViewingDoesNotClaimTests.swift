@@ -64,6 +64,28 @@ final class ViewingDoesNotClaimTests: XCTestCase {
         }
     }
 
+    // MARK: The draft stays while another board is looked at (M13)
+
+    func testDraftSurvivesLookingAtAnotherBoardAndComingBackWithoutSendingAnything() async throws {
+        let rig = try await makeRig()
+        await rig.lookAndSync(at: "AAAA")
+        rig.editor.livePreview = false
+        rig.editor.toggle(led: 0, connection: rig.current)
+        rig.editor.saveName = "my draft"
+        let drawn = rig.editor.draftFrame
+        let before = snapshot(rig)
+
+        await rig.lookAndSync(at: "BBBB")
+        XCTAssertEqual(rig.editor.draftFrame, drawn, "the draft is kept while B is looked at")
+        XCTAssertTrue(rig.editor.canUndo)
+        XCTAssertEqual(rig.editor.saveName, "my draft")
+        await rig.lookAndSync(at: "AAAA")
+        XCTAssertEqual(rig.editor.draftFrame, drawn)
+        XCTAssertTrue(rig.editor.canUndo)
+        XCTAssertEqual(rig.editor.saveName, "my draft")
+        XCTAssertEqual(snapshot(rig), before, "looking sent nothing")
+    }
+
     // MARK: A page appearing, switching tabs
 
     func testEveryPageAppearingAndEveryTabSwitchSendsNothingAndTakesNoBoard() async throws {

@@ -1,0 +1,91 @@
+import Foundation
+
+/// What every page shows about the boards it looks at (R1): the mode each
+/// selected unit is in, and whether this page's main action would switch
+/// any of them. A stitched set is one unit. Computed from what the boards
+/// report; it sends nothing and takes nothing.
+public struct PageModeStatus: Equatable, Sendable {
+    public struct Board: Equatable, Sendable {
+        public var id: String
+        public var name: String
+        public var mode: OutputArbitration.BoardMode
+        public var autoIntervalMs: Int?
+
+        public init(id: String, name: String, mode: OutputArbitration.BoardMode, autoIntervalMs: Int? = nil) {
+            self.id = id
+            self.name = name
+            self.mode = mode
+            self.autoIntervalMs = autoIntervalMs
+        }
+    }
+
+    /// A board, or a stitched set of boards, as one entry of the scope.
+    public struct Unit: Equatable, Sendable {
+        public var id: String
+        public var name: String
+        /// A stitch's members' ids in slot order, otherwise just the board.
+        public var boardIDs: [String]
+        public var isStitch: Bool
+        /// The unit's mode. A stitch's is its first member's, with the slot
+        /// dropped so equal stitches compare equal.
+        public var mode: OutputArbitration.BoardMode
+        public var autoIntervalMs: Int?
+        /// This page's main action would take the unit out of this mode.
+        public var willSwitch: Bool
+    }
+
+    public enum Summary: Equatable, Sendable {
+        case empty
+        /// One unit: its mode is shown by name.
+        case single
+        /// Several units, all in one mode.
+        case same
+        /// Several units in different modes.
+        case mixed
+    }
+
+    public var page: ContentPage
+    public var units: [Unit]
+    public var summary: Summary
+
+    /// The units the page's main action would switch from another mode.
+    public var switching: [Unit] { units.filter(\.willSwitch) }
+    /// A clear notice is due: some unit is in another mode than the page's.
+    public var mismatch: Bool { !switching.isEmpty }
+
+    public static func resolve(page: ContentPage, boards: [Board],
+                               stitches: [(stitch: EngagedStitch, name: String)] = []) -> PageModeStatus {
+        var units: [Unit] = []
+        var placed = Set<String>()
+        for board in boards where !placed.contains(board.id) {
+            let set = stitches.first { entry in
+                entry.stitch.memberIDs.contains(board.id)
+                    && entry.stitch.memberIDs.allSatisfy { id in boards.contains { $0.id == id } }
+            }
+            let members: [Board]
+            if let set {
+                members = set.stitch.memberIDs.compactMap { id in boards.first { $0.id == id } }
+            } else {
+                members = [board]
+            }
+            placed.formUnion(members.map(\.id))
+            let first = members[0]
+            var mode = first.mode
+            if set != nil, case .stitched(_, let phase) = mode { mode = .stitched(slot: 0, phase: phase) }
+            let access = PageRelation.access(to: mode, from: page)
+            units.append(Unit(
+                id: set.map { $0.stitch.id.uuidString } ?? board.id,
+                name: set?.name ?? board.name,
+                boardIDs: members.map(\.id), isStitch: set != nil, mode: mode,
+                autoIntervalMs: first.autoIntervalMs,
+                willSwitch: access == .modeSwitch || access == .stitchConfirm))
+        }
+        let summary: Summary
+        switch units.count {
+        case 0: summary = .empty
+        case 1: summary = .single
+        default: summary = units.allSatisfy { $0.mode == units[0].mode } ? .same : .mixed
+        }
+        return PageModeStatus(page: page, units: units, summary: summary)
+    }
+}

@@ -8,7 +8,7 @@ extension PageScope {
     /// carries no ellipsis.
     func switchTitle(for page: ContentPage) -> String? {
         guard !relation(for: page).switching.isEmpty else { return nil }
-        return ModeSwitchText.switchTitle(page, asks: knownBoardCount > 1)
+        return ModeSwitchText.switchTitle(page, asks: connectedBoardCount > 1)
     }
 }
 

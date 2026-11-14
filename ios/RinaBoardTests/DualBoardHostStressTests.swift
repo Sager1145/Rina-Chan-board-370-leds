@@ -307,9 +307,9 @@ final class DualBoardHostStressTests: XCTestCase {
         store.sessions.forEach { $0.connection.disconnect() }
     }
 
-    // MARK: 5. Board identity from handshake drives draft discard
+    // MARK: 5. Board identity from handshake; the draft is kept across boards (M13)
 
-    func testBoardIdentityFromHandshakeDrivesDraftDiscard() async throws {
+    func testBoardIdentityFromHandshakeKeepsTheDraftAcrossBoards() async throws {
         // Two different "transport kinds" reporting the same physical board.
         let bleTransport = StressTransport(kind: .bluetooth)
         bleTransport.defaultName = "RinaBoard-AABBCCDDEEFF" // BLE-like: identity via get_info
@@ -341,7 +341,7 @@ final class DualBoardHostStressTests: XCTestCase {
         let keyB = try XCTUnwrap(connB.boardKey)
         XCTAssertNotEqual(keyA, keyB)
 
-        // ControlViewModel draft: kept across a same-board reconnect, discarded on switch.
+        // ControlViewModel draft: kept across a same-board reconnect and across another board.
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("DualBoardHostStressTests-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -361,16 +361,17 @@ final class DualBoardHostStressTests: XCTestCase {
         XCTAssertEqual(model.draftFrame, drawn)
         XCTAssertTrue(model.canUndo)
 
-        // Switching to B discards it.
+        // Viewing B keeps it, and nothing reaches B by itself.
         model.boardDidChange(to: keyB)
-        XCTAssertEqual(model.draftBoardID, keyB)
-        XCTAssertFalse(model.canUndo)
-        XCTAssertNotEqual(model.draftFrame, drawn)
+        XCTAssertEqual(model.draftBoardID, keyA)
+        XCTAssertEqual(model.draftFrame, drawn)
+        XCTAssertTrue(model.canUndo)
+        XCTAssertEqual(model.saveName, "unsaved-a")
+        XCTAssertEqual(otherTransport.frameCount, 0, "viewing B sent nothing")
 
-        // A live push after the switch must never reach B with the stale draft.
-        model.toggle(led: 0, connection: connA2) // draft now belongs to keyA again via draftBelongs()
+        // An explicit send puts the kept draft on B.
         await model.send(connection: connB)
-        XCTAssertEqual(otherTransport.frameCount, 0, "the old draft must never be sent to the new board")
+        XCTAssertEqual(otherTransport.frameCount, 1, "the kept draft is sent to B when asked")
 
         connA2.disconnect()
         connB.disconnect()

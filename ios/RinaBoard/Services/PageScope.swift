@@ -16,6 +16,8 @@ final class PageScope {
         let id: String
         let name: String
         let mode: OutputArbitration.BoardMode
+        /// The interval an auto cycle runs at, for "自动 2.5 秒".
+        var autoIntervalMs: Int?
     }
 
     /// How long a connected board that has not said what it is doing is
@@ -35,21 +37,41 @@ final class PageScope {
     @ObservationIgnored private let selection: BoardSelectionStore
     @ObservationIgnored private let sessions: BoardSessionStore
     @ObservationIgnored private let runtimes: BoardRuntimeStore
-    @ObservationIgnored private let knownBoards: BoardStore
 
-    init(selection: BoardSelectionStore, sessions: BoardSessionStore,
-         runtimes: BoardRuntimeStore, knownBoards: BoardStore) {
+    init(selection: BoardSelectionStore, sessions: BoardSessionStore, runtimes: BoardRuntimeStore) {
         self.selection = selection
         self.sessions = sessions
         self.runtimes = runtimes
-        self.knownBoards = knownBoards
         track()
     }
 
-    /// With one known board a mode switch can surprise nobody, so its
-    /// labelled button is the confirmation.
-    var knownBoardCount: Int {
-        max(knownBoards.boards.count, sessions.sessions.count, boards.count)
+    /// How many boards are connected now, saved or offline ones not
+    /// counted (R2). With exactly one, a mode switch can surprise nobody,
+    /// so its labelled button is the confirmation. A board reached over two
+    /// links for a moment counts once.
+    var connectedBoardCount: Int {
+        var identities = Set<String>()
+        for session in sessions.sessions + [sessions.active] where session.connection.connectionState == .connected {
+            let connection = session.connection
+            identities.insert(connection.boardIdentity ?? "link:\(ObjectIdentifier(connection).hashValue)")
+        }
+        return max(identities.count, boards.filter { $0.mode != .offline }.count)
+    }
+
+    /// What `page` shows about the boards in scope: each unit's mode, and
+    /// whether the page's action would switch any of them. A stitched set
+    /// is one unit. Reading it sends nothing.
+    func modeStatus(for page: ContentPage) -> PageModeStatus {
+        var stitches: [(stitch: EngagedStitch, name: String)] = []
+        if let group = selection.targetedGroup, group.mode == .stitched,
+           group.members.count >= EngagedStitch.minMembers {
+            stitches = [(EngagedStitch(id: group.id, memberIDs: group.members.map(\.physicalBoardID)), group.name)]
+        }
+        return PageModeStatus.resolve(
+            page: page,
+            boards: boards.map { PageModeStatus.Board(id: $0.id, name: $0.name, mode: $0.mode,
+                                                      autoIntervalMs: $0.autoIntervalMs) },
+            stitches: stitches)
     }
 
     /// At least one board of the scope has a link: the pages' output
@@ -122,10 +144,11 @@ final class PageScope {
     private static let currentBoardID = "current"
 
     private func board(id: String, name: String, connection: BoardConnection?) -> Board {
-        let mode = id.isEmpty
-            ? connection.map { runtimes.runtime(on: $0).mode } ?? .offline
-            : runtimes.runtime(for: id).mode
-        return Board(id: id.isEmpty ? Self.currentBoardID : id, name: name, mode: mode)
+        let runtime = id.isEmpty
+            ? connection.map { runtimes.runtime(on: $0) } ?? BoardRuntime(physicalBoardID: id, mode: .offline)
+            : runtimes.runtime(for: id)
+        return Board(id: id.isEmpty ? Self.currentBoardID : id, name: name, mode: runtime.mode,
+                     autoIntervalMs: runtime.autoIntervalMs)
     }
 
     private func track() {

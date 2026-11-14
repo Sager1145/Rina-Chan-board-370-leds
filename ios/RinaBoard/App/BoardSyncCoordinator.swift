@@ -100,10 +100,6 @@ final class BoardSyncCoordinator {
             deps.textModel.connectionChanged()
         }
         deps.editor.connectionChanged(generation: connection.connectionGeneration)
-        if draftsRestored, connection.connectionState == .connected,
-           let boardID = connection.boardKey {
-            deps.editor.boardDidChange(to: boardID)
-        }
         // Nothing is stopped here: an output ends when its own boards leave
         // it, not because the pages now show another board or link.
         if draftsRestored, connection.connectionState == .connected {

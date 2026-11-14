@@ -42,8 +42,7 @@ final class PageRig {
             sessions: boards.sessions, groups: boards.groups, coordinator: boards.coordinator,
             isInSyncedAuto: { [cycle] in cycle.isCycling($0) }
         )
-        scope = PageScope(selection: boards.selection, sessions: boards.sessions,
-                          runtimes: runtimes, knownBoards: knownBoards)
+        scope = PageScope(selection: boards.selection, sessions: boards.sessions, runtimes: runtimes)
         confirmations = ConfirmationPresenter(scope: scope)
         lipSync = LipSyncModel(defaults: defaults, capture: RigSilentCapture(), permissionRequest: { .granted })
         // Never dials: the boards here are connected by the test.

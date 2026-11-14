@@ -3,8 +3,9 @@ import XCTest
 import RinaCore
 @testable import RinaBoard
 
-/// MB-05 (docs/STRESS_TEST_UI_PLAN_ZH.md): an unsaved editor drawing is
-/// discarded when another board becomes current, and never comes back.
+/// M13 (global multi-board design): an editor drawing is kept while the pages
+/// look at another board, with its undo history and save target. Only an
+/// explicit send or 即时预览 puts it on a board.
 @MainActor
 final class ControlDraftBoardSwitchTests: XCTestCase {
     private var directory: URL!
@@ -45,32 +46,30 @@ final class ControlDraftBoardSwitchTests: XCTestCase {
         XCTAssertEqual(model.saveName, "unsaved")
     }
 
-    func testSwitchingBoardsDiscardsTheDraftUndoAndSaveTarget() async throws {
+    func testViewingAnotherBoardKeepsTheDraftUndoAndSaveTarget() async throws {
         let model = await makeModel()
         model.boardDidChange(to: "ble:A")
         drawSomething(on: model)
         model.editingFaceId = "face_on_A"
+        let drawn = model.draftFrame
 
         model.boardDidChange(to: "ble:B")
 
-        let library = try XCTUnwrap(model.library)
-        XCTAssertEqual(model.draftBoardID, "ble:B")
-        XCTAssertEqual(model.draftFrame, library.compose(call: .defaultCall))
-        XCTAssertFalse(model.canUndo)
-        XCTAssertFalse(model.hasUnsentChanges)
-        XCTAssertNil(model.editingFaceId)
-        XCTAssertEqual(model.saveName, "parts_face")
+        XCTAssertEqual(model.draftBoardID, "ble:A", "the draft keeps the board it was claimed for")
+        XCTAssertEqual(model.draftFrame, drawn)
+        XCTAssertTrue(model.canUndo)
+        XCTAssertEqual(model.editingFaceId, "face_on_A")
+        XCTAssertEqual(model.saveName, "unsaved")
 
-        // Untouched again, so the new board's display populates the editor.
+        // Touched, so the other board's display does not replace it.
         var boardFrame = PackedFrame()
         boardFrame[5] = true
         model.adoptBoardFrameIfUntouched(boardFrame)
-        XCTAssertEqual(model.draftFrame, boardFrame)
+        XCTAssertEqual(model.draftFrame, drawn)
 
-        // Switching back does not bring the old drawing back.
         model.boardDidChange(to: "ble:A")
-        XCTAssertEqual(model.draftFrame, library.compose(call: .defaultCall))
-        XCTAssertFalse(model.canUndo)
+        XCTAssertEqual(model.draftFrame, drawn)
+        XCTAssertTrue(model.canUndo)
     }
 
     func testBoardKeyUsesTheBoardsOwnIdOverEveryTransport() {
@@ -89,23 +88,36 @@ final class ControlDraftBoardSwitchTests: XCTestCase {
         XCTAssertNil(BoardConnection.boardKey(identity: nil, transportKind: .hotspot, peripheralID: nil))
     }
 
-    func testDiscardedDraftIsNotRestoredAfterRelaunch() async throws {
+    func testKeptDraftIsRestoredAfterRelaunch() async throws {
         let model = await makeModel()
         model.boardDidChange(to: "ble:A")
         drawSomething(on: model)
         await model.persistDraft()
 
         model.boardDidChange(to: "ble:B")
-        // Let the removal task and any cancelled debounced save settle.
         try await Task.sleep(for: .milliseconds(400))
 
         let relaunched = await makeModel()
-        XCTAssertNil(relaunched.draftBoardID)
-        XCTAssertEqual(relaunched.saveName, "parts_face")
-        XCTAssertFalse(relaunched.hasUnsentChanges)
+        XCTAssertEqual(relaunched.draftBoardID, "ble:A")
+        XCTAssertEqual(relaunched.saveName, "unsaved")
+        XCTAssertTrue(relaunched.hasUnsentChanges)
     }
 
-    func testRestoredDraftRemembersItsBoardAndIsDiscardedOnAnotherBoard() async throws {
+    func testBoardFaceIdentitySurvivesRelaunchWithoutABoardClaim() async throws {
+        let model = await makeModel()
+        let face = SavedFace(id: "board_face", name: "on board", type: .custom,
+                         frameBytes: PackedFrame().bytes.map(Int.init), order: 1,
+                         editable: true, deletable: true, locked: false)
+        model.loadForEditing(FaceEditRequest(id: 1, face: face, location: .board, asCopy: false,
+                                             boardID: "board:80B54EF48E09", boardGeneration: nil))
+        model.saveName = "renamed"
+        await model.persistDraft(force: true)
+
+        let relaunched = await makeModel()
+        XCTAssertEqual(relaunched.boardFaceSaveSource?.boardID, "board:80B54EF48E09")
+    }
+
+    func testRestoredDraftKeepsItsBoardWhenAnotherBoardIsViewed() async throws {
         let model = await makeModel()
         model.boardDidChange(to: "wifi:10.0.0.5")
         drawSomething(on: model)
@@ -116,8 +128,8 @@ final class ControlDraftBoardSwitchTests: XCTestCase {
         XCTAssertEqual(relaunched.saveName, "unsaved")
 
         relaunched.boardDidChange(to: "ble:B")
-        XCTAssertEqual(relaunched.saveName, "parts_face")
-        XCTAssertEqual(relaunched.draftBoardID, "ble:B")
+        XCTAssertEqual(relaunched.saveName, "unsaved")
+        XCTAssertEqual(relaunched.draftBoardID, "wifi:10.0.0.5")
     }
 
     // MARK: Edit-baseline guard (face_upsert `expect`)

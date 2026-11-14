@@ -133,20 +133,23 @@ public enum OutputArbitration {
         public var stitches: [EngagedStitch]
         /// By `physicalBoardID`: the activity this app runs on the board.
         public var activities: [String: UUID]
-        /// How many boards the app knows. With exactly one there is nothing
-        /// a mode switch could surprise, so its labelled button is the
-        /// confirmation. Nil counts the boards in `modes`.
-        public var knownBoardCount: Int?
+        /// How many boards are connected right now, saved or offline ones
+        /// not counted. With exactly one there is nothing a mode switch
+        /// could surprise, so its labelled button is the confirmation. Nil
+        /// counts the boards in `modes` that are not offline.
+        public var connectedBoardCount: Int?
 
         public init(modes: [String: BoardMode], stitches: [EngagedStitch] = [], activities: [String: UUID] = [:],
-                    knownBoardCount: Int? = nil) {
+                    connectedBoardCount: Int? = nil) {
             self.modes = modes
             self.stitches = stitches
             self.activities = activities
-            self.knownBoardCount = knownBoardCount
+            self.connectedBoardCount = connectedBoardCount
         }
 
-        var hasOneKnownBoard: Bool { (knownBoardCount ?? modes.count) == 1 }
+        var hasOneConnectedBoard: Bool {
+            (connectedBoardCount ?? modes.values.filter { $0 != .offline }.count) == 1
+        }
 
         /// Of `boards`, those `content` would take out of another mode group.
         func switching(_ boards: [String], to content: Content) -> [String] {
@@ -544,7 +547,7 @@ public enum OutputArbitration {
         let switching = context.switching(others, to: content)
         guard !protected.isEmpty else {
             let plan = Plan(boards: boards, interrupted: interrupted)
-            guard !switching.isEmpty, !context.hasOneKnownBoard else { return .free(plan) }
+            guard !switching.isEmpty, !context.hasOneConnectedBoard else { return .free(plan) }
             // Offered only when a board already in the requested mode is
             // left to send to.
             let staying = others.filter { !switching.contains($0) }

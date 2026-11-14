@@ -382,15 +382,28 @@ final class OutputArbitrationTests: XCTestCase {
         }
     }
 
-    func testRow26OneKnownBoardSwitchesModeWithoutAsking() {
+    func testRow26OneConnectedBoardSwitchesModeWithoutAsking() {
         for content in otherContent + [.text] {
             let mode: A.BoardMode = content.modeGroup == .video ? .textScroll : .video
             XCTAssertEqual(A.decide(.content(content, boards: ["D"]), by: .user, in: A.Context(modes: ["D": mode])),
                            .proceed(A.Plan(boards: ["D"], interrupted: ["D"])), "\(content)")
-            // A second known board, even one out of scope, brings the question back.
-            let two = A.Context(modes: ["D": mode], knownBoardCount: 2)
+            // Offline boards are not connected: they do not bring the question back.
+            let offline = A.Context(modes: ["D": mode, "E": .offline])
+            XCTAssertEqual(A.decide(.content(content, boards: ["D"]), by: .user, in: offline),
+                           .proceed(A.Plan(boards: ["D"], interrupted: ["D"])), "\(content)")
+            // A second connected board, even one out of scope, brings the question back.
+            let two = A.Context(modes: ["D": mode], connectedBoardCount: 2)
             XCTAssertNotNil(conflict(A.decide(.content(content, boards: ["D"]), by: .user, in: two)))
+            let other = A.Context(modes: ["D": mode, "E": .manualFace])
+            XCTAssertNotNil(conflict(A.decide(.content(content, boards: ["D"]), by: .user, in: other)))
         }
+    }
+
+    func testOneConnectedBoardDoesNotWeakenStitchProtection() {
+        var ctx = context(.playing)
+        ctx.connectedBoardCount = 1
+        XCTAssertEqual(conflict(A.decide(.content(.video, boards: ["A", "B", "C"]), by: .user, in: ctx))?.reason,
+                       .stitchPlaying)
     }
 
     func testRow27MixedScopeOffersAllOrOnlyTheBoardsAlreadyInTheMode() {
