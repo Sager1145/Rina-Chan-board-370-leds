@@ -18,12 +18,19 @@ final class PageRig {
     let router = AppRouter()
     let controlCenter = BoardControlCenterModel()
     let faceLibrary = FaceLibraryModel()
-    let editor = ControlViewModel()
+    /// Drafts of a rig live in their own folder: the shared one is the real
+    /// app's (the Mac test host has the app's bundle id).
+    let draftDirectory = FileManager.default.temporaryDirectory
+        .appendingPathComponent("PageRig-\(UUID().uuidString)", isDirectory: true)
+    var draftStorage: DraftStorage { DraftStorage(directory: draftDirectory) }
+    /// Replaced by a test that relaunches the app over the same drafts.
+    var editor: ControlViewModel
     let text = TextViewModel()
     let lipSync: LipSyncModel
     let performance = PresetLiveModel()
     let video = VideoPlayerModel()
     let connector: GroupAutoConnector
+    let targetSwitcher: ControlTargetSwitcher
     let peerSettings: PeerSettingsDispatcher
     /// The app's own connection-lifecycle sync, which `RootTabView` runs for
     /// whichever board the pages look at.
@@ -35,6 +42,7 @@ final class PageRig {
 
     init(defaults: UserDefaults) {
         self.defaults = defaults
+        editor = ControlViewModel(draftStorage: DraftStorage(directory: draftDirectory))
         boards = PeerOutputRig(defaults: defaults)
         knownBoards = BoardStore(defaults: defaults)
         cycle = SyncedAutoCycle(faceLibrary: faceLibrary, intervalProvider: { 60 })
@@ -49,6 +57,8 @@ final class PageRig {
         connector = GroupAutoConnector(sessions: boards.sessions, groupStore: boards.groups,
                                        boardStore: knownBoards) { _, _ in }
         peerSettings = PeerSettingsDispatcher(groups: boards.groups, selection: boards.selection, defaults: defaults)
+        targetSwitcher = ControlTargetSwitcher(boardStore: knownBoards, sessions: boards.sessions,
+                                               groups: boards.groups, selection: boards.selection)
     }
 
     /// The board the pages show.
@@ -135,6 +145,7 @@ final class PageRig {
             .environment(boards.groups)
             .environment(boards.coordinator)
             .environment(boards.selection)
+            .environment(targetSwitcher)
             .environment(connector)
             .environment(cycle)
             .environment(runtimes)
@@ -156,7 +167,11 @@ final class PageRig {
         self.window = window
     }
 
+    /// The view controller `mount` put on screen, which presents sheets and alerts.
+    var hostController: UIViewController? { window?.rootViewController }
+
     func unmount() {
+        try? FileManager.default.removeItem(at: draftDirectory)
         window?.isHidden = true
         window = nil
         lipSync.stop()

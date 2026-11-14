@@ -68,28 +68,29 @@ struct BoardControlCenterView: View {
     @Environment(BoardGroupCoordinator.self) private var groupCoordinator
     @Environment(SyncedAutoCycle.self) private var groupAutoCycler
     @Environment(PeerSettingsDispatcher.self) private var peerSettings
+    @Environment(BoardRuntimeStore.self) private var runtimes: BoardRuntimeStore?
     /// Optional, like every object a preview or a test host may leave out.
     @Environment(ConfirmationPresenter.self) private var confirmations: ConfirmationPresenter?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @State private var boardSwitcher: ConnectionViewModel?
+    /// Shared with the menu-bar "面板" menu, so both change the target alike.
+    @Environment(ControlTargetSwitcher.self) private var switcher
 
     /// Which board(s) the sections below act on (BOARD_GROUP_SPEC.md §3's
     /// "控制对象" menu).
     @Environment(BoardSelectionStore.self) private var selectionStore
-    @State private var isPresentingGroupManage = false
-    /// The group id captured when "新建多板组…" created it, so the sheet's
-    /// content doesn't depend on the still-current control target and a
-    /// target change while it's open can't blank it out from under the user.
-    @State private var newGroupEditorTarget: GroupSheetTarget?
-    /// The group id captured at the moment each sheet was presented (B1):
-    /// a `sheet(item:)`, not `sheet(isPresented:)` gated on re-reading
-    /// `controlTarget` — so the target menu changing while either sheet is
-    /// open can't blank its content.
-    @State private var editingGroupTarget: GroupSheetTarget?
-    /// The id `newGroupEditorTarget` was last set to, read back by
-    /// `cleanupNewGroupIfUnused()` after the sheet's `onDismiss` — by then
-    /// `newGroupEditorTarget` itself has already gone back to `nil`.
-    @State private var pendingNewGroupID: UUID?
+    /// This copy's identity, for hosting its own group sheets when it is a
+    /// sheet itself. The embedded copies ride a lazy list row, so the root
+    /// view hosts theirs (`AppRouter.windowSheetHost`).
+    @State private var copyID = UUID()
+    private var sheetHostID: UUID { isEmbedded ? AppRouter.windowSheetHost : copyID }
+
+    private func presentGroupSheet(manage: Bool = false, newGroup: UUID? = nil, editing: UUID? = nil) {
+        router.groupSheetHost = sheetHostID
+        router.isManagingGroups = manage
+        router.pendingNewGroupID = newGroup
+        router.newGroupID = newGroup
+        router.editingGroupID = editing
+    }
 
     /// Non-nil in a sheet or page menu, so it can offer a Done button.
     var onDismiss: (() -> Void)?
@@ -175,64 +176,11 @@ struct BoardControlCenterView: View {
         content
     }
 
-    /// A group's id captured at the moment a sheet was presented — see the
-    /// `newGroupEditorTarget`/`editingGroupTarget`
-    /// declarations above (B1).
-    private struct GroupSheetTarget: Identifiable {
-        let id: UUID
-    }
-
-    /// The four group sheets plus the §3 "Item 7" validation, factored out so
-    /// both `content` branches can attach exactly one copy each (B1): on a
-    /// `Group` of `Section`s every modifier is applied per-section, so
-    /// attaching these to the `Group` itself would open/close four sheets and
-    /// run the validation once per section instead of once.
     /// Playback moved to the Text tab: take down every sheet above it, this
     /// panel's own included.
     private func closeForPlayback() {
-        isPresentingGroupManage = false
-        newGroupEditorTarget = nil
-        editingGroupTarget = nil
         onDismiss?()
     }
-
-    @ViewBuilder
-    private func groupSheets<V: View>(_ view: V) -> some View {
-        view
-            .onChange(of: groupStore.groups) { _, _ in
-                // Item 7: a group deleted out from under the current target
-                // must not keep this menu (and the Text tab) pointed at a
-                // dead id.
-                selectionStore.validate()
-            }
-            .sheet(isPresented: $isPresentingGroupManage) {
-                NavigationStack { BoardGroupListView(onPlayed: closeForPlayback).sheetDoneButton() }
-            }
-            .sheet(item: $newGroupEditorTarget, onDismiss: cleanupNewGroupIfUnused) { target in
-                NavigationStack { BoardGroupEditorView(groupID: target.id, onPlayed: closeForPlayback).sheetDoneButton() }
-            }
-            .sheet(item: $editingGroupTarget) { target in
-                NavigationStack { BoardGroupEditorView(groupID: target.id, onPlayed: closeForPlayback).sheetDoneButton() }
-            }
-    }
-
-    /// "新建多板组…" creates the group immediately (so the editor has an id
-    /// to work with) but the user may simply dismiss without naming or
-    /// adding a member to it. If the sheet closes and the group it created
-    /// is still exactly that — no members, still the default name — delete
-    /// it rather than leave an empty phantom group in "管理多板组…".
-    private func cleanupNewGroupIfUnused() {
-        guard let id = pendingNewGroupID else { return }
-        pendingNewGroupID = nil
-        guard let group = groupStore.groups.first(where: { $0.id == id }) else { return }
-        guard group.members.isEmpty, group.name == Self.defaultNewGroupName else { return }
-        groupStore.remove(id: id)
-        if selectionStore.target == .group(id) {
-            selectionStore.target = .single
-        }
-    }
-
-    private static var defaultNewGroupName: String { String(localized: "多板组") }
 
     @ViewBuilder
     private var content: some View {
@@ -265,18 +213,17 @@ struct BoardControlCenterView: View {
     }
 
     private var ownList: some View {
-        groupSheets(
-            List {
-                Group {
-                    statusSection
-                    groupControlSection
-                    brightnessSection
-                    modeSection
-                    colorSection
-                }
-                .rinaTranslucentRows(onDismiss == nil || usesAppBackground)
+        List {
+            Group {
+                statusSection
+                groupControlSection
+                brightnessSection
+                modeSection
+                colorSection
             }
-        )
+            .rinaTranslucentRows(onDismiss == nil || usesAppBackground)
+        }
+        .groupSheetsHost(id: sheetHostID, onPlayed: closeForPlayback)
         .listSectionSpacing(.compact)
         // Pushed from Settings before iOS 26; with `onDismiss` it is the
         // tab-bar accessory's sheet, which keeps its presentation background.
@@ -313,12 +260,10 @@ struct BoardControlCenterView: View {
             if isEmbedded {
                 // The one row that hosts the embedded panel's lifecycle:
                 // exactly one copy of each sheet, alert and task (`content`).
-                groupSheets(
-                    controlTargetRow
-                        .errorAlert(errorMessage)
-                        .task { await loadPanelContents() }
-                        .task { await HotspotJoiner.revalidateLastJoinedSSID() }
-                )
+                controlTargetRow
+                    .errorAlert(errorMessage)
+                    .task { await loadPanelContents() }
+                    .task { await HotspotJoiner.revalidateLastJoinedSSID() }
             } else {
                 controlTargetRow
             }
@@ -391,26 +336,14 @@ struct BoardControlCenterView: View {
     /// Either model's error, one alert at a time; dismissing clears both.
     private var errorMessage: Binding<String?> {
         Binding(
-            get: { boardSwitcher?.lastErrorMessage ?? model.errorMessage ?? faceLibrary.errorMessage },
-            set: { if $0 == nil { boardSwitcher?.lastErrorMessage = nil; model.errorMessage = nil; faceLibrary.errorMessage = nil } }
+            // Held while a group sheet is up: on Mac the notice is a sheet of
+            // its own, and a second one from the same row fights the first.
+            get: { router.hasGroupSheet ? nil : (switcher.lastErrorMessage ?? model.errorMessage ?? faceLibrary.errorMessage) },
+            set: { if $0 == nil { switcher.lastErrorMessage = nil; model.errorMessage = nil; faceLibrary.errorMessage = nil } }
         )
     }
 
-    /// One selectable row of the "控制对象" menu's inline picker: a saved
-    /// board, or a multi-board group.
-    private enum ControlSelection: Hashable {
-        case board(String)
-        /// Single-board mode on whatever board is connected (or none), for
-        /// when that board is not a saved one — so "单板" is always a choice.
-        case currentSingle
-        case group(UUID)
-    }
-
-    private var controlTargetBoardRows: [ControlTargetBoardRow] {
-        ControlTargetBoardRows.make(boards: boardStore.boards) {
-            sessions.existingSession(for: $0)?.id
-        }
-    }
+    private var controlTargetBoardRows: [ControlTargetBoardRow] { switcher.boardRows }
 
     private var selectedBoardRowID: String? {
         ControlTargetBoardRows.selectedRowID(
@@ -428,7 +361,7 @@ struct BoardControlCenterView: View {
 
     /// The row currently checked by the picker. The active session remains the
     /// selection while disconnected, when there is no live transport id.
-    private var controlSelectionTag: ControlSelection {
+    private var controlSelectionTag: ControlTargetChoice {
         if let group = targetedGroup { return .group(group.id) }
         if let id = selectedBoardRowID { return .board(id) }
         return .currentSingle
@@ -437,10 +370,10 @@ struct BoardControlCenterView: View {
     /// One checkmark row of the 控制对象 menu. Turning a checked row off is
     /// ignored: the menu always has exactly one target.
     private func controlTargetToggle(_ title: Text, subtitle: Text, systemImage: String,
-                                     selection: ControlSelection) -> some View {
+                                     selection: ControlTargetChoice) -> some View {
         Toggle(isOn: Binding(
             get: { controlSelectionTag == selection },
-            set: { isOn in if isOn { handleControlSelection(selection) } }
+            set: { isOn in if isOn { switcher.select(selection) } }
         )) {
             Label {
                 VStack(alignment: .leading, spacing: 1) {
@@ -455,44 +388,12 @@ struct BoardControlCenterView: View {
         }
     }
 
-    private func handleControlSelection(_ newValue: ControlSelection) {
-        switch newValue {
-        case .board(let id):
-            guard let board = boardStore.boards.first(where: { $0.id == id }) else { return }
-            selectionStore.target = .single
-            switchBoard(to: board)
-        case .currentSingle:
-            selectionStore.target = .single
-        case .group(let id):
-            selectionStore.target = .group(id)
-        }
-    }
-
-    /// The "控制对象" row: a title above a `Menu`. At accessibility sizes the
-    /// title sits above the menu instead of beside it (via `LabeledContent`,
-    /// whose own adaptive layout truncates rather than wraps).
-    @ViewBuilder
+    /// The "控制对象" row. The whole row is the `Menu`'s label, so a tap on the
+    /// title or the empty space opens the menu, not only one on the value.
     private var controlTargetRow: some View {
-        if dynamicTypeSize.isAccessibilitySize {
-            VStack(alignment: .leading, spacing: 4) {
-                // The menu itself already carries "控制对象" as its
-                // accessibility label; this caption is for sighted users only.
-                Text("控制对象")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .accessibilityHidden(true)
-                // A Menu sizes to its label's ideal width by default, which
-                // wrapped the value at half the row; give it the full row.
-                controlTargetMenu
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-        } else {
-            LabeledContent("控制对象") {
-                controlTargetMenu
-            }
+        controlTargetMenu
             // Otherwise the separator starts under the menu's value text.
             .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
-        }
     }
 
     /// The native `Menu` a tap opens, in two titled sections: "单板" (the
@@ -508,7 +409,9 @@ struct BoardControlCenterView: View {
                 if showsCurrentSingleRow {
                     controlTargetToggle(
                         isConnected ? Text("单板：\(boardName)") : Text("单板（未连接）"),
-                        subtitle: isConnected ? Text("已连接") : Text("未连接"),
+                        subtitle: isConnected
+                            ? Text("已连接") + Text(verbatim: modeSuffix(runtimes?.runtime(on: connection)))
+                            : Text("未连接"),
                         systemImage: "rectangle",
                         selection: .currentSingle
                     )
@@ -520,7 +423,9 @@ struct BoardControlCenterView: View {
                     }?.connection.connectionState == .connected
                     controlTargetToggle(
                         Text(verbatim: board.name),
-                        subtitle: connected ? Text("已连接") : Text("未连接"),
+                        subtitle: connected
+                            ? Text("已连接") + Text(verbatim: modeSuffix(runtimes?.runtime(for: board.id)))
+                            : Text("未连接"),
                         systemImage: "rectangle",
                         selection: .board(row.id)
                     )
@@ -532,9 +437,10 @@ struct BoardControlCenterView: View {
                     ForEach(groupStore.groups) { group in
                         controlTargetToggle(
                             Text(verbatim: group.name),
-                            subtitle: group.mode == .stitched
+                            subtitle: (group.mode == .stitched
                                 ? Text("\(group.members.count) 块 · 拼接 · \(onlineMemberCount(group))/\(group.members.count) 在线")
-                                : Text("\(group.members.count) 块 · 镜像 · \(onlineMemberCount(group))/\(group.members.count) 在线"),
+                                : Text("\(group.members.count) 块 · 镜像 · \(onlineMemberCount(group))/\(group.members.count) 在线"))
+                                + Text(verbatim: groupModeSuffix(group)),
                             systemImage: group.mode == .stitched ? "rectangle.split.3x1" : "rectangle.on.rectangle",
                             selection: .group(group.id)
                         )
@@ -544,14 +450,13 @@ struct BoardControlCenterView: View {
 
             Section {
                 Button {
-                    let group = groupStore.create(name: Self.defaultNewGroupName)
-                    pendingNewGroupID = group.id
-                    newGroupEditorTarget = GroupSheetTarget(id: group.id)
+                    let group = groupStore.create(name: BoardGroupStore.defaultNewGroupName)
+                    presentGroupSheet(newGroup: group.id)
                 } label: {
                     Label("新建多板组…", systemImage: "plus")
                 }
                 Button {
-                    isPresentingGroupManage = true
+                    presentGroupSheet(manage: true)
                 } label: {
                     Label("管理多板组…", systemImage: "list.bullet")
                 }
@@ -565,27 +470,38 @@ struct BoardControlCenterView: View {
         .accessibilityIdentifier("controlCenter.controlTargetSelector")
     }
 
-    /// The row the user taps to open the menu. At accessibility sizes the
-    /// title and value stack vertically and the value is free to wrap onto
-    /// further lines; otherwise it's one line, truncating in the middle so
-    /// both a long board name's start and end stay legible.
+    /// The whole row the user taps to open the menu: the title, then the
+    /// value. At accessibility sizes the title sits above the value and the
+    /// value is free to wrap onto further lines; otherwise it is one line,
+    /// truncating in the middle so both a long board name's start and end
+    /// stay legible. The title stays primary; the value keeps the tint.
     @ViewBuilder
     private var controlTargetMenuLabel: some View {
         if dynamicTypeSize.isAccessibilitySize {
-            Label(controlTargetLabel, systemImage: controlTargetIcon)
-                .multilineTextAlignment(.leading)
-                .lineLimit(nil)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, minHeight: AppLayout.minimumTapTarget, alignment: .leading)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("控制对象")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                Label(controlTargetLabel, systemImage: controlTargetIcon)
+                    .multilineTextAlignment(.leading)
+                    .lineLimit(nil)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, minHeight: AppLayout.minimumTapTarget, alignment: .leading)
+            .contentShape(Rectangle())
         } else {
             HStack(spacing: 6) {
+                Text("控制对象")
+                    .foregroundStyle(.primary)
+                Spacer(minLength: 8)
                 Label(controlTargetLabel, systemImage: controlTargetIcon)
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Image(systemName: "chevron.down")
                     .font(.caption.weight(.semibold))
             }
-            .frame(minHeight: AppLayout.minimumTapTarget)
+            .frame(maxWidth: .infinity, minHeight: AppLayout.minimumTapTarget)
+            .contentShape(Rectangle())
         }
     }
 
@@ -602,6 +518,25 @@ struct BoardControlCenterView: View {
     private var controlTargetIcon: String {
         guard let group = targetedGroup else { return "rectangle" }
         return group.mode == .stitched ? "rectangle.split.3x1" : "rectangle.on.rectangle"
+    }
+
+    /// " · 文字": the board's mode as the chip says it, for a menu subtitle.
+    private func modeSuffix(_ runtime: BoardRuntime?) -> String {
+        guard let runtime, let chip = BoardModeBadge.text(for: runtime) else { return "" }
+        return " · " + chip
+    }
+
+    /// " · 文字", or " · 混合" when the members' modes differ (A7).
+    private func groupModeSuffix(_ group: BoardGroup) -> String {
+        guard let runtimes else { return "" }
+        let activities = group.members.map { runtimes.runtime(for: $0.physicalBoardID) }
+            .filter { $0.mode != .offline }
+            .map {
+                BoardActivity(mode: $0.mode, isSyncedCycle: $0.isSyncedCycle, stitchSize: $0.stitchSize,
+                              autoIntervalMs: $0.autoIntervalMs)
+            }
+        guard let first = activities.first else { return "" }
+        return " · " + (Set(activities.map(\.kind)).count == 1 ? ModeSwitchText.chip(first) : String(localized: "混合"))
     }
 
     private func onlineMemberCount(_ group: BoardGroup) -> Int {
@@ -651,7 +586,7 @@ struct BoardControlCenterView: View {
                 }
 
                 Button {
-                    editingGroupTarget = GroupSheetTarget(id: group.id)
+                    presentGroupSheet(editing: group.id)
                 } label: {
                     Label("编辑组", systemImage: "pencil")
                 }
@@ -666,7 +601,7 @@ struct BoardControlCenterView: View {
     }
 
     private var boardName: String {
-        if let id = boardSwitcher?.connectingSavedBoardID,
+        if let id = switcher.connectingSavedBoardID,
            let board = boardStore.boards.first(where: { $0.id == id }) {
             return board.name
         }
@@ -698,18 +633,7 @@ struct BoardControlCenterView: View {
     /// Only a switch this menu started locks it. The selected board being
     /// out of range and retrying must not trap the user there: every other
     /// board keeps its own connection and stays one pick away.
-    private var isSwitchingBoard: Bool {
-        boardSwitcher?.connectingSavedBoardID != nil
-    }
-
-    private func switchBoard(to board: KnownBoard) {
-        guard !isSwitchingBoard else { return }
-        let switcher = boardSwitcher ?? ConnectionViewModel()
-        boardSwitcher = switcher
-        Task {
-            await switcher.connectSavedBoard(board, sessions: sessions, boardStore: boardStore)
-        }
-    }
+    private var isSwitchingBoard: Bool { switcher.isSwitching }
 
     private var connectionStateText: String {
         switch connection.connectionState {
@@ -1054,22 +978,4 @@ struct BoardControlCenterView: View {
         }
         return candidate == current
     }
-}
-
-/// A 完成 button for the group sheets opened from the Control Center, so
-/// they close without a swipe (pointer and keyboard on iPad, VoiceOver).
-private struct SheetDoneButton: ViewModifier {
-    @Environment(\.dismiss) private var dismiss
-
-    func body(content: Content) -> some View {
-        content.toolbar {
-            MenuToolbarItem(placement: .confirmationAction) {
-                Button("完成") { dismiss() }
-            }
-        }
-    }
-}
-
-private extension View {
-    func sheetDoneButton() -> some View { modifier(SheetDoneButton()) }
 }

@@ -45,30 +45,56 @@ private struct ConfirmationHost: ViewModifier {
         #if targetEnvironment(macCatalyst)
         // A native alert can come up blank on Catalyst (see `errorAlert`),
         // so the Mac hosts the same question in a sheet.
-        content.sheet(isPresented: isPresented(presenter)) {
-            if let pending = presenter.pending {
+        // `item:` keeps the question's content (and its fitted size) on screen
+        // while the sheet closes, so it does not grow to a form sheet then.
+        content.sheet(item: Binding(
+            get: { isFront(presenter) ? presenter.pending : nil },
+            set: { if $0 == nil { presenter.cancel() } }
+        )) { pending in
                 VStack(alignment: .leading, spacing: 16) {
                     Text(verbatim: pending.title).font(.headline)
                     Text(verbatim: pending.message)
                     HStack {
+                        // Return cancels when going ahead would stop a
+                        // protected stitch or take another device's run.
                         Button("取消", role: .cancel) { presenter.cancel() }
-                            .keyboardShortcut(.cancelAction)
+                            .keyboardShortcut(pending.leaveTitle == nil && !pending.proceedIsSafeDefault
+                                              ? .defaultAction : .cancelAction)
                         Spacer()
                         if let onlyOthers = pending.onlyOthersTitle {
                             Button(onlyOthers) { presenter.confirm(.onlyOtherBoards) }
                         }
-                        Button(pending.proceedTitle) { presenter.confirm(.proceed) }
-                            .keyboardShortcut(.defaultAction)
+                        if let leave = pending.leaveTitle {
+                            // "Only this board leaves" is the safe default.
+                            Button(pending.proceedTitle, role: .destructive) { presenter.confirm(.proceed) }
+                            Button(leave) { presenter.confirm(.onlyTheseBoardsLeave) }
+                                .keyboardShortcut(.defaultAction)
+                        } else {
+                            if pending.proceedIsSafeDefault {
+                                Button(pending.proceedTitle) { presenter.confirm(.proceed) }
+                                    .keyboardShortcut(.defaultAction)
+                            } else {
+                                Button(pending.proceedTitle, role: pending.stopsStitch ? .destructive : nil) {
+                                    presenter.confirm(.proceed)
+                                }
+                            }
+                        }
                     }
                 }
                 .padding(24)
                 .frame(minWidth: 320, idealWidth: 420, maxWidth: 520)
-            }
+                .dialogSheetSizing()
         }
         #else
         content.alert(presenter.pending?.title ?? "", isPresented: isPresented(presenter),
                       presenting: presenter.pending) { pending in
-            Button(pending.proceedTitle) { presenter.confirm(.proceed) }
+            if let leave = pending.leaveTitle {
+                Button(leave) { presenter.confirm(.onlyTheseBoardsLeave) }
+                    .keyboardShortcut(.defaultAction)
+            }
+            Button(pending.proceedTitle, role: pending.stopsStitch ? .destructive : nil) {
+                presenter.confirm(.proceed)
+            }
             if let onlyOthers = pending.onlyOthersTitle {
                 Button(onlyOthers) { presenter.confirm(.onlyOtherBoards) }
             }

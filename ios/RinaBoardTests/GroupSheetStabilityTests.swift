@@ -1,0 +1,95 @@
+import SwiftUI
+import XCTest
+import RinaCore
+@testable import RinaBoard
+
+/// Hardware round 1b: the add-board list of the group editor closed by itself
+/// a few seconds after it opened. The editor is a sheet and the list a sheet
+/// over it; board status keeps changing underneath both. Neither may be
+/// replaced or dismissed by a status refresh, a board connecting or leaving,
+/// or an error raised elsewhere while they are up.
+@MainActor
+final class GroupSheetStabilityTests: XCTestCase {
+    private var rig: PageRig!
+    fileprivate static let editorID = UUID()
+
+    override func tearDown() async throws {
+        rig?.unmount()
+        rig = nil
+    }
+
+    /// The embedded control centre on its page's list, as the iPad and Mac
+    /// mount it, with the window's group-sheet host on top.
+    private struct Window: View {
+        var body: some View {
+            List { BoardControlCenterView(isEmbedded: true) }
+                .groupSheetsHost(id: AppRouter.windowSheetHost)
+                .environment(\.groupEditorInstanceOverride, GroupSheetStabilityTests.editorID)
+        }
+    }
+
+    private func settled(_ controller: UIViewController?) -> Bool {
+        controller.map { !$0.isBeingPresented } ?? false
+    }
+
+    /// Fails if `sheet` is replaced or starts dismissing within `window` seconds.
+    private func assertStays(_ sheet: UIViewController, over host: UIViewController?, for window: TimeInterval = 0.6,
+                             _ what: String) async throws {
+        let until = Date().addingTimeInterval(window)
+        while Date() < until {
+            XCTAssertTrue(host?.presentedViewController === sheet, "the sheet was replaced after \(what)")
+            XCTAssertFalse(sheet.isBeingDismissed, "the sheet was dismissed after \(what)")
+            try await Task.sleep(for: .milliseconds(20))
+        }
+    }
+
+    func testAddBoardListStaysUpThroughStatusRefreshesAndErrors() async throws {
+        let rig = PageRig(defaults: makeIsolatedDefaults())
+        self.rig = rig
+        await rig.boards.connect("AAAA")
+        await rig.boards.connect("BBBB")
+        rig.look(at: "AAAA")
+        let group = rig.boards.groups.create(name: "pair")
+        try rig.mount(Window())
+
+        // What the control centre's 编辑组 does.
+        rig.router.groupSheetHost = AppRouter.windowSheetHost
+        rig.router.editingGroupID = group.id
+        await waitUntilTrue("the editor sheet never came up", timeout: 10) {
+            self.settled(rig.hostController?.presentedViewController)
+        }
+        let editor = try XCTUnwrap(rig.hostController?.presentedViewController)
+        rig.router.addingMember = .init(editor: Self.editorID, group: group.id)
+        await waitUntilTrue("the add-board list never came up", timeout: 10) {
+            self.settled(editor.presentedViewController)
+        }
+        let addList = try XCTUnwrap(editor.presentedViewController)
+
+        func check(_ what: String) async throws {
+            try await assertStays(editor, over: rig.hostController, what)
+            try await assertStays(addList, over: editor, what)
+            XCTAssertEqual(rig.router.addingMember?.group, group.id, "the add-board flag was cleared after \(what)")
+        }
+
+        for id in ["AAAA", "BBBB"] {
+            rig.boards.transport(id).rendererFields = ["firmwareScrollActive": true]
+            _ = try await rig.boards.connection(id).getStatus()
+        }
+        rig.scope.refresh()
+        try await check("a status refresh")
+
+        rig.faceLibrary.errorMessage = "后台错误"
+        try await check("a face library error")
+        rig.faceLibrary.errorMessage = nil
+        rig.targetSwitcher.lastErrorMessage = "切换失败"
+        try await check("a board switch error")
+        rig.targetSwitcher.lastErrorMessage = nil
+
+        await rig.boards.connect("CCCC")
+        rig.scope.refresh()
+        try await check("a third board connecting")
+        rig.boards.connection("CCCC").disconnect()
+        rig.scope.refresh()
+        try await check("a board leaving")
+    }
+}

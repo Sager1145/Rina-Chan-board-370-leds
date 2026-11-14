@@ -352,7 +352,7 @@ final class DualBoardHostStressTests: XCTestCase {
         model.invert(connection: connA2)
         model.saveName = "unsaved-a"
         let drawn = model.draftFrame
-        model.boardDidChange(to: keyA)
+        model.boardDidChange(to: keyA) // the claim an explicit send makes
         XCTAssertEqual(model.draftBoardID, keyA)
         XCTAssertEqual(model.draftFrame, drawn)
 
@@ -361,13 +361,9 @@ final class DualBoardHostStressTests: XCTestCase {
         XCTAssertEqual(model.draftFrame, drawn)
         XCTAssertTrue(model.canUndo)
 
-        // Viewing B keeps it, and nothing reaches B by itself.
-        model.boardDidChange(to: keyB)
-        XCTAssertEqual(model.draftBoardID, keyA)
-        XCTAssertEqual(model.draftFrame, drawn)
-        XCTAssertTrue(model.canUndo)
-        XCTAssertEqual(model.saveName, "unsaved-a")
-        XCTAssertEqual(otherTransport.frameCount, 0, "viewing B sent nothing")
+        // Looking at B through the real sync (ControlDraftBoardSwitchTests)
+        // is what keeps it; here nothing reached B, and an explicit send does.
+        XCTAssertEqual(otherTransport.frameCount, 0, "nothing reached B by itself")
 
         // An explicit send puts the kept draft on B.
         await model.send(connection: connB)

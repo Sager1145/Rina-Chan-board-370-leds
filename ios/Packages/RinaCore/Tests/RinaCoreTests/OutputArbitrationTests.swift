@@ -182,6 +182,25 @@ final class OutputArbitrationTests: XCTestCase {
                                           in: context(.playing))))
     }
 
+    /// Text to a whole stitch is its own playback only while every member is
+    /// still in it; a member that left for a face is switched back, so it asks.
+    func testTextToAWholeStitchWithAMemberThatLeftAsksButAnOfflineOneDoesNot() {
+        let leftModes: [String: A.BoardMode] = [
+            "A": .manualFace, "B": .stitched(slot: 1, phase: .playing), "C": .stitched(slot: 2, phase: .playing),
+        ]
+        let left = A.Context(modes: leftModes, stitches: [stage])
+        let request = A.Request.content(.text, boards: ["A", "B", "C"])
+        let asked = conflict(A.decide(request, by: .user, in: left))
+        XCTAssertEqual(asked?.protectedBoards, ["B", "C"])
+        XCTAssertEqual(asked?.switchingBoards, ["A"])
+        XCTAssertFalse(asked?.options.contains(.onlyTheseBoardsLeave) ?? true)
+        var modes = leftModes
+        modes["A"] = .offline
+        guard case .proceed = A.decide(request, by: .user, in: A.Context(modes: modes, stitches: [stage])) else {
+            return XCTFail("an offline member has not left the stitch")
+        }
+    }
+
     func testRow11UnstitchingAlwaysAsksEvenInStandby() {
         for phase in allPhases {
             let asked = conflict(A.decide(.unstitch(stage.id), by: .user, in: context(phase)))

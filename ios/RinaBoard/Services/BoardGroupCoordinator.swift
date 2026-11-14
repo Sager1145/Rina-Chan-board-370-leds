@@ -25,6 +25,8 @@ public final class BoardGroupCoordinator {
         case offlineMembers([String])
         case unsupportedMembers([String])
         case aborted
+        /// The text scrolls: the member order and gaps wait for Stop.
+        case layoutLocked
         case buildFailed(String)
 
         public var errorDescription: String? {
@@ -35,6 +37,7 @@ public final class BoardGroupCoordinator {
             case .unsupportedMembers(let names):
                 return String(localized: "以下面板固件过旧，不支持多板组：\(names.joined(separator: "、"))")
             case .aborted: return String(localized: "多板组已变化，播放已取消")
+            case .layoutLocked: return String(localized: "播放中不能修改布局，请先停止。")
             case .buildFailed(let message): return message
             }
         }
@@ -120,6 +123,10 @@ public final class BoardGroupCoordinator {
     private var estimators: [String: ClockOffsetEstimator] = [:]
     private var identifyTask: Task<Void, Never>?
     private var reanchorTask: Task<Void, Never>?
+    /// Groups whose `stop` is in flight, counted. Until its last board has
+    /// stopped and been read again, boards still report the old "scrolling":
+    /// that is no orphaned scroll to take over (B8).
+    private var stoppingGroups: [UUID: Int] = [:]
     /// The in-flight `adoptRunningScrollIfNeeded` attempt, if any — an
     /// unstructured `Task` (so it outlives whichever caller's own `.task(id:)`
     /// got cancelled and restarted while it was running). A second caller for
@@ -150,15 +157,6 @@ public final class BoardGroupCoordinator {
     private var uploadedContent: [String: (bootId: String, timelineId: String, viewportX: Int)] = [:]
     private var participants: [String: Participant] = [:]
     private var playState: PlayState?
-    /// Presentation evidence retained only while a paused member reorder
-    /// replaces its layout. It never stands in for active playback state.
-    private struct PausedReorderPreview {
-        let id: UUID
-        let snapshot: PlaybackSnapshot
-        let frame: Int
-        let participants: [String: Participant]
-    }
-    private var pausedReorderPreview: PausedReorderPreview?
     /// The `(groupID, layoutRevision, playEpoch)` a successful `play()` was
     /// last started with — frozen for `debugReanchorNow()` and re-anchoring,
     /// so a later live read of the group's revision can't defeat the
@@ -431,6 +429,19 @@ public final class BoardGroupCoordinator {
         try await startGroup(group: group, text: text, fps: fps, loop: loop, startFrame: 0, adoption: nil)
     }
 
+    /// The `stop_scroll` that ends a stitch on one board. A stitch never
+    /// changes the firmware mode, so a board that reports auto was in auto
+    /// before it; asking for `restoreAuto` makes the firmware go back to
+    /// auto when the scroll ends (otherwise its default-face restore leaves
+    /// the board in manual). A manual board leaves the field out.
+    static func stopScroll(on connection: BoardConnection) -> RinaCommand {
+        var wasAuto = false
+        if let status = connection.status {
+            wasAuto = BoardResumeMode.isAuto(status: status, preview: connection.preview)
+        }
+        return .stopScroll(restoreAuto: wasAuto ? true : nil, clear: nil)
+    }
+
     /// Whether a board reports a scroll timeline loaded or running.
     static func isScrolling(_ connection: BoardConnection) -> Bool {
         let renderer = connection.status?.renderer
@@ -442,7 +453,7 @@ public final class BoardGroupCoordinator {
     /// isn't driving the group (state lost to a relaunch or reconnect). The
     /// Text tab keeps Stop available for exactly this case.
     public func hasOrphanedScroll(group: BoardGroup) -> Bool {
-        guard !(activeGroupID == group.id && (isPlaying || isPaused)) else { return false }
+        guard !(activeGroupID == group.id && (isPlaying || isPaused)), stoppingGroups[group.id] == nil else { return false }
         return group.members.contains { member in
             guard let session = session(for: member), session.connection.connectionState == .connected else { return false }
             let source = session.connection.output.source
@@ -640,11 +651,8 @@ public final class BoardGroupCoordinator {
     }
 
     private func startGroup(
-        group: BoardGroup, text: String, fps: Int, loop: Bool, startFrame: Int, adoption: Adoption?,
-        pausedReorderPreviewID: UUID? = nil
+        group: BoardGroup, text: String, fps: Int, loop: Bool, startFrame: Int, adoption: Adoption?
     ) async throws {
-        // A different play/adoption supersedes the held visual evidence.
-        if pausedReorderPreview?.id != pausedReorderPreviewID { pausedReorderPreview = nil }
         let intent = UUID()
         preparationID = intent
         isStarting = true
@@ -974,9 +982,6 @@ public final class BoardGroupCoordinator {
             }
             startReanchorLoop(groupID: capturedGroupID, revision: capturedRevision, epoch: capturedEpoch)
         } catch {
-            if let pausedReorderPreviewID, pausedReorderPreview?.id == pausedReorderPreviewID {
-                pausedReorderPreview = nil
-            }
             // A newer `play()` may already have bumped `playEpoch` (and so
             // captured its own `isStarting`/`startingGroupID`) while this
             // stale attempt was still failing — only this attempt's own
@@ -1028,7 +1033,7 @@ public final class BoardGroupCoordinator {
                 continue
             }
             _ = try? await captured.session.connection.withOutput(token) {
-                _ = try await captured.session.connection.requestReliable(.stopScroll(restoreAuto: nil, clear: nil), timeout: 2)
+                _ = try await captured.session.connection.requestReliable(Self.stopScroll(on: captured.session.connection), timeout: 2)
             }
             if playEpoch != epoch, claimedBoardIDs.contains(id) { continue }
             // Conditional on `token` still being current: a newer play that
@@ -1074,7 +1079,7 @@ public final class BoardGroupCoordinator {
             let token = session.connection.arbiter.request(
                 .group, on: session.connection, by: .user, continuing: true).token
             _ = try? await session.connection.withOutput(token) {
-                _ = try? await session.connection.requestReliable(.stopScroll(restoreAuto: nil, clear: nil))
+                _ = try? await session.connection.requestReliable(Self.stopScroll(on: session.connection))
             }
             guard !claimedBoardIDs.contains(id) else { continue }
             session.connection.arbiter.release(token, on: session.connection)
@@ -1312,14 +1317,19 @@ public final class BoardGroupCoordinator {
     /// stored `playState`) and send `group_start` mapped to the same phone
     /// anchor, only if this board isn't already owned by something else
     /// (never steal — H4/C2).
-    private func rejoin(member: BoardGroup.Member, groupID: UUID, revision: Int, epoch: Int) async {
+    ///
+    /// `takingOver` is the person's own "加入拼接" on a board that left: it
+    /// may take the board from another output (the button names what it
+    /// does), where a background pass never steals.
+    private func rejoin(member: BoardGroup.Member, groupID: UUID, revision: Int, epoch: Int,
+                        takingOver: Bool = false) async {
         guard playEpoch == epoch, !isPaused else { return } // N3/B1
         let gen = controlGeneration // B1: captured before any await below
         let id = member.physicalBoardID
         guard let session = session(for: member), session.connection.connectionState == .connected else { return }
         guard hasAllCaps(session.connection) else { return }
         let source = session.connection.output.source
-        guard source == nil || source == .group else { return } // never steal from another feature
+        guard takingOver || source == nil || source == .group else { return } // never steal from another feature
         guard let playState, let anchor = currentAnchor,
               let slot = playState.memberOrder.firstIndex(where: { $0.physicalBoardID == id }) else { return }
 
@@ -1345,7 +1355,8 @@ public final class BoardGroupCoordinator {
         // `.group` above, so this can never steal a board another feature
         // owns.
         let token = session.connection.arbiter.request(
-            .group, on: session.connection, by: playbackInitiator, continuing: true, activity: playbackActivity,
+            .group, on: session.connection, by: takingOver ? .user : playbackInitiator, continuing: true,
+            activity: playbackActivity,
             onLeave: { [weak self] in self?.leaseEnded(on: $0) }).token
 
         // R6b: a board that still holds this exact group content (same
@@ -1454,6 +1465,77 @@ public final class BoardGroupCoordinator {
             guard playEpoch == epoch, controlGeneration == gen else { return } // N3/B1
             memberStatus[id] = .error(RinaErrorText.message(for: error))
         }
+    }
+
+    // MARK: - Joining a running stitch (B2)
+
+    /// Whether `member` can join the stitch that is playing now: it is a
+    /// member of the playing group, not part of the playback, connected and
+    /// able to run it. A paused stitch cannot be joined.
+    public func canJoin(member: BoardGroup.Member, group: BoardGroup) -> Bool {
+        let id = member.physicalBoardID
+        guard activeGroupID == group.id, isPlaying, !isPaused, !isStarting, currentAnchor != nil,
+              !isLiveParticipant(member), !rejoinInFlight.contains(id),
+              let playState, playState.memberOrder.contains(where: { $0.physicalBoardID == id }),
+              let session = session(for: member), session.connection.connectionState == .connected
+        else { return false }
+        // A run another device started on this board is protected: taking it
+        // asks, so it is not joined with one tap (B4). The timeline this app
+        // plays is its own, whoever's lease the board is under now.
+        if let status = session.connection.status,
+           BoardResumeMode.isGroupTimed(status: status, preview: session.connection.preview),
+           status.renderer?.scrollTimelineId != playState.timelineId { return false }
+        return hasAllCaps(session.connection)
+    }
+
+    /// "加入拼接": `member` joins the playing stitch at the position the
+    /// others show now. Only this board is uploaded to and started, with the
+    /// live anchor, so the rest keep playing untouched. It takes the board
+    /// from whatever else it shows; a board that left by a face send comes
+    /// back by this and by nothing else.
+    public func join(member: BoardGroup.Member, group: BoardGroup) async {
+        guard canJoin(member: member, group: group),
+              let revision = activeRevision, let epoch = activeEpoch, playEpoch == epoch else { return }
+        let id = member.physicalBoardID
+        evictedByOwnership.remove(id)
+        lastRejoinFailureAt.removeValue(forKey: id)
+        rejoinInFlight.insert(id)
+        await rejoin(member: member, groupID: group.id, revision: revision, epoch: epoch, takingOver: true)
+        // A newer play() already reset this bookkeeping for its own run.
+        guard playEpoch == epoch else { return }
+        rejoinInFlight.remove(id)
+        if participants[id] == nil { lastRejoinFailureAt[id] = ContinuousClock.now }
+    }
+
+    /// What a board's row offers about the running stitch.
+    public enum JoinOffer: Equatable, Sendable {
+        /// "加入拼接": never part of this playback.
+        case join
+        /// "重新加入": it left (a face of its own, say) and can come back.
+        case rejoin
+        /// A join is under way.
+        case joining(progress: Double)
+    }
+
+    /// The offer for board `boardID` while a stitch plays; nil when there is
+    /// nothing to offer (not a member, already playing, offline, paused).
+    public func joinOffer(boardID: String) -> JoinOffer? {
+        guard let groupID = activeGroupID, isPlaying, !isPaused,
+              let group = store.groups.first(where: { $0.id == groupID }), group.mode == .stitched,
+              let member = group.members.first(where: { $0.physicalBoardID == boardID }) else { return nil }
+        if rejoinInFlight.contains(boardID) {
+            if case .uploading(let progress)? = memberStatus[boardID] { return .joining(progress: progress) }
+            return .joining(progress: 0)
+        }
+        guard canJoin(member: member, group: group) else { return nil }
+        return evictedByOwnership.contains(boardID) ? .rejoin : .join
+    }
+
+    /// The button's action: `join(member:group:)` for the playing group.
+    public func join(boardID: String) async {
+        guard let groupID = activeGroupID, let group = store.groups.first(where: { $0.id == groupID }),
+              let member = group.members.first(where: { $0.physicalBoardID == boardID }) else { return }
+        await join(member: member, group: group)
     }
 
     // MARK: - Live playback updates
@@ -1764,51 +1846,6 @@ public final class BoardGroupCoordinator {
         )
     }
 
-    /// A paused reorder keeps its last confirmed physical-board viewports
-    /// visible while uploading and sampling clocks. Other starts remain dark.
-    public var previewSnapshot: PlaybackSnapshot? {
-        heldPausedReorderPreview?.snapshot ?? playbackSnapshot
-    }
-
-    public var previewIsPaused: Bool {
-        heldPausedReorderPreview != nil || isPaused
-    }
-
-    public func previewFrame() -> Int? {
-        heldPausedReorderPreview?.frame ?? currentFrame()
-    }
-
-    /// Upload progress and service participant state remain truthful; only
-    /// the preview may retain the previous, confirmed paused image.
-    public func previewStatus(for member: BoardGroup.Member) -> MemberStatus {
-        if let held = heldPausedReorderPreview,
-           let participant = held.participants[member.physicalBoardID],
-           isValidPreviewParticipant(participant) { return .ready }
-        return status(for: member)
-    }
-
-    public func isLivePreviewParticipant(_ member: BoardGroup.Member) -> Bool {
-        if let held = heldPausedReorderPreview {
-            guard let participant = held.participants[member.physicalBoardID] else { return false }
-            return isValidPreviewParticipant(participant)
-        }
-        return isLiveParticipant(member)
-    }
-
-    private var heldPausedReorderPreview: PausedReorderPreview? {
-        guard let held = pausedReorderPreview,
-              held.participants.values.contains(where: isValidPreviewParticipant) else { return nil }
-        return held
-    }
-
-    private func isValidPreviewParticipant(_ participant: Participant) -> Bool {
-        let connection = participant.session.connection
-        return connection.connectionState == .connected
-            && connection.connectionGeneration == participant.generation
-            && connection.output.source == .group
-            && connection.output.isCurrent(participant.token)
-    }
-
     /// The global frame the boards are showing now: `pausedFrame` while
     /// paused, else computed from the live anchor. `nil` when idle.
     public func currentFrame() -> Int? {
@@ -1819,96 +1856,61 @@ public final class BoardGroupCoordinator {
         return GroupSchedule.frame(of: anchor, atPhoneUs: nowUs(), frameCount: frameCount)
     }
 
-    /// Drag-to-swap from the group preview, by board identity (the preview
-    /// may be drawing the play-time order while the store already differs).
-    /// Idle group: just reorders. Playing or paused: every member must be
-    /// online and group-capable first, then the order is swapped and the text
-    /// restarted with the new layout, preserving a paused group's held frame
-    /// and playback settings; if that restart fails the group is put
-    /// back exactly as it was (revision included) so the running playback
-    /// keeps its controls, and the error is rethrown. Refused while starting.
-    public func swapMembers(group: BoardGroup, _ boardA: String, _ boardB: String) async throws {
-        try await reorderMembers(group: group, boardA, boardB, swap: true)
+    /// One status read right after a stop: the board's cached status still
+    /// says "scrolling" until its next push, which the Text page would show
+    /// as a scroll to take over. The read changes nothing on the board. All
+    /// boards are read together, after every stop has been sent, so no board
+    /// waits for another's reply before it stops.
+    private func refreshStatusesAfterStop(_ connections: [BoardConnection]) async {
+        let reads = connections.map { connection in
+            Task { @MainActor in _ = try? await connection.getStatus() }
+        }
+        for read in reads { await read.value }
     }
 
-    /// Inserts a dragged member at the target slot and shifts its neighbors,
-    /// with the same playback validation and rollback as a member swap.
-    public func moveMember(group: BoardGroup, from sourceID: String, to targetID: String) async throws {
-        try await reorderMembers(group: group, sourceID, targetID, swap: false)
+    /// The stitch playing or paused now that `boardID` is a member of, for a
+    /// page that looks at that one board and must show the stitched playback.
+    /// Only while the board still plays in it: a member that left by its own
+    /// output, and a member of a mirror group, are not part of a stitched
+    /// playback.
+    public func engagedGroup(containing boardID: String) -> BoardGroup? {
+        guard let id = activeGroupID, isPlaying || isPaused,
+              let group = store.groups.first(where: { $0.id == id }), group.mode == .stitched,
+              let member = group.members.first(where: { $0.physicalBoardID == boardID }),
+              isLiveParticipant(member) else { return nil }
+        return group
     }
 
-    private func reorderMembers(group: BoardGroup, _ boardA: String, _ boardB: String, swap: Bool) async throws {
+    /// Whether the layout (member order, gaps) of `group` is locked: its text
+    /// is scrolling (playing, paused or starting), or a scroll this app does
+    /// not drive is still running on its boards. The order can be changed
+    /// again after Stop.
+    public func isLayoutLocked(group: BoardGroup) -> Bool {
+        if activeGroupID == group.id && (isPlaying || isPaused) { return true }
+        if isStarting && startingGroupID == group.id { return true }
+        return hasOrphanedScroll(group: group)
+    }
+
+    /// Drag-to-swap from the group preview, by board identity. Refused with
+    /// `layoutLocked` while the text scrolls; nothing is sent.
+    public func swapMembers(group: BoardGroup, _ boardA: String, _ boardB: String) throws {
+        try reorderMembers(group: group, boardA, boardB, swap: true)
+    }
+
+    /// Inserts a dragged member at the target slot and shifts its
+    /// neighbours, with the same refusal while the text scrolls.
+    public func moveMember(group: BoardGroup, from sourceID: String, to targetID: String) throws {
+        try reorderMembers(group: group, sourceID, targetID, swap: false)
+    }
+
+    private func reorderMembers(group: BoardGroup, _ boardA: String, _ boardB: String, swap: Bool) throws {
         guard boardA != boardB,
               let before = store.groups.first(where: { $0.id == group.id }),
               let a = before.members.firstIndex(where: { $0.physicalBoardID == boardA }),
               let b = before.members.firstIndex(where: { $0.physicalBoardID == boardB }) else { return }
-        if isStarting { throw GroupPlayError.aborted }
-        let active = activeGroupID == group.id && (isPlaying || isPaused)
-        guard active, let playState, let anchor = currentAnchor else {
-            if swap { store.swapMembers(groupID: group.id, a, b) }
-            else { store.moveMember(groupID: group.id, from: a, to: b) }
-            return
-        }
-        var offlineNames: [String] = []
-        var unsupportedNames: [String] = []
-        for member in before.members {
-            guard let session = session(for: member), session.connection.connectionState == .connected else {
-                offlineNames.append(member.displayName)
-                continue
-            }
-            if !hasAllCaps(session.connection) { unsupportedNames.append(member.displayName) }
-        }
-        guard offlineNames.isEmpty else { throw GroupPlayError.offlineMembers(offlineNames) }
-        guard unsupportedNames.isEmpty else { throw GroupPlayError.unsupportedMembers(unsupportedNames) }
-
-        let wasPaused = isPaused
-        let heldFrame = pausedFrame
-        let pausedFps = requestedPausedFps
-        var heldPreviewID: UUID?
-        if wasPaused, let snapshot = playbackSnapshot {
-            let confirmed = participants.filter { id, participant in
-                let status = memberStatus[id]
-                return (status == .ready || status == .playing) && isValidPreviewParticipant(participant)
-            }
-            let held = PausedReorderPreview(id: UUID(), snapshot: snapshot,
-                                           frame: heldFrame, participants: confirmed)
-            pausedReorderPreview = held
-            heldPreviewID = held.id
-        }
-        defer {
-            // A stale completion must never clear a later reorder's evidence.
-            if let heldPreviewID, pausedReorderPreview?.id == heldPreviewID {
-                pausedReorderPreview = nil
-            }
-        }
+        if isLayoutLocked(group: before) { throw GroupPlayError.layoutLocked }
         if swap { store.swapMembers(groupID: group.id, a, b) }
         else { store.moveMember(groupID: group.id, from: a, to: b) }
-        guard let live = store.groups.first(where: { $0.id == group.id }) else { return }
-        let fps = (wasPaused ? pausedFps : nil) ?? playState.fps
-        do {
-            if wasPaused {
-                let restartEpoch = playEpoch + 1
-                try await startGroup(group: live, text: playState.sourceText, fps: fps, loop: anchor.loop,
-                                     startFrame: heldFrame, adoption: nil,
-                                     pausedReorderPreviewID: heldPreviewID)
-                // A newer play/stop owns its state if it superseded this replay.
-                guard playEpoch == restartEpoch else { return }
-                requestedPausedFps = pausedFps
-                await pauseCore(group: live, atFrame: heldFrame)
-            } else {
-                let restartFrame = GroupSchedule.frame(of: anchor, atPhoneUs: nowUs(),
-                                                       frameCount: GroupScrollBitmap.frameCount(bitmapWidth: playState.bitmap.width,
-                                                                                                virtualWidth: playState.virtualWidth))
-                try await startGroup(group: live, text: playState.sourceText, fps: fps, loop: anchor.loop,
-                                     startFrame: restartFrame, adoption: nil)
-            }
-        } catch {
-            // Only undo if nothing else changed the group meanwhile.
-            if store.groups.first(where: { $0.id == group.id })?.layoutRevision == live.layoutRevision {
-                store.restore(before)
-            }
-            throw error
-        }
     }
 
     /// N4: median of `values`, or `nil` if empty — used for the pause-frame
@@ -2320,7 +2322,6 @@ public final class BoardGroupCoordinator {
     /// them; this only stops the coordinator from fighting that with a
     /// re-anchor or treating the boards as still playing.
     public func markSupersededByControl() {
-        pausedReorderPreview = nil
         preparationID = UUID()
         adoptTask?.task.cancel()
         adoptTask = nil
@@ -2370,7 +2371,13 @@ public final class BoardGroupCoordinator {
     /// took over is left alone. Ends ownership via `output.invalidate()`
     /// after `stop_scroll`, clears per-member status, and cancels re-anchor.
     public func stop(group: BoardGroup) async {
+        stoppingGroups[group.id, default: 0] += 1
+        defer {
+            if let left = stoppingGroups[group.id], left > 1 { stoppingGroups[group.id] = left - 1 }
+            else { stoppingGroups.removeValue(forKey: group.id) }
+        }
         let targetsSharedState = activeGroupID == group.id || startingGroupID == group.id || adoptTask?.groupID == group.id
+        var stopped: [BoardConnection] = []
         if !targetsSharedState {
             for member in group.members {
                 let id = member.physicalBoardID
@@ -2385,7 +2392,7 @@ public final class BoardGroupCoordinator {
                 var stopError: Error?
                 do {
                     try await session.connection.withOutput(token) {
-                        _ = try await session.connection.requestReliable(.stopScroll(restoreAuto: nil, clear: nil))
+                        _ = try await session.connection.requestReliable(Self.stopScroll(on: session.connection))
                     }
                 } catch { stopError = error }
                 // An active/start attempt may have claimed this board while
@@ -2397,11 +2404,12 @@ public final class BoardGroupCoordinator {
                     memberStatus[id] = .error(RinaErrorText.message(for: stopError))
                 } else {
                     memberStatus.removeValue(forKey: id)
+                    stopped.append(session.connection)
                 }
             }
+            await refreshStatusesAfterStop(stopped)
             return
         }
-        pausedReorderPreview = nil
         lastPlayError = nil
         lastPlayErrorGroupID = nil
         preparationID = UUID()
@@ -2457,7 +2465,7 @@ public final class BoardGroupCoordinator {
             var stopError: Error?
             do {
                 try await session.connection.withOutput(token) {
-                    _ = try await session.connection.requestReliable(.stopScroll(restoreAuto: nil, clear: nil))
+                    _ = try await session.connection.requestReliable(Self.stopScroll(on: session.connection))
                 }
             } catch { stopError = error }
             if playEpoch != epoch, claimedBoardIDs.contains(id) { continue }
@@ -2467,11 +2475,13 @@ public final class BoardGroupCoordinator {
                 memberStatus[id] = .error(RinaErrorText.message(for: stopError))
             } else {
                 memberStatus.removeValue(forKey: id)
+                stopped.append(session.connection)
             }
         }
         // Only this stop's own (still-current) epoch may declare "nothing is
         // claimed anymore" — a newer play's `claimedBoardIDs` must survive a
         // stale stop() finishing after it.
         if playEpoch == epoch { claimedBoardIDs.removeAll() }
+        await refreshStatusesAfterStop(stopped)
     }
 }

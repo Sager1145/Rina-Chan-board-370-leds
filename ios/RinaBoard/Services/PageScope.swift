@@ -18,6 +18,10 @@ final class PageScope {
         let mode: OutputArbitration.BoardMode
         /// The interval an auto cycle runs at, for "自动 2.5 秒".
         var autoIntervalMs: Int?
+        /// The face cycle is the app's synced one, not the firmware's.
+        var isSyncedCycle = false
+        /// How many boards the stitch this board plays in has.
+        var stitchSize: Int?
     }
 
     /// How long a connected board that has not said what it is doing is
@@ -69,9 +73,63 @@ final class PageScope {
         }
         return PageModeStatus.resolve(
             page: page,
-            boards: boards.map { PageModeStatus.Board(id: $0.id, name: $0.name, mode: $0.mode,
-                                                      autoIntervalMs: $0.autoIntervalMs) },
+            boards: statusBoards,
             stitches: stitches)
+    }
+
+    private var statusBoards: [PageModeStatus.Board] {
+        boards.map { PageModeStatus.Board(id: $0.id, name: $0.name, mode: $0.mode,
+                                          autoIntervalMs: $0.autoIntervalMs,
+                                          isSyncedCycle: $0.isSyncedCycle, stitchSize: $0.stitchSize) }
+    }
+
+    /// The banner `page` shows: its tone and what each board is doing.
+    func banner(for page: ContentPage) -> ModeBanner {
+        ModeBanner.resolve(page: page, boards: statusBoards)
+    }
+
+    /// The stitch this app is preparing, playing or holding paused.
+    func engagedStitches() -> [EngagedStitch] { runtimes.engagedStitches() }
+
+    /// Stops the whole stitch `id` (the confirmation's "停止整个拼接").
+    func stopStitch(_ id: UUID) async { await runtimes.stopStitch(id) }
+
+    /// Whether the target is a group (mirror or stitched).
+    var targetsGroup: Bool { selection.targetedGroup != nil }
+
+    /// How `page` draws the boards in scope (A9).
+    func previewKind(for page: ContentPage) -> PagePreviewKind {
+        PagePreviewKind.resolve(page: page, targetIsGroup: targetsGroup || viewedBoardPlaysAStitch)
+    }
+
+    /// Sending text to the scope would take some, not all, of the members out
+    /// of a stitch this app plays. Asked of the arbitration itself, so the
+    /// button's title and the dialog cannot disagree: a whole stitch whose
+    /// member has already left is restarted without a question.
+    var holdsPartOfAStitch: Bool {
+        let known = boards.filter { $0.mode != .unknown }.map(\.id)
+        guard case .confirm(let conflict) = OutputArbitration.decide(
+            .content(.text, boards: known), by: .user, in: arbitrationContext()) else { return false }
+        return conflict.options.contains(.onlyTheseBoardsLeave)
+    }
+
+    /// The boards' modes as they are: a stitch this app plays and a
+    /// timeline another device runs are protected, so they ask even with one
+    /// connected board.
+    func arbitrationContext() -> OutputArbitration.Context {
+        var modes: [String: OutputArbitration.BoardMode] = [:]
+        for board in boards where board.mode != .unknown { modes[board.id] = board.mode }
+        return OutputArbitration.Context(modes: modes, stitches: engagedStitches(),
+                                         connectedBoardCount: connectedBoardCount)
+    }
+
+    /// The one board in view is a member of a stitch this app plays: the
+    /// text page then shows that stitch (B8) instead of an empty single board.
+    private var viewedBoardPlaysAStitch: Bool {
+        boards.contains { board in
+            if case .stitched(_, let phase) = board.mode { return phase.locksOutput }
+            return false
+        }
     }
 
     /// At least one board of the scope has a link: the pages' output
@@ -148,7 +206,8 @@ final class PageScope {
             ? connection.map { runtimes.runtime(on: $0) } ?? BoardRuntime(physicalBoardID: id, mode: .offline)
             : runtimes.runtime(for: id)
         return Board(id: id.isEmpty ? Self.currentBoardID : id, name: name, mode: runtime.mode,
-                     autoIntervalMs: runtime.autoIntervalMs)
+                     autoIntervalMs: runtime.autoIntervalMs, isSyncedCycle: runtime.isSyncedCycle,
+                     stitchSize: runtime.stitchSize)
     }
 
     private func track() {

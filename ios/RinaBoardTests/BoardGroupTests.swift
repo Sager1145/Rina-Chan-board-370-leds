@@ -26,7 +26,8 @@ final class BoardGroupStoreTests: XCTestCase {
         XCTAssertEqual(reloaded.groups[0].name, "客厅两块")
         XCTAssertEqual(reloaded.groups[0].members.map(\.physicalBoardID), ["AAAA1111", "BBBB2222"])
         XCTAssertEqual(reloaded.groups[0].mode, .mirror)
-        XCTAssertEqual(reloaded.groups[0].gapsAfter, [0])
+        XCTAssertEqual(reloaded.groups[0].gapsAfter, [BoardGroup.defaultGap])
+        XCTAssertEqual(BoardGroup.defaultGap, 10)
     }
 
     func testCorruptDataToleratesAndKeepsInMemoryState() {
@@ -287,6 +288,220 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         XCTAssertFalse(coordinator.isPlaying)
         XCTAssertTrue(a.sentGroupStartAtUs.isEmpty)
         XCTAssertTrue(b.sentGroupStartAtUs.isEmpty)
+    }
+
+    /// B2: a board that left the stitch joins again at the current position.
+    /// Only that board is uploaded to and started; the others are not touched.
+    func testJoinAddsOneBoardAtTheCurrentPositionWithoutTouchingTheOthers() async throws {
+        let sessions = BoardSessionStore()
+        let store = BoardGroupStore(defaults: makeIsolatedDefaults())
+        let coordinator = BoardGroupCoordinator(store: store, sessions: sessions)
+        let a = GroupFakeTransport(), b = GroupFakeTransport(), c = GroupFakeTransport()
+        _ = await connectedSession(sessions: sessions, identity: "A", transport: a)
+        _ = await connectedSession(sessions: sessions, identity: "B", transport: b)
+        let sessionC = await connectedSession(sessions: sessions, identity: "C", transport: c)
+        let created = store.create(name: "Join")
+        for id in ["A", "B", "C"] {
+            try store.addMember(groupID: created.id, member: .init(physicalBoardID: id, displayName: id))
+        }
+        let group = store.groups[0]
+        try await coordinator.play(group: group, text: "Rina", fps: 10, loop: true)
+        XCTAssertFalse(coordinator.canJoin(member: group.members[2], group: group), "C is in the stitch")
+
+        // C leaves by showing a face; A and B keep playing.
+        _ = sessionC.connection.arbiter.request(.manual, on: sessionC.connection, by: .user)
+        XCTAssertTrue(coordinator.canJoin(member: group.members[2], group: group))
+        let blobsA = a.blobBeginCount, blobsB = b.blobBeginCount, blobsC = c.blobBeginCount
+        let startsA = a.sentGroupStartAtUs.count, startsB = b.sentGroupStartAtUs.count
+        let startsC = c.sentGroupStartAtUs.count
+        let stopsBefore = (a.stopScrollRestoreAuto.count, b.stopScrollRestoreAuto.count)
+
+        await coordinator.join(member: group.members[2], group: group)
+
+        XCTAssertEqual(c.blobBeginCount, blobsC + 1, "the joiner gets the bitmap")
+        XCTAssertEqual(c.sentGroupStartAtUs.count, startsC + 1, "and one group_start")
+        XCTAssertEqual(a.blobBeginCount, blobsA)
+        XCTAssertEqual(b.blobBeginCount, blobsB)
+        XCTAssertEqual(a.sentGroupStartAtUs.count, startsA, "A is not re-anchored by a join")
+        XCTAssertEqual(b.sentGroupStartAtUs.count, startsB)
+        XCTAssertEqual((a.stopScrollRestoreAuto.count, b.stopScrollRestoreAuto.count).0, stopsBefore.0)
+        XCTAssertEqual(sessionC.connection.output.source, .group)
+        XCTAssertEqual(coordinator.status(for: group.members[2]), .playing)
+        let frame = try XCTUnwrap(coordinator.currentFrame())
+        XCTAssertLessThanOrEqual(abs((c.sentGroupStartFrames.last ?? -99) - frame), 1,
+                                 "the joiner starts on the frame the others show now")
+        XCTAssertFalse(coordinator.canJoin(member: group.members[2], group: group))
+        XCTAssertTrue(coordinator.isPlaying)
+    }
+
+    /// B8: a page that looks at one stitch member finds the stitch it plays in.
+    func testEngagedGroupContainingABoardIsTheStitchItPlaysIn() async throws {
+        let sessions = BoardSessionStore()
+        let store = BoardGroupStore(defaults: makeIsolatedDefaults())
+        let coordinator = BoardGroupCoordinator(store: store, sessions: sessions)
+        let a = GroupFakeTransport(), b = GroupFakeTransport()
+        _ = await connectedSession(sessions: sessions, identity: "A", transport: a)
+        _ = await connectedSession(sessions: sessions, identity: "B", transport: b)
+        let created = store.create(name: "Engaged")
+        for id in ["A", "B"] {
+            try store.addMember(groupID: created.id, member: .init(physicalBoardID: id, displayName: id))
+        }
+        let group = store.groups[0]
+        XCTAssertNil(coordinator.engagedGroup(containing: "A"), "nothing plays yet")
+        try await coordinator.play(group: group, text: "Rina", fps: 10, loop: true)
+        XCTAssertEqual(coordinator.engagedGroup(containing: "A")?.id, group.id)
+        XCTAssertEqual(coordinator.engagedGroup(containing: "B")?.id, group.id)
+        XCTAssertNil(coordinator.engagedGroup(containing: "Z"))
+        await coordinator.stop(group: group)
+        XCTAssertNil(coordinator.engagedGroup(containing: "A"))
+    }
+
+    /// B8: the page that views one board finds the stitch only while that
+    /// board still plays in it; a member that left, or a mirror member, is not
+    /// part of a stitched playback.
+    func testEngagedGroupIgnoresAMemberThatLeftAndMirrorGroups() async throws {
+        let sessions = BoardSessionStore()
+        let store = BoardGroupStore(defaults: makeIsolatedDefaults())
+        let coordinator = BoardGroupCoordinator(store: store, sessions: sessions)
+        let a = GroupFakeTransport(), b = GroupFakeTransport()
+        let sessionA = await connectedSession(sessions: sessions, identity: "A", transport: a)
+        _ = await connectedSession(sessions: sessions, identity: "B", transport: b)
+        let created = store.create(name: "Left")
+        for id in ["A", "B"] {
+            try store.addMember(groupID: created.id, member: .init(physicalBoardID: id, displayName: id))
+        }
+        let group = store.groups[0]
+        try await coordinator.play(group: group, text: "Rina", fps: 10, loop: true)
+        XCTAssertNotNil(coordinator.engagedGroup(containing: "A"))
+        _ = sessionA.connection.arbiter.request(.text, on: sessionA.connection, by: .user)
+        XCTAssertNil(coordinator.engagedGroup(containing: "A"), "A left by its own output")
+        XCTAssertNotNil(coordinator.engagedGroup(containing: "B"))
+        await coordinator.stop(group: group)
+
+        store.setMode(id: created.id, mode: .mirror)
+        try await coordinator.play(group: store.groups[0], text: "Rina", fps: 10, loop: true)
+        XCTAssertNil(coordinator.engagedGroup(containing: "B"), "a mirror group is not a stitched playback")
+    }
+
+    /// B2/B4: a board running a timeline another device started is not joined
+    /// with one tap.
+    func testCannotJoinABoardThatRunsAnotherDevicesTimeline() async throws {
+        let sessions = BoardSessionStore()
+        let store = BoardGroupStore(defaults: makeIsolatedDefaults())
+        let coordinator = BoardGroupCoordinator(store: store, sessions: sessions)
+        let a = GroupFakeTransport(), b = GroupFakeTransport(), c = GroupFakeTransport()
+        _ = await connectedSession(sessions: sessions, identity: "A", transport: a)
+        _ = await connectedSession(sessions: sessions, identity: "B", transport: b)
+        let sessionC = await connectedSession(sessions: sessions, identity: "C", transport: c)
+        let created = store.create(name: "Observed")
+        for id in ["A", "B", "C"] {
+            try store.addMember(groupID: created.id, member: .init(physicalBoardID: id, displayName: id))
+        }
+        let group = store.groups[0]
+        try await coordinator.play(group: group, text: "Rina", fps: 10, loop: true)
+        _ = sessionC.connection.arbiter.request(.manual, on: sessionC.connection, by: .user)
+        XCTAssertTrue(coordinator.canJoin(member: group.members[2], group: group))
+        c.statusRenderer = ["firmwareScrollActive": true, "groupTimed": true, "scrollTimelineId": "OTHER"]
+        _ = try await sessionC.connection.getStatus()
+        XCTAssertFalse(coordinator.canJoin(member: group.members[2], group: group))
+        // The timeline this app plays is its own, however the board's lease moved.
+        c.statusRenderer = ["firmwareScrollActive": true, "groupTimed": true,
+                            "scrollTimelineId": coordinator.debugTimelineId ?? ""]
+        _ = try await sessionC.connection.getStatus()
+        XCTAssertTrue(coordinator.canJoin(member: group.members[2], group: group))
+    }
+
+    /// B8: Stop sends every stop_scroll before it waits for any board's status
+    /// read, so a slow board does not hold the rest back.
+    func testStopDoesNotWaitForOneBoardsStatusBeforeStoppingTheNext() async throws {
+        let sessions = BoardSessionStore()
+        let store = BoardGroupStore(defaults: makeIsolatedDefaults())
+        let coordinator = BoardGroupCoordinator(store: store, sessions: sessions)
+        let transports = (0..<3).map { _ in GroupFakeTransport() }
+        for (i, t) in transports.enumerated() { _ = await connectedSession(sessions: sessions, identity: "S\(i)", transport: t) }
+        let created = store.create(name: "Slow")
+        for i in 0..<3 {
+            try store.addMember(groupID: created.id, member: .init(physicalBoardID: "S\(i)", displayName: "S\(i)"))
+        }
+        let group = store.groups[0]
+        try await coordinator.play(group: group, text: "Rina", fps: 10, loop: true)
+        for t in transports { t.statusReplyDelay = 0.4 }
+        let started = ContinuousClock.now
+        await coordinator.stop(group: group)
+        let elapsed = ContinuousClock.now - started
+        XCTAssertLessThan(elapsed, .milliseconds(900), "three status reads of 0.4 s ran one after another")
+        XCTAssertTrue(transports.allSatisfy { $0.receivedStopScroll })
+    }
+
+    /// B8: right after Stop the boards' cached status still said "scrolling",
+    /// so the page showed "taking over the previous scroll". Stop reads the
+    /// status once, so no such notice follows.
+    func testStopLeavesNoOrphanedScrollNoticeFromStaleStatus() async throws {
+        let sessions = BoardSessionStore()
+        let store = BoardGroupStore(defaults: makeIsolatedDefaults())
+        let coordinator = BoardGroupCoordinator(store: store, sessions: sessions)
+        let a = GroupFakeTransport(), b = GroupFakeTransport()
+        for t in [a, b] { t.statusRenderer = ["firmwareScrollActive": true, "scrollFrameCount": 40] }
+        let sessionA = await connectedSession(sessions: sessions, identity: "A", transport: a)
+        let sessionB = await connectedSession(sessions: sessions, identity: "B", transport: b)
+        let created = store.create(name: "Stale")
+        for id in ["A", "B"] {
+            try store.addMember(groupID: created.id, member: .init(physicalBoardID: id, displayName: id))
+        }
+        await waitUntil {
+            sessionA.connection.status?.renderer?.firmwareScrollActive == true
+                && sessionB.connection.status?.renderer?.firmwareScrollActive == true
+        }
+        XCTAssertTrue(coordinator.hasOrphanedScroll(group: store.groups[0]))
+        await coordinator.stop(group: store.groups[0])
+        XCTAssertFalse(coordinator.hasOrphanedScroll(group: store.groups[0]),
+                       "the stop already read the boards' new status")
+    }
+
+    /// B3: a stitch ends and the boards that were in firmware auto before it
+    /// go back to auto; a manual board is left as it was.
+    func testStopAsksFirmwareToRestoreAutoOnlyForBoardsThatWereInAuto() async throws {
+        let sessions = BoardSessionStore()
+        let store = BoardGroupStore(defaults: makeIsolatedDefaults())
+        let coordinator = BoardGroupCoordinator(store: store, sessions: sessions)
+        let a = GroupFakeTransport()
+        let b = GroupFakeTransport()
+        a.statusRenderer = ["mode": "auto"]
+        let sessionA = await connectedSession(sessions: sessions, identity: "A", transport: a)
+        _ = await connectedSession(sessions: sessions, identity: "B", transport: b)
+        await waitUntil { sessionA.connection.status?.renderer?.mode == "auto" }
+        let created = store.create(name: "Auto resume")
+        for id in ["A", "B"] {
+            try store.addMember(groupID: created.id, member: .init(physicalBoardID: id, displayName: id))
+        }
+        let group = store.groups[0]
+        try await coordinator.play(group: group, text: "A", fps: 10, loop: true)
+        await coordinator.stop(group: group)
+        XCTAssertEqual(a.stopScrollRestoreAuto, [true], "a board that was in auto resumes auto when the stitch ends")
+        XCTAssertEqual(b.stopScrollRestoreAuto, [nil], "a manual board stays manual: the field is left out")
+    }
+
+    /// B3: leaving by an explicit face send is not a stitch end; no stop, no auto.
+    func testLeavingByAFaceSendSendsNoStopAndNoAutoRequest() async throws {
+        let sessions = BoardSessionStore()
+        let store = BoardGroupStore(defaults: makeIsolatedDefaults())
+        let coordinator = BoardGroupCoordinator(store: store, sessions: sessions)
+        let a = GroupFakeTransport()
+        let b = GroupFakeTransport()
+        a.statusRenderer = ["mode": "auto"]
+        let sessionA = await connectedSession(sessions: sessions, identity: "A", transport: a)
+        _ = await connectedSession(sessions: sessions, identity: "B", transport: b)
+        let created = store.create(name: "Face leaves")
+        for id in ["A", "B"] {
+            try store.addMember(groupID: created.id, member: .init(physicalBoardID: id, displayName: id))
+        }
+        let group = store.groups[0]
+        try await coordinator.play(group: group, text: "A", fps: 10, loop: true)
+        await waitUntil { sessionA.connection.status?.renderer?.mode == "auto" }
+        _ = sessionA.connection.arbiter.request(.manual, on: sessionA.connection, by: .user)
+        await coordinator.stop(group: group)
+        XCTAssertTrue(a.stopScrollRestoreAuto.isEmpty, "a board that left by a face send must not be stopped or put back in auto")
+        XCTAssertEqual(b.stopScrollRestoreAuto, [nil])
     }
 
     func testStopPreservesOfflineAndRejectedMemberOutcomes() async throws {
@@ -1984,7 +2199,7 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         for id in ["A", "B", "C"] {
             try store.addMember(groupID: group.id, member: .init(physicalBoardID: id, displayName: id))
         }
-        try await coordinator.swapMembers(group: store.groups[0], "A", "C")
+        try coordinator.swapMembers(group: store.groups[0], "A", "C")
         XCTAssertEqual(store.groups[0].members.map(\.physicalBoardID), ["C", "B", "A"])
         XCTAssertFalse(coordinator.isPlaying)
     }
@@ -1997,325 +2212,86 @@ final class BoardGroupCoordinatorTests: XCTestCase {
             try store.addMember(groupID: group.id, member: .init(physicalBoardID: id, displayName: id))
         }
         let revision = store.groups[0].layoutRevision
-        try await coordinator.moveMember(group: store.groups[0], from: "A", to: "C")
+        try coordinator.moveMember(group: store.groups[0], from: "A", to: "C")
         XCTAssertEqual(store.groups[0].members.map(\.physicalBoardID), ["B", "C", "A"])
         XCTAssertEqual(store.groups[0].layoutRevision, revision + 1)
-        try await coordinator.moveMember(group: store.groups[0], from: "A", to: "B")
+        try coordinator.moveMember(group: store.groups[0], from: "A", to: "B")
         XCTAssertEqual(store.groups[0].members.map(\.physicalBoardID), ["A", "B", "C"])
         XCTAssertEqual(store.groups[0].layoutRevision, revision + 2)
     }
 
-    func testMoveMemberWhilePlayingReplaysEachShiftedViewport() async throws {
+    /// B6: while text scrolls (playing, paused, or starting) the layout is
+    /// locked: a reorder is refused, nothing is sent, the order stays.
+    func testReorderIsRefusedWhilePlayingAndWhilePausedAndSendsNothing() async throws {
         let sessions = BoardSessionStore()
         let store = BoardGroupStore(defaults: makeIsolatedDefaults())
         let coordinator = BoardGroupCoordinator(store: store, sessions: sessions)
         var transports: [GroupFakeTransport] = []
-        let group = store.create(name: "Playing insertion")
+        let group = store.create(name: "Locked order")
         for id in ["A", "B", "C"] {
             let transport = GroupFakeTransport()
             transports.append(transport)
             _ = await connectedSession(sessions: sessions, identity: id, transport: transport)
             try store.addMember(groupID: group.id, member: .init(physicalBoardID: id, displayName: id))
         }
+        XCTAssertFalse(coordinator.isLayoutLocked(group: store.groups[0]))
         try await coordinator.play(group: store.groups[0], text: Self.longScrollText, fps: 10, loop: true)
-        try await coordinator.moveMember(group: store.groups[0], from: "A", to: "C")
-        XCTAssertEqual(coordinator.playbackSnapshot?.memberOrder.map(\.physicalBoardID), ["B", "C", "A"])
-        XCTAssertEqual(transports[0].lastBlobBeginMeta?["viewportX"] as? Int, 2 * MatrixGeometry.cols)
-        XCTAssertEqual(transports[1].lastBlobBeginMeta?["viewportX"] as? Int, 0)
-        XCTAssertEqual(transports[2].lastBlobBeginMeta?["viewportX"] as? Int, MatrixGeometry.cols)
-        XCTAssertTrue(coordinator.isPlaying)
-        await coordinator.stop(group: store.groups[0])
-    }
-
-    func testMoveMemberFailedReplayRestoresOrderAndRevision() async throws {
-        let sessions = BoardSessionStore()
-        let store = BoardGroupStore(defaults: makeIsolatedDefaults())
-        let font = try BoardGroupCoordinator.loadDefaultFont()
-        var failFont = false
-        let coordinator = BoardGroupCoordinator(store: store, sessions: sessions, loadFont: {
-            if failFont { throw RinaTransportError.underlying("Scripted font failure") }
-            return font
-        })
-        let group = store.create(name: "Insertion rollback")
-        for id in ["A", "B", "C"] {
-            _ = await connectedSession(sessions: sessions, identity: id, transport: GroupFakeTransport())
-            try store.addMember(groupID: group.id, member: .init(physicalBoardID: id, displayName: id))
-        }
-        try await coordinator.play(group: store.groups[0], text: Self.longScrollText, fps: 10, loop: true)
+        XCTAssertTrue(coordinator.isLayoutLocked(group: store.groups[0]))
         let revision = store.groups[0].layoutRevision
-        failFont = true
-        do {
-            try await coordinator.moveMember(group: store.groups[0], from: "A", to: "C")
-            XCTFail("The failed replay must surface its error")
-        } catch {}
-        XCTAssertEqual(store.groups[0].members.map(\.physicalBoardID), ["A", "B", "C"])
-        XCTAssertEqual(store.groups[0].layoutRevision, revision)
-        XCTAssertEqual(coordinator.playbackSnapshot?.memberOrder.map(\.physicalBoardID), ["A", "B", "C"])
-        XCTAssertTrue(coordinator.isPlaying)
-        XCTAssertFalse(coordinator.isStarting)
-        await coordinator.pause(group: store.groups[0])
-        XCTAssertTrue(coordinator.isPaused)
-        await coordinator.stop(group: store.groups[0])
-    }
+        let blobs = transports.map(\.blobBeginCount)
+        let starts = transports.map { $0.sentGroupStartAtUs.count }
 
-    func testMoveMemberWhilePausedPreservesFrameAndPendingPlaybackSettings() async throws {
-        let sessions = BoardSessionStore()
-        let store = BoardGroupStore(defaults: makeIsolatedDefaults())
-        let clock = Counter()
-        let coordinator = BoardGroupCoordinator(store: store, sessions: sessions, nowUs: { clock.next() })
-        let group = store.create(name: "Paused insertion")
-        var connected: [BoardSession] = []
-        for id in ["A", "B", "C"] {
-            connected.append(await connectedSession(sessions: sessions, identity: id, transport: GroupFakeTransport()))
-            try store.addMember(groupID: group.id, member: .init(physicalBoardID: id, displayName: id))
-        }
-        try await coordinator.play(group: store.groups[0], text: Self.longScrollText, fps: 10, loop: true)
-        await coordinator.pause(group: store.groups[0])
-        await coordinator.step(group: store.groups[0], direction: 3)
-        XCTAssertEqual(coordinator.pausedFrame, 3)
-        await coordinator.updatePlayback(group: store.groups[0], fps: 60, loop: false)
-        XCTAssertEqual(coordinator.playbackSnapshot?.intervalMs, 20, "the original legacy connections cap the stored anchor")
-
-        var reconnected: [GroupFakeTransport] = []
-        for (index, id) in ["A", "B", "C"].enumerated() {
-            let transport = GroupFakeTransport()
-            transport.wifiBoardId = id
-            transport.caps.append("group_60fps")
-            // Replay delivery consumes enough time for its start instant to
-            // pass. Re-pausing must still seek the original held frame.
-            transport.onGroupStart = { _ in clock.advance(by: 1_000_000) }
-            _ = await connected[index].connection.connect(using: transport)
-            reconnected.append(transport)
-        }
-        try await coordinator.moveMember(group: store.groups[0], from: "A", to: "C")
-
-        XCTAssertTrue(coordinator.isPaused)
-        XCTAssertFalse(coordinator.isPlaying)
-        XCTAssertFalse(coordinator.isStarting)
-        XCTAssertEqual(coordinator.currentFrame(), 3)
-        XCTAssertEqual(coordinator.playbackSnapshot?.memberOrder.map(\.physicalBoardID), ["B", "C", "A"])
-        XCTAssertEqual(coordinator.playbackSnapshot?.intervalMs, 17, "replay must retain the requested 60 FPS, then use the new capabilities")
-        for transport in reconnected {
-            XCTAssertEqual(transport.sentGroupStartFrames.last, 3)
-            XCTAssertEqual(transport.sentGroupStartIntervalMs.last, 17)
-            XCTAssertEqual(transport.sentGroupStartLoops.last, false)
-            XCTAssertEqual(transport.sentScrollSeekFrames.last, 3)
-            transport.onGroupStart = nil
-        }
-        await coordinator.resume(group: store.groups[0])
-        XCTAssertTrue(coordinator.isPlaying)
-        for transport in reconnected {
-            XCTAssertEqual(transport.sentGroupStartFrames.last, 3)
-            XCTAssertEqual(transport.sentGroupStartIntervalMs.last, 17)
-            XCTAssertEqual(transport.sentGroupStartLoops.last, false)
-        }
-        await coordinator.stop(group: store.groups[0])
-    }
-
-    func testPausedMoveRetainsRequested60FpsWithoutPausedSpeedEdit() async throws {
-        for (initialFps, reconnect) in [(60, false), (10, false), (60, true)] {
-            let sessions = BoardSessionStore()
-            let store = BoardGroupStore(defaults: makeIsolatedDefaults())
-            let clock = Counter()
-            let coordinator = BoardGroupCoordinator(store: store, sessions: sessions, nowUs: { clock.next() })
-            let group = store.create(name: "Exact requested FPS")
-            var connected: [BoardSession] = []
-            var transports: [GroupFakeTransport] = []
-            for id in ["A", "B"] {
-                let transport = GroupFakeTransport()
-                transport.caps.append("group_60fps")
-                transports.append(transport)
-                connected.append(await connectedSession(sessions: sessions, identity: id, transport: transport))
-                try store.addMember(groupID: group.id, member: .init(physicalBoardID: id, displayName: id))
+        for paused in [false, true] {
+            if paused {
+                await coordinator.pause(group: store.groups[0])
+                XCTAssertTrue(coordinator.isLayoutLocked(group: store.groups[0]), "paused still counts as scrolling")
             }
-            try await coordinator.play(group: store.groups[0], text: Self.longScrollText, fps: initialFps, loop: true)
-            if initialFps != 60 { await coordinator.updatePlayback(group: store.groups[0], fps: 60, loop: nil) }
-            await coordinator.pause(group: store.groups[0])
-            await coordinator.step(group: store.groups[0], direction: 3)
-            if reconnect {
-                transports.removeAll()
-                for (index, id) in ["A", "B"].enumerated() {
-                    connected[index].connection.disconnect()
-                    let transport = GroupFakeTransport()
-                    transport.wifiBoardId = id
-                    transport.caps.append("group_60fps")
-                    _ = await connected[index].connection.connect(using: transport)
-                    transports.append(transport)
-                }
-            }
-            try await coordinator.moveMember(group: store.groups[0], from: "A", to: "B")
-            XCTAssertTrue(coordinator.isPaused)
-            XCTAssertEqual(coordinator.currentFrame(), 3)
-            XCTAssertEqual(coordinator.activeFps, 60, "requested FPS is distinct from the reciprocal of its rounded millisecond interval")
-            XCTAssertEqual(coordinator.playbackSnapshot?.intervalMs, 17)
-            for transport in transports {
-                XCTAssertEqual(transport.lastBlobBeginMeta?["fps"] as? Int, 60)
-                XCTAssertEqual(transport.sentGroupStartIntervalMs.last, 17)
-                XCTAssertEqual(transport.sentScrollSeekFrames.last, 3)
-            }
-            await coordinator.stop(group: store.groups[0])
-        }
-    }
-
-    func testPausedReorderRetainsConfirmedPreviewThroughClockPreparationAndClearsOnExit() async throws {
-        enum Exit: CaseIterable, Equatable { case success, failedStart, stop, cancel, takeover, superseded }
-        for exit in Exit.allCases {
-            let sessions = BoardSessionStore()
-            let store = BoardGroupStore(defaults: makeIsolatedDefaults())
-            let clock = Counter()
-            let coordinator = BoardGroupCoordinator(store: store, sessions: sessions, nowUs: { clock.next() })
-            let created = store.create(name: "Held preview \(exit)")
-            let a = GroupFakeTransport()
-            let b = GroupFakeTransport()
-            a.caps.append("group_60fps")
-            b.caps.append("group_60fps")
-            _ = await connectedSession(sessions: sessions, identity: "A", transport: a)
-            _ = await connectedSession(sessions: sessions, identity: "B", transport: b)
-            for id in ["A", "B"] {
-                try store.addMember(groupID: created.id, member: .init(physicalBoardID: id, displayName: id))
-            }
-            try await coordinator.play(group: store.groups[0], text: Self.longScrollText, fps: 60, loop: true)
-            await coordinator.pause(group: store.groups[0])
-            await coordinator.step(group: store.groups[0], direction: 244 - coordinator.pausedFrame)
-            XCTAssertEqual(coordinator.currentFrame(), 244)
-            let original = try XCTUnwrap(coordinator.playbackSnapshot)
-            let group = store.groups[0]
-            let expectedFrame = GroupScrollBitmap.frame(bitmap: original.bitmap,
-                                                       viewportX: original.viewportXs[0], frameIndex: 244)
-            a.holdCommands.insert("clock_sample")
-            b.holdCommands.insert("clock_sample")
-            let move = Task { try await coordinator.moveMember(group: group, from: "A", to: "B") }
-            await waitUntilTrue {
-                a.heldCommands["clock_sample"]?.isEmpty == false
-                    && b.heldCommands["clock_sample"]?.isEmpty == false
-            }
-            XCTAssertTrue(a.heldCommands["clock_sample"]?.isEmpty == false, "\(exit): replay must be stalled after upload")
-            XCTAssertTrue(coordinator.isStarting)
-            XCTAssertNil(coordinator.playbackSnapshot, "actual playback has not restarted")
-            XCTAssertNil(coordinator.activeFps, "held preview must not fabricate an active schedule")
-            XCTAssertNil(coordinator.currentFrame())
-            let held = try XCTUnwrap(coordinator.previewSnapshot)
-            XCTAssertEqual(held.memberOrder.map(\.physicalBoardID), ["A", "B"], "old physical viewports stay attached to their boards")
-            XCTAssertEqual(held.viewportXs, original.viewportXs)
-            XCTAssertEqual(coordinator.previewFrame(), 244)
-            XCTAssertTrue(coordinator.previewIsPaused)
-            XCTAssertEqual(GroupScrollBitmap.frame(bitmap: held.bitmap, viewportX: held.viewportXs[0], frameIndex: 244), expectedFrame)
-            for member in group.members {
-                XCTAssertFalse(coordinator.isLiveParticipant(member), "service participants have been torn down")
-                XCTAssertTrue(coordinator.isLivePreviewParticipant(member))
-                XCTAssertTrue(GroupPreviewPolicy.cellIsLive(coordinator.previewStatus(for: member),
-                    isLiveParticipant: coordinator.isLivePreviewParticipant(member), groupPaused: coordinator.previewIsPaused))
-            }
-
-            var stopTask: Task<Void, Never>?
-            var replacementTask: Task<Void, Error>?
-            switch exit {
-            case .success: break
-            case .failedStart: a.rejectGroupStart = true
-            case .stop:
-                stopTask = Task { await coordinator.stop(group: store.groups[0]) }
-                await waitUntilTrue { !coordinator.isStarting }
-                XCTAssertNil(coordinator.previewSnapshot, "stop discards held evidence before its transport awaits")
-            case .cancel: move.cancel()
-            case .takeover:
-                coordinator.markSupersededByControl()
-                XCTAssertNil(coordinator.previewSnapshot)
-            case .superseded:
-                let replacement = store.create(name: "Replacement")
-                for id in ["A", "B"] {
-                    try store.addMember(groupID: replacement.id, member: .init(physicalBoardID: id, displayName: id))
-                }
-                let replacementGroup = try XCTUnwrap(store.groups.first { $0.id == replacement.id })
-                replacementTask = Task { try await coordinator.play(group: replacementGroup, text: "B", fps: 10, loop: false) }
-                await waitUntilTrue { coordinator.startingGroupID == replacement.id }
-                XCTAssertNil(coordinator.previewSnapshot, "a new start must not reuse another attempt's paused image")
-            }
-            a.releaseCommandReplies("clock_sample")
-            b.releaseCommandReplies("clock_sample")
             do {
-                try await move.value
-                if exit != .success { XCTFail("\(exit): interrupted reorder must not succeed") }
+                try coordinator.moveMember(group: store.groups[0], from: "A", to: "C")
+                XCTFail("a reorder while the text scrolls must be refused")
             } catch {
-                if exit == .success { throw error }
+                XCTAssertEqual(error as? BoardGroupCoordinator.GroupPlayError, .layoutLocked)
             }
-            await stopTask?.value
-            if let replacementTask { try await replacementTask.value }
-            if exit == .success {
-                XCTAssertEqual(coordinator.previewSnapshot?.memberOrder.map(\.physicalBoardID), ["B", "A"], "successful replay releases the old image")
-                XCTAssertEqual(coordinator.previewFrame(), 244)
-                XCTAssertTrue(coordinator.isPaused)
-                XCTAssertEqual(coordinator.activeFps, 60)
-            } else if exit == .superseded {
-                XCTAssertEqual(coordinator.previewSnapshot?.sourceText, "B", "stale completion cannot restore the held image over a newer play")
-                XCTAssertFalse(coordinator.previewIsPaused)
-            } else {
-                XCTAssertNil(coordinator.previewSnapshot, "\(exit): no held image may survive failed/stopped playback")
-                XCTAssertNil(coordinator.previewFrame())
-                XCTAssertFalse(coordinator.previewIsPaused)
-                XCTAssertNil(coordinator.activeFps)
+            do {
+                try coordinator.swapMembers(group: store.groups[0], "A", "B")
+                XCTFail("a swap while the text scrolls must be refused")
+            } catch {
+                XCTAssertEqual(error as? BoardGroupCoordinator.GroupPlayError, .layoutLocked)
             }
-            let finalGroup = store.groups.first { $0.id == coordinator.activeGroupID } ?? store.groups[0]
-            await coordinator.stop(group: finalGroup)
         }
-    }
-
-    func testMoveMemberPausedPreparationFailurePreservesFrameAndPendingSettings() async throws {
-        let sessions = BoardSessionStore()
-        let store = BoardGroupStore(defaults: makeIsolatedDefaults())
-        let clock = Counter()
-        let font = try BoardGroupCoordinator.loadDefaultFont()
-        var holdFont = false
-        var fontGate: CheckedContinuation<ArkPixelFont, Error>?
-        let coordinator = BoardGroupCoordinator(store: store, sessions: sessions, nowUs: { clock.next() }, loadFont: {
-            if holdFont { return try await withCheckedThrowingContinuation { fontGate = $0 } }
-            return font
-        })
-        let group = store.create(name: "Paused insertion rollback")
-        var connected: [BoardSession] = []
-        for id in ["A", "B", "C"] {
-            connected.append(await connectedSession(sessions: sessions, identity: id, transport: GroupFakeTransport()))
-            try store.addMember(groupID: group.id, member: .init(physicalBoardID: id, displayName: id))
-        }
-        try await coordinator.play(group: store.groups[0], text: Self.longScrollText, fps: 10, loop: true)
-        await coordinator.pause(group: store.groups[0])
-        await coordinator.step(group: store.groups[0], direction: 3)
-        await coordinator.updatePlayback(group: store.groups[0], fps: 60, loop: false)
-        let revision = store.groups[0].layoutRevision
-        holdFont = true
-        let move = Task { try await coordinator.moveMember(group: store.groups[0], from: "A", to: "C") }
-        await waitUntilTrue { fontGate != nil }
-        XCTAssertTrue(coordinator.isPaused, "preparing a reorder must keep the held frame paused")
-        XCTAssertFalse(coordinator.isPlaying)
-        XCTAssertEqual(coordinator.currentFrame(), 3)
-        fontGate?.resume(throwing: RinaTransportError.underlying("Scripted font failure"))
-        do {
-            try await move.value
-            XCTFail("The failed replay must surface its error")
-        } catch {}
         XCTAssertEqual(store.groups[0].members.map(\.physicalBoardID), ["A", "B", "C"])
         XCTAssertEqual(store.groups[0].layoutRevision, revision)
+        XCTAssertEqual(transports.map(\.blobBeginCount), blobs, "nothing was uploaded")
+        XCTAssertEqual(transports.map { $0.sentGroupStartAtUs.count }, starts, "nothing was re-anchored")
         XCTAssertTrue(coordinator.isPaused)
-        XCTAssertEqual(coordinator.currentFrame(), 3)
-        XCTAssertFalse(coordinator.isStarting)
 
-        holdFont = false
-        var reconnected: [GroupFakeTransport] = []
-        for (index, id) in ["A", "B", "C"].enumerated() {
-            let transport = GroupFakeTransport()
-            transport.wifiBoardId = id
-            transport.caps.append("group_60fps")
-            _ = await connected[index].connection.connect(using: transport)
-            reconnected.append(transport)
-        }
-        await coordinator.resume(group: store.groups[0])
-        XCTAssertTrue(coordinator.isPlaying)
-        XCTAssertEqual(coordinator.playbackSnapshot?.intervalMs, 17, "rollback must preserve the pending requested 60 FPS")
-        for transport in reconnected {
-            XCTAssertEqual(transport.sentGroupStartFrames.last, 3)
-            XCTAssertEqual(transport.sentGroupStartIntervalMs.last, 17)
-            XCTAssertEqual(transport.sentGroupStartLoops.last, false)
-        }
+        // After Stop the layout is free again.
         await coordinator.stop(group: store.groups[0])
+        XCTAssertFalse(coordinator.isLayoutLocked(group: store.groups[0]))
+        try coordinator.moveMember(group: store.groups[0], from: "A", to: "C")
+        XCTAssertEqual(store.groups[0].members.map(\.physicalBoardID), ["B", "C", "A"])
+    }
+
+    /// B6: a scroll still running that this app does not drive (a relaunch)
+    /// locks the layout too: reordering would break adopting it.
+    func testOrphanedScrollLocksTheLayout() async throws {
+        let sessions = BoardSessionStore()
+        let store = BoardGroupStore(defaults: makeIsolatedDefaults())
+        let coordinator = BoardGroupCoordinator(store: store, sessions: sessions)
+        let transportA = GroupFakeTransport()
+        transportA.statusRenderer = ["firmwareScrollActive": true, "scrollFrameCount": 40]
+        let sessionA = await connectedSession(sessions: sessions, identity: "A", transport: transportA)
+        let group = store.create(name: "Orphan")
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "A", displayName: "A"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "B", displayName: "B"))
+        await waitUntil { sessionA.connection.status?.renderer?.firmwareScrollActive == true }
+        XCTAssertTrue(coordinator.isLayoutLocked(group: store.groups[0]))
+        do {
+            try coordinator.moveMember(group: store.groups[0], from: "A", to: "B")
+            XCTFail("refused while a scroll runs")
+        } catch {
+            XCTAssertEqual(error as? BoardGroupCoordinator.GroupPlayError, .layoutLocked)
+        }
     }
 
     /// Every physical identity reaches the slot selected by the current
@@ -2368,96 +2344,6 @@ final class BoardGroupCoordinatorTests: XCTestCase {
             }
         }
         await coordinator.stop(group: try XCTUnwrap(store.groups.first))
-    }
-
-    /// Drag-swap while playing restarts with the new layout: each board's
-    /// fresh upload carries its new slot's viewport.
-    func testSwapMembersWhilePlayingReplaysWithNewViewports() async throws {
-        let sessions = BoardSessionStore()
-        let store = BoardGroupStore(defaults: makeIsolatedDefaults())
-        let coordinator = BoardGroupCoordinator(store: store, sessions: sessions)
-        let transportA = GroupFakeTransport()
-        let transportB = GroupFakeTransport()
-        _ = await connectedSession(sessions: sessions, identity: "A", transport: transportA)
-        _ = await connectedSession(sessions: sessions, identity: "B", transport: transportB)
-        let group = store.create(name: "播放换序组")
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "A", displayName: "A"))
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "B", displayName: "B"))
-
-        try await coordinator.play(group: store.groups[0], text: "AB", fps: 10, loop: true)
-        XCTAssertEqual(transportA.lastBlobBeginMeta?["viewportX"] as? Int, 0)
-        let startsBefore = transportA.sentGroupStartAtUs.count
-
-        try await coordinator.swapMembers(group: store.groups[0], "A", "B")
-
-        XCTAssertEqual(store.groups[0].members.map(\.physicalBoardID), ["B", "A"])
-        XCTAssertEqual(transportA.lastBlobBeginMeta?["viewportX"] as? Int, MatrixGeometry.cols)
-        XCTAssertEqual(transportB.lastBlobBeginMeta?["viewportX"] as? Int, 0)
-        XCTAssertGreaterThan(transportA.sentGroupStartAtUs.count, startsBefore)
-        XCTAssertTrue(coordinator.isPlaying)
-        XCTAssertEqual(coordinator.playbackSnapshot?.memberOrder.map(\.physicalBoardID), ["B", "A"])
-    }
-
-    func testSwapMembersWhilePausedKeepsThePausedFrame() async throws {
-        let sessions = BoardSessionStore()
-        let store = BoardGroupStore(defaults: UserDefaults(suiteName: "grp.\(UUID())")!)
-        let coordinator = BoardGroupCoordinator(store: store, sessions: sessions)
-        let transportA = GroupFakeTransport()
-        let transportB = GroupFakeTransport()
-        _ = await connectedSession(sessions: sessions, identity: "A", transport: transportA)
-        _ = await connectedSession(sessions: sessions, identity: "B", transport: transportB)
-        let group = store.create(name: "暂停换序组")
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "A", displayName: "A"))
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "B", displayName: "B"))
-        try await coordinator.play(group: store.groups[0], text: Self.longScrollText, fps: 10, loop: true)
-        await coordinator.pause(group: store.groups[0])
-        await coordinator.step(group: store.groups[0], direction: 1)
-        let frame = coordinator.pausedFrame
-
-        try await coordinator.swapMembers(group: store.groups[0], "A", "B")
-
-        XCTAssertTrue(coordinator.isPaused)
-        XCTAssertFalse(coordinator.isPlaying)
-        XCTAssertEqual(coordinator.pausedFrame, frame)
-        XCTAssertEqual(transportA.sentGroupStartFrames.last, frame)
-        XCTAssertEqual(transportA.sentScrollSeekFrames.last, frame)
-    }
-
-    /// Reviewer blocker: a swap that can't be replayed (a member offline)
-    /// must fail loudly and leave the group — order and revision — exactly
-    /// as it was, so the running playback keeps its controls.
-    func testSwapMembersWithOfflineMemberFailsAndKeepsPlaybackControllable() async throws {
-        let sessions = BoardSessionStore()
-        let store = BoardGroupStore(defaults: makeIsolatedDefaults())
-        let coordinator = BoardGroupCoordinator(store: store, sessions: sessions)
-        let transportA = GroupFakeTransport()
-        let transportB = GroupFakeTransport()
-        let transportC = GroupFakeTransport()
-        _ = await connectedSession(sessions: sessions, identity: "A", transport: transportA)
-        _ = await connectedSession(sessions: sessions, identity: "B", transport: transportB)
-        let sessionC = await connectedSession(sessions: sessions, identity: "C", transport: transportC)
-        let group = store.create(name: "离线换序组")
-        for id in ["A", "B", "C"] {
-            try store.addMember(groupID: group.id, member: .init(physicalBoardID: id, displayName: id))
-        }
-        try await coordinator.play(group: store.groups[0], text: "ABC", fps: 10, loop: true)
-        let revisionBefore = store.groups[0].layoutRevision
-
-        sessionC.connection.disconnect()
-        await waitUntil { sessionC.connection.connectionState != .connected }
-
-        do {
-            try await coordinator.swapMembers(group: store.groups[0], "A", "B")
-            XCTFail("swap must fail while a member is offline")
-        } catch let error as BoardGroupCoordinator.GroupPlayError {
-            XCTAssertEqual(error, .offlineMembers(["C"]))
-        }
-        XCTAssertEqual(store.groups[0].members.map(\.physicalBoardID), ["A", "B", "C"])
-        XCTAssertEqual(store.groups[0].layoutRevision, revisionBefore)
-
-        await coordinator.pause(group: store.groups[0])
-        XCTAssertTrue(coordinator.isPaused, "pause must still work after the refused swap")
-        XCTAssertEqual(transportA.sentScrollSeekFrames.count, 1)
     }
 
     /// use, and leaves the shared board to group two.
@@ -3233,6 +3119,41 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         XCTAssertLessThanOrEqual(atUsB, nowUsAfter + 5_000)
     }
 
+    /// B5: a re-sync (re-anchor) of a stitch that already plays is dated at
+    /// or before now, never ahead. The firmware shows `startFrame` at once
+    /// and holds it until a future `atUs`, so a lead (like the ~400 ms of a
+    /// fresh start) would make every board jump ahead and freeze. The anchor
+    /// it sends is the frame the boards show now, rolled back to a boundary.
+    func testReSyncOfAPlayingStitchIsNeverDatedInTheFutureAndKeepsTheFrame() async throws {
+        let sessions = BoardSessionStore()
+        let store = BoardGroupStore(defaults: makeIsolatedDefaults())
+        let coordinator = BoardGroupCoordinator(store: store, sessions: sessions)
+        let a = GroupFakeTransport(), b = GroupFakeTransport()
+        a.clockUsesRealTime = true
+        b.clockUsesRealTime = true
+        _ = await connectedSession(sessions: sessions, identity: "A", transport: a)
+        _ = await connectedSession(sessions: sessions, identity: "B", transport: b)
+        let group = store.create(name: "Re-sync")
+        for id in ["A", "B"] {
+            try store.addMember(groupID: group.id, member: .init(physicalBoardID: id, displayName: id))
+        }
+        try await coordinator.play(group: store.groups[0], text: "测试", fps: 10, loop: true)
+        try await Task.sleep(for: .milliseconds(700)) // past the fresh start's lead
+        let before = a.sentGroupStartAtUs.count
+
+        await coordinator.debugReanchorNow()
+
+        XCTAssertGreaterThan(a.sentGroupStartAtUs.count, before, "the re-sync sent a group_start")
+        let now = Int64(DispatchTime.now().uptimeNanoseconds / 1_000)
+        for transport in [a, b] {
+            XCTAssertLessThanOrEqual(try XCTUnwrap(transport.sentGroupStartAtUs.last), now + 5_000,
+                                     "a playing board is never sent a future start")
+        }
+        let frame = try XCTUnwrap(coordinator.currentFrame())
+        let sent = try XCTUnwrap(a.sentGroupStartFrames.last)
+        XCTAssertLessThanOrEqual(abs(frame - sent), 2, "the anchor is the frame the boards show now")
+    }
+
     // MARK: - GroupPreviewPolicy integration (draft-preview-never-free-runs fix)
 
     /// After `stop()`, `playbackSnapshot` must be gone -- a preview reading
@@ -3380,6 +3301,8 @@ private final class GroupFakeTransport: RinaTransport {
     var failPauseScroll = false
     /// Extra `renderer` fields for `get_status` (e.g. a scroll still running).
     var statusRenderer: [String: Any] = [:]
+    /// Delays every `get_status` reply.
+    var statusReplyDelay: TimeInterval = 0
     /// `GET_SCROLL_META` reply; `nil` replies with an empty meta.
     var scrollMeta: [String: Any]?
     var scrollMetaReplyDelay: TimeInterval = 0
@@ -3392,6 +3315,8 @@ private final class GroupFakeTransport: RinaTransport {
     private(set) var sentGroupStartLoops: [Bool] = []
     private(set) var lastBlobBeginMeta: [String: Any]?
     private(set) var receivedStopScroll = false
+    /// B3: the `restoreAuto` field of every `stop_scroll` received (`nil` = field left out).
+    private(set) var stopScrollRestoreAuto: [Bool?] = []
     /// One entry per `pause_scroll` this board received.
     private(set) var receivedPauseScrollCount = 0
     /// One entry per `scroll_seek{frameIndex}` this board received, in order.
@@ -3432,6 +3357,7 @@ private final class GroupFakeTransport: RinaTransport {
 
     private func delay(for request: RinaLinkFrame) -> TimeInterval {
         if request.type == RinaLinkMessageType.getScrollMeta.rawValue { return scrollMetaReplyDelay }
+        if request.type == RinaLinkMessageType.getStatus.rawValue { return statusReplyDelay }
         guard request.type == RinaLinkMessageType.cmd.rawValue,
               let object = try? JSONSerialization.jsonObject(with: request.payload) as? [String: Any],
               let cmd = object["cmd"] as? String else { return 0 }
@@ -3509,7 +3435,11 @@ private final class GroupFakeTransport: RinaTransport {
                 ])) ?? Data()
             case "stop_scroll":
                 receivedStopScroll = true
+                stopScrollRestoreAuto.append(object["restoreAuto"] as? Bool)
                 if rejectStopScroll { return Data(#"{"ok":false}"#.utf8) }
+                // Like the firmware: the scroll is gone from the next status.
+                statusRenderer.removeValue(forKey: "firmwareScrollActive")
+                statusRenderer.removeValue(forKey: "scrollFrameCount")
                 return Data(#"{"ok":true}"#.utf8)
             case "pause_scroll":
                 receivedPauseScrollCount += 1

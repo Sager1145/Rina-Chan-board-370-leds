@@ -87,6 +87,16 @@ struct ScrollTextView: View {
         return groupStore.groups.first { $0.id == id }
     }
 
+    /// The stitch the one board in view plays in while it plays (B8): the
+    /// page then shows that stitch instead of an empty single-board preview.
+    private var engagedGroupOfViewedBoard: BoardGroup? {
+        guard targetedGroup == nil, let id = connection.boardIdentity else { return nil }
+        return groupCoordinator.engagedGroup(containing: id)
+    }
+
+    /// The group whose playback the preview and its footer describe.
+    private var previewGroup: BoardGroup? { targetedGroup ?? engagedGroupOfViewedBoard }
+
     var body: some View {
         #if DEBUG
         let _ = PR9BodyProbe.hit("ScrollTextView")
@@ -142,18 +152,25 @@ struct ScrollTextView: View {
 
     @ViewBuilder
     private var previewBoard: some View {
-        if let group = targetedGroup {
+        // The text page is the only page that draws boards side by side (A9);
+        // a group's playback, mirror or stitched, is drawn from the group
+        // coordinator, which the page's own model does not follow.
+        if let group = previewGroup, (scope?.previewKind(for: .text) ?? .sideBySide) == .sideBySide {
             GroupScrollPreview(
                 group: group,
                 onMove: { sourceID, targetID in
                     do {
-                        try await groupCoordinator.moveMember(group: group, from: sourceID, to: targetID)
+                        try groupCoordinator.moveMember(group: group, from: sourceID, to: targetID)
                     } catch {
                         model.errorMessage = String(localized: "调整顺序失败：\(error.rinaUserMessage)")
                         throw error
                     }
                 }
             )
+            // Not driven by this app's coordinator (a face, another device's
+            // run, a scroll started before): the dark row says what the
+            // boards do instead of staying blank (A4).
+            .overlay { GroupPreviewDarkNote(group: group) }
         } else {
             // `.inert` by default: the scroll preview mirrors the board's
             // own animation and is not editable (§22.1).
@@ -166,7 +183,7 @@ struct ScrollTextView: View {
             model: model,
             connection: connection,
             groupPhase: groupPhase,
-            groupFrame: pausedGroupSnapshot.flatMap { _ in groupCoordinator.previewFrame() },
+            groupFrame: pausedGroupSnapshot.flatMap { _ in groupCoordinator.currentFrame() },
             groupFrameCount: pausedGroupSnapshot?.frameCount
         )
     }
@@ -174,15 +191,15 @@ struct ScrollTextView: View {
     /// The footer's frame counter is not clock-driven, so it only shows the
     /// group's position while that is a fixed frame: the targeted group, paused.
     private var pausedGroupSnapshot: BoardGroupCoordinator.PlaybackSnapshot? {
-        guard let group = targetedGroup, groupCoordinator.previewIsPaused,
-              let snapshot = groupCoordinator.previewSnapshot, snapshot.groupID == group.id else { return nil }
+        guard let group = previewGroup, groupCoordinator.isPaused,
+              let snapshot = groupCoordinator.playbackSnapshot, snapshot.groupID == group.id else { return nil }
         return snapshot
     }
 
     /// What the targeted group is doing, for the status line under the
     /// preview; `nil` with a single-board target or an idle group.
     private var groupPhase: TextPreviewStatusFooter.GroupPhase? {
-        guard let group = targetedGroup else { return nil }
+        guard let group = previewGroup else { return nil }
         if groupCoordinator.activeGroupID == group.id {
             if groupCoordinator.isPlaying { return .playing }
             if groupCoordinator.isPaused { return .paused }
@@ -993,7 +1010,7 @@ private struct GroupMeasuredFpsRow: View {
     @Environment(BoardGroupCoordinator.self) private var coordinator
 
     var body: some View {
-        let holdsPausedPreview = coordinator.previewIsPaused && coordinator.previewSnapshot?.groupID == group.id
+        let holdsPausedPreview = coordinator.isPaused && coordinator.playbackSnapshot?.groupID == group.id
         let telemetry = GroupScrollTelemetry(
             group: group, coordinator: coordinator,
             active: coordinator.groupIsActive(group) || holdsPausedPreview,

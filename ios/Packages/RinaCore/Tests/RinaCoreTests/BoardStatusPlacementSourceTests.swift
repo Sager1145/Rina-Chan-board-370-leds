@@ -62,6 +62,20 @@ final class BoardStatusPlacementSourceTests: XCTestCase {
         }
     }
 
+    /// A9: the boards of a stitched set side by side are only the text page's
+    /// preview; no other page builds that view.
+    func testOnlyTheTextPageBuildsTheStitchedPreview() throws {
+        for (path, text) in try appCode() {
+            let allowed = path == "Features/Text/ScrollTextView.swift" || path == "Features/Groups/GroupScrollPreview.swift"
+            if !allowed {
+                XCTAssertEqual(count("GroupScrollPreview(", in: text), 0, "\(path) draws the stitched preview")
+            }
+        }
+        let card = try XCTUnwrap(appCode()[Self.stateCard])
+        XCTAssertEqual(count("HStack(alignment: .top, spacing: 8) {\n                ForEach(boards", in: card), 0,
+                       "the state card draws a board next to a board")
+    }
+
     func testStateCardShowsTheModeLineOnlyWhenThePageOwnsIt() throws {
         let card = try XCTUnwrap(appCode()[Self.stateCard])
         XCTAssertEqual(count("BoardModeLine(page: page)", in: card), 1)

@@ -25,4 +25,22 @@ final class GroupPreviewLayoutTests: XCTestCase {
             }
         }
     }
+
+    /// The preview must draw every gap step, with the board photo on and off.
+    func testSpacingGrowsWithTheGapWithPhotoOnAndOff() {
+        for usePhoto in [true, false] {
+            let fraction = LEDBoardLayout.columnWidthFraction(usePhoto: usePhoto)
+            var previous: CGFloat = -1
+            // 0 and 1 both mean "one column": boards never touch.
+            for gap in [1, 2, 4, 10, 16, 22] {
+                let spacing = BoardRowLayout.spacing(gapColumns: gap, boardWidth: 100, columnFraction: fraction)
+                XCTAssertGreaterThan(spacing, previous, "gap \(gap) photo=\(usePhoto)")
+                previous = spacing
+            }
+            XCTAssertGreaterThan(
+                BoardRowLayout.spacing(gapColumns: 10, boardWidth: 100, columnFraction: fraction),
+                BoardRowLayout.spacing(gapColumns: 0, boardWidth: 100, columnFraction: fraction) * 2
+            )
+        }
+    }
 }

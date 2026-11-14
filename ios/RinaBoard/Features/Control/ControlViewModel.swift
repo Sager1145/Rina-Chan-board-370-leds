@@ -367,6 +367,13 @@ final class ControlViewModel {
         guard enabled else { return releaseOutput() }
         guard connection.connectionState == .connected,
               liveOutput?.isCurrent != true, !BoardRuntimeStore.showsPlainFaces(around: connection) else { return }
+        // An empty draft is never pushed (A6): the switch stays off and the
+        // boards keep what they do.
+        guard draftFrame.litCount > 0 else {
+            livePreview = false
+            errorMessage = Self.emptyDraftReason
+            return
+        }
         beginLiveOutput(connection: connection)
         submitLive(connection: connection)
     }
@@ -407,6 +414,21 @@ final class ControlViewModel {
         sentGeneration == connection.connectionGeneration && !hasUnsentChanges
     }
 
+    /// What the line under the draft preview says: "synced" only after a
+    /// real send on this connection that the board's last read bears out.
+    func syncStatus(connection: BoardConnection) -> PreviewSyncStatus {
+        PreviewSyncStatus.forDraft(
+            hasUnsentChanges: hasUnsentChanges,
+            isConnected: connection.connectionState == .connected,
+            wasSent: wasSent(in: connection),
+            draft: draftFrame,
+            boardFrame: connection.hasCurrentFrame ? connection.currentFrame : nil,
+            readAt: connection.currentFrameReadAt)
+    }
+
+    /// A blank face is never sent: it would turn the board dark (A6).
+    var canSend: Bool { draftFrame.litCount > 0 }
+
     func loadForEditing(_ request: FaceEditRequest) {
         loadForEditing(request.face)
         editingLocation = request.location
@@ -424,6 +446,9 @@ final class ControlViewModel {
         scheduleDraftSave()
     }
     var saveName = "parts_face" { didSet { scheduleDraftSave() } }
+
+    /// Why an empty draft is not sent (A6).
+    static let emptyDraftReason = String(localized: "草稿为空，不会发送：空白画面会让面板变暗。请先绘制表情或选择部件。")
 
     var errorMessage: String?
     var isSending = false
@@ -663,6 +688,7 @@ final class ControlViewModel {
             errorMessage = NSLocalizedString("设备未连接", comment: "not connected")
             return
         }
+        guard canSend else { return }
         claimDraft(for: connection)
         clearSendConfirmation()
         isSending = true
@@ -1363,9 +1389,11 @@ final class ControlViewModel {
             editingBoardID = nil
             editingBoardGeneration = nil
             editingFaceCanOverwrite = false
-            sentGeneration = nil
             resetUndoHistory()
         }
+        // The draft is the board's own picture, read on this connection: as
+        // matching as a draft that was just sent (A10).
+        sentGeneration = currentBoardGeneration
         if !fromParts || library?.compose(call: selectedCall) != frame {
             if let call = library?.matchingCall(for: frame) {
                 selectedCall = call

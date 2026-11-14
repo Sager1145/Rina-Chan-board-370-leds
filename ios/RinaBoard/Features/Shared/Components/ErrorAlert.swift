@@ -26,7 +26,8 @@ extension View {
                 }
             }
             .padding(24)
-            .frame(minWidth: 300, idealWidth: 380, maxWidth: 480, minHeight: 160)
+            .frame(minWidth: 300, idealWidth: 380, maxWidth: 480)
+            .dialogSheetSizing()
         }
         #else
         alert("出错了", isPresented: Binding(

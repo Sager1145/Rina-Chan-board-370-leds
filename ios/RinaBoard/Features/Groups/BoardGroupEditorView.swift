@@ -25,7 +25,23 @@ struct BoardGroupEditorView: View {
 
     @State private var nameDraft = ""
     @State private var isIdentifying = false
-    @State private var isPresentingAddSheet = false
+    /// App state, so the add-board list outlives a rebuild of this view.
+    /// Keyed by this editor instance: another editor of the same group, or its
+    /// binding writing `false`, must not close this one's list.
+    @State private var generatedInstanceID = UUID()
+    /// Lets a test know which editor's add-board list it opens.
+    @Environment(\.groupEditorInstanceOverride) private var instanceIDOverride
+    private var editorInstanceID: UUID { instanceIDOverride ?? generatedInstanceID }
+    private var isPresentingAddSheet: Bool {
+        get { router.addingMember?.editor == editorInstanceID }
+        nonmutating set {
+            if newValue {
+                router.addingMember = .init(editor: editorInstanceID, group: groupID)
+            } else if router.addingMember?.editor == editorInstanceID {
+                router.addingMember = nil
+            }
+        }
+    }
     @State private var errorMessage: String?
     private var keepsActionsInMenu: Bool { duoWorkspace || foldedDuo || onReturn != nil }
 
@@ -39,13 +55,7 @@ struct BoardGroupEditorView: View {
     /// speed/resync calls silently no-op while the boards keep the old
     /// layout (BOARD_GROUP_SPEC.md §3). Renaming and identify stay allowed.
     private func isLocked(_ group: BoardGroup) -> Bool {
-        if coordinator.activeGroupID == group.id && (coordinator.isPlaying || coordinator.isPaused) {
-            return true
-        }
-        if coordinator.isStarting && coordinator.startingGroupID == group.id {
-            return true
-        }
-        return false
+        coordinator.isLayoutLocked(group: group)
     }
 
     var body: some View {
@@ -60,6 +70,12 @@ struct BoardGroupEditorView: View {
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(keepsActionsInMenu)
         .errorAlert($errorMessage)
+        // On the editor's own container, not on its lazy list.
+        .sheet(isPresented: Binding(get: { isPresentingAddSheet }, set: { isPresentingAddSheet = $0 })) {
+            NavigationStack {
+                if let group { addMemberSheet(group: group) }
+            }
+        }
         .onAppear {
             if let group { nameDraft = group.name }
         }
@@ -180,11 +196,6 @@ struct BoardGroupEditorView: View {
                 MenuToolbarItem(placement: .primaryAction) {
                     EditButton().accessibilityIdentifier("groups.editMode")
                 }
-            }
-        }
-        .sheet(isPresented: $isPresentingAddSheet) {
-            NavigationStack {
-                addMemberSheet(group: group)
             }
         }
     }
@@ -402,4 +413,15 @@ private extension Array {
                                    isInSyncedAuto: { _ in false }))
     .environment(BoardSelectionStore(groups: store, sessions: sessions, boards: BoardStore(), lastBoardID: nil))
     .environment(AppRouter())
+}
+
+private struct GroupEditorInstanceOverrideKey: EnvironmentKey {
+    static let defaultValue: UUID? = nil
+}
+
+extension EnvironmentValues {
+    var groupEditorInstanceOverride: UUID? {
+        get { self[GroupEditorInstanceOverrideKey.self] }
+        set { self[GroupEditorInstanceOverrideKey.self] = newValue }
+    }
 }

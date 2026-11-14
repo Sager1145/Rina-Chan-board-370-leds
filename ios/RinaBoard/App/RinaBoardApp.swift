@@ -28,6 +28,8 @@ struct RinaBoardApp: App {
     @State private var groupAutoCycle: SyncedAutoCycle
     @State private var boardRuntimes: BoardRuntimeStore
     @State private var peerSettings: PeerSettingsDispatcher
+    /// Changes the "控制对象" target for the pages' menu and the menu bar.
+    @State private var targetSwitcher: ControlTargetSwitcher
     /// What the boards in scope are doing, for the pages that show them.
     @State private var pageScope: PageScope
     /// The app's one pending confirmation; `RootTabView` presents it.
@@ -98,6 +100,9 @@ struct RinaBoardApp: App {
                 .max { ($0.lastSeen ?? .distantPast) < ($1.lastSeen ?? .distantPast) }?.physicalBoardID
         )
         _selectionStore = State(initialValue: selectionStore)
+        _targetSwitcher = State(initialValue: ControlTargetSwitcher(
+            boardStore: boardStore, sessions: sessions, groups: boardGroupStore, selection: selectionStore
+        ))
         // An output started from a page goes to the boards in scope.
         sessions.arbiter.scope = { [selectionStore] in selectionStore.outputMembers }
         let peerSettings = PeerSettingsDispatcher(
@@ -178,6 +183,7 @@ struct RinaBoardApp: App {
                 .environment(boardGroupStore)
                 .environment(boardGroupCoordinator)
                 .environment(selectionStore)
+                .environment(targetSwitcher)
                 .environment(groupAutoConnector)
                 .environment(groupAutoCycle)
                 .environment(boardRuntimes)
@@ -255,6 +261,9 @@ struct RinaBoardApp: App {
                 Button("设置…") { router.selectedTab = .settings }
                     .keyboardShortcut(",", modifiers: .command)
             }
+            #if targetEnvironment(macCatalyst)
+            BoardMenuCommands(switcher: targetSwitcher)
+            #endif
         }
     }
 }

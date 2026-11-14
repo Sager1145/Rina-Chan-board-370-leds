@@ -10,12 +10,25 @@ public struct PageModeStatus: Equatable, Sendable {
         public var name: String
         public var mode: OutputArbitration.BoardMode
         public var autoIntervalMs: Int?
+        /// The face cycle is the app's device-clock one, not the firmware's.
+        public var isSyncedCycle: Bool
+        /// How many boards the stitch this board plays in has.
+        public var stitchSize: Int?
 
-        public init(id: String, name: String, mode: OutputArbitration.BoardMode, autoIntervalMs: Int? = nil) {
+        public init(id: String, name: String, mode: OutputArbitration.BoardMode, autoIntervalMs: Int? = nil,
+                    isSyncedCycle: Bool = false, stitchSize: Int? = nil) {
             self.id = id
             self.name = name
             self.mode = mode
             self.autoIntervalMs = autoIntervalMs
+            self.isSyncedCycle = isSyncedCycle
+            self.stitchSize = stitchSize
+        }
+
+        /// What the board is doing, in the words of the banner.
+        public var activity: BoardActivity {
+            BoardActivity(mode: mode, isSyncedCycle: isSyncedCycle, stitchSize: stitchSize,
+                          autoIntervalMs: autoIntervalMs)
         }
     }
 
@@ -32,6 +45,10 @@ public struct PageModeStatus: Equatable, Sendable {
         public var autoIntervalMs: Int?
         /// This page's main action would take the unit out of this mode.
         public var willSwitch: Bool
+        /// A stitch whose linked members are not all doing the same thing.
+        public var isMixed: Bool
+        public var isSyncedCycle: Bool
+        public var stitchSize: Int?
     }
 
     public enum Summary: Equatable, Sendable {
@@ -79,12 +96,16 @@ public struct PageModeStatus: Equatable, Sendable {
                 let access = PageRelation.access(to: $0.mode, from: page)
                 return access == .modeSwitch || access == .stitchConfirm
             }
+            // Members that are away say nothing; the linked ones must agree.
+            let linked = members.filter { $0.mode != .offline }
+            let isMixed = set != nil && Set(linked.map { $0.activity.kind }).count > 1
             units.append(Unit(
                 id: set.map { $0.stitch.id.uuidString } ?? board.id,
                 name: set?.name ?? board.name,
                 boardIDs: members.map(\.id), isStitch: set != nil, mode: mode,
                 autoIntervalMs: first.autoIntervalMs,
-                willSwitch: willSwitch))
+                willSwitch: willSwitch, isMixed: isMixed,
+                isSyncedCycle: first.isSyncedCycle, stitchSize: set?.stitch.memberIDs.count ?? first.stitchSize))
         }
         let summary: Summary
         switch units.count {

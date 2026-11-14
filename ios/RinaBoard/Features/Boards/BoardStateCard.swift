@@ -4,71 +4,262 @@ import RinaCore
 extension PageScope {
     /// The title of the page's main button while it would take a board in
     /// scope out of another mode; nil while it acts on the page's own mode.
-    /// With one known board the button is its own confirmation, so it
-    /// carries no ellipsis.
+    /// With one connected board the button is its own confirmation, so it
+    /// carries no ellipsis, except for a stitch member or another device's run,
+    /// which always ask. It names the consequence: leaving a stitch, or
+    /// taking over another device's run.
     func switchTitle(for page: ContentPage) -> String? {
-        guard !relation(for: page).switching.isEmpty else { return nil }
-        return ModeSwitchText.switchTitle(page, asks: connectedBoardCount > 1)
+        let banner = banner(for: page)
+        // Another device's run and a stitch member are protected: the page's
+        // own button then takes over / leaves, with a question (B4, A5), also
+        // on the text page where they count as the page's own mode.
+        let takesOver = banner.takesOver || banner.lines.contains { $0.activity == .otherDeviceTimeline }
+        let leavesStitch = banner.leavesStitch || (page == .text && holdsPartOfAStitch)
+        guard !banner.switching.isEmpty || takesOver || leavesStitch else { return nil }
+        return ModeSwitchText.switchTitle(page, asks: connectedBoardCount > 1 || takesOver || leavesStitch,
+                                          leavesStitch: leavesStitch, takesOver: takesOver)
     }
 }
 
-/// The mode of the boards the page looks at, always (R1), and, when one of
-/// them is in another mode than the page's, a notice that says so: what it
-/// is doing, that this page's action will switch it, and the page's own main
-/// action under its explicit "switch" title. Looking at the card sends
+/// The banner every page shows at the top of its controls (A1): what the
+/// boards the page looks at are doing, always. Neutral when that is what
+/// the page shows; orange with the page's own action under its explicit
+/// consequence title when a board is in another mode; orange "混合" with a
+/// line per board when the boards differ; blue with a lock while another
+/// device drives; grey while nothing is connected. Looking at it sends
 /// nothing; only its button does, after the confirmation.
 ///
 /// A section of the page's controls, placed first. `action` is nil on a
-/// page without a main button (the face library): its notice is then only
+/// page without a main button (the face library): its banner is then only
 /// the warning, since tapping a face is the action.
 struct BoardStateCard: View {
     let page: ContentPage
     /// Whether the page's main action can run now (something to send, not
     /// already sending).
     var isEnabled = true
+    /// Why the action is off, shown under the banner: a draft with nothing
+    /// on it is never sent (A6).
+    var disabledReason: String?
     /// The page's main action, the same one its main button runs.
     var action: (() -> Void)?
 
     @Environment(PageScope.self) private var scope: PageScope?
-    @Environment(AppRouter.self) private var router: AppRouter?
     @Environment(\.boardStatusOwner) private var statusOwner
 
     var body: some View {
         if let scope {
-            let boards = scope.boards
-            let others = boards.filter { PageRelation.access(to: $0.mode, from: page).asksFirst }
-            let showsModeLine = statusOwner == .page
-            // The control centre beside the page owns the board's name and
-            // mode row; the page keeps only what is about its own action.
-            if showsModeLine || !others.isEmpty {
-                Section {
-                    if showsModeLine {
-                        BoardModeLine(page: page)
-                    }
-                    if !others.isEmpty {
-                        notice(scope: scope, others: others, all: boards)
-                    }
+            let banner = scope.banner(for: page)
+            // One line per board when the boards differ (mixed, or one is away
+            // or in a stitch) is the banner's own content, so the name-and-mode
+            // row would say the same again (A3).
+            let listsBoards = banner.listsEachBoard
+            // Beside the control centre the page keeps only the notice that
+            // is about its own action; the boards' modes (neutral, mixed
+            // inside the page's group, away, reading) are the control
+            // centre's, so each is shown once per window.
+            let ownsOnlyTheNotice = statusOwner == .controlCenter
+            if ownsOnlyTheNotice, !BoardStateCard.isNotice(banner) {
+                EmptyView()
+            } else {
+            Section {
+                // The control centre beside the page owns the board's name
+                // and mode row; the page keeps what is about its own action.
+                if statusOwner == .page, !listsBoards {
+                    BoardModeLine(page: page)
                 }
+                BoardModeBanner(page: page, banner: banner, scope: scope, listsBoards: listsBoards,
+                                isEnabled: isEnabled, disabledReason: disabledReason, action: action)
+            }
             }
         }
     }
 
-    private func notice(scope: PageScope, others: [PageScope.Board], all boards: [PageScope.Board]) -> some View {
-        let mode = ModeSwitchText.modeName(page)
-        return VStack(alignment: .leading, spacing: 8) {
-            Label(fact(others: others, all: boards), systemImage: "exclamationmark.triangle.fill")
-                .font(.headline)
-                .foregroundStyle(.orange)
-            Text(others.count == 1
-                 ? "在本页操作会把它切换到\(mode)；本页的内容还没有发送。"
-                 : "在本页操作会把它们切换到\(mode)；本页的内容还没有发送。")
+    /// A banner that is about the page's own action: a board in another
+    /// mode, or another device's run.
+    static func isNotice(_ banner: ModeBanner) -> Bool {
+        switch banner.tone {
+        case .switchNeeded, .mixed, .lockedByOtherDevice: return true
+        case .neutral, .notConnected, .reading: return false
+        }
+    }
+}
+
+/// One board of the banner: name, what it is doing, and room for the
+/// board's own action ("加入拼接", "重新加入", "上传中 %") on the right.
+struct BoardModeBannerLine<Trailing: View>: View {
+    let line: ModeBanner.Line
+    @ViewBuilder var trailing: Trailing
+
+    var body: some View {
+        // The board's action stays its own accessibility element beside the
+        // combined description, so VoiceOver and UI tests can reach it.
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: line.name)
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(1)
+                    Text(verbatim: ModeSwitchText.sentence(line.activity))
+                        .font(.caption)
+                        .foregroundStyle(line.relation == .other ? .orange : .secondary)
+                }
+                Spacer(minLength: 8)
+                Text(verbatim: ModeSwitchText.chip(line.activity))
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 1)
+                    .background(.quaternary, in: Capsule())
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("board.bannerLine")
+            .statusProbe("boardLine")
+            trailing
+        }
+    }
+}
+
+private struct BoardModeBanner: View {
+    let page: ContentPage
+    let banner: ModeBanner
+    let scope: PageScope
+    let listsBoards: Bool
+    let isEnabled: Bool
+    let disabledReason: String?
+    let action: (() -> Void)?
+
+    @Environment(AppRouter.self) private var router: AppRouter?
+    @Environment(\.boardControlCenterLauncher) private var launcher
+    @Environment(\.boardStatusOwner) private var statusOwner
+
+    /// The board's own action on its line. Beside the control centre its row
+    /// owns it, so it is shown once per window.
+    @ViewBuilder
+    private func joinButton(_ boardID: String) -> some View {
+        if statusOwner == .page { JoinStitchButton(boardID: boardID) }
+    }
+
+    private var isWarning: Bool {
+        switch banner.tone {
+        case .switchNeeded, .mixed, .lockedByOtherDevice: return true
+        case .neutral, .notConnected, .reading: return false
+        }
+    }
+
+    private var tint: Color? {
+        switch banner.tone {
+        case .switchNeeded, .mixed: return .orange
+        case .lockedByOtherDevice: return .blue
+        case .notConnected: return .gray
+        case .neutral, .reading: return nil
+        }
+    }
+
+    private var icon: String {
+        switch banner.tone {
+        case .neutral: return "checkmark.circle"
+        case .switchNeeded, .mixed: return "exclamationmark.triangle.fill"
+        case .lockedByOtherDevice: return "lock.fill"
+        case .notConnected: return "circle.slash"
+        case .reading: return "ellipsis.circle"
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if isWarning {
+                warning.accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("board.stateCard")
+                    .statusProbe("notice")
+            } else {
+                headline
+                if listsBoards {
+                    ForEach(banner.lines) { line in
+                        BoardModeBannerLine(line: line) { joinButton(line.id) }
+                    }
+                }
+                if banner.tone == .notConnected, let launcher {
+                    Button("连接面板") { launcher.open() }
+                        .font(.footnote)
+                        .accessibilityIdentifier("board.banner.connect")
+                }
+            }
+        }
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("board.banner")
+        .accessibilityValue(Text(verbatim: banner.tone.rawValue))
+        .statusProbe("banner")
+        .listRowBackground(tint.map { $0.opacity(isWarning ? 0.14 : 0.08) })
+    }
+
+    private var headline: some View {
+        Label {
+            Text(verbatim: headlineText)
+                .font(isWarning ? .headline : .subheadline)
+        } icon: {
+            Image(systemName: icon)
+        }
+        .foregroundStyle(tint ?? .secondary)
+    }
+
+    private var headlineText: String {
+        switch banner.tone {
+        case .neutral:
+            // The name and count are the mode line's (or the control centre's);
+            // the banner says only what the boards are doing.
+            return banner.activity.map(ModeSwitchText.sentence)
+                ?? String(localized: "\(banner.lines.filter { $0.relation != .offline }.count) 块面板处于不同模式")
+        case .notConnected: return String(localized: "未连接面板")
+        case .reading: return String(localized: "正在读取面板状态…")
+        case .lockedByOtherDevice: return String(localized: "另一台设备正在控制面板")
+        case .mixed:
+            return String(localized: "\(banner.lines.filter { $0.relation != .offline }.count) 块面板处于不同模式")
+        case .switchNeeded:
+            return banner.activity.map(ModeSwitchText.sentence) ?? ""
+        }
+    }
+
+    private var consequence: String {
+        let others = banner.switching
+        switch banner.tone {
+        case .mixed:
+            return banner.takesOver || banner.leavesStitch
+                ? ModeSwitchText.consequence(page, count: others.count, leavesStitch: banner.leavesStitch,
+                                             takesOver: banner.takesOver)
+                : String(localized: "在本页操作会把其中 \(others.count) 块切换到\(ModeSwitchText.modeName(page))；本页的内容还没有发送。")
+        case .lockedByOtherDevice where others.isEmpty:
+            return String(localized: "这些面板正在播放另一台设备发起的同步时间线。")
+        default:
+            return ModeSwitchText.consequence(page, count: others.count, leavesStitch: banner.leavesStitch,
+                                              takesOver: banner.takesOver)
+        }
+    }
+
+    @ViewBuilder
+    private var warning: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            headline
+            if listsBoards {
+                ForEach(banner.lines) { line in
+                    BoardModeBannerLine(line: line) { joinButton(line.id) }
+                }
+            }
+            Text(verbatim: consequence)
                 .font(.subheadline)
-            if let action {
+            if let action, !banner.switching.isEmpty {
                 Button(scope.switchTitle(for: page) ?? "", action: action)
                     .buttonStyle(.borderedProminent)
                     .disabled(!isEnabled || scope.isReading(for: page))
                     .accessibilityIdentifier("board.stateCard.switch")
-                if let home = homePage(of: others), let router {
+                if let disabledReason, !isEnabled {
+                    Text(verbatim: disabledReason)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("board.stateCard.reason")
+                }
+                if let home = homePage(of: banner.switching), let router {
                     Button {
                         router.show(home)
                     } label: {
@@ -79,29 +270,11 @@ struct BoardStateCard: View {
                 }
             }
         }
-        .padding(.vertical, 4)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("board.stateCard")
-        .statusProbe("notice")
-        .listRowBackground(Color.orange.opacity(0.14))
-    }
-
-    /// One board: "面板 B 正在显示表情。" Several: every board in scope with
-    /// its mode, so the ones already in this page's mode are told apart.
-    private func fact(others: [PageScope.Board], all: [PageScope.Board]) -> String {
-        if all.count == 1, let board = others.first {
-            return String(localized: "\(ModeSwitchText.fact(board))。")
-        }
-        let list = all.filter { $0.mode != .offline }.map { board in
-            let mode = BoardModeBadge.text(for: BoardRuntime(physicalBoardID: board.id, mode: board.mode)) ?? ""
-            return "\(board.name) \(mode)"
-        }.joined(separator: " · ")
-        return String(localized: "\(others.count) 块面板不在\(ModeSwitchText.modeName(page))：\(list)。")
     }
 
     /// The page the boards are controlled from, when it is one page.
-    private func homePage(of boards: [PageScope.Board]) -> ContentPage? {
-        let homes = Set(boards.compactMap { ModeSwitchText.homePage(of: $0.mode) })
+    private func homePage(of lines: [ModeBanner.Line]) -> ContentPage? {
+        let homes = Set(lines.compactMap { ModeSwitchText.homePage(of: $0.activity) })
         return homes.count == 1 ? homes.first : nil
     }
 
@@ -114,11 +287,6 @@ struct BoardStateCard: View {
         case .video: return String(localized: "视频")
         }
     }
-}
-
-private extension PageRelation.Access {
-    /// The page's main action is a labelled switch for this board.
-    var asksFirst: Bool { self == .modeSwitch || self == .stitchConfirm }
 }
 
 extension AppRouter {
@@ -134,26 +302,85 @@ extension AppRouter {
     }
 }
 
-/// A page's preview while a board in scope is in another mode: what the
-/// boards show now, with the page's own draft one tap away under "草稿".
-/// It opens on "板上" for every new scope. While every board is in the
-/// page's mode the two are the same picture and only the draft is drawn.
+/// Which picture a page's preview draws: the page's own draft, or what the
+/// board shows now ("板上"). Shared by the preview and the status line under
+/// it, so the line always describes the picture that is on screen.
+enum PagePreviewChoice {
+    /// A board is connected in scope and one is in another mode than the page's.
+    @MainActor static func boardIsInAnotherMode(page: ContentPage, scope: PageScope?) -> Bool {
+        connectedBoards(scope).contains {
+            PageRelation.relation(of: $0.mode, to: page) != .own && $0.mode != .unknown
+        }
+    }
+
+    @MainActor static func connectedBoards(_ scope: PageScope?) -> [PageScope.Board] {
+        scope?.boards.filter { $0.mode != .offline } ?? []
+    }
+
+    /// The board a dark side-by-side preview describes instead (A4): the
+    /// first connected board that is doing something, so the row says what
+    /// the boards show rather than staying blank.
+    @MainActor static func boardDescribedWhenDark(_ scope: PageScope?) -> PageScope.Board? {
+        connectedBoards(scope).first { $0.mode != .idle && $0.mode != .unknown }
+    }
+
+    /// The board's picture can be shown: on the expression page whenever a
+    /// board is connected (it is what 同步 reads), on the others while a board
+    /// is in another mode.
+    @MainActor static func offersBoardView(page: ContentPage, scope: PageScope?) -> Bool {
+        !connectedBoards(scope).isEmpty && (page == .control || boardIsInAnotherMode(page: page, scope: scope))
+    }
+
+    /// Whether the draft is drawn. With no choice made it is the board's
+    /// picture when a board is in another mode or the draft is empty (C7).
+    @MainActor static func showsDraft(choice: Bool?, page: ContentPage, scope: PageScope?,
+                                      draftIsEmpty: Bool) -> Bool {
+        guard offersBoardView(page: page, scope: scope) else { return true }
+        return choice ?? !(boardIsInAnotherMode(page: page, scope: scope) || draftIsEmpty)
+    }
+}
+
+/// A page's preview: one board's picture, never the boards of a stitched
+/// set side by side (that is the text page's own preview, A9). While the
+/// board's picture can be shown the draft is one tap away under "草稿".
+/// The choice resets for every new scope.
 struct BoardPagePreview<Draft: View>: View {
     let page: ContentPage
+    /// The page's draft has nothing on it: the board's picture is the one
+    /// worth opening on.
+    var draftIsEmpty = false
+    /// A choice the page makes itself (the 同步 button shows the board's
+    /// picture); nil keeps the choice here.
+    var choice: Binding<Bool?>?
+    /// The page's own copy of the entry snapshot below, for a page whose
+    /// status line has to describe the same picture (表情).
+    var entrySnapshot: Binding<Bool?>?
     @ViewBuilder var draft: Draft
 
     @Environment(PageScope.self) private var scope: PageScope?
-    @State private var showsDraft = false
+    @State private var ownChoice: Bool?
+    /// Whether the draft was empty when the page opened on this scope: the
+    /// board's picture is the default then (C7). Fixed at entry, so clearing
+    /// the draft to start a new face does not swap the editor away.
+    @State private var ownOpenedOnEmptyDraft: Bool?
+
+    private var openedOnEmptyDraft: Binding<Bool?> { entrySnapshot ?? $ownOpenedOnEmptyDraft }
+    private var selection: Binding<Bool?> { choice ?? $ownChoice }
 
     var body: some View {
-        let boards = scope?.boards.filter { $0.mode != .offline } ?? []
-        let isOther = boards.contains { PageRelation.relation(of: $0.mode, to: page) != .own && $0.mode != .unknown }
-        if isOther {
+        if PagePreviewChoice.offersBoardView(page: page, scope: scope) {
+            let showsDraft = PagePreviewChoice.showsDraft(choice: selection.wrappedValue, page: page,
+                                                          scope: scope,
+                                                          draftIsEmpty: openedOnEmptyDraft.wrappedValue ?? draftIsEmpty)
             Group {
-                if showsDraft { draft } else { OnBoardFrames(boards: boards) }
+                if showsDraft {
+                    draft.statusProbe("previewDraft")
+                } else {
+                    OnBoardPreview(boards: PagePreviewChoice.connectedBoards(scope)).statusProbe("previewBoard")
+                }
             }
             .overlay(alignment: .topTrailing) {
-                Picker("预览内容", selection: $showsDraft) {
+                Picker("预览内容", selection: Binding(get: { showsDraft }, set: { selection.wrappedValue = $0 })) {
                     Text("板上").tag(false)
                     Text("草稿").tag(true)
                 }
@@ -162,91 +389,167 @@ struct BoardPagePreview<Draft: View>: View {
                 .padding(8)
                 .accessibilityIdentifier("board.previewSource")
             }
-            .onChange(of: boards.map(\.id)) { _, _ in showsDraft = false }
+            // Offline boards drop out of `connectedBoards`, so the scope's
+            // own list decides when the scope is a new one.
+            .onAppear { if openedOnEmptyDraft.wrappedValue == nil { openedOnEmptyDraft.wrappedValue = draftIsEmpty } }
+            .onChange(of: scope?.boards.map(\.id) ?? []) { _, _ in
+                selection.wrappedValue = nil
+                openedOnEmptyDraft.wrappedValue = draftIsEmpty
+            }
         } else {
-            draft
+            draft.statusProbe("previewDraft")
+        }
+    }
+}
+
+/// On the text page's dark side-by-side row (this app's coordinator is not
+/// driving the group): what the boards do instead, so the row is never
+/// blank (A4). Draws nothing while the row has a picture or nothing runs.
+struct GroupPreviewDarkNote: View {
+    let group: BoardGroup
+
+    @Environment(BoardGroupCoordinator.self) private var coordinator
+    @Environment(PageScope.self) private var scope: PageScope?
+
+    var body: some View {
+        if GroupPreviewPolicy.mode(snapshotGroupID: coordinator.playbackSnapshot?.groupID, groupID: group.id,
+                                   isPaused: coordinator.isPaused) == .dark,
+           let board = PagePreviewChoice.boardDescribedWhenDark(scope),
+           let connection = scope?.connection(of: board.id) {
+            OnBoardPlaceholderText(board: board, connection: connection)
+                .allowsHitTesting(false)
+                .accessibilityIdentifier("board.onBoardPlaceholder")
+                .statusProbe("groupDarkNote")
         }
     }
 }
 
 /// Asks the boards in scope what they show, read-only: nothing goes through
-/// the arbiter and nothing that changes a board is sent.
+/// the arbiter and nothing that changes a board is sent. A frame is read
+/// when 同步 is pressed, on entry, and when a board that shows a face
+/// reports a change; never while a board plays, scrolls or streams.
 @MainActor
-enum OnBoardFramePoll {
-    /// How often a board that animates is asked again.
-    static let interval: Duration = .milliseconds(400)
-
-    /// Reads the frame of every connected board in scope once. Returns
-    /// whether one of them is in a mode whose picture keeps changing.
-    @discardableResult
-    static func refresh(scope: PageScope) async -> Bool {
-        var animated = false
-        for board in scope.boards {
-            guard let connection = scope.connection(of: board.id), connection.connectionState == .connected else { continue }
-            _ = try? await connection.getFrame()
-            switch board.mode {
-            case .idle, .manualFace, .unknown, .offline: break
-            default: animated = true
-            }
-        }
-        return animated
+enum OnBoardFrameSync {
+    struct Outcome: Equatable {
+        var read = 0
+        var failed = 0
     }
 
-    /// Keeps the preview current while the view is on screen.
-    static func run(scope: PageScope) async {
-        while await refresh(scope: scope), !Task.isCancelled {
-            try? await Task.sleep(for: interval)
+    /// How often the boards' reported status versions are compared. Local
+    /// state only; a frame is read when one changed. Also the least time
+    /// between two reads of one board.
+    static var checkInterval: Duration = .seconds(1)
+
+    /// 同步: reads the frame of every connected board in scope once.
+    @discardableResult
+    static func refresh(scope: PageScope) async -> Outcome {
+        var outcome = Outcome()
+        for board in scope.boards {
+            guard let connection = scope.connection(of: board.id), connection.connectionState == .connected else { continue }
+            do {
+                _ = try await connection.getFrame()
+                outcome.read += 1
+            } catch {
+                outcome.failed += 1
+            }
+        }
+        return outcome
+    }
+
+    /// Keeps the picture current while the view is on screen. Only the board
+    /// that is drawn is read, and not again for a status version some other
+    /// reader (the 表情 page's own refresh) has already fetched the frame at.
+    static func run(scope: PageScope, drawn: String?) async {
+        var seen: [String: Int?] = [:]
+        while !Task.isCancelled {
+            var showingFace = Set<String>()
+            for board in scope.boards where board.id == drawn && board.mode.modeGroup == .face {
+                guard let connection = scope.connection(of: board.id), connection.connectionState == .connected else { continue }
+                showingFace.insert(board.id)
+                let version = connection.status?.v ?? connection.status?.version
+                if let last = seen[board.id], last == version { continue }
+                seen[board.id] = version
+                if let version, connection.currentFrameStatusVersion == version { continue }
+                _ = try? await connection.getFrame()
+            }
+            // A board that stopped showing a face is read again when it does.
+            seen = seen.filter { showingFace.contains($0.key) }
+            try? await Task.sleep(for: checkInterval)
         }
     }
 }
 
-/// What each board in scope shows now, as the boards report it.
-private struct OnBoardFrames: View {
+/// What a board in scope shows now: its frame while it shows a face, and a
+/// placeholder with what it is doing and how far along while it plays,
+/// scrolls or streams (never a blank board, A4). One board stands for the
+/// scope; the page's per-board lines carry each board's own state.
+private struct OnBoardPreview: View {
     let boards: [PageScope.Board]
 
     @Environment(PageScope.self) private var scope: PageScope?
-    @Environment(BoardControlCenterModel.self) private var controlCenter: BoardControlCenterModel?
 
     var body: some View {
-        content
-            // On appear, when a board's mode changes, and while one animates.
-            .task(id: boards.map { "\($0.id) \(String(describing: $0.mode))" }) {
-                if let scope { await OnBoardFramePoll.run(scope: scope) }
-            }
-    }
-
-    @ViewBuilder
-    private var content: some View {
-        if boards.count == 1, let board = boards.first {
-            BoardPreviewRow(frame: frame(of: board),
-                            accessibilityDescription: String(localized: "\(board.name) 的板上画面"))
-        } else {
-            HStack(alignment: .top, spacing: 8) {
-                ForEach(boards, id: \.id) { board in
-                    VStack(spacing: 4) {
-                        LEDBoardPreview(frame: frame(of: board),
-                                        color: controlCenter?.draftColor ?? .rinaPink,
-                                        brightness: controlCenter?.draftBrightness ?? RinaLinkConstants.brightnessDefault,
-                                        showBoardImage: false,
-                                        bloom: false,
-                                        showsUnlitCells: true,
-                                        accessibilityDescription: String(localized: "\(board.name) 的板上画面"))
-                            .aspectRatio(LEDBoardPreview.wholeBoardAspectRatio(showBoardImage: false), contentMode: .fit)
-                        Text(verbatim: board.name)
-                            .font(.caption2)
-                            .lineLimit(1)
-                        BoardModeBadge(boardID: board.id)
-                    }
-                    .frame(maxWidth: .infinity)
+        if let board = boards.first, let connection = scope?.connection(of: board.id) {
+            VStack(spacing: 4) {
+                if board.mode.modeGroup == .face {
+                    BoardPreviewRow(frame: connection.currentFrame,
+                                    accessibilityDescription: String(localized: "\(board.name) 的板上画面"))
+                } else {
+                    OnBoardPlaceholder(board: board, connection: connection)
+                }
+                if boards.count > 1 {
+                    Text(verbatim: board.name)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
                 }
             }
-            .padding(.vertical, 8)
-            .listRowBackground(Color.clear)
+            .task(id: boards.map(\.id)) {
+                if let scope { await OnBoardFrameSync.run(scope: scope, drawn: boards.first?.id) }
+            }
         }
     }
+}
 
-    private func frame(of board: PageScope.Board) -> PackedFrame {
-        scope?.connection(of: board.id)?.currentFrame ?? PackedFrame()
+struct OnBoardPlaceholder: View {
+    let board: PageScope.Board
+    let connection: BoardConnection
+
+    var body: some View {
+        BoardPreviewRow(frame: PackedFrame(),
+                        accessibilityDescription: String(localized: "\(board.name) 的板上画面"))
+            .opacity(0.3)
+            .overlay { OnBoardPlaceholderText(board: board, connection: connection) }
+            .accessibilityIdentifier("board.onBoardPlaceholder")
+    }
+}
+
+/// What the board is doing and how far along, drawn over a board row.
+struct OnBoardPlaceholderText: View {
+    let board: PageScope.Board
+    let connection: BoardConnection
+
+    var body: some View {
+        let activity = BoardActivity(mode: board.mode, isSyncedCycle: board.isSyncedCycle,
+                                     stitchSize: board.stitchSize, autoIntervalMs: board.autoIntervalMs)
+        VStack(spacing: 4) {
+            Text(verbatim: ModeSwitchText.sentence(activity))
+                .font(.headline)
+                .multilineTextAlignment(.center)
+            if let progress {
+                Text(verbatim: progress)
+                    .font(.subheadline.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(12)
+    }
+
+    /// "第 12/340 帧", from what the board last reported.
+    private var progress: String? {
+        guard let preview = connection.preview,
+              let index = preview.presentedFrameIndex ?? preview.frameIndex,
+              let count = preview.presentedFrameCount ?? preview.frameCount, count > 0 else { return nil }
+        return String(localized: "第 \(index + 1)/\(count) 帧")
     }
 }
 
@@ -276,19 +579,26 @@ struct BoardModeLine: View {
                 EmptyView()
             case .single:
                 if let unit = status.units.first, namesBoard || unit.mode != .offline {
-                    LabeledContent {
-                        Text(Self.text(for: unit)).fontWeight(.semibold)
-                    } label: {
-                        if namesBoard {
-                            Label(unit.name, systemImage: "square.grid.3x3.fill")
-                        } else {
-                            Label("模式", systemImage: "square.grid.3x3.fill")
+                    HStack(spacing: 8) {
+                        LabeledContent {
+                            Text(Self.text(for: unit)).fontWeight(.semibold)
+                        } label: {
+                            if namesBoard {
+                                Label(unit.name, systemImage: "square.grid.3x3.fill")
+                            } else {
+                                Label("模式", systemImage: "square.grid.3x3.fill")
+                            }
                         }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityLabel(Text("\(unit.name)，模式：\(Self.text(for: unit))"))
+                        .accessibilityIdentifier("board.modeLine")
+                        .statusProbe("modeLine")
+                        // A board that left its stitch by its own output comes
+                        // back from its own row (B1); nothing shows while
+                        // there is nothing to offer. Its own accessibility
+                        // element, not folded into the line's label.
+                        if !unit.isStitch, let id = unit.boardIDs.first { JoinStitchButton(boardID: id) }
                     }
-                    .accessibilityElement(children: .combine)
-                    .accessibilityLabel(Text("\(unit.name)，模式：\(Self.text(for: unit))"))
-                    .accessibilityIdentifier("board.modeLine")
-                    .statusProbe("modeLine")
                 }
             case .same, .mixed:
                 DisclosureGroup {
@@ -296,7 +606,8 @@ struct BoardModeLine: View {
                         LabeledContent(unit.name) { Text(Self.text(for: unit)) }
                     }
                 } label: {
-                    Label("\(status.units.count) 块面板 · \(Self.summary(of: status))",
+                    // Boards, not units: a stitched set is one unit of several boards.
+                    Label("\(status.units.reduce(0) { $0 + $1.boardIDs.count }) 块面板 · \(Self.summary(of: status))",
                           systemImage: "square.grid.3x3.fill")
                         .fontWeight(.semibold)
                 }
@@ -306,7 +617,7 @@ struct BoardModeLine: View {
             if noticeForActions, status.mismatch {
                 Label("上一个、下一个与自动会把面板切换到\(ModeSwitchText.modeName(page))。",
                       systemImage: "exclamationmark.triangle.fill")
-                    .font(.footnote)
+                    .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.orange)
                     .accessibilityIdentifier("board.modeLine.notice")
             }
@@ -319,12 +630,15 @@ struct BoardModeLine: View {
         return text(for: unit)
     }
 
-    /// The unit's mode: "表情", "拼接 3 块", "未连接".
+    /// The unit's mode: "表情", "拼接 3 块", "混合" for a stitch whose boards
+    /// differ, "未连接".
     static func text(for unit: PageModeStatus.Unit) -> String {
+        if unit.isMixed { return String(localized: "混合") }
         if unit.isStitch, case .stitched = unit.mode {
             return String(localized: "拼接 \(unit.boardIDs.count) 块")
         }
-        let runtime = BoardRuntime(physicalBoardID: unit.id, mode: unit.mode, autoIntervalMs: unit.autoIntervalMs)
+        let runtime = BoardRuntime(physicalBoardID: unit.id, mode: unit.mode, autoIntervalMs: unit.autoIntervalMs,
+                                   isSyncedCycle: unit.isSyncedCycle)
         return BoardModeBadge.text(for: runtime) ?? String(localized: "未连接")
     }
 }

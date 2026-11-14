@@ -162,6 +162,15 @@ public enum OutputArbitration {
             stitches.first { $0.memberIDs.contains(board) }
         }
 
+        /// A reachable member that is no longer playing in its stitch: it
+        /// left by its own output and is in another mode now.
+        func hasLeft(stitch board: String) -> Bool {
+            switch mode(of: board) {
+            case .stitched, .offline, .unknown: return false
+            default: return true
+            }
+        }
+
         func isLocked(_ stitch: EngagedStitch) -> Bool {
             stitch.memberIDs.contains { mode(of: $0).locksStitch }
         }
@@ -538,7 +547,8 @@ public enum OutputArbitration {
         // unless it would take a member off another device's playback.
         if content == .text, observed.isEmpty,
            let stitch = context.stitches.first(where: { Set($0.memberIDs) == Set(boards) }),
-           context.isLocked(stitch) {
+           context.isLocked(stitch),
+           !stitch.memberIDs.contains(where: { context.hasLeft(stitch: $0) }) {
             return .free(Plan(boards: stitch.memberIDs, interrupted: context.busy(stitch.memberIDs)))
         }
         let protected = boards.filter { context.mode(of: $0).isProtected }

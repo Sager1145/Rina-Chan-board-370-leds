@@ -26,21 +26,17 @@ final class GroupDragHardwareUITests: XCTestCase {
         let initialRight = try cell(named: rightName)
         XCTAssertLessThan(initialLeft.frame.midX, initialRight.frame.midX,
                           "Prepare the existing test group in B then A order before running.")
-        let paused60 = ProcessInfo.processInfo.environment["RINA_GROUP_DRAG_REQUIRE_PAUSED_60"] == "1"
-        if paused60 { assertPaused60() }
         attachScreen("before-forward-drag")
 
         try dragAndObserve(sourceName: leftName, targetName: rightName, pid: running.processIdentifier,
                            attachmentName: "forward")
         waitForOrder(left: rightName, right: leftName)
         attachScreen("after-forward-drop")
-        if paused60 { assertPaused60() }
 
         try dragAndObserve(sourceName: leftName, targetName: rightName, pid: running.processIdentifier,
                            attachmentName: "reverse")
         waitForOrder(left: leftName, right: rightName)
         attachScreen("after-reverse-drop-original-order-restored")
-        if paused60 { assertPaused60() }
 
         // Holding and releasing at the same point is the valid no-move path.
         let point = try cell(named: leftName).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
@@ -56,7 +52,6 @@ final class GroupDragHardwareUITests: XCTestCase {
         cancelStart.click(forDuration: 0.01, thenDragTo: cancelEnd, withVelocity: .fast, thenHoldForDuration: 0)
         waitForOrder(left: leftName, right: rightName)
         attachScreen("cancel-before-long-press-activation-order-unchanged")
-        if paused60 { assertPaused60() }
         #else
         throw XCTSkip("This focused physical-board observer requires the native macOS runner.")
         #endif
@@ -115,24 +110,6 @@ final class GroupDragHardwareUITests: XCTestCase {
                        "Committed preview order did not become \(left), \(right).")
     }
 
-    private func assertPaused60() {
-        // Native macOS exposes LabeledContent as a combined AX label or as
-        // separate label/value attributes, depending on the current host.
-        let paused = app.descendants(matching: .any).matching(NSPredicate(
-            format: "label == %@ OR (label CONTAINS %@ AND value == %@)",
-            "Status, Paused", "Status", "Paused")).firstMatch
-        XCTAssertTrue(paused.waitForExistence(timeout: 10), "Group did not remain paused after reorder.")
-        let requested = app.descendants(matching: .any).matching(NSPredicate(
-            format: "label == %@ OR (label CONTAINS %@ AND value == %@)",
-            "Requested speed, 60 fps", "Requested speed", "60 fps")).firstMatch
-        let configured = app.descendants(matching: .any).matching(NSPredicate(
-            format: "label == %@ OR (label CONTAINS %@ AND value == %@)",
-            "Configured board FPS, 60 fps", "Configured board FPS", "60 fps")).firstMatch
-        XCTAssertTrue(requested.waitForExistence(timeout: 10), "Displayed requested FPS did not remain 60.")
-        XCTAssertTrue(configured.waitForExistence(timeout: 10), "Displayed configured board FPS did not remain 60.")
-        // Physical firmware state/timeline continuity needs the separate serial
-        // or protocol oracle; these assertions deliberately cover visible UI only.
-    }
 
     private func attachScreen(_ name: String) {
         let attachment = XCTAttachment(screenshot: app.screenshot())

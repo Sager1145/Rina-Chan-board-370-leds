@@ -9,6 +9,9 @@ struct BoardRuntime: Equatable, Sendable {
     var stitchSize: Int?
     /// The auto interval the board reports ("自动 2.5 秒").
     var autoIntervalMs: Int?
+    /// The face cycle is the app's device-clock one ("同步轮播"), not the
+    /// firmware's own auto mode. Both are `.auto`.
+    var isSyncedCycle = false
 }
 
 /// One `BoardRuntime` per physical board, keyed by `physicalBoardID`.
@@ -64,7 +67,10 @@ final class BoardRuntimeStore {
             syncedAutoRunning: connection.map(isInSyncedAuto) ?? false)
         var runtime = BoardRuntime(physicalBoardID: physicalBoardID, mode: mode)
         if case .stitched = mode { runtime.stitchSize = playback?.memberCount }
-        if mode == .auto, let ms = connection?.status?.renderer?.autoIntervalMs, ms > 0 {
+        // Only the firmware's own cycle reports its interval; the synced
+        // cycle runs on the app's.
+        runtime.isSyncedCycle = mode == .auto && lease == .automatic && (connection.map(isInSyncedAuto) ?? false)
+        if mode == .auto, !runtime.isSyncedCycle, let ms = connection?.status?.renderer?.autoIntervalMs, ms > 0 {
             runtime.autoIntervalMs = ms
         }
         return runtime
@@ -105,6 +111,25 @@ final class BoardRuntimeStore {
                                  isStitched: group.mode == .stitched, phase: phase)
         }
         return nil
+    }
+
+    /// The stitch this app is preparing, playing or holding paused, as the
+    /// arbitration sees it: its members in slot order.
+    func engagedStitches() -> [EngagedStitch] {
+        let starting = coordinator.isStarting ? coordinator.startingGroupID : nil
+        var engaged: [EngagedStitch] = []
+        for groupID in [starting, (coordinator.isPlaying || coordinator.isPaused) ? coordinator.activeGroupID : nil] {
+            guard let groupID, !engaged.contains(where: { $0.id == groupID }),
+                  let group = groups.groups.first(where: { $0.id == groupID }),
+                  group.mode == .stitched, group.members.count >= EngagedStitch.minMembers else { continue }
+            engaged.append(EngagedStitch(id: groupID, memberIDs: group.members.map(\.physicalBoardID)))
+        }
+        return engaged
+    }
+
+    func stopStitch(_ id: UUID) async {
+        guard let group = groups.groups.first(where: { $0.id == id }) else { return }
+        await coordinator.stop(group: group)
     }
 
     /// Whether every connected board an output asked of `connection` would

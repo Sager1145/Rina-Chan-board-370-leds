@@ -77,12 +77,14 @@ final class Fix44GroupTests: XCTestCase {
             _ = await connectedSession(sessions: sessions, identity: id, transport: transport)
             try store.addMember(groupID: group.id, member: .init(physicalBoardID: id, displayName: id))
         }
+        // A board and its default gap (10 columns) apart.
+        let step = MatrixGeometry.cols + BoardGroup.defaultGap
         try await first.play(group: store.groups[0], text: Self.longScrollText, fps: 10, loop: true)
         let frameCount = try XCTUnwrap(first.playbackSnapshot?.frameCount)
         let timelineId = try XCTUnwrap(transports["A"]?.lastBlobBeginMeta?["timelineId"] as? String)
         XCTAssertEqual(store.playedLayout(groupID: group.id)?.timelineId, timelineId)
         XCTAssertEqual(store.playedLayout(groupID: group.id)?.viewportXs,
-                       ["A": 0, "B": MatrixGeometry.cols, "C": 2 * MatrixGeometry.cols])
+                       ["A": 0, "B": step, "C": 2 * step])
         for transport in transports.values {
             transport.scrollMeta = runningMeta(timelineId: timelineId, text: Self.longScrollText,
                                                frameCount: frameCount, frameIndex: 5, paused: false)
@@ -104,8 +106,8 @@ final class Fix44GroupTests: XCTestCase {
                            "board \(id) must be uploaded the new layout")
         }
         XCTAssertEqual(transports["C"]?.lastBlobBeginMeta?["viewportX"] as? Int, 0)
-        XCTAssertEqual(transports["B"]?.lastBlobBeginMeta?["viewportX"] as? Int, MatrixGeometry.cols)
-        XCTAssertEqual(transports["A"]?.lastBlobBeginMeta?["viewportX"] as? Int, 2 * MatrixGeometry.cols)
+        XCTAssertEqual(transports["B"]?.lastBlobBeginMeta?["viewportX"] as? Int, step)
+        XCTAssertEqual(transports["A"]?.lastBlobBeginMeta?["viewportX"] as? Int, 2 * step)
         XCTAssertEqual(relaunched.playbackSnapshot?.memberOrder.map(\.physicalBoardID), ["C", "B", "A"])
         let newTimelineId = try XCTUnwrap(transports["A"]?.lastBlobBeginMeta?["timelineId"] as? String)
         XCTAssertNotEqual(newTimelineId, timelineId)

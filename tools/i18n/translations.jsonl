@@ -272,7 +272,7 @@
 {"hant": "重新連線中（第 %lld 次）", "ja": "再接続中（%lld 回目）", "k": "重连中（第 %lld 次）"}
 {"hant": "鎖定", "ja": "ロック", "k": "锁定"}
 {"hant": "隨機", "ja": "ランダム", "k": "随机"}
-{"hant": "面板", "ja": "ボード", "k": "面板"}
+{"en": "Board", "hant": "面板", "ja": "ボード", "k": "面板"}
 {"hant": "面板上的文字與本機尚未傳送的草稿不同。", "ja": "ボード上のテキストが、未送信の下書きと異なります。", "k": "面板上的文字与本地未发送的草稿不同。"}
 {"hant": "面板實測", "ja": "ボード実測値", "k": "面板实测"}
 {"hant": "面板將中斷連線並重新啟動。", "ja": "ボードは切断され、再起動します。", "k": "面板将断开连接并重新启动。"}
@@ -965,7 +965,7 @@
 {"en": "Text", "k": "文字滚动"}
 {"en": "Speak", "k": "嘴形识别", "hant": "嘴型辨識", "hans": "口型识别"}
 {"en": "%1$lld / %2$lld boards in sync", "hant": "%1$lld / %2$lld 塊同步", "ja": "%1$lld / %2$lld 台が同期中", "k": "%1$lld / %2$lld 块同步"}
-{"en": "%lld boards · %@", "hant": "%lld 塊面板 · %@", "ja": "ボード %lld 台 · %@", "k": "%lld 块面板 · %@"}
+{"k": "%lld 块面板 · %@", "en_plural": {"one": "%1$lld board · %2$@", "other": "%1$lld boards · %2$@"}, "hant": "%1$lld 塊面板 · %2$@", "ja": "ボード %1$lld 台 · %2$@"}
 {"en": "Primary", "hant": "主控", "ja": "メイン", "k": "主控"}
 {"en": "Info and above", "hant": "資訊及以上", "ja": "情報以上", "k": "信息及以上"}
 {"en": "Stop showing numbers", "hant": "停止顯示編號", "ja": "番号表示を止める", "k": "停止识别编号"}
@@ -1013,7 +1013,6 @@
 {"en": "Settings", "hant": "設定", "ja": "設定", "k": "设定"}
 {"en": "Show numbers", "hant": "顯示編號", "ja": "番号を表示", "k": "识别编号"}
 {"en": "Enter text to preview the stitched result", "hant": "輸入文字後即可預覽拼接效果", "ja": "テキストを入力すると連結表示をプレビューできます", "k": "输入文字后可预览拼接效果"}
-{"en": "No board groups yet. Tap the plus at the top right to create one and join 2–5 connected boards into one large display.", "hant": "還沒有多板組。點一下右上角的加號建立一個，把 2–5 塊已連線的面板拼成一塊大螢幕。", "ja": "ボードグループはまだありません。右上のプラスをタップして作成し、接続済みのボード 2〜5 台を 1 枚の大きな画面にまとめましょう。", "k": "还没有多板组。点击右上角的加号创建一个，把 2–5 块已连接的面板拼成一块大屏。"}
 {"en": "No boards yet. Tap “Add board” below.", "hant": "還沒有面板。點一下下方的「加入板子」。", "ja": "ボードはまだありません。下の「ボードを追加」をタップしてください。", "k": "还没有面板。点击下方“添加板子”。"}
 {"en": "Restart “%@”?", "hant": "重新啟動「%@」？", "ja": "「%@」を再起動しますか？", "k": "重启「%@」？"}
 {"en": "Gap (stitch mode)", "hant": "間隔（拼接模式）", "ja": "間隔（連結モード）", "k": "间隔（拼接模式）"}
@@ -1193,7 +1192,6 @@
 {"k": "单次发送的数据过大：%lld 字节，上限 %lld 字节", "en": "A single message is too large: %lld bytes; the limit is %lld bytes", "hant": "單次傳送的資料過大：%lld 位元組，上限 %lld 位元組", "ja": "1 回の送信データが大きすぎます：%lld バイト、上限 %lld バイト"}
 {"k": "拼接屏需要 1 到 5 块面板，当前是 %lld 块", "en": "A stitched display needs 1 to 5 boards; there are currently %lld", "hant": "拼接螢幕需要 1 到 5 塊面板，目前是 %lld 塊", "ja": "連結ディスプレイにはボードが 1〜5 台必要ですが、現在は %lld 台です"}
 {"k": "拼接屏的间隔数量不对：需要 %lld 个，实际是 %lld 个", "en": "Wrong number of stitched-display gaps: %lld needed, %lld given", "hant": "拼接螢幕的間隔數量不正確：需要 %lld 個，實際為 %lld 個", "ja": "連結ディスプレイの間隔の数が正しくありません：必要 %lld 個、実際 %lld 個"}
-{"k": "拼接屏第 %lld 个间隔无效：%lld（应在 0 到 8 之间）", "en": "Stitched-display gap %lld is invalid: %lld (must be between 0 and 8)", "hant": "拼接螢幕第 %lld 個間隔無效：%lld（應介於 0 到 8 之間）", "ja": "連結ディスプレイの %lld 番目の間隔が無効です：%lld（0〜8 である必要があります）"}
 {"k": "表情同步数据无效：%@", "en": "Invalid expression sync data: %@", "hant": "表情同步資料無效：%@", "ja": "表情の同期データが無効です：%@"}
 {"k": "表情库不属于当前账号或资料库", "en": "The expression library does not belong to the current account or library", "hant": "表情庫不屬於目前的帳號或資料庫", "ja": "表情ライブラリが現在のアカウントまたはライブラリのものではありません"}
 {"k": "表情同步记录冲突：相同编号的内容不一致", "en": "Expression sync record conflict: the same ID has different content", "hant": "表情同步記錄衝突：相同編號的內容不一致", "ja": "表情の同期記録が競合しています：同じ番号の内容が一致しません"}
@@ -1423,3 +1421,46 @@
 {"k": "混合", "en": "Mixed", "hant": "混合", "ja": "混在"}
 {"k": "最多同时连接 %lld 块面板。请先在设定中断开一块，再连接“%@”。", "en": "At most %lld boards can be connected at once. Disconnect one in Settings first, then connect “%@”.", "hant": "最多同時連接 %lld 塊面板。請先在設定中中斷一塊，再連接「%@」。", "ja": "同時に接続できるボードは最大 %lld 枚です。設定で 1 枚切断してから「%@」に接続してください。"}
 {"k": "已达连接上限，请先断开一块", "en": "Connection limit reached. Disconnect a board first", "hant": "已達連線上限，請先中斷一塊", "ja": "接続数の上限です。先にボードを1台切断してください"}
+{"k": "还没有多板组。用上面的“新建多板组”，把 2–5 块已连接的面板拼成一块大屏。", "en": "No board groups yet. Use “New board group” above to join 2–5 connected boards into one large display.", "hant": "還沒有多板組。用上方的「新增多板組」，把 2–5 塊已連線的面板拼成一塊大螢幕。", "ja": "ボードグループはまだありません。上の「新しいボードグループ」で、接続済みのボード 2〜5 台を 1 枚の大きな画面にまとめましょう。"}
+{"k": "拼接屏第 %lld 个间隔无效：%lld（应在 0 到 %lld 之间）", "en": "Stitched-display gap %lld is invalid: %lld (must be between 0 and %lld)", "hant": "拼接螢幕第 %lld 個間隔無效：%lld（應介於 0 到 %lld 之間）", "ja": "連結ディスプレイの %lld 番目の間隔が無効です：%lld（0〜%lld である必要があります）"}
+{"k": "%lld 块面板处于不同模式", "en_plural": {"one": "%lld board is in a different mode", "other": "%lld boards are in different modes"}, "hant": "%lld 塊面板處於不同模式", "ja": "%lld 枚のボードが異なるモードです"}
+{"k": "上次读取 %@", "en": "Last read %@", "hant": "上次讀取 %@", "ja": "最終読み取り %@"}
+{"k": "另一台设备正在控制面板", "en": "Another device is controlling the board", "hant": "另一台裝置正在控制面板", "ja": "別のデバイスがボードを操作しています"}
+{"k": "同步轮播", "en": "Synced cycle", "hant": "同步輪播", "ja": "同期切り替え"}
+{"k": "在本页操作会把其中 %lld 块切换到%@；本页的内容还没有发送。", "en_plural": {"one": "Acting on this page will switch %1$lld of them to %2$@; this page's content has not been sent yet.", "other": "Acting on this page will switch %1$lld of them to %2$@; this page's content has not been sent yet."}, "hant": "在本頁操作會把其中 %1$lld 塊切換到%2$@；本頁的內容還沒有傳送。", "ja": "このページで操作すると、そのうち %1$lld 枚を%2$@に切り替えます。このページの内容はまだ送信されていません。"}
+{"k": "在本页操作会让它离开拼接，并切换到%@；本页的内容还没有发送。", "en": "Acting on this page will take it out of the stitch and switch it to %@; this page's content has not been sent yet.", "hant": "在本頁操作會讓它離開拼接，並切換到%@；本頁的內容還沒有傳送。", "ja": "このページで操作すると、結合から外して%@に切り替えます。このページの内容はまだ送信されていません。"}
+{"k": "开始", "en": "Start", "hant": "開始", "ja": "開始"}
+{"k": "拼接滚动文字已暂停", "en": "is paused in a stitched scroll", "hant": "拼接滾動文字已暫停", "ja": "結合スクロールを一時停止中です"}
+{"k": "接管会停止另一台设备的播放，并切换到%@；本页的内容还没有发送。", "en": "Taking over stops the other device's playback and switches to %@; this page's content has not been sent yet.", "hant": "接管會停止另一台裝置的播放，並切換到%@；本頁的內容還沒有傳送。", "ja": "引き継ぐと、別のデバイスの再生を止めて%@に切り替えます。このページの内容はまだ送信されていません。"}
+{"k": "接管并%@", "en": "Take Over and %@", "hant": "接管並%@", "ja": "引き継いで%@"}
+{"k": "让此面板离开拼接并%@", "en": "Take This Board Out of the Stitch and %@", "hant": "讓此面板離開拼接並%@", "ja": "このボードを結合から外して%@"}
+{"k": "有 %lld 块面板读取失败", "en_plural": {"one": "%lld board could not be read", "other": "%lld boards could not be read"}, "hant": "有 %lld 塊面板讀取失敗", "ja": "%lld 枚のボードの読み取りに失敗しました"}
+{"k": "未同步", "en": "Not synced", "hant": "未同步", "ja": "未同期"}
+{"k": "正在与其他面板同步滚动文字", "en": "is scrolling text in sync with the other boards", "hant": "正在與其他面板同步滾動文字", "ja": "他のボードと同期して文字をスクロール中です"}
+{"k": "正在与其他面板同步轮播表情", "en": "is cycling faces in sync with the other boards", "hant": "正在與其他面板同步輪播表情", "ja": "他のボードと同期して表情を切り替え中です"}
+{"k": "正在与另外 %lld 块面板拼接滚动文字", "en_plural": {"one": "is stitching scrolling text with %lld other board", "other": "is stitching scrolling text with %lld other boards"}, "hant": "正在與另外 %lld 塊面板拼接滾動文字", "ja": "他の %lld 枚のボードと結合して文字をスクロール中です"}
+{"k": "正在准备拼接滚动文字", "en": "is preparing a stitched scroll", "hant": "正在準備拼接滾動文字", "ja": "結合スクロールを準備中です"}
+{"k": "正在拼接滚动文字", "en": "is scrolling text as part of a stitch", "hant": "正在拼接滾動文字", "ja": "結合して文字をスクロール中です"}
+{"k": "正在播放另一台设备的同步时间线", "en": "is playing another device's synced timeline", "hant": "正在播放另一台裝置的同步時間線", "ja": "別のデバイスの同期タイムラインを再生中です"}
+{"k": "正在显示表情 · 手动", "en": "is showing a face · manual", "hant": "正在顯示表情 · 手動", "ja": "表情を表示中 · 手動"}
+{"k": "正在显示表情 · 空闲", "en": "is showing a face · idle", "hant": "正在顯示表情 · 閒置", "ja": "表情を表示中 · 待機"}
+{"k": "正在自动轮播表情 · 每 %@ 秒", "en": "is cycling faces automatically · every %@ s", "hant": "正在自動輪播表情 · 每 %@ 秒", "ja": "表情を自動で切り替え中 · %@ 秒ごと"}
+{"k": "正在读取面板状态…", "en": "Reading board status…", "hant": "正在讀取面板狀態…", "ja": "ボードの状態を読み取り中…"}
+{"k": "第 %lld/%lld 帧", "en": "Frame %1$lld of %2$lld", "hant": "第 %1$lld/%2$lld 幀", "ja": "フレーム %1$lld/%2$lld"}
+{"k": "草稿为空，不会发送：空白画面会让面板变暗。请先绘制表情或选择部件。", "en": "The draft is empty and will not be sent: a blank picture would turn the board dark. Draw a face or choose parts first.", "hant": "草稿為空，不會傳送：空白畫面會讓面板變暗。請先繪製表情或選擇部件。", "ja": "下書きが空のため送信しません。空白の画面はボードを暗くします。先に表情を描くかパーツを選んでください。"}
+{"k": "要接管，请使用下方的“接管控制”。", "en": "To take over, use “Take Over” below.", "hant": "要接管，請使用下方的「接管控制」。", "ja": "引き継ぐには、下の「引き継ぐ」を使ってください。"}
+{"k": "读取面板现在显示的画面，不会改动面板", "en": "Reads what the board shows now; nothing on the board is changed", "hant": "讀取面板現在顯示的畫面，不會改動面板", "ja": "ボードが今表示している画面を読み取ります。ボードは変更されません"}
+{"k": "连接面板", "en": "Connect a Board", "hant": "連線面板", "ja": "ボードに接続"}
+{"k": "这些面板正在播放另一台设备发起的同步时间线。", "en": "These boards are playing a synced timeline started by another device.", "hant": "這些面板正在播放另一台裝置發起的同步時間軸。", "ja": "これらのボードは、別のデバイスが開始した同期タイムラインを再生中です。"}
+{"k": "它%@。仅此面板离开：它改为%@，其他面板继续拼接。停止整个拼接：所有面板都会停止。", "en": "It %@. Only this panel leaves: it switches to %@ and the other panels keep stitching. Stop the whole stitch: every panel stops.", "hant": "它%@。僅此面板離開：它會改為%@，其他面板繼續拼接。停止整個拼接：所有面板都會停止。", "ja": "%@。このパネルだけ離れる：%@に切り替わり、ほかのパネルは連結を続けます。連結全体を停止：すべてのパネルが止まります。"}
+{"k": "它%@。继续后拼接会停止，它改为%@。", "en": "It %@. Going on stops the stitch, and it switches to %@.", "hant": "它%@。繼續後拼接會停止，它會改為%@。", "ja": "%@。続けると連結が止まり、%@に切り替わります。"}
+{"k": "%@。仅这些面板离开：它们改为%@，其余面板继续拼接。停止整个拼接：所有面板都会停止。", "en": "%@. Only these panels leave: they switch to %@ and the rest keep stitching. Stop the whole stitch: every panel stops.", "hant": "%@。僅這些面板離開：它們會改為%@，其餘面板繼續拼接。停止整個拼接：所有面板都會停止。", "ja": "%@。これらのパネルだけ離れる：%@に切り替わり、残りのパネルは連結を続けます。連結全体を停止：すべてのパネルが止まります。"}
+{"k": "%@。继续后拼接会停止，它们改为%@。", "en": "%@. Going on stops the stitch, and they switch to %@.", "hant": "%@。繼續後拼接會停止，它們會改為%@。", "ja": "%@。続けると連結が止まり、%@に切り替わります。"}
+{"k": "%@。继续后它们会改为%@，对方的播放会被打断。", "en": "%@. Going on switches them to %@ and interrupts the other device's playback.", "hant": "%@。繼續後它們會改為%@，對方的播放會被中斷。", "ja": "%@。続けると%@に切り替わり、相手側の再生は中断されます。"}
+{"k": "仅此面板离开", "en": "Only this panel leaves", "hant": "僅此面板離開", "ja": "このパネルだけ離れる"}
+{"k": "停止整个拼接", "en": "Stop the whole stitch", "hant": "停止整個拼接", "ja": "連結全体を停止"}
+{"k": "加入拼接", "en": "Join the stitch", "hant": "加入拼接", "ja": "連結に参加"}
+{"k": "重新加入", "en": "Rejoin", "hant": "重新加入", "ja": "再参加"}
+{"k": "接管 %lld 块面板的滚动？", "en": "Take over the scroll on %lld panels?", "hant": "接管 %lld 塊面板的滾動？", "ja": "%lld 枚のパネルのスクロールを引き継ぎますか？"}
+{"k": "让 %lld 块面板离开拼接？", "en": "Take %lld panels out of the stitch?", "hant": "讓 %lld 塊面板離開拼接？", "ja": "%lld 枚のパネルを連結から外しますか？"}
+{"k": "让“%@”离开拼接？", "en": "Take “%@” out of the stitch?", "hant": "讓「%@」離開拼接？", "ja": "「%@」を連結から外しますか？"}

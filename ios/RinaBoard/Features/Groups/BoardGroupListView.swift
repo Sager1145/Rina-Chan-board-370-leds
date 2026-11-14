@@ -8,13 +8,7 @@ struct BoardGroupListView: View {
     @Environment(BoardGroupCoordinator.self) private var coordinator
     @Environment(\.duoWorkspace) private var duoWorkspace
     @Environment(\.foldedDuo) private var foldedDuo
-
-    /// A Mac page beside the category list has no navigation bar to hold a
-    /// create button (a bar on this page alone would move its content), so
-    /// the button is the list's first row.
-    private var createsInList: Bool {
-        SettingsColumnMetrics.isMac && workspace != nil && !keepsActionsInMenu
-    }
+    @Environment(AppRouter.self) private var appRouter
 
     private var keepsActionsInMenu: Bool { duoWorkspace || foldedDuo || workspace?.usesDuoMenuRouting == true }
 
@@ -31,13 +25,15 @@ struct BoardGroupListView: View {
     @State private var newGroupName = ""
     @State private var isPresentingCreate = false
 
+    // Settings keeps the half-typed name in its workspace, so a layout
+    // change does not lose it.
     private var creationPresented: Binding<Bool> {
-        if keepsActionsInMenu, let workspace { return Bindable(workspace).isPresentingCreateGroup }
+        if let workspace { return Bindable(workspace).isPresentingCreateGroup }
         return $isPresentingCreate
     }
 
     private var creationName: Binding<String> {
-        if keepsActionsInMenu, let workspace { return Bindable(workspace).newGroupName }
+        if let workspace { return Bindable(workspace).newGroupName }
         return $newGroupName
     }
 
@@ -48,33 +44,26 @@ struct BoardGroupListView: View {
 
     var body: some View {
         List {
-            if keepsActionsInMenu {
-                Section {
-                    if creationPresented.wrappedValue {
-                        TextField("组名称", text: creationName)
-                            .accessibilityIdentifier("groups.create.name")
-                        HStack {
-                            Button("取消", role: .cancel) { creationPresented.wrappedValue = false }
-                            Spacer()
-                            Button("创建") { createGroup() }
-                        }
-                        .buttonStyle(.bordered)
-                    } else {
-                        createButton
+            // The create control is a row of the page itself: a toolbar item
+            // is lost when an outer stack hides the bar (Mac Settings).
+            Section {
+                if creationPresented.wrappedValue {
+                    TextField("组名称", text: creationName)
+                        .accessibilityIdentifier("groups.create.name")
+                    HStack {
+                        Button("取消", role: .cancel) { creationPresented.wrappedValue = false }
+                        Spacer()
+                        Button("创建") { createGroup() }
                     }
+                    .buttonStyle(.bordered)
+                } else {
+                    createButton
                 }
-            }
-            if createsInList {
-                Section { createButton }
             }
             if store.groups.isEmpty {
                 Section {
-                    if keepsActionsInMenu || createsInList {
-                        Text("暂无").foregroundStyle(.secondary)
-                    } else {
-                        Text("还没有多板组。点击右上角的加号创建一个，把 2–5 块已连接的面板拼成一块大屏。")
-                            .foregroundStyle(.secondary)
-                    }
+                    Text("还没有多板组。用上面的“新建多板组”，把 2–5 块已连接的面板拼成一块大屏。")
+                        .foregroundStyle(.secondary)
                 }
             } else {
                 Section {
@@ -110,18 +99,10 @@ struct BoardGroupListView: View {
         .onChange(of: store.groups.map(\.id)) { _, ids in
             if let id = editingGroupID.wrappedValue, !ids.contains(id) { editingGroupID.wrappedValue = nil }
         }
-        .toolbar {
-            if !keepsActionsInMenu && !createsInList {
-                MenuToolbarItem(placement: .primaryAction) { createButton }
-            }
-        }
-        .alert("新建多板组", isPresented: Binding(
-            get: { !keepsActionsInMenu && isPresentingCreate },
-            set: { isPresentingCreate = $0 }
-        )) {
-            TextField("组名称", text: $newGroupName)
-            Button("取消", role: .cancel) {}
-            Button("创建") { createGroup() }
+        .onChange(of: editingGroupID.wrappedValue) { old, id in
+            // The editor's add-board list goes with the editor, and only
+            // with the editor of the group this list just closed.
+            if id == nil, let old, appRouter.addingMember?.group == old { appRouter.addingMember = nil }
         }
     }
 

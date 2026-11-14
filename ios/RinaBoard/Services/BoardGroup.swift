@@ -67,7 +67,8 @@ public struct BoardGroup: Codable, Equatable, Identifiable, Sendable {
 
     public static let maxMembers = 5
     public static let minMembersToPlay = 2
-    public static let maxGap = 8
+    public static let maxGap = StitchedScreenLayout.maxGap
+    public static let defaultGap = StitchedScreenLayout.defaultGap
 
     /// The `StitchedScreenLayout` this group's current members/gaps describe,
     /// or `nil` when `members` is empty (no layout to build).
@@ -224,7 +225,7 @@ public final class BoardGroupStore {
             throw GroupError.duplicateMember
         }
         group.members.append(member)
-        if group.members.count > 1 { group.gapsAfter.append(0) }
+        if group.members.count > 1 { group.gapsAfter.append(BoardGroup.defaultGap) }
         group.layoutRevision += 1
         groups[index] = group
         persist()
