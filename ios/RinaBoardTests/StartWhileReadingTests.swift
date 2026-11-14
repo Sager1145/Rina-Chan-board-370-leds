@@ -47,6 +47,33 @@ final class StartWhileReadingTests: XCTestCase {
         XCTAssertEqual(["AAAA", "BBBB"].map(rig.writes), before)
     }
 
+    /// A refused action says why, so the control is not simply dead.
+    func testARefusedActionSaysItIsWaitingForTheBoard() async throws {
+        let rig = try await makeRig()
+        XCTAssertNil(rig.confirmations.notice)
+        rig.confirmations.perform(.face, on: .control) {}
+        XCTAssertNotNil(rig.confirmations.notice, "the person is told the board is being read")
+    }
+
+    /// Waiting is bounded (R11, about 2 s): a board whose status never comes
+    /// does not lock the scope. It is read again, and once the time is up the
+    /// action goes to the boards with it, as before it was ever waited for.
+    func testABoardThatNeverReportsStopsLockingTheScopeAfterTheTimeout() async throws {
+        let rig = try await makeRig()
+        rig.scope.readingTimeout = 0.3
+        rig.scope.refresh()
+        XCTAssertTrue(rig.scope.isReading(for: .text))
+
+        await waitUntilTrue("the wait is over") { !rig.scope.isReading(for: .text) }
+
+        for page in [ContentPage.text, .performance, .video, .lipSync, .control] {
+            XCTAssertFalse(rig.scope.isReading(for: page), "\(page)")
+        }
+        var ran = false
+        rig.confirmations.perform(.face, on: .control) { ran = true }
+        XCTAssertTrue(ran || rig.confirmations.pending != nil, "no longer refused silently")
+    }
+
     func testTheActionRunsOnceTheBoardHasReported() async throws {
         let rig = try await makeRig()
         rig.boards.transport("BBBB").failsStatusRead = false

@@ -134,7 +134,7 @@ struct BoardControlCenterView: View {
     /// `renderer.mode` — the boards never leave `manual` while the synced
     /// cycle runs (BOARD_GROUP_SPEC.md §3 addendum).
     private var isAutoModeOn: Bool {
-        groupAutoCycler.isCycling(connection) || (!groupControlSynced && model.isAutoMode(status: connection.status))
+        groupAutoCycler.isCycling(around: connection) || (!groupControlSynced && model.isAutoMode(status: connection.status))
     }
 
     /// Routes the mode toggle to the synced cycle while several boards are
@@ -830,7 +830,7 @@ struct BoardControlCenterView: View {
                 } maximumValueLabel: {
                     Image(systemName: "sun.max")
                 } onEditingChanged: { editing in
-                    model.brightnessGesture(editing: editing)
+                    if editing { model.brightnessDragBegan() }
                 }
                 .disabled(!settingsAvailable)
                 // The thumb is only a starting point while the boards differ.

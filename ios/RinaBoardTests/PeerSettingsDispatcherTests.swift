@@ -554,7 +554,6 @@ final class PeerSettingsDispatcherTests: XCTestCase {
         // The board at the limit stops while the other goes on.
         r.settings.setBrightness(masterValue: 190)
         await waitUntilTrue("B at its limit, A still moving") { r.brightness("AAAA") == 130 && r.brightness("BBBB") == 200 }
-        r.settings.endBrightnessGesture()
     }
 
     func testAStitchIsOneUnitOfTheMasterBrightness() async throws {
@@ -671,10 +670,42 @@ final class PeerSettingsDispatcherTests: XCTestCase {
         controls.sync(from: r.connection("AAAA").status)
         XCTAssertEqual(controls.draftBrightness, 100, "the slider stands at the mean while the boards differ")
 
-        controls.brightnessGesture(editing: true)
+        controls.brightnessDragBegan()
         controls.setBrightness(130, connection: r.connection("AAAA"))
         await waitUntilTrue("both moved by 30") { r.brightness("AAAA") == 70 && r.brightness("BBBB") == 190 }
-        controls.brightnessGesture(editing: false)
+    }
+
+    /// A unit at its limit, and a release before the throttled last value is
+    /// sent: the last value is applied to the values the drag began from, and
+    /// a drag that follows at once goes on from them (M18, F1 step 4).
+    func testReleasingTheSliderBeforeTheLastValueIsSentDoesNotDriftAClampedUnit() async throws {
+        let r = rig()
+        await r.connect("AAAA", brightness: 20)
+        await r.connect("BBBB", brightness: 190)
+        let group = r.groups.create(name: "硬件组")
+        r.groups.setMode(id: group.id, mode: .mirror)
+        for id in ["AAAA", "BBBB"] {
+            try r.groups.addMember(groupID: group.id, member: .init(physicalBoardID: id, displayName: id))
+        }
+        let controls = groupControlCenterModel(
+            group: group.id, sessions: r.sessions, groups: r.groups, defaults: makeIsolatedDefaults())
+        controls.sync(from: r.connection("AAAA").status)
+        let a = r.connection("AAAA")
+        XCTAssertEqual(controls.draftBrightness, 105)
+
+        controls.brightnessDragBegan()
+        controls.setBrightness(120, connection: a)
+        await waitUntilTrue("mid-drag value sent, B clamped") { r.brightness("AAAA") == 35 && r.brightness("BBBB") == 200 }
+        controls.setBrightness(125, connection: a)   // waits for the sender's interval
+        // The slider's release arrives before it is sent: nothing to call.
+
+        await waitUntilTrue("the last value is 20 above the start") { r.brightness("AAAA") == 40 }
+        XCTAssertEqual(r.brightness("BBBB"), 200)
+
+        // A new drag at once: the thumb stands at 125, a step of 1 is 1.
+        controls.brightnessDragBegan()
+        controls.setBrightness(126, connection: a)
+        await waitUntilTrue("one step moves A by one") { r.brightness("AAAA") == 41 }
     }
 
     func testRefusedWriteReachesTheControlCenterAsAnError() async throws {

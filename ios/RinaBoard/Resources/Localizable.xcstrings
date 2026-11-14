@@ -30826,6 +30826,28 @@
         }
       }
     },
+    "面板正在读取状态，请稍后再试" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The board is still being read. Please try again in a moment."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "パネルの状態を読み取り中です。しばらくしてからもう一度お試しください。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "面板正在讀取狀態，請稍後再試"
+          }
+        }
+      }
+    },
     "，" : {
       "localizations" : {
         "en" : {

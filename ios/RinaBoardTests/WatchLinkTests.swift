@@ -135,6 +135,28 @@ final class WatchLinkTests: XCTestCase {
         XCTAssertFalse(snapshot.lipSync.isAvailable, "no single board for the phone's microphone to drive")
     }
 
+    /// A saved group the phone is not showing, turned with the crown: the
+    /// boards move by the same step from where they were (F1, design 6.5),
+    /// the one at its limit stops, and turning back restores the difference.
+    func testTheCrownOnAWatchPickedMirrorGroupKeepsTheDifferencesBetweenBoards() async throws {
+        // The phone targets no group, so this one is the watch's alone.
+        let h = await harness(["A", "B"], brightness: ["A": 40, "B": 160], mirrored: true)
+        await h.service.handle(.selectTarget(id: "group:\(h.group.id.uuidString)"))
+        XCTAssertEqual(h.service.snapshot().controls.brightnessRaw, 100, "the master stands at the mean")
+
+        await h.service.handle(.setBrightness(raw: 120))
+        XCTAssertEqual(h.transports["A"]!.lastCmdField("set_brightness", "raw") as? Int, 60)
+        XCTAssertEqual(h.transports["B"]!.lastCmdField("set_brightness", "raw") as? Int, 180)
+
+        await h.service.handle(.setBrightness(raw: 190))
+        XCTAssertEqual(h.transports["A"]!.lastCmdField("set_brightness", "raw") as? Int, 130)
+        XCTAssertEqual(h.transports["B"]!.lastCmdField("set_brightness", "raw") as? Int, 200, "B stops at its limit")
+
+        await h.service.handle(.setBrightness(raw: 100))
+        XCTAssertEqual(h.transports["A"]!.lastCmdField("set_brightness", "raw") as? Int, 40)
+        XCTAssertEqual(h.transports["B"]!.lastCmdField("set_brightness", "raw") as? Int, 160)
+    }
+
     func testUnsyncedGroupRefusesFaceStepAndAutoOnButAllowsAutoOff() async throws {
         let h = await harness(["A", "B"])
         await h.service.handle(.selectTarget(id: "group:\(h.group.id.uuidString)"))
@@ -324,7 +346,8 @@ final class WatchLinkTests: XCTestCase {
     ///   while the phone's selection is the group, which it is not part of.
     ///   Settings then go through the peer dispatcher, as in the app.
     private func harness(
-        _ memberIDs: [String], phoneTargetsGroup: Bool = false, activeOutsideGroup: String? = nil
+        _ memberIDs: [String], phoneTargetsGroup: Bool = false, activeOutsideGroup: String? = nil,
+        brightness: [String: Int] = [:], mirrored: Bool = false
     ) async -> Harness {
         let sessions = BoardSessionStore()
         let defaults = makeIsolatedDefaults()
@@ -344,6 +367,7 @@ final class WatchLinkTests: XCTestCase {
             let transport = WatchLinkFakeTransport()
             transport.wifiBoardId = id
             transport.name = id
+            if let value = brightness[id] { transport.rendererBrightness = value }
             let session = sessions.session(for: "ble:\(UUID().uuidString)", name: id)
             _ = await session.connection.connect(using: transport)
             transports[id] = transport
@@ -354,6 +378,7 @@ final class WatchLinkTests: XCTestCase {
         for id in memberIDs {
             try? store.addMember(groupID: group.id, member: .init(physicalBoardID: id, displayName: id))
         }
+        if mirrored { store.setMode(id: group.id, mode: .mirror) }
         // The phone's Control Center draft mirrors its own board's status.
         controlCenter.sync(from: sessions.active.connection.status)
         let phoneTargetsGroup = phoneTargetsGroup || activeOutsideGroup != nil
@@ -398,6 +423,7 @@ private final class WatchLinkFakeTransport: RinaTransport {
     var name = "rina"
     var caps = ["identify", "clock_sample", "scroll_viewport", "group_start"]
     var rendererScrollActive = false
+    var rendererBrightness = 120
     private(set) var receivedCmdNames: [String] = []
     private(set) var sentGroupStartIntervalMs: [Int] = []
     private var lastCmdPayloads: [String: [String: Any]] = [:]
@@ -429,7 +455,7 @@ private final class WatchLinkFakeTransport: RinaTransport {
             var wifi: [String: Any] = ["ip": "192.168.4.1"]
             if let wifiBoardId { wifi["boardId"] = wifiBoardId }
             let renderer: [String: Any] = [
-                "mode": "auto", "brightness": 120, "color": "#112233", "autoIntervalMs": 3000,
+                "mode": "auto", "brightness": rendererBrightness, "color": "#112233", "autoIntervalMs": 3000,
                 "autoFaceCount": 4, "autoFaceIndex": 1,
                 "firmwareScrollActive": rendererScrollActive, "scrollIntervalMs": 100, "uiFps": 10,
             ]

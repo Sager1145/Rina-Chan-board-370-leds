@@ -235,10 +235,11 @@ final class BoardControlCenterModel {
         min(RinaLinkConstants.brightnessMax, max(RinaLinkConstants.brightnessMin, raw))
     }
 
-    /// A drag of the brightness slider begins or ends. With several units
-    /// the drag moves each of them from where it began.
-    func brightnessGesture(editing: Bool) {
-        if editing { peerSettings?.beginBrightnessGesture() } else { peerSettings?.endBrightnessGesture() }
+    /// A drag of the brightness slider begins. With several units the drag
+    /// moves each of them from where it began. Letting go ends nothing: the
+    /// last value is still on its way (see `beginBrightnessGesture`).
+    func brightnessDragBegan() {
+        peerSettings?.beginBrightnessGesture()
     }
 
     func setBrightness(_ raw: Int, connection: BoardConnection) {
@@ -305,7 +306,7 @@ final class BoardControlCenterModel {
     /// Callers that toggle re-read the live mode here rather than passing a
     /// mode captured before the await.
     func toggleAutoMode(connection: BoardConnection, groupSynced: Bool, cycler: SyncedAutoCycle) async {
-        if cycler.isCycling(connection) {
+        if cycler.isCycling(around: connection) {
             cycler.stop(around: connection)
         } else if groupSynced {
             startCycle(around: connection, by: .user, cycler: cycler)
@@ -337,7 +338,7 @@ final class BoardControlCenterModel {
     /// Absolute auto on/off. Boards the cycle runs on leave it (it goes on for others); several boards
     /// start it; a single board toggles only when its effective mode differs.
     func applyAutoMode(_ enabled: Bool, connection: BoardConnection, groupSynced: Bool, cycler: SyncedAutoCycle) async {
-        if cycler.isCycling(connection) {
+        if cycler.isCycling(around: connection) {
             if !enabled { cycler.stop(around: connection) }
         } else if groupSynced {
             if enabled { startCycle(around: connection, by: .user, cycler: cycler) }

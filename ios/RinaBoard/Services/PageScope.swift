@@ -18,8 +18,19 @@ final class PageScope {
         let mode: OutputArbitration.BoardMode
     }
 
+    /// How long a connected board that has not said what it is doing is
+    /// waited for (R11).
+    @ObservationIgnored var readingTimeout: TimeInterval = 2
+
     /// The boards an output started from a page goes to.
     private(set) var boards: [Board] = []
+
+    /// When each connected board that has not said what it is doing was
+    /// first seen so, by board id.
+    @ObservationIgnored private var unreadSince: [String: Date] = [:]
+    /// Changes when a wait for an unread board runs out, so what reads
+    /// `isReading` is evaluated again.
+    private var readingRevision = 0
 
     @ObservationIgnored private let selection: BoardSelectionStore
     @ObservationIgnored private let sessions: BoardSessionStore
@@ -69,6 +80,43 @@ final class PageScope {
             return board(id: member.id, name: connection?.deviceName ?? name ?? active.name, connection: connection)
         }
         if current != boards { boards = current }
+        trackUnread(current)
+    }
+
+    /// A connected board whose status is not known is asked once more (a
+    /// read, which sends nothing that changes it) and waited for only for
+    /// `readingTimeout`: a board that never answers must not lock the scope.
+    private func trackUnread(_ current: [Board]) {
+        let unread = current.filter { $0.mode == .unknown }.map(\.id)
+        unreadSince = unreadSince.filter { unread.contains($0.key) }
+        let fresh = unread.filter { unreadSince[$0] == nil }
+        guard !fresh.isEmpty else { return }
+        let now = Date()
+        for id in fresh {
+            unreadSince[id] = now
+            guard let connection = connection(of: id) else { continue }
+            Task { [weak self] in
+                _ = try? await connection.getStatus()
+                self?.refresh()
+            }
+        }
+        let wait = readingTimeout
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(wait))
+            self?.readingRevision += 1
+        }
+    }
+
+    /// A connected board in scope has not said what it is doing yet, and
+    /// has been waited for for less than `readingTimeout`. A page's start
+    /// action waits for it.
+    func isReading(for page: ContentPage) -> Bool {
+        guard relation(for: page).summary == .reading else { return false }
+        _ = readingRevision
+        let now = Date()
+        return boards.contains {
+            $0.mode == .unknown && now.timeIntervalSince(unreadSince[$0.id] ?? now) < readingTimeout
+        }
     }
 
     private static let currentBoardID = "current"

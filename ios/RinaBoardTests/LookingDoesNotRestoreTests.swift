@@ -80,6 +80,35 @@ final class LookingDoesNotRestoreTests: XCTestCase {
         rig.lipSync.stop()
     }
 
+    /// A's reconnect run is cut short (the scope moves to B before the board
+    /// answered). The reconnect belongs to that run alone: looking back at A
+    /// later is a look, not a reconnect.
+    func testAReconnectRunCutShortByALookElsewhereLeavesNothingToRestore() async throws {
+        let rig = try await makeRig()
+        let a = rig.boards.connection("AAAA")
+        await rig.synchronize(a)
+        rig.router.selectedTab = .lipSync
+        await rig.lipSync.start(connection: a)
+        let streamID = try XCTUnwrap(rig.defaults.string(forKey: "lipSyncStreamID"))
+
+        rig.boards.drop("AAAA")
+        await waitUntilTrue("lip sync never ended with its only board") { !rig.lipSync.isRunning }
+        await rig.synchronize(a)
+        let wire = await rig.boards.bringBack("AAAA")
+        wire.rendererFields = ["outputMode": "lipsync", "outputStreamID": streamID, "playback": "idle"]
+        // The reconnect run starts and is cancelled by the scope change.
+        let cutShort = Task { await rig.synchronize(a) }
+        cutShort.cancel()
+        await cutShort.value
+        let before = rig.writes("AAAA")
+
+        await rig.lookAndSync(at: "BBBB")
+        await rig.lookAndSync(at: "AAAA")
+
+        XCTAssertFalse(rig.lipSync.isRunning, "looking back is not a reconnect")
+        XCTAssertEqual(rig.writes("AAAA"), before)
+    }
+
     // MARK: M9
 
     /// A video plays on A's behalf; A's link drops (the video goes on on the

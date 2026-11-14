@@ -85,6 +85,12 @@ final class BoardSyncCoordinator {
            previousKey?.connected == false || previousKey?.generation != key.generation {
             reconnectedLinks.insert(key.link)
         }
+        // A reconnect belongs to the run that follows it. When the pages move
+        // to another link, a run that was cut short leaves nothing behind:
+        // looking back at that board later is a look, not a reconnect.
+        if previousKey?.link != key.link {
+            reconnectedLinks = reconnectedLinks.filter { $0 == key.link }
+        }
 
         deps.controlCenter.connectionChanged()
         // A pure resume (same generation, same link) must not

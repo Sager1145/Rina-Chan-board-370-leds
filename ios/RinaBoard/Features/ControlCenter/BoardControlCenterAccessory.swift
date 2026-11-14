@@ -55,7 +55,7 @@ struct BoardControlCenterAccessory: View {
     /// `manual` while the synced cycle runs (item 3, BOARD_GROUP_SPEC.md §3
     /// addendum).
     private var isAuto: Bool {
-        groupAutoCycler.isCycling(connection) || (!groupControlSynced && model.isAutoMode(status: connection.status))
+        groupAutoCycler.isCycling(around: connection) || (!groupControlSynced && model.isAutoMode(status: connection.status))
     }
 
     /// The targeted group, or `nil` when the control target is `.single`.

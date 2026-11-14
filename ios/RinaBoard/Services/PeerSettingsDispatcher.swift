@@ -249,11 +249,34 @@ final class PeerSettingsDispatcher {
             usedAt: Date())
     }
 
-    /// A drag of the master slider begins: the values to move from are fixed
-    /// until it ends, so dragging back restores the differences.
-    func beginBrightnessGesture() { brightnessGesture = snapshotBrightness() }
+    /// How long a gesture outlives its last use: as long as the slider keeps
+    /// the dragged value in `BoardControlCenterModel.brightnessDraft`.
+    private static let brightnessGestureLifetime: TimeInterval = 2
 
-    func endBrightnessGesture() { brightnessGesture = nil }
+    /// The gesture a move now belongs to, unless it lapsed.
+    private func liveBrightnessGesture() -> BrightnessGesture? {
+        guard let gesture = brightnessGesture,
+              Date().timeIntervalSince(gesture.usedAt) <= Self.brightnessGestureLifetime else {
+            brightnessGesture = nil
+            return nil
+        }
+        return gesture
+    }
+
+    /// A drag of the master slider begins: the values to move from are fixed
+    /// while the drag goes on, so dragging back restores the differences. A
+    /// release does not end it: the last value still waits in the throttled
+    /// sender and must be applied to the same starting values, and a drag
+    /// that follows at once starts from the thumb where it stands. The
+    /// gesture lapses after the draft goes back to the mean.
+    func beginBrightnessGesture() {
+        if var gesture = liveBrightnessGesture() {
+            gesture.usedAt = Date()
+            brightnessGesture = gesture
+        } else {
+            brightnessGesture = snapshotBrightness()
+        }
+    }
 
     /// The master slider is at `masterValue`. With several units every one
     /// moves by the same step from where it was when the drag began; with
@@ -261,10 +284,7 @@ final class PeerSettingsDispatcher {
     /// watch's crown) starts one, which lapses a moment after the last.
     func setBrightness(masterValue: Int) {
         guard brightnessUnits.count > 1 else { return set(.brightness(masterValue)) }
-        if let gesture = brightnessGesture, Date().timeIntervalSince(gesture.usedAt) > 1.5 {
-            brightnessGesture = nil
-        }
-        if brightnessGesture == nil { brightnessGesture = snapshotBrightness() }
+        if liveBrightnessGesture() == nil { brightnessGesture = snapshotBrightness() }
         guard var gesture = brightnessGesture else { return }
         gesture.usedAt = Date()
         brightnessGesture = gesture

@@ -64,6 +64,18 @@ final class WatchLinkService {
         var until: Date = .distantPast
     }
     private var directOverrides: [ObjectIdentifier: DirectOverride] = [:]
+
+    /// The units of a directly-driven mirror group as a run of crown turns
+    /// began (F1): every board moves by the same step from where it was, so
+    /// the differences between them stay. It lapses two seconds after the
+    /// last turn, like the phone slider's.
+    private struct DirectBrightnessGesture {
+        let boards: [ObjectIdentifier]
+        let masterStart: Int
+        let starts: [ObjectIdentifier: RelativeBrightness.Start]
+        var usedAt: Date
+    }
+    private var directBrightnessGesture: DirectBrightnessGesture?
     private var directOverrideExpiry: Task<Void, Never>?
 
     init(deps: Dependencies) {
@@ -225,6 +237,38 @@ final class WatchLinkService {
         return .direct([connection], group: nil)
     }
 
+    /// The connected boards of a directly-driven mirror group, which have a
+    /// brightness each. A stitch is one unit and a single board has one.
+    private func independentBrightnessBoards(_ route: Route) -> [BoardConnection]? {
+        guard case .direct(let connections, let group?) = route, group.mode == .mirror else { return nil }
+        let connected = connections.filter { $0.connectionState == .connected }
+        return connected.count > 1 ? connected : nil
+    }
+
+    private func brightnessStart(of connection: BoardConnection) -> RelativeBrightness.Start {
+        let renderer = connection.status?.renderer
+        let low = renderer?.brightnessMin ?? RinaLinkConstants.brightnessMin
+        let high = renderer?.brightnessMax ?? RinaLinkConstants.brightnessMax
+        return RelativeBrightness.Start(value: renderer?.brightness ?? RinaLinkConstants.brightnessDefault,
+                                        range: low...max(low, high))
+    }
+
+    /// What each board gets when the master stands at `master`.
+    private func relativeBrightness(master: Int, boards: [BoardConnection]) -> [ObjectIdentifier: Int] {
+        let keys = boards.map(ObjectIdentifier.init)
+        if let gesture = directBrightnessGesture,
+           gesture.boards == keys, Date().timeIntervalSince(gesture.usedAt) <= 2 {
+            directBrightnessGesture?.usedAt = Date()
+        } else {
+            let starts = Dictionary(uniqueKeysWithValues: boards.map { (ObjectIdentifier($0), brightnessStart(of: $0)) })
+            let mean = RelativeBrightness.mean(starts.values.map(\.value)) ?? master
+            directBrightnessGesture = DirectBrightnessGesture(boards: keys, masterStart: mean, starts: starts, usedAt: Date())
+        }
+        guard let gesture = directBrightnessGesture else { return [:] }
+        let delta = master - gesture.masterStart
+        return gesture.starts.mapValues { RelativeBrightness.moved([$0], by: delta)[0] }
+    }
+
     /// The phone's synced group, when that is what the route drives.
     private var phoneSyncedGroup: BoardGroup? {
         guard phoneGroupSynced, case .group(let id) = phoneControlTarget else { return nil }
@@ -275,15 +319,27 @@ final class WatchLinkService {
         // the watch shows the same value the phone's slider does mid-drag.
         let usesPhoneDrafts: Bool
         if case .phoneActive = route { usesPhoneDrafts = true } else { usesPhoneDrafts = false }
-        let brightness = usesPhoneDrafts ? model.draftBrightness
-            : (renderer?.brightness ?? RinaLinkConstants.brightnessDefault)
+        let brightness: Int
+        if usesPhoneDrafts {
+            brightness = model.draftBrightness
+        } else if let boards = independentBrightnessBoards(route) {
+            // The master stands at the mean while the boards differ.
+            brightness = RelativeBrightness.mean(boards.map { brightnessStart(of: $0).value })
+                ?? RinaLinkConstants.brightnessDefault
+        } else {
+            brightness = renderer?.brightness ?? RinaLinkConstants.brightnessDefault
+        }
         let intervalSeconds = usesPhoneDrafts ? model.autoIntervalDraft
             : Double(renderer?.autoIntervalMs ?? RinaLinkConstants.autoIntervalDefaultMs) / 1000
         let pending = usesPhoneDrafts ? nil : directOverride(for: connection)
         let colorHex = usesPhoneDrafts ? model.colorHexDraft
             : (pending?.colorHex ?? renderer?.color ?? model.colorHexDraft)
         let isAuto: Bool
-        if let connection, deps.groupAutoCycle.isCycling(connection) {
+        // Following the phone reads its scope; a board picked directly reads
+        // its own membership of the cycle.
+        let cycling = connection.map { usesPhoneDrafts ? deps.groupAutoCycle.isCycling(around: $0)
+                                                      : deps.groupAutoCycle.isCycling($0) } ?? false
+        if cycling {
             isAuto = true
         } else if groupSynced {
             isAuto = false
@@ -379,6 +435,16 @@ final class WatchLinkService {
         case .requestState, .selectTarget:
             return
         case .setBrightness(let raw):
+            if let boards = independentBrightnessBoards(settingsRoute(route)) {
+                let values = relativeBrightness(master: raw, boards: boards)
+                await forEach(settingsRoute(route), phone: { _, _, _ in },
+                              direct: { c in
+                                  let value = values[ObjectIdentifier(c)] ?? raw
+                                  _ = try await c.command(.setBrightness(raw: Self.clamp(
+                                      value, RinaLinkConstants.brightnessMin, RinaLinkConstants.brightnessMax)))
+                              })
+                return
+            }
             await forEach(settingsRoute(route),
                           phone: { model, c, _ in model.setBrightness(raw, connection: c) },
                           direct: { c in _ = try await c.command(.setBrightness(raw: Self.clamp(raw, RinaLinkConstants.brightnessMin, RinaLinkConstants.brightnessMax))) })

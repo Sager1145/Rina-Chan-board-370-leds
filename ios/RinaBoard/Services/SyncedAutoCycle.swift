@@ -70,6 +70,15 @@ final class SyncedAutoCycle {
         isRunning && output?.contains(connection) == true
     }
 
+    /// Whether auto asked of `connection` finds the cycle running: it holds
+    /// a board of the scope around `connection`. The pages read this, since
+    /// the board they are bound to can be outside the targeted group.
+    func isCycling(around connection: BoardConnection) -> Bool {
+        guard isRunning, let output else { return false }
+        return connection.arbiter.members(around: connection, limited: false)
+            .contains { $0.connection().map(output.contains) == true }
+    }
+
     // MARK: - Start / stop
 
     /// Turns the synced cycle on for the boards in scope around
@@ -80,7 +89,7 @@ final class SyncedAutoCycle {
     @discardableResult
     func start(by initiator: OutputArbitration.Initiator, around connection: BoardConnection) -> Bool {
         if isRunning {
-            if output?.contains(connection) == true { return true }
+            if isCycling(around: connection) { return true }
             // A cycle on boards beyond the ones asked about is not ended by
             // this request: nobody asked about those boards. The ones asked
             // about may take it over, one cycle runs at a time.
@@ -168,7 +177,7 @@ final class SyncedAutoCycle {
     /// library. While the cycle runs this moves its timeline; otherwise it
     /// is one face sent by hand.
     func step(direction: Int, around connection: BoardConnection) async {
-        if isCycling(connection), let current = timeline {
+        if isCycling(around: connection), let current = timeline {
             timeline = current.stepped(by: direction, atUs: nowUs())
             restartLoop()
             return

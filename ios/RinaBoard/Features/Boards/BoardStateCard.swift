@@ -10,12 +10,6 @@ extension PageScope {
         guard !relation(for: page).switching.isEmpty else { return nil }
         return ModeSwitchText.switchTitle(page, asks: knownBoardCount > 1)
     }
-
-    /// A connected board in scope has not said what it is doing yet. The
-    /// page's main action waits for it.
-    func isReading(for page: ContentPage) -> Bool {
-        relation(for: page).summary == .reading
-    }
 }
 
 /// What the boards in scope are doing when that is not this page's mode:
@@ -51,7 +45,7 @@ struct BoardStateCard: View {
                             .foregroundStyle(.secondary)
                         Button(scope.switchTitle(for: page) ?? "", action: action)
                             .buttonStyle(.borderedProminent)
-                            .disabled(!isEnabled || !unread.isEmpty)
+                            .disabled(!isEnabled || scope.isReading(for: page))
                             .accessibilityIdentifier("board.stateCard.switch")
                         if let home = homePage(of: others), let router {
                             Button {

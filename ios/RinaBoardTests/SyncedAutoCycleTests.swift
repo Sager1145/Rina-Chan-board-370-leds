@@ -212,6 +212,33 @@ final class SyncedAutoCycleTests: XCTestCase {
         h.cycle.stop()
     }
 
+    /// The pages are bound to a board outside the targeted group (a restored
+    /// target, a pick from Settings): the scope is still the group, so auto
+    /// and prev/next act on it. The cycle runs on A and B; asking about C
+    /// must see it, stop it, and move its timeline, not take A and B by hand.
+    func testTheCycleIsSeenAndDrivenFromAPageBoundToABoardOutsideTheGroup() async throws {
+        let h = try await harness(["AAAA", "BBBB"])
+        let a = h.rig.connection("AAAA")
+        let c = await h.rig.connect("CCCC").connection
+        h.rig.sessions.select(h.rig.session("CCCC"))
+        let model = BoardControlCenterModel()
+        XCTAssertTrue(h.cycle.isSynced(around: c), "the scope around the page board is the group")
+        XCTAssertFalse(h.cycle.isCycling(around: c))
+
+        await model.toggleAutoMode(connection: c, groupSynced: true, cycler: h.cycle)
+        XCTAssertTrue(h.cycle.isRunning)
+        XCTAssertTrue(h.cycle.isCycling(around: c), "the pill reads the scope, not the page board's own lease")
+        XCTAssertFalse(h.cycle.isCycling(c), "C itself is not in the cycle")
+
+        await h.cycle.step(direction: 1, around: c)
+        XCTAssertTrue(h.cycle.isRunning, "next moves the cycle's timeline, it does not take the boards")
+        XCTAssertEqual(a.output.source, .automatic)
+
+        await model.toggleAutoMode(connection: c, groupSynced: true, cycler: h.cycle)
+        XCTAssertFalse(h.cycle.isRunning, "auto can be turned off from this page")
+        XCTAssertNil(c.output.source)
+    }
+
     // MARK: - The clock
 
     /// The cycle reads the interval where the Control Center keeps it.

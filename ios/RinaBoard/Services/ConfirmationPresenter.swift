@@ -47,8 +47,12 @@ final class ConfirmationPresenter {
                  action: @escaping @MainActor () -> Void) {
         scope.refresh()
         // A connected board that has not said what it is doing cannot be
-        // asked about; the page's action waits for it (3.10, "读取中").
-        guard !scope.isReading(for: page) else { return }
+        // asked about; the page's action waits for it (3.10, "读取中"), for
+        // a bounded time, and says so.
+        guard !scope.isReading(for: page) else {
+            notice = String(localized: "面板正在读取状态，请稍后再试")
+            return
+        }
         let request = self.request(content, on: page)
         switch OutputArbitration.decide(request, by: .user, in: context(for: page)) {
         case .confirm(let conflict):
