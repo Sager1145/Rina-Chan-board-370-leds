@@ -41,6 +41,56 @@ final class BoardGroupStoreMaintenanceTests: XCTestCase {
         XCTAssertEqual(store.create(name: "多板组").name, "多板组 3")
     }
 
+    func testCreateWithoutNameUsesLowestFreeNumberedDefault() {
+        let (store, defaults, suiteName) = freshStore()
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let first = store.create()
+        XCTAssertEqual(first.name, BoardGroupStore.defaultName(1))
+        XCTAssertEqual(store.create(name: "  ").name, BoardGroupStore.defaultName(2))
+        store.remove(id: first.id)
+        XCTAssertEqual(store.create().name, BoardGroupStore.defaultName(1))
+    }
+
+    func testNameMatchingIgnoresCaseAndWhitespace() {
+        let (store, defaults, suiteName) = freshStore()
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let group = store.create(name: "Living Room")
+
+        XCTAssertTrue(store.isNameTaken(" living  room "))
+        XCTAssertFalse(store.isNameTaken(" living  room ", excluding: group.id))
+        XCTAssertEqual(store.create(name: "LIVING ROOM").name, "LIVING ROOM 2")
+    }
+
+    func testRenameToTakenNameThrowsAndKeepsName() throws {
+        let (store, defaults, suiteName) = freshStore()
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        _ = store.create(name: "客厅")
+        let other = store.create(name: "卧室")
+
+        XCTAssertThrowsError(try store.rename(id: other.id, to: " 客 厅 ")) {
+            XCTAssertEqual($0 as? BoardGroupStore.GroupError, .duplicateName)
+        }
+        XCTAssertEqual(store.groups.last?.name, "卧室")
+        try store.rename(id: other.id, to: "卧室".uppercased())
+        try store.rename(id: other.id, to: "  书房 ")
+        XCTAssertEqual(store.groups.last?.name, "书房")
+    }
+
+    func testLoadRenamesExistingDuplicatesWithNumericSuffix() throws {
+        let suiteName = "BoardGroupStoreMaintenanceTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let names = ["客厅", "客厅 ", "KITCHEN", "kitchen", "客厅 2"]
+        defaults.set(try JSONEncoder().encode(names.map { BoardGroup(name: $0) }),
+                     forKey: "com.rinachan.board.groups")
+
+        let expected = ["客厅", "客厅 3", "KITCHEN", "kitchen 2", "客厅 2"]
+        XCTAssertEqual(BoardGroupStore(defaults: defaults).groups.map(\.name), expected)
+        // Saved, so a second load sees the same names.
+        XCTAssertEqual(BoardGroupStore(defaults: defaults).groups.map(\.name), expected)
+    }
+
     func testUpdateMemberNameUpdatesEveryMatchingMember() throws {
         let (store, defaults, suiteName) = freshStore()
         defer { defaults.removePersistentDomain(forName: suiteName) }

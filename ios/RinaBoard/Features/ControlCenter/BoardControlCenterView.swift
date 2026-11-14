@@ -91,6 +91,9 @@ struct BoardControlCenterView: View {
     /// `cleanupNewGroupIfUnused()` after the sheet's `onDismiss` — by then
     /// `newGroupEditorTarget` itself has already gone back to `nil`.
     @State private var pendingNewGroupID: UUID?
+    /// The numbered default name that group was created with, so cleanup can
+    /// tell it is still untouched.
+    @State private var pendingNewGroupName: String?
 
     /// Non-nil in a sheet or page menu, so it can offer a Done button.
     var onDismiss: (() -> Void)?
@@ -225,15 +228,14 @@ struct BoardControlCenterView: View {
     private func cleanupNewGroupIfUnused() {
         guard let id = pendingNewGroupID else { return }
         pendingNewGroupID = nil
+        defer { pendingNewGroupName = nil }
         guard let group = groupStore.groups.first(where: { $0.id == id }) else { return }
-        guard group.members.isEmpty, group.name == Self.defaultNewGroupName else { return }
+        guard group.members.isEmpty, group.name == pendingNewGroupName else { return }
         groupStore.remove(id: id)
         if selectionStore.target == .group(id) {
             selectionStore.target = .single
         }
     }
-
-    private static var defaultNewGroupName: String { String(localized: "多板组") }
 
     @ViewBuilder
     private var content: some View {
@@ -550,8 +552,9 @@ struct BoardControlCenterView: View {
 
             Section {
                 Button {
-                    let group = groupStore.create(name: Self.defaultNewGroupName)
+                    let group = groupStore.create()
                     pendingNewGroupID = group.id
+                    pendingNewGroupName = group.name
                     newGroupEditorTarget = GroupSheetTarget(id: group.id)
                 } label: {
                     Label("新建多板组…", systemImage: "plus")

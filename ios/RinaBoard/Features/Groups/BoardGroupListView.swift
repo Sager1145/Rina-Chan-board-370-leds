@@ -46,10 +46,17 @@ struct BoardGroupListView: View {
                     if creationPresented.wrappedValue {
                         TextField("组名称", text: creationName)
                             .accessibilityIdentifier("groups.create.name")
+                        if creationNameIsTaken {
+                            Text(BoardGroupStore.message(for: .duplicateName))
+                                .font(.footnote)
+                                .foregroundStyle(.red)
+                                .accessibilityIdentifier("groups.create.error")
+                        }
                         HStack {
                             Button("取消", role: .cancel) { creationPresented.wrappedValue = false }
                             Spacer()
                             Button("创建") { createGroup() }
+                                .disabled(creationNameIsTaken)
                         }
                         .buttonStyle(.bordered)
                     } else {
@@ -112,6 +119,9 @@ struct BoardGroupListView: View {
             TextField("组名称", text: $newGroupName)
             Button("取消", role: .cancel) {}
             Button("创建") { createGroup() }
+                .disabled(creationNameIsTaken)
+        } message: {
+            if creationNameIsTaken { Text(BoardGroupStore.message(for: .duplicateName)) }
         }
     }
 
@@ -124,9 +134,16 @@ struct BoardGroupListView: View {
         .accessibilityIdentifier("groups.create")
     }
 
-    private func createGroup() {
+    /// A typed name another group already has is refused; blank is fine (the
+    /// store numbers it).
+    private var creationNameIsTaken: Bool {
         let trimmed = creationName.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        store.create(name: trimmed.isEmpty ? String(localized: "多板组") : trimmed)
+        return !trimmed.isEmpty && store.isNameTaken(trimmed)
+    }
+
+    private func createGroup() {
+        guard !creationNameIsTaken else { return }
+        store.create(name: creationName.wrappedValue)
         creationPresented.wrappedValue = false
     }
 
