@@ -250,7 +250,9 @@ struct RinaBoardApp: App {
                     #if DEBUG && targetEnvironment(simulator)
                     await SimulatorBoardGroupFixtures.prepare(store: boardGroupStore, sessions: sessions,
                         coordinator: boardGroupCoordinator, textModel: textModel)
-                    if SimulatorBoardGroupFixtures.requested {
+                    // An explicit -initialTab (screenshot audits) keeps its tab.
+                    if SimulatorBoardGroupFixtures.requested,
+                       SimulatorBoardGroupFixtures.argument("initialTab") == nil {
                         router.selectedTab = .text
                     }
                     #endif
