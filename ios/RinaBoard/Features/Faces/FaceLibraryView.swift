@@ -112,6 +112,8 @@ struct FaceLibraryView: View {
         let ranks = Dictionary(all.enumerated().map { ($0.element.id, $0.offset + 1) },
                                uniquingKeysWith: { first, _ in first })
         List {
+            // Tapping a face is a mode switch for a board in another mode.
+            BoardStateCard(page: .control, action: nil)
             if keepsActionsInMenu {
                 Section {
                     TextField("搜索表情", text: $searchText)

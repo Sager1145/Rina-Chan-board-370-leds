@@ -200,10 +200,19 @@ struct SettingsBoardHeaderSection: View {
 
     @Environment(SettingsBoardStore.self) private var settingsBoard
     @Environment(SettingsWorkspace.self) private var workspace
+    @Environment(BoardRuntimeStore.self) private var runtimes
 
     var body: some View {
         Section {
             SettingsBoardPickerRow()
+            if settingsBoard.current != nil {
+                // The config board is not the scope, and its record id is not
+                // a physical board id: its mode is read by its link.
+                LabeledContent("模式") {
+                    Text(BoardModeBadge.text(for: runtimes.runtime(on: settingsBoard.connection)) ?? String(localized: "未连接"))
+                }
+                .accessibilityIdentifier("settings.configBoard.mode")
+            }
             if let board = Self.offlineBoard(on: page, current: settingsBoard.current) {
                 HStack {
                     Text("\(board.name) 未连接")

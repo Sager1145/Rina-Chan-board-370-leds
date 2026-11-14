@@ -1415,3 +1415,9 @@
 {"k": "断开「%@」？", "en": "Disconnect \"%@\"?", "hant": "斷開「%@」？", "ja": "「%@」を切断しますか？"}
 {"k": "更改 Wi-Fi 会让它暂时离开「%@」的拼接画面，完成后自动回到同步。", "en": "Changing Wi-Fi takes it out of the picture of \"%@\" for a moment; it rejoins in sync when done.", "hant": "更改 Wi-Fi 會讓它暫時離開「%@」的拼接畫面，完成後自動回到同步。", "ja": "Wi-Fi を変更すると、一時的に「%@」の結合画面から外れます。完了後、自動的に同期に戻ります。"}
 {"k": "这个拼接", "en": "this stitch", "hant": "這個拼接", "ja": "この結合"}
+{"k": "%@，模式：%@", "en": "%@, mode: %@", "hant": "%@，模式：%@", "ja": "%@、モード：%@"}
+{"k": "上一个、下一个与自动会把面板切换到%@。", "en": "Previous, next and auto will switch the board to %@.", "hant": "上一個、下一個與自動會把面板切換到%@。", "ja": "前へ・次へ・自動は、ボードを%@に切り替えます。"}
+{"k": "在本页操作会把它们切换到%@；本页的内容还没有发送。", "en": "Acting on this page will switch them to %@; this page's content has not been sent yet.", "hant": "在本頁操作會把它們切換到%@；本頁的內容還沒有傳送。", "ja": "このページで操作すると、それらを%@に切り替えます。このページの内容はまだ送信されていません。"}
+{"k": "在本页操作会把它切换到%@；本页的内容还没有发送。", "en": "Acting on this page will switch it to %@; this page's content has not been sent yet.", "hant": "在本頁操作會把它切換到%@；本頁的內容還沒有傳送。", "ja": "このページで操作すると、それを%@に切り替えます。このページの内容はまだ送信されていません。"}
+{"k": "拼接 %lld 块", "en": "Stitched, %lld boards", "hant": "拼接 %lld 塊", "ja": "結合 %lld 枚"}
+{"k": "混合", "en": "Mixed", "hant": "混合", "ja": "混在"}

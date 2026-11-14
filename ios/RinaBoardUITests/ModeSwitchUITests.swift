@@ -48,6 +48,8 @@ final class ModeSwitchUITests: XCTestCase {
         defer { app.terminate() }
         let card = app.descendants(matching: .any)["board.stateCard"]
         XCTAssertTrue(card.waitForExistence(timeout: 20), "the state card never appeared")
+        let modeLine = app.descendants(matching: .any)["board.modeLine"]
+        XCTAssertTrue(modeLine.exists, "the mode is always shown")
         let switchButton = app.buttons["board.stateCard.switch"]
         XCTAssertTrue(switchButton.label.hasSuffix("…"), "a confirmation follows: \(switchButton.label)")
         let before = try writes(board: 1)
@@ -70,21 +72,21 @@ final class ModeSwitchUITests: XCTestCase {
         XCTAssertTrue(alert.waitForExistence(timeout: 5))
         alert.buttons["切换并发送"].tap()
         XCTAssertTrue(card.waitForNonExistence(timeout: 20), "the board never left the other mode")
+        XCTAssertTrue(modeLine.exists, "the mode stays shown once the notice is gone")
         XCTAssertGreaterThan(try writes(board: 1).count, before.count)
         XCTAssertEqual(try writes(board: 2), otherBefore, "the board out of scope was written nothing")
     }
 
-    func testWithOneKnownBoardTheLabelledButtonSwitchesWithoutADialog() throws {
+    func testWithOneConnectedBoardTheLabelledButtonSwitchesWithoutADialog() throws {
         let app = try launch(boards: 1)
         defer { app.terminate() }
         let card = app.descendants(matching: .any)["board.stateCard"]
         XCTAssertTrue(card.waitForExistence(timeout: 20), "the state card never appeared")
         let switchButton = app.buttons["board.stateCard.switch"]
-        try XCTSkipIf(switchButton.label.hasSuffix("…"),
-                      "This simulator has other boards saved, so it is not the one-known-board case")
+        XCTAssertFalse(switchButton.label.hasSuffix("…"), "one connected board: no dialog follows")
 
         switchButton.tap()
-        XCTAssertFalse(app.alerts.firstMatch.waitForExistence(timeout: 2), "one known board: no dialog")
+        XCTAssertFalse(app.alerts.firstMatch.waitForExistence(timeout: 2), "one connected board: no dialog")
         XCTAssertTrue(card.waitForNonExistence(timeout: 20), "the text was never sent")
     }
 }

@@ -12,20 +12,22 @@ extension PageScope {
     }
 }
 
-/// What the boards in scope are doing when that is not this page's mode:
-/// the fact, that nothing of this page has been sent to them, and the
-/// page's own main action under its explicit "switch" title. Looking at the
-/// card sends nothing; only its button does, after the confirmation.
+/// The mode of the boards the page looks at, always (R1), and, when one of
+/// them is in another mode than the page's, a notice that says so: what it
+/// is doing, that this page's action will switch it, and the page's own main
+/// action under its explicit "switch" title. Looking at the card sends
+/// nothing; only its button does, after the confirmation.
 ///
-/// A section of the page's controls, placed first. Absent while every
-/// board in scope is in the page's mode.
+/// A section of the page's controls, placed first. `action` is nil on a
+/// page without a main button (the face library): its notice is then only
+/// the warning, since tapping a face is the action.
 struct BoardStateCard: View {
     let page: ContentPage
     /// Whether the page's main action can run now (something to send, not
     /// already sending).
     var isEnabled = true
     /// The page's main action, the same one its main button runs.
-    let action: () -> Void
+    var action: (() -> Void)?
 
     @Environment(PageScope.self) private var scope: PageScope?
     @Environment(AppRouter.self) private var router: AppRouter?
@@ -34,42 +36,45 @@ struct BoardStateCard: View {
         if let scope {
             let boards = scope.boards
             let others = boards.filter { PageRelation.access(to: $0.mode, from: page).asksFirst }
-            let unread = boards.filter { $0.mode == .unknown }
-            if !others.isEmpty {
-                Section {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Label(fact(others: others, all: boards), systemImage: "info.circle")
-                            .font(.subheadline.weight(.semibold))
-                        Text(others.count == 1 ? "本页的内容还没有发送到它。" : "本页的内容还没有发送到它们。")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                        Button(scope.switchTitle(for: page) ?? "", action: action)
-                            .buttonStyle(.borderedProminent)
-                            .disabled(!isEnabled || scope.isReading(for: page))
-                            .accessibilityIdentifier("board.stateCard.switch")
-                        if let home = homePage(of: others), let router {
-                            Button {
-                                router.show(home)
-                            } label: {
-                                Text("前往“\(Self.tabTitle(home))”") + Text(verbatim: " ›")
-                            }
-                            .font(.footnote)
-                            .accessibilityIdentifier("board.stateCard.goToPage")
-                        }
-                    }
-                    .padding(.vertical, 4)
-                    .accessibilityElement(children: .contain)
-                    .accessibilityIdentifier("board.stateCard")
-                }
-            } else if let board = unread.first {
-                Section {
-                    Label("正在读取 \(board.name) 的状态…", systemImage: "hourglass")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .accessibilityIdentifier("board.stateCard")
+            Section {
+                BoardModeLine(page: page)
+                if !others.isEmpty {
+                    notice(scope: scope, others: others, all: boards)
                 }
             }
         }
+    }
+
+    private func notice(scope: PageScope, others: [PageScope.Board], all boards: [PageScope.Board]) -> some View {
+        let mode = ModeSwitchText.modeName(page)
+        return VStack(alignment: .leading, spacing: 8) {
+            Label(fact(others: others, all: boards), systemImage: "exclamationmark.triangle.fill")
+                .font(.headline)
+                .foregroundStyle(.orange)
+            Text(others.count == 1
+                 ? "在本页操作会把它切换到\(mode)；本页的内容还没有发送。"
+                 : "在本页操作会把它们切换到\(mode)；本页的内容还没有发送。")
+                .font(.subheadline)
+            if let action {
+                Button(scope.switchTitle(for: page) ?? "", action: action)
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!isEnabled || scope.isReading(for: page))
+                    .accessibilityIdentifier("board.stateCard.switch")
+                if let home = homePage(of: others), let router {
+                    Button {
+                        router.show(home)
+                    } label: {
+                        Text("前往“\(Self.tabTitle(home))”") + Text(verbatim: " ›")
+                    }
+                    .font(.footnote)
+                    .accessibilityIdentifier("board.stateCard.goToPage")
+                }
+            }
+        }
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("board.stateCard")
+        .listRowBackground(Color.orange.opacity(0.14))
     }
 
     /// One board: "面板 B 正在显示表情。" Several: every board in scope with
@@ -233,5 +238,73 @@ private struct OnBoardFrames: View {
 
     private func frame(of board: PageScope.Board) -> PackedFrame {
         scope?.connection(of: board.id)?.currentFrame ?? PackedFrame()
+    }
+}
+
+/// The mode of every unit in scope on one line (R1): the board's name and
+/// mode for one unit; "N 块面板 · 模式" or "N 块面板 · 混合" for several,
+/// with each unit's mode one tap away. A stitched set is one unit. Reading
+/// it sends nothing.
+struct BoardModeLine: View {
+    let page: ContentPage
+    /// Adds the warning that the page's own buttons (previous, next, auto)
+    /// switch a board that is in another mode. For a surface that has no
+    /// state card of its own: the control centre.
+    var noticeForActions = false
+
+    @Environment(PageScope.self) private var scope: PageScope?
+
+    var body: some View {
+        if let scope {
+            let status = scope.modeStatus(for: page)
+            switch status.summary {
+            case .empty:
+                EmptyView()
+            case .single:
+                if let unit = status.units.first {
+                    LabeledContent {
+                        Text(Self.text(for: unit)).fontWeight(.semibold)
+                    } label: {
+                        Label(unit.name, systemImage: "square.grid.3x3.fill")
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel(Text("\(unit.name)，模式：\(Self.text(for: unit))"))
+                    .accessibilityIdentifier("board.modeLine")
+                }
+            case .same, .mixed:
+                DisclosureGroup {
+                    ForEach(status.units, id: \.id) { unit in
+                        LabeledContent(unit.name) { Text(Self.text(for: unit)) }
+                    }
+                } label: {
+                    Label("\(status.units.count) 块面板 · \(Self.summary(of: status))",
+                          systemImage: "square.grid.3x3.fill")
+                        .fontWeight(.semibold)
+                }
+                .accessibilityIdentifier("board.modeLine")
+            }
+            if noticeForActions, status.mismatch {
+                Label("上一个、下一个与自动会把面板切换到\(ModeSwitchText.modeName(page))。",
+                      systemImage: "exclamationmark.triangle.fill")
+                    .font(.footnote)
+                    .foregroundStyle(.orange)
+                    .accessibilityIdentifier("board.modeLine.notice")
+            }
+        }
+    }
+
+    /// "混合", or the one mode the units share.
+    static func summary(of status: PageModeStatus) -> String {
+        guard status.summary == .same, let unit = status.units.first else { return String(localized: "混合") }
+        return text(for: unit)
+    }
+
+    /// The unit's mode: "表情", "拼接 3 块", "未连接".
+    static func text(for unit: PageModeStatus.Unit) -> String {
+        if unit.isStitch, case .stitched = unit.mode {
+            return String(localized: "拼接 \(unit.boardIDs.count) 块")
+        }
+        let runtime = BoardRuntime(physicalBoardID: unit.id, mode: unit.mode, autoIntervalMs: unit.autoIntervalMs)
+        return BoardModeBadge.text(for: runtime) ?? String(localized: "未连接")
     }
 }

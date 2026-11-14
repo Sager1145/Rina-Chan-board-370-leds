@@ -14,6 +14,7 @@ struct BoardControlCenterAccessory: View {
     @Environment(PeerSettingsDispatcher.self) private var peerSettings
     /// Optional, like every object a preview or a test host may leave out.
     @Environment(ConfirmationPresenter.self) private var confirmations: ConfirmationPresenter?
+    @Environment(PageScope.self) private var pageScope: PageScope?
     @Environment(\.tabViewBottomAccessoryPlacement) private var placement
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -601,6 +602,21 @@ struct BoardControlCenterAccessory: View {
     /// While a group is targeted this instead reads "播放中" or
     /// "<online>/<total> 在线" (BOARD_GROUP_SPEC.md §3).
     private var subtitle: String {
+        let line = connectionLine
+        guard let mode = modeText else { return line }
+        return line + " · " + mode
+    }
+
+    /// The mode of the boards in scope (R1): "表情", or "混合" for units in
+    /// different modes. Nil while no board is connected.
+    private var modeText: String? {
+        guard let status = pageScope?.modeStatus(for: .control),
+              status.units.contains(where: { $0.mode != .offline }) else { return nil }
+        if status.summary == .single, let unit = status.units.first { return BoardModeLine.text(for: unit) }
+        return BoardModeLine.summary(of: status)
+    }
+
+    private var connectionLine: String {
         guard let group = targetedGroup else { return stateText }
         // N1: paused counts as active here too — app-level pause never ends
         // group ownership, so this must keep reading "已暂停" rather than
