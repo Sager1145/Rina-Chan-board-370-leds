@@ -1,0 +1,75 @@
+import SwiftUI
+import XCTest
+import RinaCore
+@testable import RinaBoard
+
+/// The menu-bar "面板" menu and the pages' "控制对象" menu share one switcher:
+/// the entries are the saved boards then the groups, ⌘1 to ⌘5 go to the first
+/// five, and choosing only changes what the pages look at: no board is sent
+/// anything.
+@MainActor
+final class ControlTargetSwitcherTests: XCTestCase {
+    private var rig: PageRig!
+
+    override func tearDown() async throws {
+        rig?.unmount()
+        rig = nil
+    }
+
+    private func makeRig() async throws -> PageRig {
+        let rig = PageRig(defaults: makeIsolatedDefaults())
+        self.rig = rig
+        for id in ["AAAA", "BBBB"] {
+            await rig.boards.connect(id)
+            try await rig.boards.connection(id).sendManualFrame(ledFrame(3), reason: "test")
+        }
+        rig.look(at: "AAAA")
+        return rig
+    }
+
+    private func row(_ id: String) -> ControlTargetBoardRow {
+        ControlTargetBoardRow(id: id, records: [KnownBoard(id: id, name: "board \(id)")], sessionID: nil)
+    }
+
+    func testEntriesListBoardsBeforeGroupsAndNumberTheFirstFive() {
+        let store = BoardGroupStore(defaults: makeIsolatedDefaults())
+        let groups = [store.create(name: "G1"), store.create(name: "G2")]
+        let entries = ControlTargetSwitcher.entries(
+            rows: ["a", "b", "c", "d"].map(row), groups: groups, checked: .group(groups[0].id))
+        XCTAssertEqual(entries.map(\.title), ["board a", "board b", "board c", "board d", "G1", "G2"])
+        XCTAssertEqual(entries.map(\.shortcutNumber), [1, 2, 3, 4, 5, nil], "boards first, at most five")
+        XCTAssertEqual(entries.map(\.isChecked), [false, false, false, false, true, false])
+    }
+
+    func testChoosingABoardOrGroupSelectsItAndSendsNothing() async throws {
+        let rig = try await makeRig()
+        let group = rig.boards.groups.create(name: "pair")
+        try rig.boards.groups.addMember(groupID: group.id,
+                                        member: BoardGroup.Member(physicalBoardID: "AAAA", displayName: "A"))
+        try rig.boards.groups.addMember(groupID: group.id,
+                                        member: BoardGroup.Member(physicalBoardID: "BBBB", displayName: "B"))
+        let before = ["AAAA", "BBBB"].map(rig.writes)
+        let leases = rig.leases(["AAAA", "BBBB"])
+
+        rig.targetSwitcher.select(.group(group.id))
+        XCTAssertEqual(rig.boards.selection.target, .group(group.id))
+        XCTAssertEqual(rig.targetSwitcher.checkedChoice, .group(group.id))
+        XCTAssertTrue(rig.targetSwitcher.entries.contains { $0.choice == .group(group.id) && $0.isChecked })
+
+        rig.targetSwitcher.select(.currentSingle)
+        XCTAssertEqual(rig.boards.selection.target, .single)
+        await rig.settle()
+
+        XCTAssertEqual(["AAAA", "BBBB"].map(rig.writes), before, "choosing a target sends no board anything")
+        XCTAssertEqual(rig.leases(["AAAA", "BBBB"]), leases)
+    }
+
+    func testChoosingAnUnknownBoardChangesNothing() async throws {
+        let rig = try await makeRig()
+        let group = rig.boards.groups.create(name: "pair")
+        rig.targetSwitcher.select(.group(group.id))
+        rig.targetSwitcher.select(.board("not-saved"))
+        XCTAssertEqual(rig.boards.selection.target, .group(group.id))
+        XCTAssertFalse(rig.targetSwitcher.isSwitching)
+    }
+}

@@ -24,6 +24,7 @@ final class PageRig {
     let performance = PresetLiveModel()
     let video = VideoPlayerModel()
     let connector: GroupAutoConnector
+    let targetSwitcher: ControlTargetSwitcher
     let peerSettings: PeerSettingsDispatcher
     /// The app's own connection-lifecycle sync, which `RootTabView` runs for
     /// whichever board the pages look at.
@@ -49,6 +50,8 @@ final class PageRig {
         connector = GroupAutoConnector(sessions: boards.sessions, groupStore: boards.groups,
                                        boardStore: knownBoards) { _, _ in }
         peerSettings = PeerSettingsDispatcher(groups: boards.groups, selection: boards.selection, defaults: defaults)
+        targetSwitcher = ControlTargetSwitcher(boardStore: knownBoards, sessions: boards.sessions,
+                                               groups: boards.groups, selection: boards.selection)
     }
 
     /// The board the pages show.
@@ -135,6 +138,7 @@ final class PageRig {
             .environment(boards.groups)
             .environment(boards.coordinator)
             .environment(boards.selection)
+            .environment(targetSwitcher)
             .environment(connector)
             .environment(cycle)
             .environment(runtimes)

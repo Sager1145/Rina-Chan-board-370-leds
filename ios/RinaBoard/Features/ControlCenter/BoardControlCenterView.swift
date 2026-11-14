@@ -72,7 +72,8 @@ struct BoardControlCenterView: View {
     /// Optional, like every object a preview or a test host may leave out.
     @Environment(ConfirmationPresenter.self) private var confirmations: ConfirmationPresenter?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @State private var boardSwitcher: ConnectionViewModel?
+    /// Shared with the menu-bar "面板" menu, so both change the target alike.
+    @Environment(ControlTargetSwitcher.self) private var switcher
 
     /// Which board(s) the sections below act on (BOARD_GROUP_SPEC.md §3's
     /// "控制对象" menu).
@@ -392,26 +393,12 @@ struct BoardControlCenterView: View {
     /// Either model's error, one alert at a time; dismissing clears both.
     private var errorMessage: Binding<String?> {
         Binding(
-            get: { boardSwitcher?.lastErrorMessage ?? model.errorMessage ?? faceLibrary.errorMessage },
-            set: { if $0 == nil { boardSwitcher?.lastErrorMessage = nil; model.errorMessage = nil; faceLibrary.errorMessage = nil } }
+            get: { switcher.lastErrorMessage ?? model.errorMessage ?? faceLibrary.errorMessage },
+            set: { if $0 == nil { switcher.lastErrorMessage = nil; model.errorMessage = nil; faceLibrary.errorMessage = nil } }
         )
     }
 
-    /// One selectable row of the "控制对象" menu's inline picker: a saved
-    /// board, or a multi-board group.
-    private enum ControlSelection: Hashable {
-        case board(String)
-        /// Single-board mode on whatever board is connected (or none), for
-        /// when that board is not a saved one — so "单板" is always a choice.
-        case currentSingle
-        case group(UUID)
-    }
-
-    private var controlTargetBoardRows: [ControlTargetBoardRow] {
-        ControlTargetBoardRows.make(boards: boardStore.boards) {
-            sessions.existingSession(for: $0)?.id
-        }
-    }
+    private var controlTargetBoardRows: [ControlTargetBoardRow] { switcher.boardRows }
 
     private var selectedBoardRowID: String? {
         ControlTargetBoardRows.selectedRowID(
@@ -429,7 +416,7 @@ struct BoardControlCenterView: View {
 
     /// The row currently checked by the picker. The active session remains the
     /// selection while disconnected, when there is no live transport id.
-    private var controlSelectionTag: ControlSelection {
+    private var controlSelectionTag: ControlTargetChoice {
         if let group = targetedGroup { return .group(group.id) }
         if let id = selectedBoardRowID { return .board(id) }
         return .currentSingle
@@ -438,10 +425,10 @@ struct BoardControlCenterView: View {
     /// One checkmark row of the 控制对象 menu. Turning a checked row off is
     /// ignored: the menu always has exactly one target.
     private func controlTargetToggle(_ title: Text, subtitle: Text, systemImage: String,
-                                     selection: ControlSelection) -> some View {
+                                     selection: ControlTargetChoice) -> some View {
         Toggle(isOn: Binding(
             get: { controlSelectionTag == selection },
-            set: { isOn in if isOn { handleControlSelection(selection) } }
+            set: { isOn in if isOn { switcher.select(selection) } }
         )) {
             Label {
                 VStack(alignment: .leading, spacing: 1) {
@@ -456,44 +443,12 @@ struct BoardControlCenterView: View {
         }
     }
 
-    private func handleControlSelection(_ newValue: ControlSelection) {
-        switch newValue {
-        case .board(let id):
-            guard let board = boardStore.boards.first(where: { $0.id == id }) else { return }
-            selectionStore.target = .single
-            switchBoard(to: board)
-        case .currentSingle:
-            selectionStore.target = .single
-        case .group(let id):
-            selectionStore.target = .group(id)
-        }
-    }
-
-    /// The "控制对象" row: a title above a `Menu`. At accessibility sizes the
-    /// title sits above the menu instead of beside it (via `LabeledContent`,
-    /// whose own adaptive layout truncates rather than wraps).
-    @ViewBuilder
+    /// The "控制对象" row. The whole row is the `Menu`'s label, so a tap on the
+    /// title or the empty space opens the menu, not only one on the value.
     private var controlTargetRow: some View {
-        if dynamicTypeSize.isAccessibilitySize {
-            VStack(alignment: .leading, spacing: 4) {
-                // The menu itself already carries "控制对象" as its
-                // accessibility label; this caption is for sighted users only.
-                Text("控制对象")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .accessibilityHidden(true)
-                // A Menu sizes to its label's ideal width by default, which
-                // wrapped the value at half the row; give it the full row.
-                controlTargetMenu
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-        } else {
-            LabeledContent("控制对象") {
-                controlTargetMenu
-            }
+        controlTargetMenu
             // Otherwise the separator starts under the menu's value text.
             .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
-        }
     }
 
     /// The native `Menu` a tap opens, in two titled sections: "单板" (the
@@ -571,27 +526,38 @@ struct BoardControlCenterView: View {
         .accessibilityIdentifier("controlCenter.controlTargetSelector")
     }
 
-    /// The row the user taps to open the menu. At accessibility sizes the
-    /// title and value stack vertically and the value is free to wrap onto
-    /// further lines; otherwise it's one line, truncating in the middle so
-    /// both a long board name's start and end stay legible.
+    /// The whole row the user taps to open the menu: the title, then the
+    /// value. At accessibility sizes the title sits above the value and the
+    /// value is free to wrap onto further lines; otherwise it is one line,
+    /// truncating in the middle so both a long board name's start and end
+    /// stay legible. The title stays primary; the value keeps the tint.
     @ViewBuilder
     private var controlTargetMenuLabel: some View {
         if dynamicTypeSize.isAccessibilitySize {
-            Label(controlTargetLabel, systemImage: controlTargetIcon)
-                .multilineTextAlignment(.leading)
-                .lineLimit(nil)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, minHeight: AppLayout.minimumTapTarget, alignment: .leading)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("控制对象")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                Label(controlTargetLabel, systemImage: controlTargetIcon)
+                    .multilineTextAlignment(.leading)
+                    .lineLimit(nil)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, minHeight: AppLayout.minimumTapTarget, alignment: .leading)
+            .contentShape(Rectangle())
         } else {
             HStack(spacing: 6) {
+                Text("控制对象")
+                    .foregroundStyle(.primary)
+                Spacer(minLength: 8)
                 Label(controlTargetLabel, systemImage: controlTargetIcon)
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Image(systemName: "chevron.down")
                     .font(.caption.weight(.semibold))
             }
-            .frame(minHeight: AppLayout.minimumTapTarget)
+            .frame(maxWidth: .infinity, minHeight: AppLayout.minimumTapTarget)
+            .contentShape(Rectangle())
         }
     }
 
@@ -691,7 +657,7 @@ struct BoardControlCenterView: View {
     }
 
     private var boardName: String {
-        if let id = boardSwitcher?.connectingSavedBoardID,
+        if let id = switcher.connectingSavedBoardID,
            let board = boardStore.boards.first(where: { $0.id == id }) {
             return board.name
         }
@@ -723,18 +689,7 @@ struct BoardControlCenterView: View {
     /// Only a switch this menu started locks it. The selected board being
     /// out of range and retrying must not trap the user there: every other
     /// board keeps its own connection and stays one pick away.
-    private var isSwitchingBoard: Bool {
-        boardSwitcher?.connectingSavedBoardID != nil
-    }
-
-    private func switchBoard(to board: KnownBoard) {
-        guard !isSwitchingBoard else { return }
-        let switcher = boardSwitcher ?? ConnectionViewModel()
-        boardSwitcher = switcher
-        Task {
-            await switcher.connectSavedBoard(board, sessions: sessions, boardStore: boardStore)
-        }
-    }
+    private var isSwitchingBoard: Bool { switcher.isSwitching }
 
     private var connectionStateText: String {
         switch connection.connectionState {
