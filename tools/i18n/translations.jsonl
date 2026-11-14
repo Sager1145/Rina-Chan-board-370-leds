@@ -1013,7 +1013,7 @@
 {"en": "Settings", "hant": "設定", "ja": "設定", "k": "设定"}
 {"en": "Show numbers", "hant": "顯示編號", "ja": "番号を表示", "k": "识别编号"}
 {"en": "Enter text to preview the stitched result", "hant": "輸入文字後即可預覽拼接效果", "ja": "テキストを入力すると連結表示をプレビューできます", "k": "输入文字后可预览拼接效果"}
-{"en": "No board groups yet. Tap the plus at the top right to create one and join 2–5 connected boards into one large display.", "hant": "還沒有多板組。點一下右上角的加號建立一個，把 2–5 塊已連線的面板拼成一塊大螢幕。", "ja": "ボードグループはまだありません。右上のプラスをタップして作成し、接続済みのボード 2〜5 台を 1 枚の大きな画面にまとめましょう。", "k": "还没有多板组。点击右上角的加号创建一个，把 2–5 块已连接的面板拼成一块大屏。"}
+{"k": "还没有多板组。用上面的“新建多板组”，把 2–5 块已连接的面板拼成一块大屏。", "en": "No board groups yet. Use “New board group” above to join 2–5 connected boards into one large display.", "hant": "還沒有多板組。用上方的「新增多板組」，把 2–5 塊已連線的面板拼成一塊大螢幕。", "ja": "ボードグループはまだありません。上の「新しいボードグループ」で、接続済みのボード 2〜5 台を 1 枚の大きな画面にまとめましょう。"}
 {"en": "No boards yet. Tap “Add board” below.", "hant": "還沒有面板。點一下下方的「加入板子」。", "ja": "ボードはまだありません。下の「ボードを追加」をタップしてください。", "k": "还没有面板。点击下方“添加板子”。"}
 {"en": "Restart “%@”?", "hant": "重新啟動「%@」？", "ja": "「%@」を再起動しますか？", "k": "重启「%@」？"}
 {"en": "Gap (stitch mode)", "hant": "間隔（拼接模式）", "ja": "間隔（連結モード）", "k": "间隔（拼接模式）"}

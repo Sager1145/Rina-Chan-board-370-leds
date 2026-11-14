@@ -22461,28 +22461,6 @@
         }
       }
     },
-    "还没有多板组。点击右上角的加号创建一个，把 2–5 块已连接的面板拼成一块大屏。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No board groups yet. Tap the plus at the top right to create one and join 2–5 connected boards into one large display."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ボードグループはまだありません。右上のプラスをタップして作成し、接続済みのボード 2〜5 台を 1 枚の大きな画面にまとめましょう。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "還沒有多板組。點一下右上角的加號建立一個，把 2–5 塊已連線的面板拼成一塊大螢幕。"
-          }
-        }
-      }
-    },
     "还没有璃奈板。" : {
       "localizations" : {
         "en" : {
@@ -33725,6 +33703,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "拼接螢幕第 %lld 個間隔無效：%lld（應介於 0 到 %lld 之間）"
+          }
+        }
+      }
+    },
+    "还没有多板组。用上面的“新建多板组”，把 2–5 块已连接的面板拼成一块大屏。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No board groups yet. Use “New board group” above to join 2–5 connected boards into one large display."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ボードグループはまだありません。上の「新しいボードグループ」で、接続済みのボード 2〜5 台を 1 枚の大きな画面にまとめましょう。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "還沒有多板組。用上方的「新增多板組」，把 2–5 塊已連線的面板拼成一塊大螢幕。"
           }
         }
       }
