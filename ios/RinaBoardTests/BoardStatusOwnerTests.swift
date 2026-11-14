@@ -229,7 +229,7 @@ final class BoardStatusOwnerTests: XCTestCase {
             rig.look(at: "AAAA")
             rig.boards.connection("AAAA").disconnect()
             BoardStatusProbe.reset()
-            let entry: (@MainActor () -> Void)? = offersEntry ? { @MainActor in } : nil
+            let entry: BoardConnectEntry? = offersEntry ? BoardConnectEntry {} : nil
             try rig.mount(ControlView().environment(\.boardConnectEntry, entry))
             await rig.settle()
             XCTAssertEqual(BoardStatusProbe.count("connectEntry"), offersEntry ? 1 : 0)

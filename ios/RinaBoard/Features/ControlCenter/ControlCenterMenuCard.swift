@@ -47,10 +47,10 @@ struct ControlCenterMenuCard: ViewModifier {
             foldedDuo: foldedDuo) == .menuCard
     }
 
-    private var connectEntry: (@MainActor () -> Void)? {
+    private var connectEntry: BoardConnectEntry? {
         guard isEnabled else { return nil }
         let stop = $stop
-        return { stop.wrappedValue = .half }
+        return BoardConnectEntry { stop.wrappedValue = .half }
     }
 
     func body(content: Content) -> some View {

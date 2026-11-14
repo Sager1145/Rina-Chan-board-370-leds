@@ -33,8 +33,12 @@ struct BoardControlCenterLauncher: Sendable {
 private struct BoardToolbarVerticalKey: EnvironmentKey {
     static let defaultValue = false
 }
+/// What the grey banner calls to reach the connect controls.
+struct BoardConnectEntry: @unchecked Sendable {
+    let open: @MainActor () -> Void
+}
 private struct BoardConnectEntryKey: EnvironmentKey {
-    static let defaultValue: (@MainActor () -> Void)? = nil
+    static let defaultValue: BoardConnectEntry? = nil
 }
 private struct ControlCenterLauncherKey: EnvironmentKey {
     static let defaultValue: BoardControlCenterLauncher? = nil
@@ -46,7 +50,7 @@ extension EnvironmentValues {
     }
     /// How the grey "not connected" banner reaches the connect controls when
     /// the page has no launcher of its own: the phone's card opens to half.
-    var boardConnectEntry: (@MainActor () -> Void)? {
+    var boardConnectEntry: BoardConnectEntry? {
         get { self[BoardConnectEntryKey.self] }
         set { self[BoardConnectEntryKey.self] = newValue }
     }

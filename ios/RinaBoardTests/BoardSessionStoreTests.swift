@@ -953,7 +953,7 @@ extension BoardSessionStoreTests {
             connectTransport: { _, _ in dialled = true; return true })
         XCTAssertFalse(joined, "the phone's Wi-Fi must not move at the limit")
         XCTAssertFalse(dialled)
-        XCTAssertEqual(vm.lastErrorMessage, BoardSessionStore.tooManyBoardsMessage(name: "璃奈板"))
+        XCTAssertEqual(vm.lastErrorMessage, BoardSessionStore.tooManyBoardsMessage(name: String(localized: "璃奈板")))
         XCTAssertEqual(store.sessions.count, 5)
         XCTAssertTrue(five.allSatisfy { $0.connection.connectionState == .connected })
     }

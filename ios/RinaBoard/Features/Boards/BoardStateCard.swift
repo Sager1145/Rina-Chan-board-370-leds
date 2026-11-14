@@ -204,8 +204,8 @@ private struct BoardModeBanner: View {
                         BoardModeBannerLine(line: line) { joinButton(line.id) }
                     }
                 }
-                if presentation.showsConnect, let open = launcher.map({ launcher in { launcher.open() } }) ?? connectEntry {
-                    Button("连接面板") { open() }
+                if presentation.showsConnect, let open = launcher.map({ launcher in BoardConnectEntry { launcher.open() } }) ?? connectEntry {
+                    Button("连接面板") { open.open() }
                         .font(.footnote)
                         .accessibilityIdentifier("board.banner.connect")
                         .statusProbe("connectEntry")
