@@ -127,9 +127,15 @@ final class BoardRuntimeStore {
         return engaged
     }
 
-    /// The groups `engagedStitches()` names, for labelling their boards.
+    /// The groups this app is preparing, playing or holding paused, mirror or
+    /// stitched, for labelling their boards. Arbitration uses `engagedStitches()`.
     func engagedGroups() -> [BoardGroup] {
-        let ids = engagedStitches().map(\.id)
+        let starting = coordinator.isStarting ? coordinator.startingGroupID : nil
+        let active = (coordinator.isPlaying || coordinator.isPaused) ? coordinator.activeGroupID : nil
+        var ids: [UUID] = []
+        for id in [starting, active] {
+            if let id, !ids.contains(id) { ids.append(id) }
+        }
         return ids.compactMap { id in groups.groups.first { $0.id == id } }
     }
 

@@ -57,6 +57,19 @@ final class GroupNameOnItemsTests: XCTestCase {
         rig.scope.refresh()
         XCTAssertTrue(rig.scope.boards[0].name.hasSuffix("测试组 1/2"), rig.scope.boards[0].name)
     }
+
+    func testARunningMirrorGroupLabelsAMemberTheControlTargetDoesNotName() async throws {
+        let rig = try await makeRig(["AAAA", "BBBB"])
+        let group = try rig.boards.target(["AAAA", "BBBB"], mode: .mirror)
+        try await rig.boards.coordinator.play(group: group, text: "AB", fps: 10, loop: true)
+        rig.boards.selection.target = .single
+        rig.look(at: "AAAA")
+        rig.scope.refresh()
+        XCTAssertEqual(rig.runtimes.engagedGroups().map(\.id), [group.id])
+        XCTAssertTrue(rig.scope.boards[0].name.hasSuffix(" · 测试组"), rig.scope.boards[0].name)
+        // Arbitration still sees stitches only.
+        XCTAssertTrue(rig.runtimes.engagedStitches().isEmpty)
+    }
 }
 
 /// A3: a board's line says it is uploading while its group STARTS, not only

@@ -41,89 +41,138 @@ final class ModeBannerMatrixTests: XCTestCase {
         ("offline", B(id: "A", name: "A", mode: .offline)),
     ]
 
-    private func make(_ surface: Surface, _ boards: [B], title: String? = "按钮") -> (ModeBanner, ModeBannerPresentation) {
+    private func make(_ surface: Surface, _ boards: [B]) -> (ModeBanner, ModeBannerPresentation) {
         let banner = ModeBanner.resolve(page: surface.page, boards: boards)
+        // The title the page computes for one connected board (no question
+        // unless a stitch is left or another device's run is taken over).
+        let title = ModeSwitchText.switchTitle(surface.page, asks: banner.leavesStitch || banner.takesOver,
+                                               leavesStitch: banner.leavesStitch, takesOver: banner.takesOver)
         return (banner, ModeBannerPresentation.make(banner: banner, page: surface.page,
                                                     hasAction: surface.hasAction, switchTitle: title))
     }
 
-    func testEveryCellHasAHeadlineThatMatchesItsToneAndNeverThePlaceholder() {
+    // MARK: The wording table, written out
+
+    /// What a board in each state is doing, as the predicate after "面板".
+    private func sentence(_ state: String) -> String {
+        switch state {
+        case "idle": return String(localized: "正在显示表情 · 空闲")
+        case "manual": return String(localized: "正在显示表情 · 手动")
+        case "firmware auto": return String(localized: "正在自动轮播表情 · 每 \("3") 秒")
+        case "synced cycle": return String(localized: "正在与其他面板同步轮播表情")
+        case "text scroll": return String(localized: "正在滚动文字")
+        case "stitched": return String(localized: "正在与另外 \(1) 块面板拼接滚动文字")
+        case "lip sync": return String(localized: "正在口型同步")
+        case "performance": return String(localized: "正在演出")
+        case "video": return String(localized: "正在播放视频")
+        default: preconditionFailure(state)
+        }
+    }
+
+    /// The states each page shows as its own, so its banner stays neutral.
+    private func isOwn(_ state: String, page: ContentPage) -> Bool {
+        switch page {
+        case .control: return ["idle", "manual", "firmware auto", "synced cycle"].contains(state)
+        case .text: return ["text scroll", "stitched"].contains(state)
+        case .lipSync: return state == "lip sync"
+        case .performance: return state == "performance"
+        case .video: return state == "video"
+        }
+    }
+
+    private func modeName(_ page: ContentPage) -> String {
+        switch page {
+        case .control: return String(localized: "表情模式")
+        case .text: return String(localized: "文字滚动模式")
+        case .lipSync: return String(localized: "口型同步模式")
+        case .performance: return String(localized: "演出模式")
+        case .video: return String(localized: "视频模式")
+        }
+    }
+
+    private func buttonTitle(_ page: ContentPage, _ kind: String) -> String {
+        switch (kind, page) {
+        case ("switch", .control): return String(localized: "切换到表情并显示")
+        case ("switch", .text): return String(localized: "切换到文字滚动并发送")
+        case ("switch", .lipSync): return String(localized: "切换到口型同步并开始")
+        case ("switch", .performance): return String(localized: "切换到演出并播放")
+        case ("switch", .video): return String(localized: "切换到视频并播放")
+        case ("leave", .control): return String(localized: "让此面板离开拼接并显示") + "…"
+        case ("leave", .text): return String(localized: "让此面板离开拼接并发送") + "…"
+        case ("leave", .lipSync): return String(localized: "让此面板离开拼接并开始") + "…"
+        case ("leave", .performance): return String(localized: "让此面板离开拼接并播放") + "…"
+        case ("leave", .video): return String(localized: "让此面板离开拼接并播放") + "…"
+        case ("takeOver", .control): return String(localized: "接管并显示") + "…"
+        case ("takeOver", .text): return String(localized: "接管并发送") + "…"
+        case ("takeOver", .lipSync): return String(localized: "接管并开始") + "…"
+        case ("takeOver", .performance), ("takeOver", .video): return String(localized: "接管并播放") + "…"
+        default: preconditionFailure("\(kind)")
+        }
+    }
+
+    private struct Expected {
+        var tone: ModeBanner.Tone
+        var headline: String
+        var consequence = ""
+        var switchTitle: String?
+        var takeOver = false
+        var connect = false
+    }
+
+    private func expected(_ surface: Surface, _ state: String) -> Expected {
+        let page = surface.page
+        if state == "offline" {
+            return Expected(tone: .notConnected, headline: String(localized: "未连接面板"), connect: true)
+        }
+        if state == "reading" {
+            return Expected(tone: .reading, headline: String(localized: "正在读取面板状态…"))
+        }
+        if state == "other device" {
+            let headline = String(localized: "另一台设备正在播放同步时间线")
+            if page == .text {
+                return Expected(tone: .lockedByOtherDevice, headline: headline,
+                                consequence: String(localized: "这些面板正在播放另一台设备发起的同步时间线。"),
+                                takeOver: true)
+            }
+            return Expected(tone: .lockedByOtherDevice, headline: headline,
+                            consequence: String(localized: "接管会停止另一台设备的播放，并切换到\(modeName(page))；本页的内容还没有发送。"),
+                            switchTitle: surface.hasAction ? buttonTitle(page, "takeOver") : nil)
+        }
+        let headline = String(localized: "面板\(sentence(state))")
+        if isOwn(state, page: page) {
+            return Expected(tone: .neutral, headline: headline)
+        }
+        if state == "stitched" {
+            return Expected(tone: .switchNeeded, headline: headline,
+                            consequence: String(localized: "在本页操作会让它离开拼接，并切换到\(modeName(page))；本页的内容还没有发送。"),
+                            switchTitle: surface.hasAction ? buttonTitle(page, "leave") : nil)
+        }
+        return Expected(tone: .switchNeeded, headline: headline,
+                        consequence: String(localized: "在本页操作会把它切换到\(modeName(page))；本页的内容还没有发送。"),
+                        switchTitle: surface.hasAction ? buttonTitle(page, "switch") : nil)
+    }
+
+    private var allStates: [(name: String, board: B)] {
+        states + [("reading", B(id: "A", name: "A", mode: .unknown))]
+    }
+
+    /// 6 surfaces x 12 states: every cell's tone, headline, consequence, button
+    /// title and the takeover and connect buttons against written-out text.
+    func testEveryCellOfThePageByStateMatrixSaysAndOffersWhatTheTableSays() {
         for surface in surfaces {
-            for (name, board) in states {
-                let (banner, presentation) = make(surface, [board])
+            for (name, board) in allStates {
                 let cell = "\(surface.name) / \(name)"
-                switch banner.tone {
-                case .neutral:
-                    XCTAssertEqual(presentation.headline,
-                                   banner.activity.map { ModeSwitchText.headline($0, boards: 1) } ?? "", cell)
-                case .notConnected: XCTAssertEqual(presentation.headline, String(localized: "未连接面板"), cell)
-                case .reading: XCTAssertEqual(presentation.headline, String(localized: "正在读取面板状态…"), cell)
-                case .lockedByOtherDevice: XCTAssertEqual(presentation.headline, String(localized: "另一台设备正在播放同步时间线"), cell)
-                case .switchNeeded:
-                    XCTAssertEqual(presentation.headline, ModeSwitchText.headline(banner.activity!, boards: 1), cell)
-                case .mixed: XCTFail("one board cannot be mixed: \(cell)")
-                }
-                XCTAssertFalse(presentation.headline.isEmpty, cell)
-                XCTAssertFalse(presentation.headline.contains("(s)"), cell)
-                XCTAssertFalse(presentation.consequence.contains("(s)"), cell)
-            }
-        }
-    }
-
-    func testTheSwitchButtonExistsExactlyWhereABoardWouldSwitchAndThePageHasAnAction() {
-        for surface in surfaces {
-            for (name, board) in states {
                 let (banner, presentation) = make(surface, [board])
-                let expected = surface.hasAction && !banner.switching.isEmpty
-                XCTAssertEqual(presentation.switchTitle != nil, expected, "\(surface.name) / \(name)")
-                if expected { XCTAssertEqual(presentation.switchTitle, "按钮") }
+                let want = expected(surface, name)
+                XCTAssertEqual(banner.tone, want.tone, cell)
+                XCTAssertEqual(presentation.headline, want.headline, cell)
+                XCTAssertEqual(presentation.consequence, want.consequence, cell)
+                XCTAssertEqual(presentation.switchTitle, want.switchTitle, cell)
+                XCTAssertEqual(presentation.showsTakeOver, want.takeOver, cell)
+                XCTAssertEqual(presentation.showsConnect, want.connect, cell)
+                XCTAssertEqual(presentation.isWarning, !want.consequence.isEmpty, cell)
             }
         }
-    }
-
-    func testTheTakeOverButtonIsOnlyOnTheTextPageLockedByAnotherDevice() {
-        for surface in surfaces {
-            for (name, board) in states {
-                let (banner, presentation) = make(surface, [board])
-                XCTAssertEqual(presentation.showsTakeOver, banner.tone == .lockedByOtherDevice && surface.page == .text,
-                               "\(surface.name) / \(name)")
-            }
-        }
-    }
-
-    func testTheConnectButtonIsOnlyOnTheNotConnectedBanner() {
-        for surface in surfaces {
-            for (name, board) in states {
-                let (banner, presentation) = make(surface, [board])
-                XCTAssertEqual(presentation.showsConnect, banner.tone == .notConnected, "\(surface.name) / \(name)")
-            }
-        }
-    }
-
-    func testOnlyWarningTonesCarryAConsequence() {
-        for surface in surfaces {
-            for (name, board) in states {
-                let (banner, presentation) = make(surface, [board])
-                let warns = [.switchNeeded, .mixed, .lockedByOtherDevice].contains(banner.tone)
-                XCTAssertEqual(presentation.isWarning, warns, "\(surface.name) / \(name)")
-                XCTAssertEqual(!presentation.consequence.isEmpty, warns, "\(surface.name) / \(name)")
-            }
-        }
-    }
-
-    /// Fixed expectations, so a change to the formula itself cannot go unseen.
-    func testFlagsOfFixedCellsAreWrittenOutNotDerived() {
-        func flags(_ page: ContentPage, _ mode: OutputArbitration.BoardMode) -> (Bool, Bool, Bool) {
-            let banner = ModeBanner.resolve(page: page, boards: [B(id: "A", name: "A", mode: mode)])
-            let p = ModeBannerPresentation.make(banner: banner, page: page, hasAction: true, switchTitle: "按钮")
-            return (p.isWarning, p.showsTakeOver, p.showsConnect)
-        }
-        XCTAssertTrue(flags(.text, .observedTimeline) == (true, true, false))
-        XCTAssertTrue(flags(.video, .observedTimeline) == (true, false, false))
-        XCTAssertTrue(flags(.text, .offline) == (false, false, true))
-        XCTAssertTrue(flags(.lipSync, .offline) == (false, false, true))
-        XCTAssertTrue(flags(.text, .textScroll) == (false, false, false))
-        XCTAssertTrue(flags(.lipSync, .textScroll) == (true, false, false))
     }
 
     func testTwoBoardsInDifferentModesAreMixedAndSayHowManyAreOff() {

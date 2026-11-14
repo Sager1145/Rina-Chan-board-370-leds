@@ -11,12 +11,19 @@ struct SettingsBoardPickerRow: View {
     var inCategoryList = false
 
     @Environment(SettingsBoardStore.self) private var settingsBoard
+    @Environment(BoardSelectionStore.self) private var selectionStore
+    @Environment(BoardRuntimeStore.self) private var runtimes: BoardRuntimeStore?
     @State private var isPicking = false
+
+    /// F1: the group of the control target and any group this app runs.
+    private var labelGroups: [BoardGroup] {
+        [selectionStore.targetedGroup].compactMap { $0 } + (runtimes?.engagedGroups() ?? [])
+    }
 
     var body: some View {
         Button { isPicking = true } label: {
             SettingsBoardPickerLabel(title: String(localized: "正在设置"),
-                                     boardName: settingsBoard.current?.name ?? String(localized: "还没有璃奈板"),
+                                     boardName: settingsBoard.current?.labelledName(in: labelGroups) ?? String(localized: "还没有璃奈板"),
                                      systemImage: inCategoryList ? "rectangle.badge.checkmark" : nil,
                                      fixedHeight: inCategoryList && SettingsColumnMetrics.isMac)
                 .contentShape(Rectangle())
