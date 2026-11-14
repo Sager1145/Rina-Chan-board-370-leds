@@ -84,11 +84,11 @@ void restoreScanMode() {
     if (!g_scanRestorePending)
         return;
     g_scanRestorePending = false;
-    RLOG_INFO("WIFI", "event=scan_lifecycle stage=restore_begin mode=%u elapsed_ms=%lu",
+    RLOG_DEBUG("WIFI", "event=scan_lifecycle stage=restore_begin mode=%u elapsed_ms=%lu",
               static_cast<unsigned>(g_scanRestoreMode),
               static_cast<unsigned long>(millis() - g_scanStartedAtMs));
     const bool restored = WiFi.mode(g_scanRestoreMode);
-    RLOG_INFO("WIFI", "event=scan_lifecycle stage=restore_end mode=%u result=%d elapsed_ms=%lu",
+    RLOG_DEBUG("WIFI", "event=scan_lifecycle stage=restore_end mode=%u result=%d elapsed_ms=%lu",
               static_cast<unsigned>(g_scanRestoreMode), restored ? 1 : 0,
               static_cast<unsigned long>(millis() - g_scanStartedAtMs));
 }
@@ -572,7 +572,7 @@ void wifiManagerService() {
     if (g_scanInProgress) {
         int n = WiFi.scanComplete();
         if (n >= 0 || n == WIFI_SCAN_FAILED) {
-            RLOG_INFO("WIFI", "event=scan_lifecycle stage=driver_complete count=%d elapsed_ms=%lu",
+            RLOG_DEBUG("WIFI", "event=scan_lifecycle stage=driver_complete count=%d elapsed_ms=%lu",
                       n, static_cast<unsigned long>(millis() - g_scanStartedAtMs));
             g_homeVisibleInScan = false;
             g_hotspotVisibleInScan = false;
@@ -610,7 +610,7 @@ void wifiManagerService() {
             WiFi.scanDelete();
             g_scanInProgress = false;
             g_scanResultReady = true;
-            RLOG_INFO("WIFI", "event=scan_lifecycle stage=cache_ready count=%u elapsed_ms=%lu",
+            RLOG_INFO("WIFI", "event=scan_done stage=cache_ready count=%u elapsed_ms=%lu",
                       static_cast<unsigned>(g_scanResultCount),
                       static_cast<unsigned long>(millis() - g_scanStartedAtMs));
             restoreScanMode();
@@ -657,32 +657,32 @@ bool wifiManagerStartScan() {
     if (g_scanInProgress)
         return true;
     g_scanStartedAtMs = millis();
-    RLOG_INFO("WIFI", "event=scan_lifecycle stage=start_begin");
+    RLOG_INFO("WIFI", "event=scan_start reason=%s", g_staSelectionPending ? "sta_select" : "request");
     wifi_mode_t m = WiFi.getMode();
-    RLOG_INFO("WIFI", "event=scan_lifecycle stage=mode_read mode=%u",
+    RLOG_DEBUG("WIFI", "event=scan_lifecycle stage=mode_read mode=%u",
               static_cast<unsigned>(m));
     g_scanRestoreMode = m;
     g_scanRestorePending = m == WIFI_AP || m == WIFI_OFF;
     if (m == WIFI_AP) {
         // Add the STA bit without dropping the SoftAP (Arduino-ESP32 keeps AP
         // running when enableSTA(true) is called while mode is WIFI_AP).
-        RLOG_INFO("WIFI", "event=scan_lifecycle stage=sta_enable_begin mode=%u",
+        RLOG_DEBUG("WIFI", "event=scan_lifecycle stage=sta_enable_begin mode=%u",
                   static_cast<unsigned>(m));
         const bool enabled = WiFi.enableSTA(true);
-        RLOG_INFO("WIFI", "event=scan_lifecycle stage=sta_enable_end result=%d elapsed_ms=%lu",
+        RLOG_DEBUG("WIFI", "event=scan_lifecycle stage=sta_enable_end result=%d elapsed_ms=%lu",
                   enabled ? 1 : 0, static_cast<unsigned long>(millis() - g_scanStartedAtMs));
     } else if (m == WIFI_OFF) {
-        RLOG_INFO("WIFI", "event=scan_lifecycle stage=sta_enable_begin mode=%u",
+        RLOG_DEBUG("WIFI", "event=scan_lifecycle stage=sta_enable_begin mode=%u",
                   static_cast<unsigned>(m));
         const bool enabled = WiFi.mode(WIFI_STA);
-        RLOG_INFO("WIFI", "event=scan_lifecycle stage=sta_enable_end result=%d elapsed_ms=%lu",
+        RLOG_DEBUG("WIFI", "event=scan_lifecycle stage=sta_enable_end result=%d elapsed_ms=%lu",
                   enabled ? 1 : 0, static_cast<unsigned long>(millis() - g_scanStartedAtMs));
     }
     WiFi.setSleep(false);
-    RLOG_INFO("WIFI", "event=scan_lifecycle stage=driver_start_begin elapsed_ms=%lu",
+    RLOG_DEBUG("WIFI", "event=scan_lifecycle stage=driver_start_begin elapsed_ms=%lu",
               static_cast<unsigned long>(millis() - g_scanStartedAtMs));
     int res = WiFi.scanNetworks(true /*async*/, false, false, 300);
-    RLOG_INFO("WIFI", "event=scan_lifecycle stage=driver_start_end result=%d elapsed_ms=%lu",
+    RLOG_DEBUG("WIFI", "event=scan_lifecycle stage=driver_start_end result=%d elapsed_ms=%lu",
               res, static_cast<unsigned long>(millis() - g_scanStartedAtMs));
     if (res == WIFI_SCAN_FAILED) {
         restoreScanMode();

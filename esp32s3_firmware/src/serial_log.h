@@ -177,6 +177,7 @@ static inline const char* rinaLogToken(char* dst, size_t n, const char*) {
 static inline const char* rinaLogOwner() { return ""; }
 static inline void rinaLogNoteOwner(const char*) {}
 
+#define RLOG_AT(level, cat, ...) do {} while (0)
 #define RLOG_ERROR(cat, ...) do {} while (0)
 #define RLOG_WARN(cat, ...)  do {} while (0)
 #define RLOG_INFO(cat, ...)  do {} while (0)

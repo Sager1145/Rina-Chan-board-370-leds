@@ -493,10 +493,26 @@ void resumeScrollAfterOverlayIfNeeded() {
     scrollSessionSetSystemPaused(false);
 }
 
+static const char* overlayKindName(OverlayKind k) {
+    switch (k) {
+    case OverlayKind::None: return "none";
+    case OverlayKind::Mode: return "mode";
+    case OverlayKind::Interval: return "interval";
+    case OverlayKind::Brightness: return "brightness";
+    case OverlayKind::Battery: return "battery";
+    case OverlayKind::SettingsReset: return "settings_reset";
+    default: return "other";
+    }
+}
+
 void stopOverlay(bool requestRender) {
     bool wasActive = false;
+    bool pausedScrollLog = false;
+    OverlayKind kindLog = OverlayKind::None;
     portENTER_CRITICAL(&sAnimMux);
     wasActive = sAnim.active;
+    pausedScrollLog = sAnim.pausedScroll;
+    kindLog = sAnim.kind;
     sAnim.active = false;
     sAnim.kind = OverlayKind::None;
     sAnim.expiresMs = 0;
@@ -508,6 +524,9 @@ void stopOverlay(bool requestRender) {
     portEXIT_CRITICAL(&sAnimMux);
 
     if (wasActive) {
+        RLOG_INFO("LED", "event=overlay_end kind=%s reason=%s resumed_scroll=%d", overlayKindName(kindLog),
+                  strcmp(rinaLogOrigin(), "overlay_expiry") == 0 ? "expired" : "stop",
+                  pausedScrollLog ? 1 : 0);
         resumeScrollAfterOverlayIfNeeded();
         if (requestRender)
             requestLedRender();
@@ -542,6 +561,13 @@ void startOverlay(const AnimationState& next) {
 
     pauseScrollForOverlay();
     requestLedRender();
+    bool pausedScrollLog = false;
+    portENTER_CRITICAL(&sAnimMux);
+    pausedScrollLog = sAnim.pausedScroll;
+    portEXIT_CRITICAL(&sAnimMux);
+    RLOG_INFO("LED", "event=overlay_start kind=%s expires_ms=%lu paused_scroll=%d grp=%d origin=%.32s",
+              overlayKindName(next.kind), static_cast<unsigned long>(next.expiresMs - next.startedMs),
+              pausedScrollLog ? 1 : 0, runtimeState().groupTimed ? 1 : 0, rinaLogOrigin());
 }
 
 void startBatteryOverlay(bool singleShot) {
@@ -568,7 +594,8 @@ void startBatteryOverlay(bool singleShot) {
 } // 说明 按钮反馈、电量提示和网络信息 overlay 中当前代码块的职责和维护约束。
 
 void showBatteryOverlay(bool singleShot) {
-    RLOG_INFO("LED", "event=battery_display action=B6 singleShot=%d", singleShot ? 1 : 0);
+    RLOG_INFO("LED", "event=battery_overlay origin=%.32s mode=%s", rinaLogOrigin(),
+              singleShot ? "single" : "continuous");
     startBatteryOverlay(singleShot);
 }
 
@@ -751,7 +778,10 @@ void serviceButtonAnimations() {
         pauseScrollForOverlay();
 
     if (stop)
+    {
+        RinaLogOriginScope expiryOrigin("overlay_expiry");
         stopOverlay(true);
+    }
     else if (request)
         requestLedRender();
 }

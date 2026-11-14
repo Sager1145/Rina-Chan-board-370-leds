@@ -97,17 +97,24 @@ public:
             // make the next frame part of its payload and must close the stream.
             if (rinalink::bleSendFailureRequiresDisconnect(result, isEvent))
                 rinalink::transportUnregisterClient(id);
-            if (!isEvent)
-                RLOG_DEBUG("BLE", "event=notify_failed offset=%u len=%u",
-                       static_cast<unsigned>(result.bytesSent), static_cast<unsigned>(len));
+            if (!isEvent || rinalink::bleSendFailureRequiresDisconnect(result, isEvent))
+                RLOG_WARN("BLE",
+                          "event=send_failed slot=%u kind=%s type=0x%02x seq=%u sent=%u total=%u mtu=%u action=%s",
+                          static_cast<unsigned>(id.slot), isEvent ? "event" : "reply",
+                          len > 1 ? static_cast<unsigned>(data[1]) : 0U,
+                          len > 2 ? static_cast<unsigned>(data[2]) : 0U,
+                          static_cast<unsigned>(result.bytesSent), static_cast<unsigned>(len),
+                          static_cast<unsigned>(mtu),
+                          rinalink::bleSendFailureRequiresDisconnect(result, isEvent) ? "disconnect" : "drop");
             return false;
         }
         // Event delivery must not itself generate another EV_LOG indefinitely.
         if (!isEvent)
-            RLOG_DEBUG("BLE", "event=tx_frame handle=%u slot=%u bytes=%u slices=%u mtu=%u kind=%s",
-                   static_cast<unsigned>(connHandle), static_cast<unsigned>(id.slot),
-                   static_cast<unsigned>(len), static_cast<unsigned>(sliceCount),
-                   static_cast<unsigned>(mtu), isEvent ? "event" : "reply");
+            RLOG_TRACE("BLE", "event=tx_frame handle=%u slot=%u type=0x%02x seq=%u bytes=%u slices=%u mtu=%u",
+                       static_cast<unsigned>(connHandle), static_cast<unsigned>(id.slot),
+                       len > 1 ? static_cast<unsigned>(data[1]) : 0U,
+                       len > 2 ? static_cast<unsigned>(data[2]) : 0U, static_cast<unsigned>(len),
+                       static_cast<unsigned>(sliceCount), static_cast<unsigned>(mtu));
         return true;
     }
 
@@ -238,9 +245,20 @@ public:
         if (wasConnected) {
             rinalink::transportUnregisterClient(idToDrop);
         }
-        RLOG_INFO("BLE", "event=disconnect handle=%u slot=%d peer=%s reason=%d registered=%d",
-                  static_cast<unsigned>(connHandle), wasConnected ? static_cast<int>(idToDrop.slot) : -1,
-                  peerAddress.c_str(), reason, wasConnected ? 1 : 0);
+        {
+            const unsigned hci = static_cast<unsigned>(reason) & 0x3ffU;
+            const char* hciName = hci == 0x208 ? "supervision_timeout"
+                                : hci == 0x213 ? "remote_user_term"
+                                : hci == 0x216 ? "local_host_term"
+                                : hci == 0x222 ? "ll_timeout"
+                                : hci == 0x23e ? "establish_failed" : "other";
+            RLOG_INFO("BLE",
+                      "event=disconnect handle=%u slot=%d peer=%s reason=%d hci=0x%03x hci_name=%s initiator=%s registered=%d readvertise=%d",
+                      static_cast<unsigned>(connHandle),
+                      wasConnected ? static_cast<int>(idToDrop.slot) : -1, peerAddress.c_str(), reason,
+                      hci, hciName, hci == 0x216 ? "local" : "remote", wasConnected ? 1 : 0,
+                      shouldRestartAdvertising ? 1 : 0);
+        }
         if (shouldRestartAdvertising) {
             portENTER_CRITICAL(&mMux);
             mAdvertisingRetry.request(millis());
@@ -297,7 +315,7 @@ public:
                 mInitializationTimer.confirm();
             portEXIT_CRITICAL(&mMux);
         }
-        RLOG_DEBUG("BLE", "event=rx_write handle=%u slot=%u bytes=%u accepted=%u free_before=%u",
+        RLOG_TRACE("BLE", "event=rx_write handle=%u slot=%u bytes=%u accepted=%u free_before=%u",
                    static_cast<unsigned>(connHandle), static_cast<unsigned>(activeId.slot),
                    static_cast<unsigned>(len), static_cast<unsigned>(accepted),
                    static_cast<unsigned>(free));
@@ -317,7 +335,7 @@ public:
         portEXIT_CRITICAL(&mMux);
         if (!current)
             return;
-        RLOG_DEBUG("BLE", "event=tx_subscription handle=%u value=%u notify=%d",
+        RLOG_INFO("BLE", "event=tx_subscription handle=%u value=%u notify=%d",
                    static_cast<unsigned>(connHandle), static_cast<unsigned>(subValue),
                    rinalink::bleTxNotifyEnabled(subValue) ? 1 : 0);
         // CCCD enablement only proves that notifications can flow. The
