@@ -43,4 +43,12 @@ final class BoardGroupLabelTests: XCTestCase {
         let label = BoardGroupLabel.membership(ofBoard: "A", target: group("Echo", ["A", "B"], mode: .mirror), engaged: [])
         XCTAssertEqual(label?.text(boardName: "Rina"), "Rina · Echo")
     }
+
+    /// Settings places a board by its identity rules and hands over the slot.
+    func testAMirrorGroupIsLabelledBySlotLookup() {
+        let mirror = group("Echo", ["A", "B"], mode: .mirror), stitch = group("舞台", ["A"])
+        let label = BoardGroupLabel.membership(groups: [mirror, stitch]) { $0.name == "Echo" ? 1 : nil }
+        XCTAssertEqual(label?.text(boardName: "B"), "B · Echo")
+        XCTAssertNil(BoardGroupLabel.membership(groups: [stitch]) { _ in nil })
+    }
 }

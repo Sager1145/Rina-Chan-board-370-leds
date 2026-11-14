@@ -66,7 +66,7 @@ struct BoardGroupEditorView: View {
                 ContentUnavailableView("多板组已删除", systemImage: "square.stack.3d.up.slash")
             }
         }
-        .navigationTitle(group?.name ?? String(localized: "多板组"))
+        .navigationTitle(group?.name ?? "")
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(keepsActionsInMenu)
         .errorAlert($errorMessage)

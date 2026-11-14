@@ -117,6 +117,19 @@ final class WatchLinkTests: XCTestCase {
         }
     }
 
+    /// F1: the watch's board choices name the group a board is shown under.
+    func testBoardChoicesNameTheGroupThePhoneTargets() async throws {
+        let h = await harness(["A", "B"], phoneTargetsGroup: true)
+        let names = h.service.snapshot().targets.filter { $0.kind == .board }.map(\.name)
+        XCTAssertEqual(names.sorted(), ["A · 测试组 1/2", "B · 测试组 2/2"])
+    }
+
+    func testBoardChoicesAreBareWhenThePhoneTargetsNoGroup() async throws {
+        let h = await harness(["A", "B"])
+        let names = h.service.snapshot().targets.filter { $0.kind == .board }.map(\.name)
+        XCTAssertEqual(names.sorted(), ["A", "B"])
+    }
+
     func testUnknownTargetFallsBackToThePhone() async throws {
         let h = await harness(["A"])
         await h.service.handle(.selectTarget(id: "board:\(UUID().uuidString)"))

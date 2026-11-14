@@ -41,6 +41,20 @@ final class ControlTargetSwitcherTests: XCTestCase {
         XCTAssertEqual(entries.map(\.isChecked), [false, false, false, false, true, false])
     }
 
+    /// F1: a board of the group the target names carries the group in its line.
+    func testABoardOfTheTargetedGroupNamesTheGroupAndItsPlace() {
+        let store = BoardGroupStore(defaults: makeIsolatedDefaults())
+        let group = store.create(name: "G1")
+        store.setMode(id: group.id, mode: .stitched)
+        for id in ["P1", "P2"] { try? store.addMember(groupID: group.id, member: .init(physicalBoardID: id, displayName: id)) }
+        let targeted = store.groups[0]
+        let rows = [ControlTargetBoardRow(id: "a", records: [KnownBoard(id: "a", name: "A", physicalBoardID: "P2")], sessionID: nil),
+                    ControlTargetBoardRow(id: "b", records: [KnownBoard(id: "b", name: "B", physicalBoardID: "Q9")], sessionID: nil)]
+        let entries = ControlTargetSwitcher.entries(rows: rows, groups: [targeted], checked: .group(group.id),
+                                                    labelGroups: [targeted])
+        XCTAssertEqual(entries.map(\.title), ["A · G1 2/2", "B", "G1"])
+    }
+
     /// A connected board that was never saved is a line of the menu and is
     /// the checked one while the target is a single board.
     func testAConnectedBoardThatIsNotSavedIsAnEntryAndChecked() async throws {

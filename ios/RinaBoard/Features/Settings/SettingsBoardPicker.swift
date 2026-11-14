@@ -116,6 +116,7 @@ private struct SettingsBoardPickerList: View {
     @Environment(SettingsWorkspace.self) private var workspace
     @Environment(BoardGroupStore.self) private var groupStore
     @Environment(BoardSelectionStore.self) private var selectionStore
+    @Environment(BoardRuntimeStore.self) private var runtimes: BoardRuntimeStore?
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -147,7 +148,7 @@ private struct SettingsBoardPickerList: View {
         let target = selectionStore.resolvedTarget
         let currentID = settingsBoard.current?.id
         return ForEach(boards) { board in
-            TargetRow(title: board.name, subtitle: subtitle(for: board),
+            TargetRow(title: title(for: board), subtitle: subtitle(for: board),
                       isSelected: board.id == currentID,
                       note: settingsBoard.isControlled(board, target: target, groups: groupStore.groups)
                           ? "控制中" : nil) {
@@ -158,16 +159,15 @@ private struct SettingsBoardPickerList: View {
         }
     }
 
-    /// "舞台拼接 · 第 2 块" for a member of a stitched group, else the link
-    /// and battery ("蓝牙 · 86%"), else "未连接".
+    /// F1: a board of the targeted or a running group is named with it.
+    private func title(for board: SettingsBoard) -> String {
+        let groups = [selectionStore.targetedGroup].compactMap { $0 } + (runtimes?.engagedGroups() ?? [])
+        return BoardGroupLabel.membership(groups: groups) { board.slot(in: $0) }?
+            .text(boardName: board.name) ?? board.name
+    }
+
+    /// The link and battery ("蓝牙 · 86%"), else "未连接".
     private func subtitle(for board: SettingsBoard) -> String {
-        for group in groupStore.groups where group.mode == .stitched {
-            if let slot = board.slot(in: group) {
-                return String(format: NSLocalizedString("%1$@ · 第 %2$lld 块",
-                                                        comment: "stitched group name, the board's place in it"),
-                              group.name, Int64(slot + 1))
-            }
-        }
         guard board.isConnected, let connection = board.session?.connection else {
             return String(localized: "未连接")
         }

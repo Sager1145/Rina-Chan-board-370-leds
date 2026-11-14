@@ -123,14 +123,20 @@ final class ControlTargetSwitcher {
     /// that is not saved), then every group.
     var entries: [ControlTargetEntry] {
         Self.entries(rows: boardRows, groups: groups.groups, checked: checkedChoice,
-                     unsavedBoardName: unsavedConnectedBoardName)
+                     unsavedBoardName: unsavedConnectedBoardName,
+                     labelGroups: [selection.targetedGroup].compactMap { $0 })
     }
 
     nonisolated static func entries(rows: [ControlTargetBoardRow], groups: [BoardGroup],
                                     checked: ControlTargetChoice,
-                                    unsavedBoardName: String? = nil) -> [ControlTargetEntry] {
+                                    unsavedBoardName: String? = nil,
+                                    labelGroups: [BoardGroup] = []) -> [ControlTargetEntry] {
         let lines: [(ControlTargetChoice, String)] =
-            rows.map { (.board($0.id), $0.preferredBoard.name) }
+            rows.map { row in
+                let name = row.preferredBoard.name
+                let label = BoardGroupLabel.membership(ofRecords: row.records, target: nil, engaged: labelGroups)
+                return (.board(row.id), label?.text(boardName: name) ?? name)
+            }
             + (unsavedBoardName.map { [(.currentSingle, $0)] } ?? [])
             + groups.map { (.group($0.id), $0.name) }
         return lines.enumerated().map { index, line in

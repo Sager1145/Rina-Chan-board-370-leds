@@ -581,6 +581,9 @@ struct BoardControlCenterAccessory: View {
 
     private var summaryTitle: String {
         if let group = targetedGroup { return String(localized: "多板组 · \(group.name)") }
+        // F1: the page scope names a board of a running group with it.
+        if let identity = connection.boardIdentity,
+           let name = pageScope?.boards.first(where: { $0.id == identity })?.name { return name }
         return connection.deviceName ?? String(localized: "面板控制")
     }
 

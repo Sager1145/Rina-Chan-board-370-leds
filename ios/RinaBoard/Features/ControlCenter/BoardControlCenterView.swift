@@ -417,7 +417,7 @@ struct BoardControlCenterView: View {
             Section("单板") {
                 if showsCurrentSingleRow {
                     controlTargetToggle(
-                        isConnected ? Text("单板：\(boardName)") : Text("单板（未连接）"),
+                        isConnected ? Text("单板：\(groupedName(boardName, identity: connection.boardIdentity))") : Text("单板（未连接）"),
                         subtitle: isConnected
                             ? Text("已连接") + Text(verbatim: modeSuffix(runtimes?.runtime(on: connection)))
                             : Text("未连接"),
@@ -431,7 +431,7 @@ struct BoardControlCenterView: View {
                         sessions.sessions.first(where: { $0.id == id })
                     }?.connection.connectionState == .connected
                     controlTargetToggle(
-                        Text(verbatim: board.name),
+                        Text(verbatim: groupedName(board.name, records: row.records)),
                         subtitle: connected
                             ? Text("已连接") + Text(verbatim: modeSuffix(runtimes?.runtime(for: board.id)))
                             : Text("未连接"),
@@ -615,6 +615,18 @@ struct BoardControlCenterView: View {
                 }
             }
         }
+    }
+
+    /// F1: a board of the targeted or a running group is listed with it.
+    private func groupedName(_ name: String, records: [KnownBoard]) -> String {
+        BoardGroupLabel.membership(ofRecords: records, target: targetedGroup,
+                                   engaged: runtimes?.engagedGroups() ?? [])?.text(boardName: name) ?? name
+    }
+
+    private func groupedName(_ name: String, identity: String?) -> String {
+        guard let identity else { return name }
+        return BoardGroupLabel.membership(ofBoard: identity, target: targetedGroup,
+                                          engaged: runtimes?.engagedGroups() ?? [])?.text(boardName: name) ?? name
     }
 
     private var boardName: String {

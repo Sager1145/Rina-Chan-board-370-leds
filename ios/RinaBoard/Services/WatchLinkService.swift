@@ -151,6 +151,11 @@ final class WatchLinkService {
         group.members.compactMap { deps.sessions.session(matchingGroupMember: $0.physicalBoardID) }
     }
 
+    private var targetedGroup: BoardGroup? {
+        guard case .group(let id) = phoneControlTarget else { return nil }
+        return deps.groupStore.groups.first { $0.id == id }
+    }
+
     private func targetChoices() -> [WatchTargetChoice] {
         var choices: [WatchTargetChoice] = []
         let active = deps.sessions.active
@@ -165,8 +170,13 @@ final class WatchLinkService {
                                          isConnected: active.connection.connectionState == .connected,
                                          connectedCount: 1, memberCount: 1))
         for session in deps.sessions.sessions where session.connection.connectionState == .connected {
+            let boardName = session.connection.deviceName ?? session.name
+            // F1: a board of the group the phone targets is named with it.
+            let label = session.connection.boardIdentity.flatMap {
+                BoardGroupLabel.membership(ofBoard: $0, target: targetedGroup, engaged: [])
+            }
             choices.append(WatchTargetChoice(id: "board:\(session.id.uuidString)", kind: .board,
-                                             name: session.connection.deviceName ?? session.name,
+                                             name: label?.text(boardName: boardName) ?? boardName,
                                              isConnected: true, connectedCount: 1, memberCount: 1))
         }
         for group in deps.groupStore.groups {
