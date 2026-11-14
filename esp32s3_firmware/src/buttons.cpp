@@ -162,9 +162,11 @@ bool runButtonAction(const String& button, const String& source) {
     String codeForOrigin = button;
     codeForOrigin.trim();
     codeForOrigin.toUpperCase();
+    char originTok[17];
+    rinaLogToken(originTok, sizeof(originTok), codeForOrigin.c_str());
     RinaLogOriginScope originScope(source == "rinalink" ? "%s:%s" : (rep ? "%s:%s:rep" : "%s:%s"),
                                    source == "rinalink" ? parent : source.c_str(),
-                                   codeForOrigin.c_str());
+                                   originTok);
     char modeBefore[12];
     snprintf(modeBefore, sizeof(modeBefore), "%s", runtimeState().mode.c_str());
     const unsigned briBefore = runtimeState().brightness;
@@ -178,14 +180,16 @@ bool runButtonAction(const String& button, const String& source) {
 #endif
     const bool handled = runButtonActionImpl(button, source, code);
 #if ENABLE_SERIAL_DIAGNOSTICS
+    char codeTok[17];
+    rinaLogToken(codeTok, sizeof(codeTok), code.c_str());
     // A button that pulls the output back to "control" ends a live SET_FRAME stream; the
     // STREAM stop line (printed later from serviceProtocol) names the button as its origin.
     const bool streamStopped = streamBefore && runtimeState().outputMode != outBefore;
     if (streamStopped)
-        rinaLogNoteStreamStop("button:%s", code.c_str());
+        rinaLogNoteStreamStop("button:%s", codeTok);
     RLOG_AT(rep ? RINA_LOG_DEBUG : RINA_LOG_INFO, "BUTTON",
-            "source=%s id=%s event=action handled=%d reason=%s mode=%s->%s bri=%u->%u ivl=%lu->%lu face=%u->%u scroll=%d->%d grp=%d->%d stream=%s",
-            buttonSourceLabel(source.c_str()), code.c_str(), handled ? 1 : 0,
+            "source=%s id=%.16s event=action handled=%d reason=%s mode=%s->%s bri=%u->%u ivl=%lu->%lu face=%u->%u scroll=%d->%d grp=%d->%d stream=%s",
+            buttonSourceLabel(source.c_str()), codeTok, handled ? 1 : 0,
             handled ? "-" : (code == "B1" || code == "B2" || code == "B3" ? "no_faces" : "unsupported"),
             modeBefore, runtimeState().mode.c_str(), briBefore, static_cast<unsigned>(runtimeState().brightness),
             ivlBefore, static_cast<unsigned long>(runtimeState().autoIntervalMs), faceBefore,

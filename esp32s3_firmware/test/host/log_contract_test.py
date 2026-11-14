@@ -67,7 +67,7 @@ def macro_calls(text):
         cat = re.search(r'"([A-Z]+)"', body)
         yield (cat.group(1) if cat else "?"), body
 
-TEXT_KEYS = ("input", "playback", "name", "effective", "default", "arg", "ssid", "text", "got_boot", "id")
+TEXT_KEYS = ("input", "playback", "name", "effective", "default", "arg", "ssid", "text", "got_boot", "id", "err")
 sanitized = re.compile(r"rinaLogToken\(|\b\w+Tok\b|\bfaceId\b|\btl\b")
 checked = 0
 for name, text in files.items():
@@ -76,8 +76,10 @@ for name, text in files.items():
         keys = [k for k in TEXT_KEYS if re.search(r"\b%s=%%[-0-9.]*s" % k, fmt)]
         if name == "led_renderer.cpp" and re.search(r"\breason=%[-0-9.]*s", fmt):
             keys.append("reason")  # frame reason strings come from SET_FRAME
-        if cat in ("BUTTON", "WIFI") and keys == ["id"]:
-            continue  # button codes are fixed firmware strings
+        if cat == "BUTTON" and keys == ["id"] and re.search(r"\bbuttons?(\[i\])?\.code\b", body):
+            continue  # fixed hardware button table codes only; client-supplied codes need a token
+        if cat == "WIFI" and keys == ["id"]:
+            continue  # profile ids are fixed firmware strings
         if not keys:
             continue
         checked += 1

@@ -14,7 +14,7 @@ format is `src/serial_log.h`; `test/host/log_contract_test.py` guards it.
 * Values never contain spaces or `=`; client-supplied strings go through
   `rinaLogToken()` (bytes <= 0x20, `=` and `"` become `_`). Passwords and user
   text are never logged (only `*_len`). Every client-supplied or free-text value
-  (`input`, `playback`, `name`, `arg`, `ssid`, `id`, frame `reason`, ...) passes through
+  (`input`, `playback`, `name`, `arg`, `ssid`, `id`, `err`, frame `reason`, ...; the client-supplied button code in BUTTON action lines and in `origin=` included) passes through
   `rinaLogToken()`; `log_contract_test.py` fails when a text-valued RLOG key is printed
   without it.
 * Default level INFO. Idle INFO budget is 0 lines/minute (manual mode, app
@@ -32,7 +32,7 @@ format is `src/serial_log.h`; `test/host/log_contract_test.py` guards it.
 | `conn=<n>` | connection serial number (connect, disconnect lines) |
 | `origin=<token>` | who caused a side effect: `ble#1:set_mode`, `tcp#0:set_frame`, `ble#1:button:B2`, `gpio:B2:rep`, `serial:btn`, `boot`, `auto_timer`, `scroll_end`, `restore_timer`, `overlay_expiry`, `disconnect:<client>`, `loop` |
 | `res=ok\|fail\|err\|noreply` | reply result (ok / JSON ok=false / ERR frame / handler returned silently) |
-| `code=`, `err=` | ERR code and sanitized text |
+| `code=`, `err=` | ERR code and sanitized text: every `err=` value that is not a fixed literal goes through `rinaLogToken()` (firmware messages and client-supplied part or face IDs included), so it stays one token |
 | `us=` | handling time in microseconds |
 | `from=X to=Y`, `a=x->y` | transitions |
 | `idx=i/n` | frame position (faces: one-based `idx=n/count`) |

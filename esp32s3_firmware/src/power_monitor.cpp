@@ -210,7 +210,8 @@ static bool loadBatteryCalibration(uint32_t now) {
         file.close();
     });
     if (err) {
-        RLOG_ERROR("ADC", "event=calib_parse_failed err=%.48s", err.c_str());
+        char errTok[49];
+        RLOG_ERROR("ADC", "event=calib_parse_failed err=%.48s", rinaLogToken(errTok, sizeof(errTok), err.c_str()));
         publishBatteryCalibToStatus();
         return false;
     }
@@ -274,7 +275,8 @@ static bool saveBatteryCalibration(uint32_t now) {
     size_t written = 0;
     String error;
     if (!writeJsonFileAtomic(BATTERY_CALIB_PATH, doc.as<JsonVariant>(), written, error)) {
-        RLOG_ERROR("ADC", "event=calib_save_failed err=%.48s", error.c_str());
+        char errTok[49];
+        RLOG_ERROR("ADC", "event=calib_save_failed err=%.48s", rinaLogToken(errTok, sizeof(errTok), error.c_str()));
         return false;
     }
     powerStatus.batteryCalibDirty = false;

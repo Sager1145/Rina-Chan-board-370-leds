@@ -221,7 +221,8 @@ bool saveRuntimeSettings() {
     size_t written = 0;
     String error;
     if (!writeJsonFileAtomic(SETTINGS_PATH, doc.as<JsonVariant>(), written, error)) {
-        RLOG_ERROR("STORE", "event=settings_save_failed err=%.60s", error.c_str());
+        char errTok[61];
+        RLOG_ERROR("STORE", "event=settings_save_failed err=%.60s", rinaLogToken(errTok, sizeof(errTok), error.c_str()));
         return false;
     }
     RLOG_DEBUG("STORE", "event=settings_saved mode=%s ivl=%lu custom_name=%d", runtimeState().mode.c_str(),
@@ -245,7 +246,9 @@ bool loadRuntimeSettings() {
     DynamicJsonDocument doc(1024);
     DeserializationError err = deserializeJson(doc, fileContent, DeserializationOption::NestingLimit(8));
     if (err) {
-        RLOG_ERROR("STORE", "event=settings_parse_failed err=%.60s action=write_defaults", err.c_str());
+        char errTok[61];
+        RLOG_ERROR("STORE", "event=settings_parse_failed err=%.60s action=write_defaults",
+                   rinaLogToken(errTok, sizeof(errTok), err.c_str()));
         saveRuntimeSettings();
         return false;
     }
@@ -525,8 +528,9 @@ public:
             if (!metadataValid || !materializeSavedFace(face, packed, faceError)) {
                 if (faceError.isEmpty()) faceError = "invalid face identity/order";
                 if (!skipInvalid) { error = faceError; return false; }
+                char errTok[49];
                 RLOG_WARN("FACE", "event=library_skip json_idx=%u err=%.48s", static_cast<unsigned>(jsonIndex),
-                          faceError.c_str());
+                          rinaLogToken(errTok, sizeof(errTok), faceError.c_str()));
                 ++jsonIndex;
                 continue;
             }
@@ -633,7 +637,8 @@ static bool installSavedFacesDocument(JsonVariant document, bool applyStartupFac
     PreparedSavedFaces prepared;
     String error;
     if (!prepared.prepare(document, true, error)) {
-        RLOG_ERROR("FACE", "event=library_load_failed stage=prepare err=%.48s", error.c_str());
+        char errTok[49];
+        RLOG_ERROR("FACE", "event=library_load_failed stage=prepare err=%.48s", rinaLogToken(errTok, sizeof(errTok), error.c_str()));
         return false;
     }
     prepared.publish(document, applyStartupFace);
@@ -646,7 +651,9 @@ static bool installSavedFacesDocument(JsonVariant document, bool applyStartupFac
         if (isAutoMode()) runtimeState().lastAutoSwitchMs = millis();
         runtimeState().paused = false;
         if (!applyPackedFrameQueued(runtimeAutoFaces()[runtimeState().autoFaceIndex].frameBits, STARTUP_FACE_REASON, error)) {
-            RLOG_ERROR("FACE", "event=library_load_failed stage=startup_frame err=%.48s", error.c_str());
+            char errTok[49];
+            RLOG_ERROR("FACE", "event=library_load_failed stage=startup_frame err=%.48s",
+                       rinaLogToken(errTok, sizeof(errTok), error.c_str()));
             return false;
         }
     }
@@ -672,7 +679,8 @@ bool loadSavedFaces(bool applyStartupFace) {
     DeserializationError err = deserializeJson(doc, static_cast<const char*>(contentBuf), DeserializationOption::NestingLimit(32));
     free(contentBuf);
     if (err) {
-        RLOG_ERROR("FACE", "event=library_load_failed stage=parse err=%.48s", err.c_str());
+        char errTok[49];
+        RLOG_ERROR("FACE", "event=library_load_failed stage=parse err=%.48s", rinaLogToken(errTok, sizeof(errTok), err.c_str()));
         return false;
     }
 

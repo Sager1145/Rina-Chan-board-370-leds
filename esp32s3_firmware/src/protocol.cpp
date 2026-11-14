@@ -545,11 +545,11 @@ static bool sendJsonReply(ClientSlot& c, uint8_t reqType, uint8_t seq, JsonDocum
             char vk[8];
             char val[24];
             cmdValueText(g_req.cmd, vk, sizeof(vk), val, sizeof(val));
-            char err[61];
-            rinaLogToken(err, sizeof(err), ok ? "-" : (doc["error"] | "-"));
+            char errTok[61];
+            rinaLogToken(errTok, sizeof(errTok), ok ? "-" : (doc["error"] | "-"));
             RLOG_AT(ok ? cmdLogLevel(g_req.cmd) : RINA_LOG_WARN, "PROTO",
                     "event=cmd client=%s#%u seq=%u cmd=%.24s res=%s us=%lu err=%.60s vk=%s val=%s",
-                    CL_ARGS(c), (unsigned)seq, g_req.cmd, ok ? "ok" : "fail", reqElapsedUs(), err, vk, val);
+                    CL_ARGS(c), (unsigned)seq, g_req.cmd, ok ? "ok" : "fail", reqElapsedUs(), errTok, vk, val);
         }
     }
 #endif
