@@ -35671,6 +35671,12 @@
           }
         }
       }
+    },
+    "%1$@ · %2$@" : {
+      "shouldTranslate" : false
+    },
+    "%1$@ · %2$@ %3$lld/%4$lld" : {
+      "shouldTranslate" : false
     }
   },
   "version" : "1.0"
