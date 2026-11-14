@@ -51,8 +51,11 @@ private struct ConfirmationHost: ViewModifier {
                     Text(verbatim: pending.title).font(.headline)
                     Text(verbatim: pending.message)
                     HStack {
+                        // Return cancels when going ahead would stop a
+                        // protected stitch or take another device's run.
                         Button("取消", role: .cancel) { presenter.cancel() }
-                            .keyboardShortcut(.cancelAction)
+                            .keyboardShortcut(pending.leaveTitle == nil && !pending.proceedIsSafeDefault
+                                              ? .defaultAction : .cancelAction)
                         Spacer()
                         if let onlyOthers = pending.onlyOthersTitle {
                             Button(onlyOthers) { presenter.confirm(.onlyOtherBoards) }
@@ -63,10 +66,14 @@ private struct ConfirmationHost: ViewModifier {
                             Button(leave) { presenter.confirm(.onlyTheseBoardsLeave) }
                                 .keyboardShortcut(.defaultAction)
                         } else {
-                            Button(pending.proceedTitle, role: pending.stopsStitch ? .destructive : nil) {
-                                presenter.confirm(.proceed)
+                            if pending.proceedIsSafeDefault {
+                                Button(pending.proceedTitle) { presenter.confirm(.proceed) }
+                                    .keyboardShortcut(.defaultAction)
+                            } else {
+                                Button(pending.proceedTitle, role: pending.stopsStitch ? .destructive : nil) {
+                                    presenter.confirm(.proceed)
+                                }
                             }
-                            .keyboardShortcut(.defaultAction)
                         }
                     }
                 }
@@ -79,6 +86,7 @@ private struct ConfirmationHost: ViewModifier {
                       presenting: presenter.pending) { pending in
             if let leave = pending.leaveTitle {
                 Button(leave) { presenter.confirm(.onlyTheseBoardsLeave) }
+                    .keyboardShortcut(.defaultAction)
             }
             Button(pending.proceedTitle, role: pending.stopsStitch ? .destructive : nil) {
                 presenter.confirm(.proceed)

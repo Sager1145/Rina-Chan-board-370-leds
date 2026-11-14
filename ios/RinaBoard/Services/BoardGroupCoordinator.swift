@@ -123,6 +123,10 @@ public final class BoardGroupCoordinator {
     private var estimators: [String: ClockOffsetEstimator] = [:]
     private var identifyTask: Task<Void, Never>?
     private var reanchorTask: Task<Void, Never>?
+    /// Groups whose `stop` is in flight, counted. Until its last board has
+    /// stopped and been read again, boards still report the old "scrolling":
+    /// that is no orphaned scroll to take over (B8).
+    private var stoppingGroups: [UUID: Int] = [:]
     /// The in-flight `adoptRunningScrollIfNeeded` attempt, if any — an
     /// unstructured `Task` (so it outlives whichever caller's own `.task(id:)`
     /// got cancelled and restarted while it was running). A second caller for
@@ -449,7 +453,7 @@ public final class BoardGroupCoordinator {
     /// isn't driving the group (state lost to a relaunch or reconnect). The
     /// Text tab keeps Stop available for exactly this case.
     public func hasOrphanedScroll(group: BoardGroup) -> Bool {
-        guard !(activeGroupID == group.id && (isPlaying || isPaused)) else { return false }
+        guard !(activeGroupID == group.id && (isPlaying || isPaused)), stoppingGroups[group.id] == nil else { return false }
         return group.members.contains { member in
             guard let session = session(for: member), session.connection.connectionState == .connected else { return false }
             let source = session.connection.output.source
@@ -1475,6 +1479,12 @@ public final class BoardGroupCoordinator {
               let playState, playState.memberOrder.contains(where: { $0.physicalBoardID == id }),
               let session = session(for: member), session.connection.connectionState == .connected
         else { return false }
+        // A run another device started on this board is protected: taking it
+        // asks, so it is not joined with one tap (B4). The timeline this app
+        // plays is its own, whoever's lease the board is under now.
+        if let status = session.connection.status,
+           BoardResumeMode.isGroupTimed(status: status, preview: session.connection.preview),
+           status.renderer?.scrollTimelineId != playState.timelineId { return false }
         return hasAllCaps(session.connection)
     }
 
@@ -1848,17 +1858,26 @@ public final class BoardGroupCoordinator {
 
     /// One status read right after a stop: the board's cached status still
     /// says "scrolling" until its next push, which the Text page would show
-    /// as a scroll to take over. The read changes nothing on the board.
-    private func refreshStatusAfterStop(_ connection: BoardConnection) async {
-        _ = try? await connection.getStatus()
+    /// as a scroll to take over. The read changes nothing on the board. All
+    /// boards are read together, after every stop has been sent, so no board
+    /// waits for another's reply before it stops.
+    private func refreshStatusesAfterStop(_ connections: [BoardConnection]) async {
+        let reads = connections.map { connection in
+            Task { @MainActor in _ = try? await connection.getStatus() }
+        }
+        for read in reads { await read.value }
     }
 
     /// The stitch playing or paused now that `boardID` is a member of, for a
     /// page that looks at that one board and must show the stitched playback.
+    /// Only while the board still plays in it: a member that left by its own
+    /// output, and a member of a mirror group, are not part of a stitched
+    /// playback.
     public func engagedGroup(containing boardID: String) -> BoardGroup? {
         guard let id = activeGroupID, isPlaying || isPaused,
-              let group = store.groups.first(where: { $0.id == id }),
-              group.members.contains(where: { $0.physicalBoardID == boardID }) else { return nil }
+              let group = store.groups.first(where: { $0.id == id }), group.mode == .stitched,
+              let member = group.members.first(where: { $0.physicalBoardID == boardID }),
+              isLiveParticipant(member) else { return nil }
         return group
     }
 
@@ -2352,7 +2371,13 @@ public final class BoardGroupCoordinator {
     /// took over is left alone. Ends ownership via `output.invalidate()`
     /// after `stop_scroll`, clears per-member status, and cancels re-anchor.
     public func stop(group: BoardGroup) async {
+        stoppingGroups[group.id, default: 0] += 1
+        defer {
+            if let left = stoppingGroups[group.id], left > 1 { stoppingGroups[group.id] = left - 1 }
+            else { stoppingGroups.removeValue(forKey: group.id) }
+        }
         let targetsSharedState = activeGroupID == group.id || startingGroupID == group.id || adoptTask?.groupID == group.id
+        var stopped: [BoardConnection] = []
         if !targetsSharedState {
             for member in group.members {
                 let id = member.physicalBoardID
@@ -2379,9 +2404,10 @@ public final class BoardGroupCoordinator {
                     memberStatus[id] = .error(RinaErrorText.message(for: stopError))
                 } else {
                     memberStatus.removeValue(forKey: id)
-                    await refreshStatusAfterStop(session.connection)
+                    stopped.append(session.connection)
                 }
             }
+            await refreshStatusesAfterStop(stopped)
             return
         }
         lastPlayError = nil
@@ -2449,12 +2475,13 @@ public final class BoardGroupCoordinator {
                 memberStatus[id] = .error(RinaErrorText.message(for: stopError))
             } else {
                 memberStatus.removeValue(forKey: id)
-                await refreshStatusAfterStop(session.connection)
+                stopped.append(session.connection)
             }
         }
         // Only this stop's own (still-current) epoch may declare "nothing is
         // claimed anymore" — a newer play's `claimedBoardIDs` must survive a
         // stale stop() finishing after it.
         if playEpoch == epoch { claimedBoardIDs.removeAll() }
+        await refreshStatusesAfterStop(stopped)
     }
 }

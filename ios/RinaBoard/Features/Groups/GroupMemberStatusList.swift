@@ -170,5 +170,6 @@ struct JoinStitchButton: View {
         .font(.caption)
         .buttonStyle(.borderless)
         .accessibilityIdentifier("board.join")
+        .statusProbe("joinButton")
     }
 }

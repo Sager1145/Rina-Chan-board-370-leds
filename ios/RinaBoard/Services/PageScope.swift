@@ -102,13 +102,25 @@ final class PageScope {
         PagePreviewKind.resolve(page: page, targetIsGroup: targetsGroup || viewedBoardPlaysAStitch)
     }
 
-    /// The scope holds some, not all, of the members of a stitch this app
-    /// plays: sending to it takes those boards out of that stitch.
+    /// Sending text to the scope would take some, not all, of the members out
+    /// of a stitch this app plays. Asked of the arbitration itself, so the
+    /// button's title and the dialog cannot disagree: a whole stitch whose
+    /// member has already left is restarted without a question.
     var holdsPartOfAStitch: Bool {
-        boards.contains { board in
-            guard case .stitched(_, let phase) = board.mode, phase.locksOutput, let size = board.stitchSize else { return false }
-            return boards.filter { if case .stitched = $0.mode { return true } else { return false } }.count < size
-        }
+        let known = boards.filter { $0.mode != .unknown }.map(\.id)
+        guard case .confirm(let conflict) = OutputArbitration.decide(
+            .content(.text, boards: known), by: .user, in: arbitrationContext()) else { return false }
+        return conflict.options.contains(.onlyTheseBoardsLeave)
+    }
+
+    /// The boards' modes as they are: a stitch this app plays and a
+    /// timeline another device runs are protected, so they ask even with one
+    /// connected board.
+    func arbitrationContext() -> OutputArbitration.Context {
+        var modes: [String: OutputArbitration.BoardMode] = [:]
+        for board in boards where board.mode != .unknown { modes[board.id] = board.mode }
+        return OutputArbitration.Context(modes: modes, stitches: engagedStitches(),
+                                         connectedBoardCount: connectedBoardCount)
     }
 
     /// The one board in view is a member of a stitch this app plays: the

@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 import RinaCore
 @testable import RinaBoard
@@ -211,6 +212,75 @@ final class ModeSwitchConfirmationTests: XCTestCase {
         XCTAssertEqual(rig.boards.connection("BBBB").output.source, .group, "B still holds its half")
         XCTAssertEqual(rig.writes("BBBB"), writesB, "B was sent nothing")
         XCTAssertTrue(rig.boards.coordinator.isPlaying)
+    }
+
+    /// B1: after "only this board leaves", the board's own row offers the
+    /// one-tap rejoin, though the target is that single board.
+    func testLeavingBoardOffersRejoinForASingleBoardTarget() async throws {
+        let (rig, _) = try await makePlayingStitch()
+        XCTAssertNil(rig.boards.coordinator.joinOffer(boardID: "AAAA"), "A plays in the stitch")
+        var sent = false
+        sendText(rig) { sent = true }
+        rig.confirmations.confirm(.onlyTheseBoardsLeave)
+        await waitUntilTrue("the text never reached A") { sent }
+        rig.scope.refresh()
+        XCTAssertEqual(rig.boards.coordinator.joinOffer(boardID: "AAAA"), .rejoin)
+        XCTAssertNil(rig.boards.coordinator.joinOffer(boardID: "BBBB"), "B plays on")
+    }
+
+    /// B1: the rejoin button is on screen in the leaving board's own row.
+    func testRejoinButtonShowsInTheSingleBoardRowAfterLeaving() async throws {
+        let (rig, _) = try await makePlayingStitch()
+        var sent = false
+        sendText(rig) { sent = true }
+        rig.confirmations.confirm(.onlyTheseBoardsLeave)
+        await waitUntilTrue("the text never reached A") { sent }
+        rig.scope.refresh()
+        BoardStatusProbe.reset()
+        try rig.mount(List { BoardModeLine(page: .text) })
+        await rig.settle()
+        XCTAssertEqual(BoardStatusProbe.count("modeLine"), 1)
+        XCTAssertEqual(BoardStatusProbe.count("joinButton"), 1)
+    }
+
+    /// B1/A5: with a member already gone and two boards connected, text to the
+    /// whole stitch still asks (the gone member switches mode), and the button
+    /// does not promise "leave the stitch" since nobody is left to play on.
+    func testWholeStitchTargetWithAMemberGoneStillAsks() async throws {
+        let (rig, group) = try await makePlayingStitch()
+        var sent = false
+        sendText(rig) { sent = true }
+        rig.confirmations.confirm(.onlyTheseBoardsLeave)
+        await waitUntilTrue("the text never reached A") { sent }
+        rig.boards.selection.target = .group(group.id)
+        rig.scope.refresh()
+        XCTAssertEqual(rig.scope.boards.count, 2)
+        XCTAssertFalse(rig.scope.holdsPartOfAStitch)
+        guard case .confirm(let conflict) = OutputArbitration.decide(
+            .content(.text, boards: ["AAAA", "BBBB"]), by: .user, in: rig.scope.arbitrationContext()) else {
+            return XCTFail("a member that left was taken back without a question")
+        }
+        XCTAssertFalse(conflict.options.contains(.onlyTheseBoardsLeave))
+        // A single member in view still leaves with a question.
+        rig.boards.selection.target = .single
+        rig.look(at: "BBBB")
+        rig.scope.refresh()
+        XCTAssertTrue(rig.scope.holdsPartOfAStitch)
+    }
+
+    /// B4: a board another device now drives is not rejoined with one tap.
+    func testBoardOnAnotherDevicesTimelineIsNotOfferedRejoin() async throws {
+        let (rig, _) = try await makePlayingStitch()
+        var sent = false
+        sendText(rig) { sent = true }
+        rig.confirmations.confirm(.onlyTheseBoardsLeave)
+        await waitUntilTrue("the text never reached A") { sent }
+        XCTAssertEqual(rig.boards.coordinator.joinOffer(boardID: "AAAA"), .rejoin)
+        rig.boards.transport("AAAA").rendererFields = [
+            "firmwareScrollActive": true, "groupTimed": true, "scrollTimelineId": "OTHER", "scrollFrameCount": 40,
+        ]
+        _ = try await rig.boards.connection("AAAA").getStatus()
+        XCTAssertNil(rig.boards.coordinator.joinOffer(boardID: "AAAA"))
     }
 
     func testStoppingTheWholeStitchStopsBothBoardsThenSends() async throws {

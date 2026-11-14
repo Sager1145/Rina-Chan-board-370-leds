@@ -24,6 +24,9 @@ final class ConfirmationPresenter {
         let leaveTitle: String?
         /// Going ahead stops a whole stitch first (the destructive choice).
         let stopsStitch: Bool
+        /// Going ahead may be the Return key's choice: not when it stops a
+        /// protected stitch or takes over another device's timeline.
+        var proceedIsSafeDefault: Bool { !stopsStitch && conflict.reason != .observedTimeline }
         fileprivate let page: ContentPage
         fileprivate let request: OutputArbitration.Request
         fileprivate let conflict: OutputArbitration.Conflict
@@ -59,7 +62,7 @@ final class ConfirmationPresenter {
             return
         }
         let request = self.request(content, on: page)
-        switch OutputArbitration.decide(request, by: .user, in: context(for: page)) {
+        switch OutputArbitration.decide(request, by: .user, in: scope.arbitrationContext()) {
         case .confirm(let conflict):
             // One dialog at a time: a request that would ask while another
             // waits for its answer is dropped.
@@ -78,7 +81,7 @@ final class ConfirmationPresenter {
         guard case .content(let content, let boards) = asked.request,
               case .content(_, let current) = request(content, on: asked.page), Set(current) == Set(boards),
               let plan = OutputArbitration.resolve(asked.request, asked: asked.conflict, choosing: option,
-                                                   in: context(for: asked.page)) else {
+                                                   in: scope.arbitrationContext()) else {
             notice = String(localized: "状态已变化，请重试")
             return
         }
@@ -109,16 +112,6 @@ final class ConfirmationPresenter {
     /// not asked about; it gets the output with the rest.
     private func request(_ content: OutputArbitration.Content, on page: ContentPage) -> OutputArbitration.Request {
         .content(content, boards: scope.boards.filter { $0.mode != .unknown }.map(\.id))
-    }
-
-    /// The boards' modes as they are: a stitch this app plays and a
-    /// timeline another device runs are protected, so they ask even with one
-    /// connected board.
-    private func context(for page: ContentPage) -> OutputArbitration.Context {
-        var modes: [String: OutputArbitration.BoardMode] = [:]
-        for board in scope.boards where board.mode != .unknown { modes[board.id] = board.mode }
-        return OutputArbitration.Context(modes: modes, stitches: scope.engagedStitches(),
-                                         connectedBoardCount: scope.connectedBoardCount)
     }
 
     private func presentation(of conflict: OutputArbitration.Conflict, request: OutputArbitration.Request,

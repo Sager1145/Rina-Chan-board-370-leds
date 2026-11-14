@@ -91,28 +91,32 @@ struct BoardModeBannerLine<Trailing: View>: View {
     @ViewBuilder var trailing: Trailing
 
     var body: some View {
+        // The board's action stays its own accessibility element beside the
+        // combined description, so VoiceOver and UI tests can reach it.
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: line.name)
-                    .font(.subheadline.weight(.semibold))
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: line.name)
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(1)
+                    Text(verbatim: ModeSwitchText.sentence(line.activity))
+                        .font(.caption)
+                        .foregroundStyle(line.relation == .other ? .orange : .secondary)
+                }
+                Spacer(minLength: 8)
+                Text(verbatim: ModeSwitchText.chip(line.activity))
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
                     .lineLimit(1)
-                Text(verbatim: ModeSwitchText.sentence(line.activity))
-                    .font(.caption)
-                    .foregroundStyle(line.relation == .other ? .orange : .secondary)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 1)
+                    .background(.quaternary, in: Capsule())
             }
-            Spacer(minLength: 8)
-            Text(verbatim: ModeSwitchText.chip(line.activity))
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 1)
-                .background(.quaternary, in: Capsule())
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("board.bannerLine")
+            .statusProbe("boardLine")
             trailing
         }
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("board.bannerLine")
-        .statusProbe("boardLine")
     }
 }
 
@@ -570,15 +574,22 @@ struct BoardModeLine: View {
                 EmptyView()
             case .single:
                 if let unit = status.units.first {
-                    LabeledContent {
-                        Text(Self.text(for: unit)).fontWeight(.semibold)
-                    } label: {
-                        Label(unit.name, systemImage: "square.grid.3x3.fill")
+                    HStack(spacing: 8) {
+                        LabeledContent {
+                            Text(Self.text(for: unit)).fontWeight(.semibold)
+                        } label: {
+                            Label(unit.name, systemImage: "square.grid.3x3.fill")
+                        }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityLabel(Text("\(unit.name)，模式：\(Self.text(for: unit))"))
+                        .accessibilityIdentifier("board.modeLine")
+                        .statusProbe("modeLine")
+                        // A board that left its stitch by its own output comes
+                        // back from its own row (B1); nothing shows while
+                        // there is nothing to offer. Its own accessibility
+                        // element, not folded into the line's label.
+                        if !unit.isStitch, let id = unit.boardIDs.first { JoinStitchButton(boardID: id) }
                     }
-                    .accessibilityElement(children: .combine)
-                    .accessibilityLabel(Text("\(unit.name)，模式：\(Self.text(for: unit))"))
-                    .accessibilityIdentifier("board.modeLine")
-                    .statusProbe("modeLine")
                 }
             case .same, .mixed:
                 DisclosureGroup {

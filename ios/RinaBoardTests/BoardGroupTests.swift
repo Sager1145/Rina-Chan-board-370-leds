@@ -356,6 +356,83 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         XCTAssertNil(coordinator.engagedGroup(containing: "A"))
     }
 
+    /// B8: the page that views one board finds the stitch only while that
+    /// board still plays in it; a member that left, or a mirror member, is not
+    /// part of a stitched playback.
+    func testEngagedGroupIgnoresAMemberThatLeftAndMirrorGroups() async throws {
+        let sessions = BoardSessionStore()
+        let store = BoardGroupStore(defaults: makeIsolatedDefaults())
+        let coordinator = BoardGroupCoordinator(store: store, sessions: sessions)
+        let a = GroupFakeTransport(), b = GroupFakeTransport()
+        let sessionA = await connectedSession(sessions: sessions, identity: "A", transport: a)
+        _ = await connectedSession(sessions: sessions, identity: "B", transport: b)
+        let created = store.create(name: "Left")
+        for id in ["A", "B"] {
+            try store.addMember(groupID: created.id, member: .init(physicalBoardID: id, displayName: id))
+        }
+        let group = store.groups[0]
+        try await coordinator.play(group: group, text: "Rina", fps: 10, loop: true)
+        XCTAssertNotNil(coordinator.engagedGroup(containing: "A"))
+        _ = sessionA.connection.arbiter.request(.text, on: sessionA.connection, by: .user)
+        XCTAssertNil(coordinator.engagedGroup(containing: "A"), "A left by its own output")
+        XCTAssertNotNil(coordinator.engagedGroup(containing: "B"))
+        await coordinator.stop(group: group)
+
+        store.setMode(id: created.id, mode: .mirror)
+        try await coordinator.play(group: store.groups[0], text: "Rina", fps: 10, loop: true)
+        XCTAssertNil(coordinator.engagedGroup(containing: "B"), "a mirror group is not a stitched playback")
+    }
+
+    /// B2/B4: a board running a timeline another device started is not joined
+    /// with one tap.
+    func testCannotJoinABoardThatRunsAnotherDevicesTimeline() async throws {
+        let sessions = BoardSessionStore()
+        let store = BoardGroupStore(defaults: makeIsolatedDefaults())
+        let coordinator = BoardGroupCoordinator(store: store, sessions: sessions)
+        let a = GroupFakeTransport(), b = GroupFakeTransport(), c = GroupFakeTransport()
+        _ = await connectedSession(sessions: sessions, identity: "A", transport: a)
+        _ = await connectedSession(sessions: sessions, identity: "B", transport: b)
+        let sessionC = await connectedSession(sessions: sessions, identity: "C", transport: c)
+        let created = store.create(name: "Observed")
+        for id in ["A", "B", "C"] {
+            try store.addMember(groupID: created.id, member: .init(physicalBoardID: id, displayName: id))
+        }
+        let group = store.groups[0]
+        try await coordinator.play(group: group, text: "Rina", fps: 10, loop: true)
+        _ = sessionC.connection.arbiter.request(.manual, on: sessionC.connection, by: .user)
+        XCTAssertTrue(coordinator.canJoin(member: group.members[2], group: group))
+        c.statusRenderer = ["firmwareScrollActive": true, "groupTimed": true, "scrollTimelineId": "OTHER"]
+        _ = try await sessionC.connection.getStatus()
+        XCTAssertFalse(coordinator.canJoin(member: group.members[2], group: group))
+        // The timeline this app plays is its own, however the board's lease moved.
+        c.statusRenderer = ["firmwareScrollActive": true, "groupTimed": true,
+                            "scrollTimelineId": coordinator.debugTimelineId ?? ""]
+        _ = try await sessionC.connection.getStatus()
+        XCTAssertTrue(coordinator.canJoin(member: group.members[2], group: group))
+    }
+
+    /// B8: Stop sends every stop_scroll before it waits for any board's status
+    /// read, so a slow board does not hold the rest back.
+    func testStopDoesNotWaitForOneBoardsStatusBeforeStoppingTheNext() async throws {
+        let sessions = BoardSessionStore()
+        let store = BoardGroupStore(defaults: makeIsolatedDefaults())
+        let coordinator = BoardGroupCoordinator(store: store, sessions: sessions)
+        let transports = (0..<3).map { _ in GroupFakeTransport() }
+        for (i, t) in transports.enumerated() { _ = await connectedSession(sessions: sessions, identity: "S\(i)", transport: t) }
+        let created = store.create(name: "Slow")
+        for i in 0..<3 {
+            try store.addMember(groupID: created.id, member: .init(physicalBoardID: "S\(i)", displayName: "S\(i)"))
+        }
+        let group = store.groups[0]
+        try await coordinator.play(group: group, text: "Rina", fps: 10, loop: true)
+        for t in transports { t.statusReplyDelay = 0.4 }
+        let started = ContinuousClock.now
+        await coordinator.stop(group: group)
+        let elapsed = ContinuousClock.now - started
+        XCTAssertLessThan(elapsed, .milliseconds(900), "three status reads of 0.4 s ran one after another")
+        XCTAssertTrue(transports.allSatisfy { $0.receivedStopScroll })
+    }
+
     /// B8: right after Stop the boards' cached status still said "scrolling",
     /// so the page showed "taking over the previous scroll". Stop reads the
     /// status once, so no such notice follows.
@@ -3224,6 +3301,8 @@ private final class GroupFakeTransport: RinaTransport {
     var failPauseScroll = false
     /// Extra `renderer` fields for `get_status` (e.g. a scroll still running).
     var statusRenderer: [String: Any] = [:]
+    /// Delays every `get_status` reply.
+    var statusReplyDelay: TimeInterval = 0
     /// `GET_SCROLL_META` reply; `nil` replies with an empty meta.
     var scrollMeta: [String: Any]?
     var scrollMetaReplyDelay: TimeInterval = 0
@@ -3278,6 +3357,7 @@ private final class GroupFakeTransport: RinaTransport {
 
     private func delay(for request: RinaLinkFrame) -> TimeInterval {
         if request.type == RinaLinkMessageType.getScrollMeta.rawValue { return scrollMetaReplyDelay }
+        if request.type == RinaLinkMessageType.getStatus.rawValue { return statusReplyDelay }
         guard request.type == RinaLinkMessageType.cmd.rawValue,
               let object = try? JSONSerialization.jsonObject(with: request.payload) as? [String: Any],
               let cmd = object["cmd"] as? String else { return 0 }
