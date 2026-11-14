@@ -52,6 +52,23 @@ final class BoardStatusOwnerTests: XCTestCase {
         XCTAssertEqual(BoardStatusProbe.count("notice"), 1, "the mismatch notice must stay in the page")
     }
 
+    /// The control centre's own line: the "控制对象" row names the board and
+    /// "连接状态" says whether it is connected, so the line keeps to the mode
+    /// and has nothing to say about a board that is not connected.
+    func testControlCenterLineLeavesTheConnectionToItsOwnRow() async throws {
+        let rig = PageRig(defaults: makeIsolatedDefaults())
+        self.rig = rig
+        await rig.boards.connect("AAAA")
+        try await rig.boards.connection("AAAA").sendManualFrame(ledFrame(3), reason: "test")
+        rig.look(at: "AAAA")
+        try rig.mount(List { BoardModeLine(page: .control, namesBoard: false) })
+        await rig.settle()
+        XCTAssertEqual(BoardStatusProbe.count("modeLine"), 1)
+        rig.boards.connection("AAAA").disconnect()
+        await rig.settle()
+        XCTAssertEqual(BoardStatusProbe.count("modeLine"), 0, "an offline board is the connection row's to report")
+    }
+
     // MARK: Whole window
 
     /// A real page in the layout `split` selects: a regular-width Mac window,
@@ -82,8 +99,9 @@ final class BoardStatusOwnerTests: XCTestCase {
         try await mountPage(split: false)
         #if targetEnvironment(macCatalyst)
         // The Mac's one list puts the embedded control centre, which owns the
-        // row, below the page's controls; the lazy list has not built it yet.
-        XCTAssertLessThanOrEqual(BoardStatusProbe.count("modeLine"), 1)
+        // row, below the page's controls; the lazy list has not built it yet,
+        // so the page building a row of its own is the only way to see one.
+        XCTAssertEqual(BoardStatusProbe.count("modeLine"), 0, "the page owns the row beside the embedded control centre")
         #else
         XCTAssertEqual(BoardStatusProbe.count("modeLine"), 1)
         #endif

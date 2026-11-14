@@ -252,6 +252,53 @@ final class SettingsConnectionRowTests: XCTestCase {
             XCTAssertEqual(workspace.bluetoothFilter, "rina")
         }
     }
+
+    /// The real Settings view, the board page selected, in the split and in
+    /// the stack layout: the config-board picker is on screen once in each,
+    /// the sidebar's in one and the page header's in the other.
+    func testConfigBoardPickerShowsOnceInTheSplitAndInTheStackLayout() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        for (target, mode) in [(SettingsLayoutPolicy.enterSplitWidth + 100, SettingsLayoutMode.split),
+                               (SettingsLayoutPolicy.leaveSplitWidth - 300, .compact)] {
+            BoardStatusProbe.reset()
+            let workspace = SettingsWorkspace(initialSelection: .board)
+            let groups = BoardGroupStore(defaults: defaults)
+            let coordinator = BoardGroupCoordinator(store: groups, sessions: sessions)
+            let selection = BoardSelectionStore(groups: groups, sessions: sessions, boards: boards,
+                                                defaults: defaults, lastBoardID: nil)
+            let runtimes = BoardRuntimeStore(sessions: sessions, groups: groups, coordinator: coordinator,
+                                             isInSyncedAuto: { _ in false })
+            let host = UIHostingController(rootView: SettingsLayoutHost(width: SettingsHostWidth(target))
+                .environment(selection)
+                .environment(runtimes)
+                .environment(workspace)
+                .environment(makeStore())
+                .environment(sessions)
+                .environment(sessions.active.connection)
+                .environment(boards)
+                .environment(groups)
+                .environment(coordinator))
+            let window = UIWindow(windowScene: scene)
+            window.rootViewController = host
+            window.isHidden = false
+            await waitUntilTrue("Settings never laid out as \(mode)", timeout: 10) { workspace.layoutMode == mode }
+            // Layout changes reset the selection; open the page from the list.
+            workspace.selection = nil
+            try await Task.sleep(for: .milliseconds(300))
+            workspace.selection = .board
+            // Split: the sidebar's row, none in the header. Stack: the page's
+            // header (the list's row is covered by the pushed page).
+            let owner = mode == .split ? "configBoardListPicker" : "configBoardPicker"
+            let other = mode == .split ? "configBoardPicker" : "configBoardListPicker"
+            await waitUntilTrue("the board page never came up in \(mode)", timeout: 10) {
+                BoardStatusProbe.count(owner) >= 1
+            }
+            try await Task.sleep(for: .milliseconds(600))
+            XCTAssertEqual(BoardStatusProbe.count(owner), 1, "layout: \(mode)")
+            if mode == .split { XCTAssertEqual(BoardStatusProbe.count(other), 0, "layout: \(mode)") }
+            window.isHidden = true
+        }
+    }
 }
 
 @Observable @MainActor

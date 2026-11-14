@@ -22,7 +22,9 @@ struct SettingsBoardPickerRow: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("settings.configBoardPicker")
-        .statusProbe("configBoardPicker")
+        // The category list's row (the split layout's sidebar) and the page
+        // header's are counted apart: the stack keeps its list under the page.
+        .statusProbe(inCategoryList ? "configBoardListPicker" : "configBoardPicker")
         .popover(isPresented: $isPicking) {
             SettingsBoardPickerList()
                 .frame(minWidth: 300, minHeight: 320)

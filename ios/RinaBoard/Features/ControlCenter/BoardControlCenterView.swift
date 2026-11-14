@@ -322,7 +322,7 @@ struct BoardControlCenterView: View {
             } else {
                 controlTargetRow
             }
-            BoardModeLine(page: .control, noticeForActions: true)
+            BoardModeLine(page: .control, noticeForActions: true, namesBoard: false)
             if let group = targetedGroup {
                 // Group mode: one row per member (name, connection
                 // state + a per-member "连接" retry, battery) replaces the

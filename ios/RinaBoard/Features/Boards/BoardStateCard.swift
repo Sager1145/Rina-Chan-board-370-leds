@@ -260,6 +260,11 @@ struct BoardModeLine: View {
     /// switch a board that is in another mode. For a surface that has no
     /// state card of its own: the control centre.
     var noticeForActions = false
+    /// False where the surface already names the board and shows its
+    /// connection in rows of its own (the control centre's "控制对象" and
+    /// "连接状态"): the line then reads "模式" and says nothing for a board
+    /// that is not connected.
+    var namesBoard = true
 
     @Environment(PageScope.self) private var scope: PageScope?
 
@@ -270,11 +275,15 @@ struct BoardModeLine: View {
             case .empty:
                 EmptyView()
             case .single:
-                if let unit = status.units.first {
+                if let unit = status.units.first, namesBoard || unit.mode != .offline {
                     LabeledContent {
                         Text(Self.text(for: unit)).fontWeight(.semibold)
                     } label: {
-                        Label(unit.name, systemImage: "square.grid.3x3.fill")
+                        if namesBoard {
+                            Label(unit.name, systemImage: "square.grid.3x3.fill")
+                        } else {
+                            Label("模式", systemImage: "square.grid.3x3.fill")
+                        }
                     }
                     .accessibilityElement(children: .combine)
                     .accessibilityLabel(Text("\(unit.name)，模式：\(Self.text(for: unit))"))
