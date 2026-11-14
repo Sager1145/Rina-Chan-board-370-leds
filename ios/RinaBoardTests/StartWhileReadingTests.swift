@@ -35,14 +35,12 @@ final class StartWhileReadingTests: XCTestCase {
         XCTAssertNil(rig.boards.connection("BBBB").status, "B's status is unknown")
         let before = ["AAAA", "BBBB"].map(rig.writes)
 
-        for (content, page) in [(OutputArbitration.Content.text, ContentPage.text),
-                                (.performance, .performance), (.video, .video),
-                                (.lipSync, .lipSync), (.face, .control)] {
-            XCTAssertTrue(rig.scope.isReading(for: page), "\(page) is reading")
+        for action in PageAction.allCases {
+            XCTAssertTrue(rig.scope.isReading(for: action.page), "\(action) is reading")
             var ran = false
-            rig.confirmations.perform(content, on: page) { ran = true }
-            XCTAssertFalse(ran, "\(page): the action must wait for the board that is being read")
-            XCTAssertNil(rig.confirmations.pending, "\(page): nothing to ask about yet")
+            rig.confirmations.request(action) { ran = true }
+            XCTAssertFalse(ran, "\(action): the action must wait for the board that is being read")
+            XCTAssertNil(rig.confirmations.pending, "\(action): nothing to ask about yet")
         }
         XCTAssertEqual(["AAAA", "BBBB"].map(rig.writes), before)
     }
@@ -51,7 +49,7 @@ final class StartWhileReadingTests: XCTestCase {
     func testARefusedActionSaysItIsWaitingForTheBoard() async throws {
         let rig = try await makeRig()
         XCTAssertNil(rig.confirmations.notice)
-        rig.confirmations.perform(.face, on: .control) {}
+        rig.confirmations.request(.showFace) {}
         XCTAssertNotNil(rig.confirmations.notice, "the person is told the board is being read")
     }
 
@@ -70,7 +68,7 @@ final class StartWhileReadingTests: XCTestCase {
             XCTAssertFalse(rig.scope.isReading(for: page), "\(page)")
         }
         var ran = false
-        rig.confirmations.perform(.face, on: .control) { ran = true }
+        rig.confirmations.request(.showFace) { ran = true }
         XCTAssertTrue(ran || rig.confirmations.pending != nil, "no longer refused silently")
     }
 
@@ -80,7 +78,7 @@ final class StartWhileReadingTests: XCTestCase {
         _ = try await rig.boards.connection("BBBB").getStatus()
         rig.scope.refresh()
         var ran = false
-        rig.confirmations.perform(.performance, on: .performance) { ran = true }
+        rig.confirmations.request(.playPerformance) { ran = true }
         // B is in auto mode, not performance: asked first, then it runs.
         XCTAssertNotNil(rig.confirmations.pending)
         XCTAssertFalse(ran)

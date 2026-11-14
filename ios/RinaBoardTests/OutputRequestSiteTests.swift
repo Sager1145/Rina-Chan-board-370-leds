@@ -194,7 +194,7 @@ final class OutputRequestSiteTests: XCTestCase {
 
     /// Each remaining debug sender, on a board another feature holds: it
     /// must take the board as a new debug activity of the user's.
-    func testDebugPackedLabMonitorAndClearFaces() async throws {
+    func testDebugPackedLabAndMonitorTakeTheBoardAsDebugActivities() async throws {
         let h = try await harness()
         let board = h.connection("AAAA")
         let wire = h.transports["AAAA"]!

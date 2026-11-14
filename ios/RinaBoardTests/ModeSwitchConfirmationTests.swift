@@ -115,7 +115,7 @@ final class ModeSwitchConfirmationTests: XCTestCase {
         // Within the face group nothing is asked either: a face over a face.
         rig.look(at: "BBBB")
         var shown = false
-        rig.confirmations.perform(.face, on: .control) { shown = true }
+        rig.confirmations.request(.showFace) { shown = true }
         XCTAssertTrue(shown)
         XCTAssertNil(rig.confirmations.pending)
     }
@@ -133,7 +133,7 @@ final class ModeSwitchConfirmationTests: XCTestCase {
 
         func showFace() {
             let connection = rig.current
-            rig.confirmations.perform(.face, on: .control) {
+            rig.confirmations.request(.showFace) {
                 Task { try? await connection.sendFaceInScope(ledFrame(9), reason: "test") }
             }
         }
@@ -156,6 +156,39 @@ final class ModeSwitchConfirmationTests: XCTestCase {
         rig.confirmations.confirm(.proceed)
         await waitUntilTrue("the face never reached B") { rig.boards.frames("BBBB").count == before[1] + 1 }
         XCTAssertEqual(rig.boards.connection("BBBB").output.source, .manual)
+    }
+
+    /// M21, through the face library's own apply: A's library holds a face,
+    /// B scrolls text. "Only the boards already showing faces" shows the face
+    /// on A and leaves B's scroll, its lease and its wire alone; an id from
+    /// A's library never reaches B.
+    func testApplyingABoardLibraryFaceOverAMixedScopeCanLeaveTheOtherBoardAlone() async throws {
+        let rig = try await makeRig(["AAAA", "BBBB"])
+        try await rig.scrollText(on: "BBBB")
+        try rig.boards.target(["AAAA", "BBBB"], mode: .mirror)
+        rig.scope.refresh()
+        let a = rig.current, b = rig.boards.connection("BBBB")
+        let face = SavedFace(id: "a-only", name: "F", type: .custom, frameBytes: ledFrame(5).bytes.map(Int.init), order: 1)
+        rig.faceLibrary.setBoardLibraryForTesting(FaceDocument(faces: [face]), connection: a)
+        let writesA = rig.writes("AAAA")
+        let writesB = rig.writes("BBBB")
+        let leaseB = b.output.session
+
+        rig.confirmations.request(.showFace) {
+            Task { await rig.faceLibrary.apply(face, from: .board, connection: a) }
+        }
+        let pending = try XCTUnwrap(rig.confirmations.pending, "applying over a scrolling board asks")
+        XCTAssertNotNil(pending.onlyOthersTitle)
+        XCTAssertEqual(rig.writes("BBBB"), writesB, "nothing is sent before the answer")
+
+        rig.confirmations.confirm(.onlyOtherBoards)
+        // Alone on A, the face goes by its id in A's own library.
+        await waitUntilTrue("the face never reached A") { rig.writes("AAAA").count > writesA.count }
+        await rig.settle()
+        XCTAssertEqual(rig.boards.transport("AAAA").receivedCmdNames.last, "apply_saved_face")
+        XCTAssertEqual(rig.writes("BBBB"), writesB, "B was sent nothing")
+        XCTAssertEqual(b.output.session, leaseB)
+        XCTAssertEqual(b.output.source, .text)
     }
 
     /// Turning 即时预览 on is one stream to every board of the scope: it
