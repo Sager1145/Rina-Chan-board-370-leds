@@ -9,17 +9,9 @@ import SwiftUI
 /// under it.
 struct RinaAppBackdrop: View {
     @Environment(\.colorScheme) private var colorScheme
-    /// Optional so previews without the app environment still render.
-    @Environment(BootLoaderModel.self) private var bootLoader: BootLoaderModel?
-
-    /// Tracks whether this instance's page is actually on screen: a page
-    /// covered by a `NavigationStack` push stays mounted (its `onAppear` has
-    /// already fired and does not fire again on the pop back to it), but
-    /// should not keep drawing star frames while hidden underneath. Starts
-    /// `false` so a freshly pushed page does not draw a frame before its own
-    /// `onAppear` runs.
+    /// A page covered by a push stays mounted but draws no frames; starts
+    /// `false` so a freshly pushed page waits for its own `onAppear`.
     @State private var isPageVisible = false
-
     /// Identifies the hosting page for the DEBUG-only starfield frame probe
     /// (PR-12 measurement only); forwarded to `RinaStarfield`. Defaults to
     /// the caller's source location so call sites never need to pass it.
@@ -40,12 +32,7 @@ struct RinaAppBackdrop: View {
             // A cooler second glow keeps the ground from going uniformly pink.
             RadialGradient(colors: [palette.ambientLavender.opacity(palette.ambientLavenderOpacity), .clear],
                            center: .bottomLeading, startRadius: 0, endRadius: 580)
-            // Held still while the boot loader plays: it is tuned to keep the
-            // main thread quiet during launch.
-            RinaStarfield(isPaused: bootLoader?.isVisible ?? false,
-                          isFrozen: Self.isFrozen,
-                          isPageVisible: isPageVisible,
-                          debugTag: debugTag)
+            RinaStarfield(isFrozen: Self.isFrozen, isPageVisible: isPageVisible, debugTag: debugTag)
         }
         .ignoresSafeArea()
         .allowsHitTesting(false)

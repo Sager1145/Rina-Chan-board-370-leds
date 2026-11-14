@@ -84,11 +84,12 @@ struct BoardControlCenterView: View {
     @State private var copyID = UUID()
     private var sheetHostID: UUID { isEmbedded ? AppRouter.windowSheetHost : copyID }
 
-    private func presentGroupSheet(manage: Bool = false, newGroup: UUID? = nil, editing: UUID? = nil) {
+    private func presentGroupSheet(manage: Bool = false, newGroup: BoardGroup? = nil, editing: UUID? = nil) {
         router.groupSheetHost = sheetHostID
         router.isManagingGroups = manage
-        router.pendingNewGroupID = newGroup
-        router.newGroupID = newGroup
+        router.pendingNewGroupID = newGroup?.id
+        router.pendingNewGroupName = newGroup?.name
+        router.newGroupID = newGroup?.id
         router.editingGroupID = editing
     }
 
@@ -450,8 +451,8 @@ struct BoardControlCenterView: View {
 
             Section {
                 Button {
-                    let group = groupStore.create(name: BoardGroupStore.defaultNewGroupName)
-                    presentGroupSheet(newGroup: group.id)
+                    let group = groupStore.create()
+                    presentGroupSheet(newGroup: group)
                 } label: {
                     Label("新建多板组…", systemImage: "plus")
                 }

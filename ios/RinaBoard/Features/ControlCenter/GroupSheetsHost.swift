@@ -79,15 +79,17 @@ private struct GroupSheetsHost: ViewModifier {
     /// "新建多板组…" creates the group immediately (so the editor has an id to
     /// work with) but the user may simply dismiss without naming or adding a
     /// member. If the sheet closes and the group is still exactly that — no
-    /// members, default name — delete it rather than leave an empty phantom
+    /// members, the numbered default name it was created with — delete it rather than leave an empty phantom
     /// group in "管理多板组…".
     private func dismissed(cleanup: Bool) {
         // The editor's add-board list went with its sheet.
         router.addingMember = nil
         guard cleanup, let id = router.pendingNewGroupID else { return }
+        let createdName = router.pendingNewGroupName
         router.pendingNewGroupID = nil
+        router.pendingNewGroupName = nil
         guard let group = groupStore.groups.first(where: { $0.id == id }) else { return }
-        guard group.members.isEmpty, group.name == BoardGroupStore.defaultNewGroupName else { return }
+        guard group.members.isEmpty, group.name == createdName else { return }
         groupStore.remove(id: id)
         if selectionStore.target == .group(id) {
             selectionStore.target = .single
@@ -111,9 +113,4 @@ private struct SheetDoneButton: ViewModifier {
 
 private extension View {
     func sheetDoneButton() -> some View { modifier(SheetDoneButton()) }
-}
-
-extension BoardGroupStore {
-    /// The name "新建多板组…" gives the group it creates.
-    static var defaultNewGroupName: String { String(localized: "多板组") }
 }

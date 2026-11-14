@@ -343,4 +343,66 @@ final class RinaStarfieldTests: XCTestCase {
         XCTAssertEqual(clock.time(at: start.addingTimeInterval(62)), 2, accuracy: 1e-9)
         XCTAssertEqual(clock.time(at: start.addingTimeInterval(63.5)), 3.5, accuracy: 1e-9)
     }
+
+    // MARK: 15. Always animating
+
+    func testRunningConditionHasExactlyTwoInputs() {
+        XCTAssertTrue(RinaStarfield.isAnimating(reduceMotion: false, isFrozen: false))
+        XCTAssertFalse(RinaStarfield.isAnimating(reduceMotion: true, isFrozen: false))
+        XCTAssertFalse(RinaStarfield.isAnimating(reduceMotion: false, isFrozen: true))
+        XCTAssertFalse(RinaStarfield.isAnimating(reduceMotion: true, isFrozen: true))
+    }
+
+    func testBackgroundSourcesHaveNoOtherPauseInput() throws {
+        let dir = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("RinaBoard/Features/Shared/Background")
+        for name in ["RinaStarfield.swift", "RinaAppBackdrop.swift"] {
+            // The simulator sandbox may not allow reading the checkout.
+            guard let text = try? String(contentsOf: dir.appendingPathComponent(name), encoding: .utf8) else {
+                throw XCTSkip("sources are not readable from this test host")
+            }
+            for banned in ["scenePhase", "isPaused", "bootLoader"] {
+                XCTAssertFalse(text.contains(banned), "\(name) must not pause stars on \(banned)")
+            }
+        }
+    }
+
+    /// The timeline itself keeps producing frames in a TabView, under a
+    /// presented sheet and in an inactive scene (a regression that puts a pause
+    /// back on the TimelineView fails here, which the clock alone cannot show).
+    @MainActor
+    func testTimelineKeepsDrawingInTabViewSheetAndInactiveScene() async throws {
+        try XCTSkipUnless(UIApplication.shared.applicationState == .active,
+                          "requires the host app to be foregrounded for real render passes")
+        #if DEBUG
+        struct Rig: View {
+            @State var sheet = false
+            @State var tab = 0
+            var body: some View {
+                TabView(selection: $tab) {
+                    RinaStarfield(debugTag: "rig").tabItem { Text("a") }.tag(0)
+                    Color.clear.tabItem { Text("b") }.tag(1)
+                }
+                .sheet(isPresented: $sheet) { Text("sheet") }
+                .environment(\.scenePhase, .inactive)
+                .onAppear { sheet = true }
+                .task { try? await Task.sleep(nanoseconds: 600_000_000); tab = 1; try? await Task.sleep(nanoseconds: 300_000_000); tab = 0 }
+            }
+        }
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: Rig())
+        window.isHidden = false
+        defer { window.isHidden = true }
+        try await Task.sleep(nanoseconds: 1_500_000_000)
+        let before = RinaStarfieldFrameProbe.totalFrames
+        try await Task.sleep(nanoseconds: 500_000_000)
+        XCTAssertGreaterThan(RinaStarfieldFrameProbe.totalFrames, before + 5,
+                             "the star timeline must keep producing frames")
+        XCTAssertTrue(RinaStarClock.shared.isRunning)
+        #else
+        throw XCTSkip("frame probe is DEBUG-only")
+        #endif
+    }
 }

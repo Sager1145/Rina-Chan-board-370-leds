@@ -18,6 +18,9 @@ final class AppRouter {
     var newGroupID: UUID?
     /// Read back by the new-group sheet's `onDismiss`, after `newGroupID` is nil.
     var pendingNewGroupID: UUID?
+    /// The numbered default name that group was created with, so the
+    /// dismissal can tell it is still untouched.
+    var pendingNewGroupName: String?
     var editingGroupID: UUID?
     /// The editor (one live instance, not just a group: a group can be open in
     /// two editors) that has its add-board list up, and the group it edits.

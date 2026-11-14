@@ -25,27 +25,12 @@ struct ControlView: View {
     /// never scrolls the page — only the commands and parts below scroll
     /// (§16).
     @State private var isTouchingBoard = false
-    @State private var namingSave: FaceSaveNamingPresentation?
-    @State private var saveNameDraft = ""
-    @State private var isChoosingSaveTarget = false
-    /// Set by the save-target dialog; applied only when the naming sheet is
-    /// confirmed, so cancelling leaves the editor's save target untouched.
-    @State private var savesAsNew = false
+    /// The one save sheet (表情 > 保存); everything it needs is frozen when it opens.
+    @State private var facesSave: FaceSaveController?
+    /// Lets the open sheet reach this view's adoption without capturing a stale copy of it.
+    @State private var saveBridge = FaceSaveBridge()
     @State private var isShowingSavedFaces = false
-    /// The destination and identity are frozen the moment the naming sheet
-    /// opens (Control §11.3): a reconnect or a board switch while it is open
-    /// must not silently redirect an in-progress save.
-    @State private var saveLocation: FaceLibraryLocation = .board
-    @State private var saveFrame = PackedFrame()
-    @State private var saveFaceID: String?
-    @State private var saveBoardSource: BoardFaceSaveSource?
     @State private var multiSave = MultiBoardFaceSaveCoordinator()
-    @State private var pickingSaveBoards: FaceSaveTargetsPresentation?
-    @State private var selectedSaveBoards: [FrozenFaceSaveDestination] = []
-    @State private var continueNamingAfterTargets = false
-    @State private var saveMultiSnapshot: MultiBoardFaceSaveSnapshot?
-    @State private var saveResults: FaceSaveResultsPresentation?
-    @State private var preparedMultiSave = false
     @State private var adoptedMultiOperationID: UUID?
     @State private var adoptingMultiOperationID: UUID?
     @State private var confirmingDiscardPendingSave = false
@@ -61,18 +46,6 @@ struct ControlView: View {
 
     private var isConnected: Bool { connection.connectionState == .connected }
     private var canSaveToBoard: Bool { !FrozenFaceSaveDestination.connected(in: sessions).isEmpty }
-    /// Names the save sheet's destination (DEF-05) so a title alone tells the
-    /// user where the face is going, reusing `FaceLibraryLocation`'s own
-    /// wording instead of inventing new terms for the same two places. Uses
-    /// the frozen `saveLocation`, not the live connection state, so the title
-    /// never disagrees with where the sheet is actually about to save.
-    private var saveDestinationTitle: String {
-        if !selectedSaveBoards.isEmpty {
-            return String(format: NSLocalizedString("保存到 %lld 个面板", comment: "multi-board save naming title"), Int64(selectedSaveBoards.count))
-        }
-        return String(format: NSLocalizedString("保存到%@", comment: "save alert title naming its destination"),
-               saveLocation.title)
-    }
     private var boardColor: Color { controlCenter.draftColor }
     private var boardBrightness: Int { controlCenter.draftBrightness }
 
@@ -117,53 +90,12 @@ struct ControlView: View {
             // No navigation bar, so the list's default top margin only pushes
             // the board away from the status bar.
             .contentMargins(.top, 0, for: .scrollContent)
-            .sheet(item: $namingSave, onDismiss: {
-                if preparedMultiSave {
-                    preparedMultiSave = false
-                    saveResults = FaceSaveResultsPresentation(startPrepared: true)
-                }
-            }) { save in
-                FaceNameEditorSheet(title: save.title, initialName: save.name) { name in
-                    guard model.draftFrame == save.frame, model.editingFaceId == save.faceID else {
-                        return NSLocalizedString("编辑内容已改变，请关闭后重新保存", comment: "face changed while naming")
-                    }
-                    if let snapshot = save.snapshot, !save.destinations.isEmpty {
-                        guard !model.hasPendingBoardSave else {
-                            return NSLocalizedString("请先连接原面板，核对上次单面板保存", comment: "single pending blocks multi save")
-                        }
-                        model.saveName = name
-                        guard await model.persistDraft() else { return model.draftStorageError }
-                        let prepared = await multiSave.prepare(name: name, snapshot: snapshot, destinations: save.destinations)
-                        preparedMultiSave = prepared
-                        return prepared ? nil : multiSave.errorMessage
-                    }
-                    let success = await model.saveEditedFace(
-                        name: name, asNew: save.asNew, to: .board,
-                        library: faceLibrary, connection: connection, expectedBoard: save.boardSource
-                    )
-                    return success ? nil : (faceLibrary.errorMessage
-                        ?? NSLocalizedString("保存失败，请重试", comment: "save face failed"))
-                }
+            .sheet(item: $facesSave) { controller in
+                let _ = saveBridge.adopt = { await adoptOriginMultiSaveResult() }
+                FaceSaveSheet(controller: controller)
             }
             .sensoryFeedback(.impact(weight: .light), trigger: toggleCount) { _, _ in hapticsEnabled }
             .sheet(isPresented: $isShowingSavedFaces) { savedFacesSheet }
-            .sheet(item: $pickingSaveBoards, onDismiss: {
-                if continueNamingAfterTargets {
-                    continueNamingAfterTargets = false
-                    finishNamingSetup(asNew: savesAsNew)
-                }
-            }) { picker in
-                FaceSaveTargetsSheet(destinations: picker.destinations, currentID: picker.currentID,
-                                     overwriteBoardID: picker.overwriteBoardID) { selected in
-                    selectedSaveBoards = selected
-                    continueNamingAfterTargets = true
-                }
-            }
-            .sheet(item: $saveResults) { results in
-                MultiBoardFaceSaveResultsSheet(coordinator: multiSave, startPrepared: results.startPrepared) {
-                    await adoptOriginMultiSaveResult()
-                }
-            }
         }
         .errorAlert(Bindable(model).errorMessage)
         .onAppear { bootLoader.beginWaterfall(count: 3) }
@@ -174,18 +106,12 @@ struct ControlView: View {
         .onChange(of: isConnected) { _, connected in
             if !connected {
                 isShowingSavedFaces = false
-                if selectedSaveBoards.isEmpty && pickingSaveBoards == nil {
-                    namingSave = nil
-                    isChoosingSaveTarget = false
-                }
+                if facesSave?.presentation.closesOnReconnect == true { facesSave = nil }
             }
         }
         .onChange(of: connection.connectionGeneration) { _, _ in
             isShowingSavedFaces = false
-            if selectedSaveBoards.isEmpty && pickingSaveBoards == nil {
-                namingSave = nil
-                isChoosingSaveTarget = false
-            }
+            if facesSave?.presentation.closesOnReconnect == true { facesSave = nil }
         }
         .task(id: isConnected && scenePhase == .active ? connection.connectionGeneration : nil) {
             guard isConnected, scenePhase == .active else { return }
@@ -396,17 +322,12 @@ struct ControlView: View {
                     CommandChip("保存", systemImage: "square.and.arrow.down.fill")
                 }
                 .disabled(!canSaveToBoard || faceLibrary.isSaving || multiSave.isRunning)
-                .confirmationDialog("保存表情", isPresented: $isChoosingSaveTarget) {
-                    Button("覆盖原表情") { beginNaming(asNew: false) }
-                    Button("另存为新表情") { beginNaming(asNew: true) }
-                    Button("取消", role: .cancel) {}
-                }
             }
             .buttonStyle(.pill)
             .pillButtonRow()
             if multiSave.hasRetainedResult {
                 Button(multiSave.allConfirmed ? "查看上次保存结果" : "继续上次保存", systemImage: "clock.arrow.circlepath") {
-                    saveResults = FaceSaveResultsPresentation(startPrepared: false)
+                    beginSave()
                 }
             }
             if model.hasPendingBoardSave {
@@ -545,65 +466,25 @@ struct ControlView: View {
         }
     }
 
-    /// Existing editable board faces offer overwrite or a separate new copy.
+    /// Opens the one save sheet, freezing the destinations, the draft frame
+    /// and the edited face's identity, so a reconnect or board switch while
+    /// it is open can never redirect this save.
     private func beginSave() {
-        guard canSaveToBoard else { return }
-        selectedSaveBoards = []
-        saveMultiSnapshot = nil
-        if multiSave.hasRetainedResult {
-            saveResults = FaceSaveResultsPresentation(startPrepared: false)
-            return
-        }
-        if model.hasPendingBoardSave {
+        guard canSaveToBoard || multiSave.hasRetainedResult else { return }
+        var pendingName: String?
+        if !multiSave.hasRetainedResult, model.hasPendingBoardSave {
             guard isConnected else {
                 model.errorMessage = NSLocalizedString("请先连接原面板，核对上次保存", comment: "pending single board save must be reconciled first")
                 return
             }
-            finishNamingSetup(asNew: false, pendingName: model.pendingBoardSaveName)
-            return
+            pendingName = model.pendingBoardSaveName
         }
-        if model.offersOverwrite(on: connection),
-           !(model.editingLocation == .board && !isConnected) {
-            isChoosingSaveTarget = true
-        } else {
-            beginNaming(asNew: true)
-        }
-    }
-
-    /// Freezes the destination, the draft frame and the edited face's
-    /// identity the moment the naming sheet opens, so a reconnect or board
-    /// switch that happens while it is open can never redirect this save.
-    private func beginNaming(asNew: Bool) {
-        guard canSaveToBoard else { return }
-        savesAsNew = asNew
-        let inventory = FrozenFaceSaveDestination.connected(in: sessions)
-        if FaceSaveDestinationSelection.requiresPicker(inventory, activeConnection: connection) {
-            saveNameDraft = model.saveName
-            saveFrame = model.draftFrame
-            saveFaceID = model.editingFaceId
-            saveMultiSnapshot = model.multiBoardSaveSnapshot(asNew: asNew, originBoardID: connection.boardKey ?? model.draftBoardID, using: faceLibrary)
-            pickingSaveBoards = FaceSaveTargetsPresentation(destinations: inventory,
-                currentID: saveMultiSnapshot?.originBoardID,
-                overwriteBoardID: saveMultiSnapshot?.overwriteSource?.boardID)
-            return
-        }
-        finishNamingSetup(asNew: asNew)
-    }
-
-    private func finishNamingSetup(asNew: Bool, pendingName: String? = nil) {
-        guard canSaveToBoard else { return }
-        savesAsNew = asNew
-        if selectedSaveBoards.isEmpty {
-            saveNameDraft = model.saveName
-            saveFrame = model.draftFrame
-            saveFaceID = model.editingFaceId
-            saveMultiSnapshot = nil
-        }
-        saveLocation = .board
-        saveBoardSource = BoardFaceSaveSource(boardID: connection.boardKey, generation: connection.connectionGeneration)
-        namingSave = FaceSaveNamingPresentation(title: saveDestinationTitle, name: pendingName ?? saveNameDraft,
-            frame: saveFrame, faceID: saveFaceID, asNew: asNew, boardSource: saveBoardSource,
-            snapshot: saveMultiSnapshot, destinations: selectedSaveBoards)
+        let presentation = FaceSavePresentation.make(
+            model: model, faceLibrary: faceLibrary, multiSave: multiSave,
+            sessions: sessions, connection: connection, pendingName: pendingName)
+        facesSave = FaceSaveController(
+            presentation: presentation, model: model, faceLibrary: faceLibrary, multiSave: multiSave,
+            sessions: sessions, adopt: { [saveBridge] in await saveBridge.adopt() })
     }
 
     private func adoptOriginMultiSaveResult() async {

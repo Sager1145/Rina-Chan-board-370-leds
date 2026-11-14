@@ -100,6 +100,64 @@ public final class BoardGroupStore {
         guard let data = defaults.data(forKey: Self.defaultsKey) else { return }
         guard let decoded = try? JSONDecoder().decode([BoardGroup].self, from: data) else { return }
         groups = decoded
+        if deduplicateNames() { persist() }
+    }
+
+    // MARK: - Names
+
+    /// Whitespace-, case- and width-insensitive identity of a group name.
+    nonisolated static func nameKey(_ name: String) -> String {
+        String(name.unicodeScalars.filter { !$0.properties.isWhitespace })
+            .folding(options: [.caseInsensitive, .widthInsensitive], locale: nil)
+    }
+
+    nonisolated static func defaultName(_ number: Int) -> String {
+        String(format: NSLocalizedString("面板组 %lld", comment: "default name of a new board group; argument is its number"), Int64(number))
+    }
+
+    /// Whether another group (not `excluding`) already has `name`.
+    public func isNameTaken(_ name: String, excluding id: UUID? = nil) -> Bool {
+        let key = Self.nameKey(name)
+        return groups.contains { $0.id != id && Self.nameKey($0.name) == key }
+    }
+
+    /// The lowest numbered default name nobody uses yet.
+    public func nextDefaultName() -> String {
+        var n = 1
+        while isNameTaken(Self.defaultName(n)) { n += 1 }
+        return Self.defaultName(n)
+    }
+
+    /// The first group with a name keeps it; later ones get the lowest free
+    /// numeric suffix (blank names get a default name). Returns whether
+    /// anything changed.
+    private func deduplicateNames() -> Bool {
+        var changed = false
+        var used = Set<String>()
+        for index in groups.indices {
+            let trimmed = groups[index].name.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.isEmpty { continue }
+            used.insert(Self.nameKey(trimmed))
+        }
+        var seen = Set<String>()
+        for index in groups.indices {
+            let trimmed = groups[index].name.trimmingCharacters(in: .whitespacesAndNewlines)
+            var name = trimmed
+            if trimmed.isEmpty {
+                var n = 1
+                while used.contains(Self.nameKey(Self.defaultName(n))) { n += 1 }
+                name = Self.defaultName(n)
+                used.insert(Self.nameKey(name))
+            } else if seen.contains(Self.nameKey(trimmed)) {
+                var n = 2
+                while used.contains(Self.nameKey("\(trimmed) \(n)")) { n += 1 }
+                name = "\(trimmed) \(n)"
+                used.insert(Self.nameKey(name))
+            }
+            seen.insert(Self.nameKey(name))
+            if name != groups[index].name { groups[index].name = name; changed = true }
+        }
+        return changed
     }
 
     private func persist() {
@@ -159,6 +217,7 @@ public final class BoardGroupStore {
         case notFound
         case invalidGapCount
         case invalidGap(Int)
+        case duplicateName
     }
 
     /// `GroupError`'s user-facing text; see the `LocalizedError` extension below.
@@ -180,15 +239,20 @@ public final class BoardGroupStore {
                 format: NSLocalizedString("间隙 %lld 列超出范围，必须在 0 到 %lld 列之间", comment: "board group error: gap width out of range; arguments are the requested width and the maximum"),
                 Int64(columns), Int64(BoardGroup.maxGap)
             )
+        case .duplicateName:
+            return NSLocalizedString("已有同名的多板组，请换一个名称", comment: "board group error: another group already has this name")
         }
     }
 
+    /// A blank or missing `name` gets the next numbered default name. A name
+    /// another group already has gets a numeric suffix.
     @discardableResult
-    public func create(name: String) -> BoardGroup {
-        var uniqueName = name
+    public func create(name: String? = nil) -> BoardGroup {
+        let trimmed = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        var uniqueName = trimmed.isEmpty ? nextDefaultName() : trimmed
         var suffix = 2
-        while groups.contains(where: { $0.name == uniqueName }) {
-            uniqueName = "\(name) \(suffix)"
+        while isNameTaken(uniqueName) {
+            uniqueName = "\(trimmed) \(suffix)"
             suffix += 1
         }
         let group = BoardGroup(name: uniqueName)
@@ -202,9 +266,11 @@ public final class BoardGroupStore {
         persist()
     }
 
-    public func rename(id: UUID, to name: String) {
+    public func rename(id: UUID, to name: String) throws {
         guard let index = groups.firstIndex(where: { $0.id == id }) else { return }
-        groups[index].name = name
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if isNameTaken(trimmed, excluding: id) { throw GroupError.duplicateName }
+        groups[index].name = trimmed
         persist()
     }
 

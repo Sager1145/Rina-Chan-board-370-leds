@@ -105,9 +105,17 @@ struct BoardGroupEditorView: View {
                     EditButton().accessibilityIdentifier("groups.editMode")
                 }
             }
-            Section("名称") {
+            Section {
                 TextField("组名称", text: $nameDraft)
-                    .onSubmit { commitName() }
+                    .onSubmit { commitName(keepingRefusedDraft: true) }
+            } header: {
+                Text("名称")
+            } footer: {
+                if nameIsTaken {
+                    Text(BoardGroupStore.message(for: .duplicateName))
+                        .foregroundStyle(.red)
+                        .accessibilityIdentifier("groups.name.error")
+                }
             }
 
             Section("模式") {
@@ -336,15 +344,27 @@ struct BoardGroupEditorView: View {
 
     // MARK: - Bindings / actions
 
-    private func commitName() {
+    /// The draft is another group's name (case- and whitespace-insensitive).
+    private var nameIsTaken: Bool {
+        let trimmed = nameDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !trimmed.isEmpty && store.isNameTaken(trimmed, excluding: groupID)
+    }
+
+    /// A taken name is refused: the message stays under the field while the
+    /// draft is kept on submit, and the stored name is put back on leaving.
+    private func commitName(keepingRefusedDraft: Bool = false) {
         guard let group = store.groups.first(where: { $0.id == groupID }) else { return }
         let trimmed = nameDraft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
             nameDraft = group.name
             return
         }
+        if nameIsTaken {
+            if !keepingRefusedDraft { nameDraft = group.name }
+            return
+        }
         nameDraft = trimmed
-        if trimmed != group.name { store.rename(id: group.id, to: trimmed) }
+        if trimmed != group.name { try? store.rename(id: group.id, to: trimmed) }
     }
 
     private func modeBinding(_ group: BoardGroup) -> Binding<BoardGroup.Mode> {
