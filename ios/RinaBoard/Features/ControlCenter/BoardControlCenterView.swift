@@ -68,7 +68,7 @@ struct BoardControlCenterView: View {
     @Environment(BoardGroupCoordinator.self) private var groupCoordinator
     @Environment(SyncedAutoCycle.self) private var groupAutoCycler
     @Environment(PeerSettingsDispatcher.self) private var peerSettings
-    @Environment(BoardRuntimeStore.self) private var runtimes
+    @Environment(BoardRuntimeStore.self) private var runtimes: BoardRuntimeStore?
     /// Optional, like every object a preview or a test host may leave out.
     @Environment(ConfirmationPresenter.self) private var confirmations: ConfirmationPresenter?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -510,7 +510,7 @@ struct BoardControlCenterView: View {
                     controlTargetToggle(
                         isConnected ? Text("单板：\(boardName)") : Text("单板（未连接）"),
                         subtitle: isConnected
-                            ? Text("已连接") + Text(verbatim: " · " + modeChip(runtimes.runtime(on: connection)))
+                            ? Text("已连接") + Text(verbatim: modeSuffix(runtimes?.runtime(on: connection)))
                             : Text("未连接"),
                         systemImage: "rectangle",
                         selection: .currentSingle
@@ -524,7 +524,7 @@ struct BoardControlCenterView: View {
                     controlTargetToggle(
                         Text(verbatim: board.name),
                         subtitle: connected
-                            ? Text("已连接") + Text(verbatim: " · " + modeChip(runtimes.runtime(for: board.id)))
+                            ? Text("已连接") + Text(verbatim: modeSuffix(runtimes?.runtime(for: board.id)))
                             : Text("未连接"),
                         systemImage: "rectangle",
                         selection: .board(row.id)
@@ -540,7 +540,7 @@ struct BoardControlCenterView: View {
                             subtitle: (group.mode == .stitched
                                 ? Text("\(group.members.count) 块 · 拼接 · \(onlineMemberCount(group))/\(group.members.count) 在线")
                                 : Text("\(group.members.count) 块 · 镜像 · \(onlineMemberCount(group))/\(group.members.count) 在线"))
-                                + Text(verbatim: " · " + groupModeChip(group)),
+                                + Text(verbatim: groupModeSuffix(group)),
                             systemImage: group.mode == .stitched ? "rectangle.split.3x1" : "rectangle.on.rectangle",
                             selection: .group(group.id)
                         )
@@ -610,20 +610,23 @@ struct BoardControlCenterView: View {
         return group.mode == .stitched ? "rectangle.split.3x1" : "rectangle.on.rectangle"
     }
 
-    /// The board's mode as the chip says it.
-    private func modeChip(_ runtime: BoardRuntime) -> String {
-        BoardModeBadge.text(for: runtime) ?? String(localized: "未连接")
+    /// " · 文字": the board's mode as the chip says it, for a menu subtitle.
+    private func modeSuffix(_ runtime: BoardRuntime?) -> String {
+        guard let runtime, let chip = BoardModeBadge.text(for: runtime) else { return "" }
+        return " · " + chip
     }
 
-    /// The members' common mode, or "混合" when they differ (A7).
-    private func groupModeChip(_ group: BoardGroup) -> String {
-        let members = group.members.map { runtimes.runtime(for: $0.physicalBoardID) }.filter { $0.mode != .offline }
-        let activities = members.map {
-            BoardActivity(mode: $0.mode, isSyncedCycle: $0.isSyncedCycle, stitchSize: $0.stitchSize,
-                          autoIntervalMs: $0.autoIntervalMs)
-        }
-        guard let first = activities.first else { return String(localized: "未连接") }
-        return Set(activities.map(\.kind)).count == 1 ? ModeSwitchText.chip(first) : String(localized: "混合")
+    /// " · 文字", or " · 混合" when the members' modes differ (A7).
+    private func groupModeSuffix(_ group: BoardGroup) -> String {
+        guard let runtimes else { return "" }
+        let activities = group.members.map { runtimes.runtime(for: $0.physicalBoardID) }
+            .filter { $0.mode != .offline }
+            .map {
+                BoardActivity(mode: $0.mode, isSyncedCycle: $0.isSyncedCycle, stitchSize: $0.stitchSize,
+                              autoIntervalMs: $0.autoIntervalMs)
+            }
+        guard let first = activities.first else { return "" }
+        return " · " + (Set(activities.map(\.kind)).count == 1 ? ModeSwitchText.chip(first) : String(localized: "混合"))
     }
 
     private func onlineMemberCount(_ group: BoardGroup) -> Int {
