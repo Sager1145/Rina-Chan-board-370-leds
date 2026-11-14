@@ -3989,7 +3989,6 @@
       }
     },
     "分享" : {
-      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -6195,7 +6194,6 @@
       }
     },
     "同步" : {
-      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -7258,7 +7256,6 @@
       }
     },
     "复制" : {
-      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -12798,7 +12795,6 @@
       }
     },
     "文字" : {
-      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -14719,7 +14715,6 @@
       }
     },
     "未连接面板" : {
-      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -20685,12 +20680,23 @@
       }
     },
     "表情" : {
-      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Faces"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "表情"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "表情"
           }
         }
       }
@@ -33438,6 +33444,1238 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "連線面板"
+          }
+        }
+      }
+    },
+    "上次保存已完成，请先查看保存结果并点击完成" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The last save finished. Review the result and tap Done first."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "前回の保存は完了しています。先に結果を確認して「完了」を押してください。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上次的儲存已完成，請先查看儲存結果並點選「完成」。"
+          }
+        }
+      }
+    },
+    "上次保存已核对；当前编辑尚未保存，请再次保存" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The last save was verified. The current edit is not saved yet; save again."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "前回の保存は確認済みです。現在の編集はまだ保存されていないので、もう一度保存してください。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上次的儲存已核對；目前的編輯尚未儲存，請再儲存一次。"
+          }
+        }
+      }
+    },
+    "上次多面板保存记录无法读取" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The record of the last multi-board save cannot be read"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "前回の複数ボード保存の記録を読み取れません"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上次多面板儲存的記錄無法讀取"
+          }
+        }
+      }
+    },
+    "不会再核对或重试上次保存，也不会撤回；面板上可能已有该表情，请稍后在其表情列表中检查。当前画面会保留。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The last save will not be verified or retried again, and it is not undone. The board may already have the face; check its face list later. The current picture is kept."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "前回の保存はこれ以上確認も再試行もされず、取り消しもされません。ボードにすでに表情がある可能性があるので、後で表情リストで確認してください。現在の画面は残ります。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不會再核對或重試上次的儲存，也不會撤回；面板上可能已有該表情，請稍後在其表情列表中檢查。目前的畫面會保留。"
+          }
+        }
+      }
+    },
+    "临时调试：延长呼吸阶段，便于测试折叠和旋转；0 秒恢复默认。下次播放生效。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Temporary debug: lengthens the breathing phase to test folding and rotation; 0 s restores the default. Takes effect on the next play."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一時的なデバッグ：折りたたみと回転をテストしやすいよう呼吸フェーズを延長します。0 秒でデフォルトに戻ります。次回の再生から有効です。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "臨時除錯：延長呼吸階段，方便測試摺疊與旋轉；0 秒恢復預設。下次播放生效。"
+          }
+        }
+      }
+    },
+    "仅重试未完成的面板" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retry unfinished boards only"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未完了のボードだけ再試行"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "僅重試未完成的面板"
+          }
+        }
+      }
+    },
+    "从旧本机库复制…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy from the Old On-Device Library…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "旧いこの端末のライブラリからコピー…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "從舊的本機庫複製…"
+          }
+        }
+      }
+    },
+    "保存失败" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Save failed"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存に失敗しました"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "儲存失敗"
+          }
+        }
+      }
+    },
+    "保存尚未全部完成" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The save is not finished on every board"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存はまだすべては完了していません"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "儲存尚未全部完成"
+          }
+        }
+      }
+    },
+    "保存核对失败：板上内容与提交不同，请重新载入或另存" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verification failed: what is on the board differs from what was sent. Reload or save as a copy."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存の確認に失敗：ボード上の内容が送信内容と異なります。再読み込みするか、別名で保存してください。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "儲存核對失敗：板上內容與提交的不同，請重新載入或另存。"
+          }
+        }
+      }
+    },
+    "内容冲突" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conflict"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "内容が競合しています"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "內容衝突"
+          }
+        }
+      }
+    },
+    "原表情已不存在，请重新载入后另存" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The original face no longer exists. Reload, then save as a copy."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "元の表情はすでにありません。再読み込みしてから別名で保存してください。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "原表情已不存在，請重新載入後另存。"
+          }
+        }
+      }
+    },
+    "原表情已在别处改变，请重新载入后保存" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The original face was changed elsewhere. Reload, then save."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "元の表情は別の場所で変更されました。再読み込みしてから保存してください。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "原表情已在別處更改，請重新載入後儲存。"
+          }
+        }
+      }
+    },
+    "原面板未连接；重新连接后可重试" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The original board is not connected; retry after it reconnects"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "元のボードが接続されていません。再接続後に再試行できます"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "原面板未連線；重新連線後可重試"
+          }
+        }
+      }
+    },
+    "名称超过 64 字节（约 21 个汉字）" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The name is over 64 bytes (about 21 Chinese characters)"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "名前が 64 バイトを超えています（漢字で約 21 文字）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "名稱超過 64 位元組（約 21 個漢字）"
+          }
+        }
+      }
+    },
+    "启动动画最短停留秒数" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Minimum boot animation seconds"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "起動アニメーションの最短表示秒数"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "啟動動畫最短停留秒數"
+          }
+        }
+      }
+    },
+    "启动动画最短停留：%lld 秒" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Minimum boot animation: %lld s"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "起動アニメーションの最短表示：%lld 秒"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "啟動動畫最短停留：%lld 秒"
+          }
+        }
+      }
+    },
+    "复制旧本机表情" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy Old On-Device Faces"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "旧いこの端末の表情をコピー"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "複製舊的本機表情"
+          }
+        }
+      }
+    },
+    "将选中的旧本机表情复制到当前面板。原文件会保留。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copies the selected old on-device faces to the current board. The originals are kept."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選択した旧いこの端末の表情を現在のボードにコピーします。元のファイルは残ります。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "將選取的舊本機表情複製到目前的面板。原檔案會保留。"
+          }
+        }
+      }
+    },
+    "已保存并核对" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saved and verified"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存して確認済み"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已儲存並核對"
+          }
+        }
+      }
+    },
+    "已有同名的多板组，请换一个名称" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A board group with this name already exists. Choose another name."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "同じ名前のボードグループがすでにあります。別の名前にしてください。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已有同名的多板組，請換一個名稱。"
+          }
+        }
+      }
+    },
+    "已确认的面板会保留新表情。未完成的面板不会再重试，也不会撤回；其中可能已写入，请稍后在该面板的表情列表中检查。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confirmed boards keep the new face. Unfinished boards are not retried again and nothing is undone; some may already have been written, so check that board's face list later."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "確認済みのボードには新しい表情が残ります。未完了のボードはこれ以上再試行されず、取り消しもされません。すでに書き込まれている可能性があるので、後でそのボードの表情リストで確認してください。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已確認的面板會保留新表情。未完成的面板不會再重試，也不會撤回；其中可能已寫入，請稍後在該面板的表情列表中檢查。"
+          }
+        }
+      }
+    },
+    "所选面板均已保存并核对" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All selected boards are saved and verified"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選択したボードはすべて保存して確認済みです"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所選面板均已儲存並核對"
+          }
+        }
+      }
+    },
+    "放弃待确认保存" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Discard Unconfirmed Save"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未確認の保存を破棄"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "放棄待確認的儲存"
+          }
+        }
+      }
+    },
+    "放弃待确认保存？" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Discard the unconfirmed save?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未確認の保存を破棄しますか？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "放棄待確認的儲存？"
+          }
+        }
+      }
+    },
+    "更新此表情" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Updates this face"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この表情を更新"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新此表情"
+          }
+        }
+      }
+    },
+    "查看上次保存结果" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "View Last Save Result"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "前回の保存結果を表示"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查看上次的儲存結果"
+          }
+        }
+      }
+    },
+    "正在保存并核对" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saving and verifying"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存して確認中"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在儲存並核對"
+          }
+        }
+      }
+    },
+    "正在保存，请稍候" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saving, please wait"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存中です。お待ちください"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在儲存，請稍候"
+          }
+        }
+      }
+    },
+    "此固件无法安全重试，请升级后核对" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This firmware cannot retry safely. Update it, then verify."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このファームウェアでは安全に再試行できません。更新してから確認してください。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此韌體無法安全重試，請升級後核對。"
+          }
+        }
+      }
+    },
+    "此表情已在别处被修改：请重新载入后再保存" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This face was changed elsewhere. Reload before saving."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この表情は別の場所で変更されました。再読み込みしてから保存してください。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此表情已在別處被修改：請重新載入後再儲存。"
+          }
+        }
+      }
+    },
+    "此表情已在别处被修改：请重新载入后再操作" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This face was changed elsewhere. Reload before continuing."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この表情は別の場所で変更されました。再読み込みしてから操作してください。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此表情已在別處被修改：請重新載入後再操作。"
+          }
+        }
+      }
+    },
+    "没有可复制的旧本机表情" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No old on-device faces to copy"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コピーできる旧いこの端末の表情はありません"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒有可複製的舊本機表情"
+          }
+        }
+      }
+    },
+    "目标表情已改变，请先检查板上内容" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The target face has changed. Check the board first."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "対象の表情が変更されました。先にボードの内容を確認してください。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目標表情已改變，請先檢查板上內容。"
+          }
+        }
+      }
+    },
+    "相同 ID 的板上内容已改变，请检查该面板" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The face with the same ID on the board has changed. Check that board."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "同じ ID のボード上の内容が変更されました。そのボードを確認してください。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "相同 ID 的板上內容已改變，請檢查該面板。"
+          }
+        }
+      }
+    },
+    "确认结束" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confirm End"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "終了を確定"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "確認結束"
+          }
+        }
+      }
+    },
+    "等待保存" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting to save"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存待ち"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "等待儲存"
+          }
+        }
+      }
+    },
+    "结束本次保存" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "End This Save"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この保存を終了"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "結束本次儲存"
+          }
+        }
+      }
+    },
+    "结果待确认" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Result unconfirmed"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "結果は未確認"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "結果待確認"
+          }
+        }
+      }
+    },
+    "结果待确认或目标已改变：请检查板上表情" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Result unconfirmed or target changed. Check the faces on the board."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "結果が未確認、または対象が変更されました。ボード上の表情を確認してください。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "結果待確認或目標已改變：請檢查板上表情。"
+          }
+        }
+      }
+    },
+    "结果待确认：此固件无法安全重试，请刷新或升级固件" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Result unconfirmed: this firmware cannot retry safely. Refresh or update the firmware."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "結果は未確認：このファームウェアでは安全に再試行できません。更新するか、ファームウェアをアップデートしてください。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "結果待確認：此韌體無法安全重試，請重新整理或升級韌體。"
+          }
+        }
+      }
+    },
+    "结果待确认：请连接原面板后再次保存以核对" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Result unconfirmed: connect the original board and save again to verify."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "結果は未確認：元のボードに接続してもう一度保存すると確認できます。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "結果待確認：請連線原面板後再次儲存以核對。"
+          }
+        }
+      }
+    },
+    "结果待确认：请连接原面板核对" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Result unconfirmed: connect the original board to verify."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "結果は未確認：元のボードに接続して確認してください。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "結果待確認：請連線原面板核對。"
+          }
+        }
+      }
+    },
+    "继续上次保存" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continue Last Save"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "前回の保存を続ける"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "繼續上次的儲存"
+          }
+        }
+      }
+    },
+    "请先在“继续上次保存”中核对未完成的保存" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "First verify the unfinished save under Continue Last Save."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "先に「前回の保存を続ける」で未完了の保存を確認してください。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請先在「繼續上次的儲存」中核對未完成的儲存。"
+          }
+        }
+      }
+    },
+    "请先查看上次多面板保存的结果并完成核对" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "First review the last multi-board save result and finish verifying it."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "先に前回の複数ボード保存の結果を確認し、確認を完了してください。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請先查看上次多面板儲存的結果並完成核對。"
+          }
+        }
+      }
+    },
+    "请先连接原面板，核对上次保存" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connect the original board first to verify the last save."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "先に元のボードに接続して、前回の保存を確認してください。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請先連線原面板，核對上次的儲存。"
+          }
+        }
+      }
+    },
+    "请先连接原面板，核对上次单面板保存" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connect the original board first to verify the last single-board save."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "先に元のボードに接続して、前回の単一ボード保存を確認してください。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請先連線原面板，核對上次的單面板儲存。"
+          }
+        }
+      }
+    },
+    "请至少选择一块面板" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose at least one board"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ボードを 1 枚以上選んでください"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請至少選擇一塊面板"
+          }
+        }
+      }
+    },
+    "请输入名称" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter a name"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "名前を入力してください"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請輸入名稱"
+          }
+        }
+      }
+    },
+    "请连接支持条件写入的面板后复制旧表情" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connect a board that supports conditional writes to copy old faces."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "条件付き書き込みに対応したボードに接続してから、旧い表情をコピーしてください。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請連線支援條件寫入的面板後複製舊表情。"
+          }
+        }
+      }
+    },
+    "请连接面板后保存；未提交草稿会保留在本机" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connect a board to save. The unsent draft stays on this device."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ボードに接続してから保存してください。未送信の下書きはこの端末に残ります。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請連線面板後儲存；未提交的草稿會保留在本機。"
+          }
+        }
+      }
+    },
+    "请选择面板，并输入不超过 64 个 UTF-8 字节的名称" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose a board and enter a name of at most 64 UTF-8 bytes."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ボードを選び、64 UTF-8 バイト以内の名前を入力してください。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請選擇面板，並輸入不超過 64 個 UTF-8 位元組的名稱。"
+          }
+        }
+      }
+    },
+    "连接已改变" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The connection changed"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "接続が変わりました"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "連線已改變"
+          }
+        }
+      }
+    },
+    "连接已改变，复制已停止" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The connection changed; copying stopped"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "接続が変わったため、コピーを停止しました"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "連線已改變，複製已停止"
+          }
+        }
+      }
+    },
+    "面板组 %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Board Group %lld"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ボードグループ %lld"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "面板組 %lld"
           }
         }
       }
