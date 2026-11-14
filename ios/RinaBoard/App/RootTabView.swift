@@ -109,40 +109,16 @@ struct RootTabView: View {
                 .onChange(of: keepScreenAwake, initial: true) { _, enabled in
                     UIApplication.shared.isIdleTimerDisabled = enabled
                 }
-                .onChange(of: connection.status) { _, status in
-                    controlCenter.sync(from: status)
-                    // Here, not on the text page: a scroll the board runs is
-                    // bound whether or not that page has ever appeared.
-                    textModel.observe(status: status, connection: connection)
-                }
-                // The other selected boards' reports move the shared
-                // settings too, not only the current board's.
-                .onChange(of: peerSettings.sharedValues) { _, _ in
-                    controlCenter.sync(from: connection.status)
-                }
-                .task(id: BoardSynchronizationID(generation: connection.connectionGeneration,
-                                                  connected: connection.connectionState == .connected,
-                                                  draftsRestored: draftsRestored,
-                                                  resumeGeneration: resumeGeneration,
-                                                  isBackgrounded: scenePhase == .background)) {
-                    await syncCoordinator.synchronize(
-                        connection: connection,
-                        deps: BoardSyncCoordinator.Dependencies(
-                            router: router, boardStore: boardStore,
-                            editor: editor, textModel: textModel, lipSyncModel: lipSyncModel,
-                            controlCenter: controlCenter, faceLibrary: faceLibrary,
-                            performance: performance, video: video,
-                            scenePhase: { liveScenePhase }
-                        ),
-                        draftsRestored: draftsRestored,
-                        showControlCenter: Binding(
-                            get: { showControlCenter || controlCenterCardStop != .collapsed },
-                            set: { presented in
-                                showControlCenter = presented
-                                if !presented { controlCenterCardStop = .collapsed }
-                            })
-                    )
-                }
+                .modifier(BoardSyncWiring(
+                    coordinator: syncCoordinator, draftsRestored: draftsRestored,
+                    resumeGeneration: resumeGeneration, isBackgrounded: scenePhase == .background,
+                    scenePhase: { liveScenePhase },
+                    showControlCenter: Binding(
+                        get: { showControlCenter || controlCenterCardStop != .collapsed },
+                        set: { presented in
+                            showControlCenter = presented
+                            if !presented { controlCenterCardStop = .collapsed }
+                        })))
                 // 演出 and 视频 both play sound on the phone. Taking the board
                 // already pauses the other while connected; this covers the
                 // disconnected case, where no lease changes hands.
@@ -481,16 +457,4 @@ enum ControlCenterPlacement {
         return .settingsLink
         #endif
     }
-}
-
-private struct BoardSynchronizationID: Hashable {
-    let generation: UUID
-    let connected: Bool
-    let draftsRestored: Bool
-    let resumeGeneration: Int
-    /// True only for `.background` — entering it changes this id, which
-    /// cancels any in-flight synchronize task via `.task(id:)` instead of
-    /// leaving it to run to a restore/start that the background handler
-    /// (this view's `onChange(of: scenePhase)`) already paused around.
-    let isBackgrounded: Bool
 }

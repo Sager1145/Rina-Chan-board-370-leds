@@ -29,6 +29,9 @@ final class PageRig {
     /// whichever board the pages look at.
     let sync = BoardSyncCoordinator()
     private var window: UIWindow?
+    /// Mounted pages carry the app's own `BoardSyncWiring`, which reacts to
+    /// the scope changing by itself.
+    private var isMounted: Bool { window != nil }
 
     init(defaults: UserDefaults) {
         self.defaults = defaults
@@ -60,26 +63,34 @@ final class PageRig {
     }
 
     /// What the app does when the pages move to board `id`: the scope
-    /// changes, `RootTabView` hands the viewed board's status to the pages,
-    /// and the connection sync runs for that board's link. `look(at:)` alone
-    /// changes the scope and nothing else.
+    /// changes, and the app's `BoardSyncWiring` hands the viewed board's
+    /// status to the pages and runs the connection sync for that board's
+    /// link. With the pages mounted that wiring is the one in the view tree,
+    /// so this looks and lets it run; without them the same steps are run
+    /// directly. `look(at:)` alone changes the scope and nothing else.
     func lookAndSync(at id: String) async {
         look(at: id)
         let connection = current
-        controlCenter.sync(from: connection.status)
-        text.observe(status: connection.status, connection: connection)
-        await synchronize(connection)
+        if isMounted {
+            await settle()
+        } else {
+            BoardSyncWiring.statusChanged(connection.status, connection: connection,
+                                          controlCenter: controlCenter, textModel: text)
+            await synchronize(connection)
+        }
     }
 
-    /// Runs the connection sync for `connection`, as `RootTabView`'s task does.
+    /// Runs the connection sync for `connection`, as `BoardSyncWiring`'s task does.
     func synchronize(_ connection: BoardConnection) async {
-        await sync.synchronize(
-            connection: connection,
-            deps: BoardSyncCoordinator.Dependencies(
-                router: router, boardStore: knownBoards, editor: editor, textModel: text,
-                lipSyncModel: lipSync, controlCenter: controlCenter, faceLibrary: faceLibrary,
-                performance: performance, video: video, scenePhase: { .active }),
-            draftsRestored: true, showControlCenter: .constant(false))
+        await sync.synchronize(connection: connection, deps: dependencies,
+                               draftsRestored: true, showControlCenter: .constant(false))
+    }
+
+    private var dependencies: BoardSyncCoordinator.Dependencies {
+        BoardSyncCoordinator.Dependencies(
+            router: router, boardStore: knownBoards, editor: editor, textModel: text,
+            lipSyncModel: lipSync, controlCenter: controlCenter, faceLibrary: faceLibrary,
+            performance: performance, video: video, scenePhase: { .active })
     }
 
     /// Scrolls the text page's draft on board `id`, and has the board
@@ -116,6 +127,9 @@ final class PageRig {
             .modifier(ControlTargetWiring(selection: boards.selection, sessions: boards.sessions,
                                           groups: boards.groups, autoConnector: connector,
                                           editor: editor))
+            .modifier(BoardSyncWiring(coordinator: sync, draftsRestored: true, resumeGeneration: 0,
+                                      isBackgrounded: false, scenePhase: { .active },
+                                      showControlCenter: .constant(false)))
             .environment(boards.sessions)
             .environment(router)
             .environment(knownBoards)

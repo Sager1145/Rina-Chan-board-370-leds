@@ -336,13 +336,15 @@ final class ViewingDoesNotClaimTests: XCTestCase {
     func testASyncedCycleRunsOnThroughEveryScopeAndTabChange() async throws {
         let rig = try await makeRig()
         let a = rig.boards.connection("AAAA"), b = rig.boards.connection("BBBB")
-        rig.faceLibrary.faceDocument = FaceDocument(faces: [
-            SavedFace(id: "x", name: "X", type: .custom, frameBytes: ledFrame(1).bytes.map(Int.init), order: 1),
-        ])
         try rig.boards.target(["AAAA", "BBBB"], mode: .mirror)
         rig.scope.refresh()
         try rig.mount(Pages())
         await rig.settle()
+        // After the mounted wiring has synchronized: that loads the board's
+        // own face library over whatever was set before.
+        rig.faceLibrary.faceDocument = FaceDocument(faces: [
+            SavedFace(id: "x", name: "X", type: .custom, frameBytes: ledFrame(1).bytes.map(Int.init), order: 1),
+        ])
         XCTAssertTrue(rig.cycle.start(by: .user, around: a))
         await waitUntilTrue("the cycle never reached both boards") {
             rig.boards.frames("AAAA").count >= 2 && rig.boards.frames("BBBB").count >= 1
@@ -407,6 +409,49 @@ final class ViewingDoesNotClaimTests: XCTestCase {
         assertUnchanged("looked at B")
         XCTAssertEqual(a.output.source, .lipSync)
         rig.lipSync.stop()
+    }
+
+    /// A video and a performance each hold A's output (the board output a
+    /// started playback holds). The pages' tabs and scope move through the
+    /// app's own `BoardSyncWiring` and nothing is sent or taken: the lease
+    /// stays, A is sent nothing, B is touched by nothing.
+    func testAVideoAndAPerformanceHoldingABoardKeepItAcrossTabAndScopeChanges() async throws {
+        for kind in ["video", "performance"] {
+            let rig = try await makeRig()
+            let a = rig.boards.connection("AAAA")
+            try rig.mount(Pages())
+            await rig.settle()
+            if kind == "video" {
+                rig.video.beginBoardOutputForTesting(connection: a)
+            } else {
+                rig.performance.beginBoardOutputForTesting(connection: a)
+            }
+            await rig.settle()
+            let before = snapshot(rig)
+            let lease = a.output.session
+            XCTAssertEqual(a.output.source, kind == "video" ? .video : .performance, kind)
+
+            for tab in [AppTab.text, .lipSync, .presetLive, .control] {
+                rig.router.selectedTab = tab
+                await rig.settle()
+                XCTAssertEqual(snapshot(rig), before, "\(kind): switched to \(tab)")
+            }
+            // The scope moves through the wiring mounted with the pages.
+            rig.look(at: "BBBB")
+            await rig.settle()
+            XCTAssertEqual(snapshot(rig), before, "\(kind): looked at B")
+            try rig.boards.target(["AAAA", "BBBB"], mode: .mirror)
+            await rig.settle()
+            XCTAssertEqual(snapshot(rig), before, "\(kind): targeted the group")
+            rig.boards.selection.target = .single
+            rig.look(at: "AAAA")
+            await rig.settle()
+            XCTAssertEqual(snapshot(rig), before, "\(kind): back to A")
+            XCTAssertEqual(a.output.session, lease, "\(kind): A's lease changed hands")
+            XCTAssertEqual(a.output.source, kind == "video" ? .video : .performance, kind)
+            rig.unmount()
+            self.rig = nil
+        }
     }
 
     // MARK: Looking at another board while an upload runs
