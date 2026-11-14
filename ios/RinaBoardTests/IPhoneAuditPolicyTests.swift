@@ -1,4 +1,5 @@
 import XCTest
+import SwiftUI
 @testable import RinaBoard
 
 /// The pure decisions behind the iPhone audit fixes (spec section G).
@@ -10,12 +11,11 @@ final class IPhoneAuditPolicyTests: XCTestCase {
         XCTAssertEqual(String(localized: title), "设置")
     }
 
-    /// G6: the floating card is not drawn over Settings.
+    /// G6: the floating card is not drawn over Settings. `RootTabView` puts
+    /// the card on a tab through `ControlCenterTabCard`, which asks this.
     func testTheCardIsHiddenOnSettingsOnly() {
         for tab in AppTab.allCases {
-            XCTAssertEqual(ControlCenterPlacement.showsCard(on: tab, placement: .menuCard), tab != .settings)
-            XCTAssertFalse(ControlCenterPlacement.showsCard(on: tab, placement: .previewColumn))
-            XCTAssertFalse(ControlCenterPlacement.showsCard(on: tab, placement: .statusToolbar))
+            XCTAssertEqual(tab.hasControlCenterCard, tab != .settings, "\(tab)")
         }
     }
 
@@ -24,6 +24,24 @@ final class IPhoneAuditPolicyTests: XCTestCase {
         XCTAssertEqual(PhonePreviewHeight.cap(screenHeight: 667), 200)
         XCTAssertEqual(PhonePreviewHeight.cap(screenHeight: 874), 262)
         XCTAssertEqual(PhonePreviewHeight.cap(screenHeight: 956), 287)
+    }
+
+    /// G1 on 文字: a group's row of boards obeys the cap, narrowing the
+    /// boards and staying centred, instead of taking its full-width height.
+    func testAGroupRowNarrowsToTheHeightCap() {
+        func fitted(maxHeight: CGFloat) -> CGSize {
+            let layout = BoardRowLayout(gapColumns: [], columnFraction: 0.02, minBoardWidth: 10, maxHeight: maxHeight)
+            let row = layout {
+                Color.red.aspectRatio(1, contentMode: .fit)
+                Color.blue.aspectRatio(1, contentMode: .fit)
+            }
+            return UIHostingController(rootView: row).sizeThatFits(in: CGSize(width: 400, height: 2000))
+        }
+        let free = fitted(maxHeight: .infinity)
+        let capped = fitted(maxHeight: 100)
+        XCTAssertGreaterThan(free.height, 150)
+        XCTAssertLessThanOrEqual(capped.height, 100.5)
+        XCTAssertLessThan(capped.width, free.width)
     }
 
     /// G4: command chips wrap on a compact width instead of shrinking.

@@ -38,6 +38,9 @@ struct GroupScrollPreview: View {
     }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The page's cap for a preview row (30% of a phone's screen); the
+    /// group's row obeys it like a single board's row does.
+    @Environment(\.boardPreviewMaximumHeight) private var paneMaximumHeight
     @GestureState private var isSwiftUIDragging = false
     @State private var isNativeDragging = false
     private var isDragging: Bool {
@@ -170,7 +173,8 @@ struct GroupScrollPreview: View {
         let layout = BoardRowLayout(
             gapColumns: group.mode == .mirror ? [] : group.gapsAfter,
             columnFraction: LEDBoardLayout.columnWidthFraction(usePhoto: usePhoto),
-            minBoardWidth: Self.minCellSide
+            minBoardWidth: Self.minCellSide,
+            maxHeight: paneMaximumHeight
         )
         // Fit every board across the width; once they'd shrink below
         // `minCellSide`, keep that size and scroll sideways instead.
@@ -436,6 +440,9 @@ struct BoardRowLayout: Layout {
     /// One LED column's width as a fraction of a board's width.
     let columnFraction: CGFloat
     let minBoardWidth: CGFloat
+    /// The tallest the row may be; boards narrow to fit and the row is
+    /// centred in the width it was given.
+    var maxHeight: CGFloat = .infinity
 
     /// Space between two adjacent boards: the configured gap in LED columns
     /// (at least one column so boards never touch). The photo border is not
@@ -467,14 +474,32 @@ struct BoardRowLayout: Layout {
         return max(low, minBoardWidth)
     }
 
+    private func rowHeight(at width: CGFloat, subviews: Subviews) -> CGFloat {
+        subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height }.max() ?? 0
+    }
+
+    /// The board width that fits the available width and the height cap. A
+    /// cell's height follows its width (plus a fixed caption), so a few
+    /// proportional steps settle on it.
+    private func fittedWidth(available: CGFloat?, subviews: Subviews) -> CGFloat {
+        var width = boardWidth(available: available, count: subviews.count)
+        guard maxHeight.isFinite, maxHeight > 0 else { return width }
+        for _ in 0..<4 {
+            let height = rowHeight(at: width, subviews: subviews)
+            guard height > maxHeight + 0.5 else { break }
+            width = max(1, width * maxHeight / height)
+        }
+        return width
+    }
+
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let width = boardWidth(available: proposal.width, count: subviews.count)
-        let height = subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height }.max() ?? 0
+        let width = fittedWidth(available: proposal.width, subviews: subviews)
+        let height = rowHeight(at: width, subviews: subviews)
         return CGSize(width: totalWidth(boardWidth: width, count: subviews.count), height: height)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let width = boardWidth(available: bounds.width, count: subviews.count)
+        let width = fittedWidth(available: bounds.width, subviews: subviews)
         // Centre the row when the boards hit their minimum width limit
         // exactly and leave slack.
         var x = bounds.minX + max(0, (bounds.width - totalWidth(boardWidth: width, count: subviews.count)) / 2)

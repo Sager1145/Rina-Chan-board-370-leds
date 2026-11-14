@@ -129,8 +129,21 @@ final class ModeBannerPageTests: XCTestCase {
         try await rig.boards.connection("AAAA").sendManualFrame(ledFrame(3), reason: "test")
         try rig.mount(List { BoardStateCard(page: .control, action: {}) })
         await rig.settle()
-        XCTAssertEqual(BoardStatusProbe.count("banner"), 1)
+        XCTAssertEqual(BoardStatusProbe.count("modeLine"), 1)
+        XCTAssertEqual(BoardStatusProbe.count("banner"), 0, "the mode line already says what a neutral banner would")
         XCTAssertEqual(BoardStatusProbe.count("notice"), 0, "a neutral banner is not a warning")
+    }
+
+    /// G3: a notice about boards in one other mode does not open with a
+    /// headline that repeats the mode line above it.
+    func testASwitchNoticeDoesNotRepeatTheModeLineInAHeadline() async throws {
+        let rig = try await makeRig()
+        try await rig.boards.connection("AAAA").sendManualFrame(ledFrame(3), reason: "test")
+        try rig.mount(List { BoardStateCard(page: .text, action: {}) })
+        await rig.settle()
+        XCTAssertEqual(BoardStatusProbe.count("modeLine"), 1)
+        XCTAssertEqual(BoardStatusProbe.count("notice"), 1)
+        XCTAssertEqual(BoardStatusProbe.count("headline"), 0)
     }
 
     func testAMismatchIsTheBannerWithItsWarningNotASecondItem() async throws {
@@ -158,6 +171,20 @@ final class ModeBannerPageTests: XCTestCase {
         XCTAssertEqual(BoardStatusProbe.count("boardLine"), 2)
         XCTAssertEqual(BoardStatusProbe.count("modeLine"), 0)
         XCTAssertEqual(BoardStatusProbe.count("banner"), 1)
+    }
+
+    /// G3: with the boards listed, each line is its board's one statement and
+    /// no headline repeats it (two boards in one mode, one headline before).
+    func testListedBoardsAreNotSummarisedAgainByAHeadline() async throws {
+        let rig = try await makeRig(["AAAA", "BBBB"])
+        try rig.boards.target(["AAAA", "BBBB"], mode: .mirror)
+        rig.look(at: "AAAA")
+        rig.boards.connection("BBBB").disconnect()
+        rig.scope.refresh()
+        try rig.mount(List { BoardStateCard(page: .control, action: {}) })
+        await rig.settle()
+        XCTAssertEqual(BoardStatusProbe.count("boardLine"), 2)
+        XCTAssertEqual(BoardStatusProbe.count("headline"), 0)
     }
 
     // MARK: A9

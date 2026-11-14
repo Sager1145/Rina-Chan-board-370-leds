@@ -9,6 +9,10 @@ enum AppTab: String, CaseIterable {
     /// read this, so the two can never differ again.
     static let settingsTitle = LocalizedStringResource("设置")
 
+    /// Whether the floating control-centre card is drawn over this tab.
+    /// Settings has its own board picker and keeps the whole screen.
+    var hasControlCenterCard: Bool { self != .settings }
+
     /// Accepts the older `-initialTab` values used by automated simulator
     /// runs, mapping the retired tabs onto their new homes.
     init(launchArgument raw: String) {
@@ -118,7 +122,7 @@ struct RootTabView: View {
                     resumeGeneration: resumeGeneration, isBackgrounded: scenePhase == .background,
                     scenePhase: { liveScenePhase },
                     showControlCenter: Binding(
-                        get: { showControlCenter || (controlCenterCardStop != .collapsed && selectedTab != .settings) },
+                        get: { showControlCenter || (controlCenterCardStop != .collapsed && selectedTab.hasControlCenterCard) },
                         set: { presented in
                             showControlCenter = presented
                             if !presented { controlCenterCardStop = .collapsed }
@@ -247,26 +251,27 @@ struct RootTabView: View {
     private var tabs: some View {
         TabView(selection: Bindable(router).selectedTab) {
             ControlView()
-                .modifier(ControlCenterMenuCard(stop: $controlCenterCardStop, namespace: controlCenterNamespace))
+                .modifier(ControlCenterTabCard(tab: .control, stop: $controlCenterCardStop, namespace: controlCenterNamespace))
                 .tabItem { Label("表情显示", image: "TabRinaFace").accessibilityIdentifier("tab.control") }
                 .tag(AppTab.control)
 
             ScrollTextView()
-                .modifier(ControlCenterMenuCard(stop: $controlCenterCardStop, namespace: controlCenterNamespace))
+                .modifier(ControlCenterTabCard(tab: .text, stop: $controlCenterCardStop, namespace: controlCenterNamespace))
                 .tabItem { Label("文字滚动", image: "TabScrollText").accessibilityIdentifier("tab.text") }
                 .tag(AppTab.text)
 
             LipSyncView()
-                .modifier(ControlCenterMenuCard(stop: $controlCenterCardStop, namespace: controlCenterNamespace))
+                .modifier(ControlCenterTabCard(tab: .lipSync, stop: $controlCenterCardStop, namespace: controlCenterNamespace))
                 .tabItem { Label("嘴形识别", systemImage: "waveform").accessibilityIdentifier("tab.lipSync") }
                 .tag(AppTab.lipSync)
 
             PerformanceTabView()
-                .modifier(ControlCenterMenuCard(stop: $controlCenterCardStop, namespace: controlCenterNamespace))
+                .modifier(ControlCenterTabCard(tab: .presetLive, stop: $controlCenterCardStop, namespace: controlCenterNamespace))
                 .tabItem { Label("演出", systemImage: "music.note").accessibilityIdentifier("tab.presetLive") }
                 .tag(AppTab.presetLive)
 
             SettingsView()
+                .modifier(ControlCenterTabCard(tab: .settings, stop: $controlCenterCardStop, namespace: controlCenterNamespace))
                 .tabItem { Label(AppTab.settingsTitle, image: "TabRinaSettings").accessibilityIdentifier("tab.settings") }
                 .tag(AppTab.settings)
         }
@@ -449,12 +454,6 @@ enum ControlCenterPlacement {
     /// one (§2).
     case settingsLink
 
-    /// Whether the floating card is drawn on a tab. Settings has its own
-    /// board picker and keeps the whole screen to itself.
-    static func showsCard(on tab: AppTab, placement: ControlCenterPlacement) -> Bool {
-        placement == .menuCard && tab != .settings
-    }
-
     static func resolve(splitLayout: Bool, foldedDuo: Bool = false) -> ControlCenterPlacement {
         #if targetEnvironment(macCatalyst)
         // Mac pages embed the panel in either the preview column or the
@@ -466,5 +465,21 @@ enum ControlCenterPlacement {
         if #available(iOS 26.0, *) { return .menuCard }
         return .settingsLink
         #endif
+    }
+}
+
+/// Puts the floating control-centre card on a tab that has one.
+struct ControlCenterTabCard: ViewModifier {
+    let tab: AppTab
+    @Binding var stop: ControlCenterCardStop
+    let namespace: Namespace.ID
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if tab.hasControlCenterCard {
+            content.modifier(ControlCenterMenuCard(stop: $stop, namespace: namespace))
+        } else {
+            content
+        }
     }
 }

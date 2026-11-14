@@ -179,7 +179,13 @@ final class BoardSyncCoordinator {
             // Looking at another board later, or a reconnect, keeps the tab
             // they chose; that page shows what the board is doing instead.
             // Connections made from Settings also stay there.
-            let movesToBoardMode = isFirstConnectionThisRun && initialTab != .settings
+            #if DEBUG && targetEnvironment(simulator)
+            // A screenshot audit that names its tab keeps it.
+            let keepsLaunchTab = SimulatorBoardGroupFixtures.argument("initialTab") != nil
+            #else
+            let keepsLaunchTab = false
+            #endif
+            let movesToBoardMode = isFirstConnectionThisRun && initialTab != .settings && !keepsLaunchTab
             if movesToBoardMode { deps.router.showBoardMode(mode) }
             // Neither of these is user-initiated, and written back to back
             // they land in one SwiftUI update: the sheet's collapse and a tab

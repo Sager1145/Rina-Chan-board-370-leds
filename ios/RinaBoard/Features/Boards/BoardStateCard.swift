@@ -88,7 +88,11 @@ struct BoardStateCard: View {
                 // The narrow Mac's list keeps only the mode line for what is not a notice.
                 // An offline board is stated here too: the control centre's
                 // connection row is at the bottom of that list.
-                if !(sharesPageList && !BoardStateCard.isNotice(banner) && banner.tone != .notConnected) {
+                // A neutral banner only says what the mode line above it says.
+                let modeLineStatesIt = banner.tone == .neutral && statusOwner == .page && !listsBoards
+                    && scope.modeStatus(for: page).summary != .empty
+                if !modeLineStatesIt,
+                   !(sharesPageList && !BoardStateCard.isNotice(banner) && banner.tone != .notConnected) {
                     BoardModeBanner(page: page, banner: banner, scope: scope, listsBoards: listsBoards,
                                     isEnabled: isEnabled, disabledReason: disabledReason, action: action)
                 }
@@ -129,13 +133,6 @@ struct BoardModeBannerLine<Trailing: View>: View {
                         .foregroundStyle(line.relation == .other ? .orange : .secondary)
                 }
                 Spacer(minLength: 8)
-                Text(verbatim: ModeSwitchText.chip(line.activity))
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 1)
-                    .background(.quaternary, in: Capsule())
             }
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("board.bannerLine")
@@ -172,6 +169,11 @@ private struct BoardModeBanner: View {
 
     private var isWarning: Bool { presentation.isWarning }
 
+    /// A notice about boards that are all in one other mode, in a window where
+    /// the page owns the status: the mode line or the board lines above it
+    /// already name that mode.
+    private var repeatsStatusAbove: Bool { banner.tone == .switchNeeded && statusOwner == .page }
+
     private var tint: Color? {
         switch banner.tone {
         case .switchNeeded, .mixed: return .orange
@@ -198,7 +200,9 @@ private struct BoardModeBanner: View {
                     .accessibilityIdentifier("board.stateCard")
                     .statusProbe("notice")
             } else {
-                headline
+                // With the boards listed, each line is the one statement of
+                // its board: a headline over them would say it again.
+                if !(listsBoards && !banner.lines.isEmpty) { headline }
                 if listsBoards {
                     ForEach(banner.lines) { line in
                         BoardModeBannerLine(line: line) { joinButton(line.id) }
@@ -228,6 +232,7 @@ private struct BoardModeBanner: View {
             Image(systemName: icon)
         }
         .foregroundStyle(tint ?? .secondary)
+        .statusProbe("headline")
     }
 
     private var presentation: ModeBannerPresentation {
@@ -241,14 +246,22 @@ private struct BoardModeBanner: View {
     @ViewBuilder
     private var warning: some View {
         VStack(alignment: .leading, spacing: 8) {
-            headline
+            // The boards are one mode other than the page's: the line(s)
+            // above the notice already say which, so a headline would too.
+            if !repeatsStatusAbove { headline }
             if listsBoards {
                 ForEach(banner.lines) { line in
                     BoardModeBannerLine(line: line) { joinButton(line.id) }
                 }
             }
-            Text(verbatim: consequence)
-                .font(.subheadline)
+            if repeatsStatusAbove {
+                Label { Text(verbatim: consequence) } icon: { Image(systemName: icon) }
+                    .font(.subheadline)
+                    .foregroundStyle(tint ?? .secondary)
+            } else {
+                Text(verbatim: consequence)
+                    .font(.subheadline)
+            }
             // On the text page another device's timeline counts as the page's own
             // mode, so no switch button exists; taking it over is its own
             // question, asked through the same confirmation.
