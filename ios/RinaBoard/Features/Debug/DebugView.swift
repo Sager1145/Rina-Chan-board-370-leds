@@ -109,13 +109,17 @@ struct DebugView: View {
     @ViewBuilder
     private var overviewSections: some View {
         Section {
-            HStack {
-                Text("连接")
-                Spacer()
-                Label(connectionLabel, systemImage: connectionSymbol)
-                    .foregroundStyle(connectionColor)
+            // "未连接" is the page header's to say; this row carries a state
+            // the header does not (connecting, retrying, failed, connected).
+            if connection.connectionState != .disconnected {
+                HStack {
+                    Text("连接")
+                    Spacer()
+                    Label(connectionLabel, systemImage: connectionSymbol)
+                        .foregroundStyle(connectionColor)
+                }
+                .accessibilityElement(children: .combine)
             }
-            .accessibilityElement(children: .combine)
 
             if vm.isRefreshingOverview {
                 HStack(spacing: 10) {

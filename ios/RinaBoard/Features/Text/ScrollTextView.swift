@@ -795,7 +795,7 @@ private struct TextPreviewStatusFooter: View {
             // board's real mode instead of this tab's own idle phase.
             BoardOwnerStatus(source: source)
         } else if !isConnected {
-            BoardPreviewStatus("未连接", systemImage: "circle.slash", tone: .neutral) {
+            BoardPreviewDetailOnly {
                 frameCounter
             }
         } else {

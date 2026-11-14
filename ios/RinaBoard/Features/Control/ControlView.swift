@@ -197,7 +197,7 @@ struct ControlView: View {
             } else if model.hasUnsentChanges {
                 BoardPreviewStatus("未发送", systemImage: "pencil.circle", tone: .pending) { litCount }
             } else if !isConnected {
-                BoardPreviewStatus("未连接", systemImage: "circle.slash", tone: .neutral) { litCount }
+                BoardPreviewDetailOnly { litCount }
             } else if let source = connection.output.source, source != .manual {
                 // Identify the feature whose current frame the preview follows.
                 BoardOwnerStatus(source: source)

@@ -36,10 +36,24 @@ private struct BoardStatusOwnerKey: EnvironmentKey {
     static let defaultValue = BoardStatusOwner.page
 }
 
+private struct ControlCenterSharesPageListKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
 extension EnvironmentValues {
     var boardStatusOwner: BoardStatusOwner {
         get { self[BoardStatusOwnerKey.self] }
         set { self[BoardStatusOwnerKey.self] = newValue }
+    }
+
+    /// True on the narrow Mac window's one list, where the embedded control
+    /// centre sits below the page's own state card: the card (at the top) then
+    /// shows the board's mode line and the control centre leaves its own out.
+    /// Not derived from `boardStatusOwner`: in the two-column layout the
+    /// control centre's own list carries the default owner.
+    var controlCenterSharesPageList: Bool {
+        get { self[ControlCenterSharesPageListKey.self] }
+        set { self[ControlCenterSharesPageListKey.self] = newValue }
     }
 }
 
@@ -137,7 +151,7 @@ struct BoardSplitPage<Board: View, Status: View, Controls: View>: View {
                 .rinaTranslucentRows()
             }
             #if targetEnvironment(macCatalyst)
-            .environment(\.boardStatusOwner, .controlCenter)
+            .environment(\.controlCenterSharesPageList, true)
             #endif
         }
     }

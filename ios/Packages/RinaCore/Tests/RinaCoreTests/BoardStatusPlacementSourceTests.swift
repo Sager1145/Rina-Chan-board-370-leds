@@ -87,9 +87,12 @@ final class BoardStatusPlacementSourceTests: XCTestCase {
         let text = try XCTUnwrap(appCode()[Self.splitPage])
         let embedded = count("BoardControlCenterView(isEmbedded: true)", in: text)
         let owned = count(".environment(\\.boardStatusOwner, .controlCenter)", in: text)
+        // The narrow Mac window's one list keeps the row on the page and tells
+        // the control centre below it to leave its own out.
+        let sharing = count(".environment(\\.controlCenterSharesPageList, true)", in: text)
         XCTAssertGreaterThan(embedded, 0)
-        XCTAssertEqual(owned, embedded,
-                       "every list of page controls beside an embedded control centre must hand it the status row")
+        XCTAssertEqual(owned + sharing, embedded,
+                       "every list of page controls beside an embedded control centre must settle who shows the status row")
     }
 
     func testPagesNeverChooseTheStatusOwnerThemselves() throws {

@@ -91,21 +91,81 @@ final class BoardStatusOwnerTests: XCTestCase {
 
     func testWideWindowShowsTheBoardRowOnceAndTheNoticeOnce() async throws {
         try await mountPage(split: true)
-        XCTAssertEqual(BoardStatusProbe.count("modeLine"), 1, "both columns show the board row")
+        XCTAssertEqual(BoardStatusProbe.count("modeLine"), 0, "the page repeats the control centre's row")
+        XCTAssertEqual(BoardStatusProbe.count("controlCenterModeLine"), 1, "the control centre's row is the one")
         XCTAssertEqual(BoardStatusProbe.count("notice"), 1)
     }
 
+    /// The narrow Mac window's one list: the mode sits at the TOP of the page
+    /// (the card), and the embedded control centre below leaves its line out,
+    /// whether or not the lazy list has built it yet.
     func testNarrowWindowShowsTheBoardRowOnceAndTheNoticeOnce() async throws {
         try await mountPage(split: false)
-        #if targetEnvironment(macCatalyst)
-        // The Mac's one list puts the embedded control centre, which owns the
-        // row, below the page's controls; the lazy list has not built it yet,
-        // so the page building a row of its own is the only way to see one.
-        XCTAssertEqual(BoardStatusProbe.count("modeLine"), 0, "the page owns the row beside the embedded control centre")
-        #else
-        XCTAssertEqual(BoardStatusProbe.count("modeLine"), 1)
-        #endif
+        XCTAssertEqual(BoardStatusProbe.count("modeLine"), 1, "the page's row, at the top")
+        XCTAssertEqual(BoardStatusProbe.count("controlCenterModeLine"), 0)
         XCTAssertEqual(BoardStatusProbe.count("notice"), 1)
+    }
+
+    /// The control centre's own line is left out where the page's card carries
+    /// it, and is the only one where it does not.
+    func testTheControlCenterOmitsItsLineOnlyWhereItSharesThePageList() async throws {
+        for shares in [true, false] {
+            BoardStatusProbe.reset()
+            let rig = PageRig(defaults: makeIsolatedDefaults())
+            self.rig = rig
+            await rig.boards.connect("AAAA")
+            try await rig.boards.connection("AAAA").sendManualFrame(ledFrame(3), reason: "test")
+            rig.look(at: "AAAA")
+            try rig.mount(BoardControlCenterView(isEmbedded: true)
+                .environment(\.controlCenterSharesPageList, shares))
+            await rig.settle()
+            XCTAssertEqual(BoardStatusProbe.count("controlCenterModeLine"), shares ? 0 : 1, "shares: \(shares)")
+            rig.unmount()
+        }
+        self.rig = nil
+    }
+
+    /// Beside the control centre a mismatch is one notice and no per-board
+    /// list: the control centre's own rows list each board.
+    func testWideWindowWithAMixedScopeKeepsTheNoticeAndDropsThePageBoardLines() async throws {
+        let rig = PageRig(defaults: makeIsolatedDefaults())
+        self.rig = rig
+        for id in ["AAAA", "BBBB"] { await rig.boards.connect(id) }
+        try await rig.boards.connection("AAAA").sendManualFrame(ledFrame(3), reason: "test")
+        rig.text.text = "Rina"
+        try await rig.scrollText(on: "BBBB")
+        try rig.boards.target(["AAAA", "BBBB"], mode: .mirror)
+        rig.look(at: "AAAA")
+        rig.scope.refresh()
+        let page = ScrollTextView()
+        #if targetEnvironment(macCatalyst)
+        try rig.mount(page.environment(\.macWindowWidth, 1280))
+        #else
+        try rig.mount(page.environment(\.duoWorkspace, true))
+        #endif
+        await rig.settle()
+        XCTAssertEqual(BoardStatusProbe.count("boardLine"), 0, "the page lists the boards the control centre lists")
+        XCTAssertEqual(BoardStatusProbe.count("notice"), 1)
+    }
+
+    /// A board that is not connected is said once in the window: by the
+    /// banner. Not again by the mode line or by the preview's footer.
+    func testAnOfflineBoardIsStatedOnceOnEveryPage() async throws {
+        let rig = PageRig(defaults: makeIsolatedDefaults())
+        self.rig = rig
+        await rig.boards.connect("AAAA")
+        rig.look(at: "AAAA")
+        rig.boards.connection("AAAA").disconnect()
+        let pages: [(String, AnyView)] = [("control", AnyView(ControlView())), ("text", AnyView(ScrollTextView()))]
+        for (name, page) in pages {
+            BoardStatusProbe.reset()
+            try rig.mount(page)
+            await rig.settle()
+            XCTAssertEqual(BoardStatusProbe.count("banner"), 1, name)
+            XCTAssertEqual(BoardStatusProbe.count("modeLine"), 0, "\(name): the mode line repeats it")
+            XCTAssertEqual(BoardStatusProbe.count("footerState"), 0, "\(name): the footer repeats it")
+            rig.unmount()
+        }
     }
 
     /// Settings: the sidebar's row is the one config-board picker; without

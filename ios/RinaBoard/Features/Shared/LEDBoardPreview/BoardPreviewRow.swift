@@ -208,12 +208,32 @@ struct BoardPreviewStatus<Detail: View>: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .font(.caption.monospacedDigit())
         .accessibilityElement(children: .combine)
+        .statusProbe("footerState")
     }
 }
 
 extension BoardPreviewStatus where Detail == EmptyView {
     init(_ title: LocalizedStringKey, systemImage: String, tone: BoardPreviewStatusTone) {
         self.init(title, systemImage: systemImage, tone: tone) { EmptyView() }
+    }
+}
+
+/// The footer of a page while its board is not connected: only the page's
+/// own detail. That the board is not connected is said once in the window,
+/// by the page's banner and the control centre, so the footer keeps its place
+/// (the board above it does not move) without saying it again.
+struct BoardPreviewDetailOnly<Detail: View>: View {
+    private let detail: Detail
+    init(@ViewBuilder detail: () -> Detail) { self.detail = detail() }
+
+    var body: some View {
+        detail
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .font(.caption.monospacedDigit())
+            .accessibilityElement(children: .combine)
     }
 }
 

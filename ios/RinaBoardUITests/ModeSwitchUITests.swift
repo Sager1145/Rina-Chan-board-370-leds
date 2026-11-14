@@ -88,13 +88,17 @@ final class ModeSwitchUITests: XCTestCase {
         }
     }
 
-    /// A1: the banner is on every content page, in every state, not only
-    /// while a board is in another mode.
+    /// A1: the board's state is on every content page, in every state, not
+    /// only while a board is in another mode. In one column it is the page's
+    /// banner; beside the control centre (iPad, wide Mac window) the control
+    /// centre states it, and the page's banner then shows only a notice.
     func testEveryContentPageShowsTheModeBanner() throws {
         for tab in ["control", "text", "lipSync", "presetLive"] {
             let app = try launch(boards: 1, tab: tab)
             let banner = app.descendants(matching: .any)["board.banner"]
-            XCTAssertTrue(banner.waitForExistence(timeout: 20), "\(tab) shows no mode banner")
+            let modeLine = app.descendants(matching: .any)["board.modeLine"]
+            let shown = banner.waitForExistence(timeout: 20) || modeLine.waitForExistence(timeout: 5)
+            XCTAssertTrue(shown, "\(tab) shows neither the mode banner nor the control centre's mode line")
             app.terminate()
         }
     }

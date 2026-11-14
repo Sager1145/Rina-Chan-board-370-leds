@@ -72,6 +72,7 @@ struct BoardControlCenterView: View {
     /// Optional, like every object a preview or a test host may leave out.
     @Environment(ConfirmationPresenter.self) private var confirmations: ConfirmationPresenter?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.controlCenterSharesPageList) private var sharesPageList
     /// Shared with the menu-bar "面板" menu, so both change the target alike.
     @Environment(ControlTargetSwitcher.self) private var switcher
 
@@ -268,7 +269,13 @@ struct BoardControlCenterView: View {
             } else {
                 controlTargetRow
             }
-            BoardModeLine(page: .control, noticeForActions: true, namesBoard: false)
+            // The mode is stated once per window: on the narrow Mac's one list
+            // the page's card above carries it, and beside the 表情 page its
+            // own card carries the notice about the page's buttons.
+            if !sharesPageList {
+                BoardModeLine(page: .control, noticeForActions: !(isEmbedded && router.selectedTab == .control),
+                              namesBoard: false, probeName: "controlCenterModeLine")
+            }
             if let group = targetedGroup {
                 // Group mode: one row per member (name, connection
                 // state + a per-member "连接" retry, battery) replaces the

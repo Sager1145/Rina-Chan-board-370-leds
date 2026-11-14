@@ -114,7 +114,7 @@ struct LipSyncView: View {
                                                                   comment: "lip sync microphone threshold"),
                                         Double(model.sensitivityDb)))
             if !isConnected {
-                BoardPreviewStatus("未连接", systemImage: "circle.slash", tone: .neutral) { threshold }
+                BoardPreviewDetailOnly { threshold }
             } else {
                 BoardPreviewStatus("未启动", systemImage: "stop.circle", tone: .neutral) { threshold }
             }

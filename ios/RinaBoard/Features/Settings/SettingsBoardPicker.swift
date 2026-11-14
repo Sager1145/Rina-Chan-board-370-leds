@@ -236,13 +236,13 @@ struct SettingsBoardHeaderSection: View {
             if !sidebarIsVisible {
                 SettingsBoardPickerRow()
             }
-            if settingsBoard.current != nil {
-                // The config board is not the scope, and its record id is not
-                // a physical board id: its mode is read by its link.
-                LabeledContent("模式") {
-                    Text(BoardModeBadge.text(for: runtimes.runtime(on: settingsBoard.connection)) ?? String(localized: "未连接"))
-                }
-                .accessibilityIdentifier("settings.configBoard.mode")
+            // The config board is not the scope, and its record id is not a
+            // physical board id: its mode is read by its link. An offline
+            // board has no mode; the line below says it is not connected.
+            if settingsBoard.current != nil,
+               let mode = BoardModeBadge.text(for: runtimes.runtime(on: settingsBoard.connection)) {
+                LabeledContent("模式") { Text(mode) }
+                    .accessibilityIdentifier("settings.configBoard.mode")
             }
             if Self.hasLinkLine(on: page, current: settingsBoard.current), let current = settingsBoard.current {
                 // One row for every link state: only its text and button change.
@@ -250,7 +250,8 @@ struct SettingsBoardHeaderSection: View {
                 HStack {
                     Group {
                         if offline {
-                            Text("\(current.name) 未连接")
+                            // The sidebar beside the page already names the board.
+                            if sidebarIsVisible { Text("未连接") } else { Text("\(current.name) 未连接") }
                         } else {
                             Text("\(current.name) 已连接")
                         }

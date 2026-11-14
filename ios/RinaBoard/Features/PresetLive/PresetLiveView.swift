@@ -91,7 +91,7 @@ struct PresetLiveView: View {
                 PresetLiveKeyframeCounterView()
             }
         } else if !isConnected {
-            BoardPreviewStatus("未连接", systemImage: "circle.slash", tone: .neutral) {
+            BoardPreviewDetailOnly {
                 PresetLiveKeyframeCounterView()
             }
         } else {

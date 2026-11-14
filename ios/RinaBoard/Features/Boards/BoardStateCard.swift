@@ -52,7 +52,9 @@ struct BoardStateCard: View {
             // One line per board when the boards differ (mixed, or one is away
             // or in a stitch) is the banner's own content, so the name-and-mode
             // row would say the same again (A3).
-            let listsBoards = banner.listsEachBoard
+            // Beside the control centre its own rows list each board, so the
+            // page's notice does not repeat them.
+            let listsBoards = banner.listsEachBoard && statusOwner == .page
             // Beside the control centre the page keeps only the notice that
             // is about its own action; the boards' modes (neutral, mixed
             // inside the page's group, away, reading) are the control
@@ -568,6 +570,9 @@ struct BoardModeLine: View {
     /// "连接状态"): the line then reads "模式" and says nothing for a board
     /// that is not connected.
     var namesBoard = true
+    /// What `BoardStatusProbe` counts this line as, so a window with the line
+    /// in the page and another in the control centre tells them apart.
+    var probeName = "modeLine"
 
     @Environment(PageScope.self) private var scope: PageScope?
 
@@ -578,7 +583,9 @@ struct BoardModeLine: View {
             case .empty:
                 EmptyView()
             case .single:
-                if let unit = status.units.first, namesBoard || unit.mode != .offline {
+                // An offline board is stated once: by the banner ("未连接面板")
+                // or the control centre's connection row, never here as well.
+                if let unit = status.units.first, unit.mode != .offline {
                     HStack(spacing: 8) {
                         LabeledContent {
                             Text(Self.text(for: unit)).fontWeight(.semibold)
@@ -592,7 +599,7 @@ struct BoardModeLine: View {
                         .accessibilityElement(children: .combine)
                         .accessibilityLabel(Text("\(unit.name)，模式：\(Self.text(for: unit))"))
                         .accessibilityIdentifier("board.modeLine")
-                        .statusProbe("modeLine")
+                        .statusProbe(probeName)
                         // A board that left its stitch by its own output comes
                         // back from its own row (B1); nothing shows while
                         // there is nothing to offer. Its own accessibility
@@ -612,7 +619,7 @@ struct BoardModeLine: View {
                         .fontWeight(.semibold)
                 }
                 .accessibilityIdentifier("board.modeLine")
-                .statusProbe("modeLine")
+                .statusProbe(probeName)
             }
             if noticeForActions, status.mismatch {
                 Label("上一个、下一个与自动会把面板切换到\(ModeSwitchText.modeName(page))。",
