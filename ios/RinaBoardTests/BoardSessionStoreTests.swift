@@ -822,12 +822,12 @@ extension BoardSessionStoreTests {
         let five = await connectFive(store)
         defer { store.sessions.forEach { $0.connection.disconnect() } }
         XCTAssertEqual(store.liveBoardCount, 5)
-        XCTAssertFalse(store.canAdmit(boardID: "a-sixth-board"))
+        XCTAssertFalse(store.canAdmit(board: KnownBoard(id: "a-sixth-board", name: "S")))
         // A board that already holds a slot is never refused (reconnect, second link).
-        XCTAssertTrue(store.canAdmit(boardID: five[0].boardID!))
+        XCTAssertTrue(store.canAdmit(board: KnownBoard(id: five[0].boardID!, name: "B1")))
         five[4].connection.disconnect()
         XCTAssertEqual(store.liveBoardCount, 4)
-        XCTAssertTrue(store.canAdmit(boardID: "a-sixth-board"))
+        XCTAssertTrue(store.canAdmit(board: KnownBoard(id: "a-sixth-board", name: "S")))
     }
 
     func testConnectingSixthSavedBoardShowsMessageAndDialsNothing() async throws {
@@ -849,5 +849,58 @@ extension BoardSessionStoreTests {
         XCTAssertEqual(vm.lastErrorMessage, BoardSessionStore.tooManyBoardsMessage(name: "Sixth"))
         XCTAssertEqual(store.sessions.count, 5, "no placeholder session for the refused board")
         XCTAssertTrue(five.allSatisfy { $0.connection.connectionState == .connected })
+    }
+
+    func testSecondSavedRowOfALiveBoardIsAdmittedAtTheLimit() async throws {
+        let store = BoardSessionStore(scanner: StubScanner(), makeBLETransport: { StubBLECarrier() })
+        let five = await connectFive(store)
+        defer { store.sessions.forEach { $0.connection.disconnect() } }
+        let identity = try XCTUnwrap(five[0].connection.boardIdentity)
+        let otherRow = KnownBoard(id: "another-row-of-b1", name: "B1", physicalBoardID: identity)
+        XCTAssertTrue(store.canAdmit(board: otherRow))
+        XCTAssertFalse(store.canAdmit(board: KnownBoard(id: "x", name: "X", physicalBoardID: "80B54EF4FFFF")))
+    }
+
+    func testReservedSlotCountsUntilReleased() async throws {
+        let store = BoardSessionStore(scanner: StubScanner(), makeBLETransport: { StubBLECarrier() })
+        let five = await connectFive(store)
+        defer { store.sessions.forEach { $0.connection.disconnect() } }
+        five[4].connection.disconnect()
+        let e = KnownBoard(id: "e", name: "E")
+        let f = KnownBoard(id: "f", name: "F")
+        XCTAssertTrue(store.canAdmit(board: e))
+        let token = store.reserveSlot(for: e)
+        XCTAssertFalse(store.canAdmit(board: f), "E's pending join holds the fifth slot")
+        XCTAssertTrue(store.canAdmit(board: e), "the reserving board itself is not refused")
+        store.releaseSlot(token)
+        XCTAssertTrue(store.canAdmit(board: f))
+    }
+
+    func testEveryDialPathRefusesASixthBoard() async throws {
+        let store = BoardSessionStore(scanner: StubScanner(), makeBLETransport: { StubBLECarrier() })
+        let five = await connectFive(store)
+        defer { store.sessions.forEach { $0.connection.disconnect() } }
+        // A sixth session dialling directly (BLE, manual host, Bonjour, hotspot all end here).
+        let sixth = store.session(for: UUID().uuidString, name: "Sixth")
+        let wire = SessionTransport(kind: .wifi(host: "10.0.0.9", port: RinaLinkConstants.tcpPort))
+        wire.hotspotBoardID = "80B54EF40009"
+        let ok = await sixth.connection.connect(using: wire, expectedBoardIdentity: "80B54EF40009")
+        XCTAssertFalse(ok)
+        XCTAssertEqual(sixth.connection.connectionState, .disconnected)
+        XCTAssertEqual(sixth.connection.lastError, BoardSessionStore.tooManyBoardsMessage(name: "Sixth"))
+        XCTAssertEqual(store.liveBoardCount, 5)
+
+        // Retry on a board that dropped, after another board took its slot.
+        five[0].connection.disconnect()
+        let replacement = store.session(for: UUID().uuidString, name: "Replacement")
+        let wire2 = SessionTransport(kind: .wifi(host: "10.0.0.8", port: RinaLinkConstants.tcpPort))
+        wire2.hotspotBoardID = "80B54EF40008"
+        let replaced = await replacement.connection.connect(using: wire2)
+        XCTAssertTrue(replaced)
+        XCTAssertEqual(store.liveBoardCount, 5)
+        let retried = await five[0].connection.retryNow()
+        XCTAssertFalse(retried)
+        XCTAssertNotEqual(five[0].connection.connectionState, .connected)
+        XCTAssertEqual(store.liveBoardCount, 5)
     }
 }

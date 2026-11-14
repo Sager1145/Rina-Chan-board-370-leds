@@ -53,6 +53,9 @@ public final class GroupAutoConnector {
     /// the UI through `hasGivenUp`. Reset only on `.connected`, `connectNow`,
     /// or an explicit re-target of the group.
     private var failureCount: [String: Int] = [:]
+    /// Members the live-board limit kept offline. Observed by the UI; cleared
+    /// when a slot frees (the member is then dialled) or the member connects.
+    private var refusedAtLimit: Set<String> = []
 
     private enum Phase {
         case waiting(token: UUID, task: Task<Void, Never>)
@@ -161,6 +164,12 @@ public final class GroupAutoConnector {
 
     // MARK: UI queries
 
+    /// `true` while this member is kept offline by the live-board limit; shown
+    /// as "已达连接上限".
+    func isRefusedAtLimit(_ member: BoardGroup.Member) -> Bool {
+        refusedAtLimit.contains(member.physicalBoardID)
+    }
+
     /// `true` when every `KnownBoard` this member could resolve to only
     /// reaches it via the board's own SoftAP — auto-connect must never dial
     /// those: joining one board's hotspot drops another board's (and the
@@ -199,6 +208,9 @@ public final class GroupAutoConnector {
     private func performReconcile() {
         _ = sessions.sessions
         _ = boardStore.boards
+        // Reading the live count makes a freed slot (any board, member or not)
+        // re-run this, so a refused member is dialled once there is room.
+        _ = sessions.liveBoardCount
         guard let group = targetedGroup() else {
             invalidateQueued()
             memberSnapshot = []
@@ -221,6 +233,7 @@ public final class GroupAutoConnector {
             if matching.contains(where: { $0.connection.connectionState == .connected
                 && $0.connection.boardIdentity == id }) {
                 cancelQueued(id)
+                refusedAtLimit.remove(id)
                 if failureCount[id] != nil { failureCount[id] = nil }
                 // A live alias may clear a past ordinary disconnect, but a
                 // person's "stop automatic retries" choice is persistent.
@@ -252,7 +265,12 @@ public final class GroupAutoConnector {
             }
             if hasGivenUp(member) { continue }
             if phases[id] != nil { continue }
-            guard dialPlan(for: member) != nil else { continue }
+            guard let plan = dialPlan(for: member) else { continue }
+            if refusedAtLimit.contains(id) {
+                // Retry only when a slot has freed up.
+                guard sessions.canAdmit(board: plan.known) else { continue }
+                refusedAtLimit.remove(id)
+            }
             let failures = failureCount[id] ?? 0
             let delay = failures == 0 || backoffSchedule.isEmpty
                 ? 0 : backoffSchedule[min(failures - 1, backoffSchedule.count - 1)]
@@ -295,12 +313,14 @@ public final class GroupAutoConnector {
                 phases[id] = nil
                 continue
             }
-            // A sixth board is never dialled in the background; the member
-            // row keeps its offline state until a slot frees up.
-            guard sessions.canAdmit(boardID: plan.known.id) else {
+            // A sixth board is never dialled in the background. The member row
+            // says so, and `performReconcile` dials it once a slot frees up.
+            guard sessions.canAdmit(board: plan.known) else {
                 phases[id] = nil
+                refusedAtLimit.insert(id)
                 continue
             }
+            refusedAtLimit.remove(id)
             phases[id] = .dialing(token: token)
             isDialing = true
             // The only place a session may be created/renamed, done in the

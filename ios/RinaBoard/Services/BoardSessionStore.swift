@@ -195,33 +195,84 @@ public final class BoardSessionStore {
         self.makeConnection = makeConn
         self.scanner = scanner ?? BLETransport()
         self.active = BoardSession(makeBLETransport: make, makeConnection: makeConn)
+        installGate(on: active)
         arbiter.pageConnection = { [weak self] in self?.active.connection }
     }
 
     /// The most boards that may hold a link at the same time.
     public static let maxLiveBoards = BoardGroup.maxMembers
 
+    private func isLive(_ session: BoardSession) -> Bool {
+        switch session.connection.connectionState {
+        case .connected, .connecting, .reconnecting: true
+        case .disconnected, .failed: false
+        }
+    }
+
+    private func slotKey(_ session: BoardSession) -> String {
+        (session.connection.boardIdentity ?? session.connection.lastKnownBoardIdentity)?.uppercased()
+            ?? session.id.uuidString
+    }
+
     /// Distinct physical boards with a link that is up or being brought up.
     /// One board reached over two links counts once.
     public var liveBoardCount: Int {
-        Set(sessions.filter { session in
-            switch session.connection.connectionState {
-            case .connected, .connecting, .reconnecting: true
-            case .disconnected, .failed: false
-            }
-        }.map { $0.connection.boardIdentity ?? $0.connection.lastKnownBoardIdentity ?? $0.id.uuidString }).count
+        Set(sessions.filter(isLive).map(slotKey)).count
     }
 
-    /// Whether a link for `boardID` may start. A board that already holds a
-    /// slot is always admitted; only a new board is refused at the limit.
-    public func canAdmit(boardID: String) -> Bool {
-        if let existing = existingSession(for: boardID) {
-            switch existing.connection.connectionState {
-            case .connected, .connecting, .reconnecting: return true
-            case .disconnected, .failed: break
-            }
+    /// Slots promised to a dial that has been admitted but has no live link yet
+    /// (a hotspot join waits on the system prompt first), keyed by the board.
+    private var pendingAdmissions: [UUID: String] = [:]
+
+    /// Holds a slot for `board` until `releaseSlot`, so a second entry point
+    /// cannot admit another board into it while this dial is still joining.
+    public func reserveSlot(for board: KnownBoard) -> UUID {
+        let token = UUID()
+        pendingAdmissions[token] = (board.physicalBoardID ?? board.id).uppercased()
+        return token
+    }
+
+    public func releaseSlot(_ token: UUID) {
+        pendingAdmissions[token] = nil
+    }
+
+    /// Whether a link for `board` may start. A board that already holds a slot
+    /// (under any of its saved rows, aliases or its physical identity) is always
+    /// admitted; only a new board is refused at the limit.
+    public func canAdmit(board: KnownBoard) -> Bool {
+        var ids: Set<String> = [board.id]
+        if let ssid = board.hotspotSSID { ids.insert(KnownBoard.hotspotStorageID(ssid: ssid)) }
+        let physical = board.physicalBoardID
+            ?? board.hotspotSSID.flatMap { BoardIdentity.boardID(fromAPSSID: $0) }
+        return admits(ids: ids, identity: physical, excluding: nil, counting: pendingAdmissions)
+    }
+
+    /// The gate `BoardConnection` consults before dialling: nil to proceed.
+    func admissionRefusal(for connection: BoardConnection, expectedIdentity: String?) -> String? {
+        let session = sessions.first { $0.connection === connection } ?? (active.connection === connection ? active : nil)
+        let identity = expectedIdentity ?? connection.boardIdentity ?? connection.lastKnownBoardIdentity
+        // Reservations are not counted: the dial being asked about may hold one.
+        guard !admits(ids: [], identity: identity, excluding: connection, counting: [:]) else { return nil }
+        return Self.tooManyBoardsMessage(name: session?.name ?? "")
+    }
+
+    private func admits(ids: Set<String>, identity: String?, excluding: BoardConnection?,
+                        counting pending: [UUID: String]) -> Bool {
+        let live = sessions.filter { isLive($0) && $0.connection !== excluding }
+        let wanted = identity?.uppercased()
+        if live.contains(where: { session in
+            ids.contains { session.matches($0) } || (wanted != nil && slotKey(session) == wanted)
+        }) { return true }
+        var keys = Set(live.map(slotKey))
+        let ownKeys = Set(ids.map { $0.uppercased() })
+        for (_, key) in pending where key != wanted && !ownKeys.contains(key) { keys.insert(key) }
+        return keys.count < Self.maxLiveBoards
+    }
+
+    private func installGate(on session: BoardSession) {
+        session.connection.admissionGate = { [weak self] connection, identity in
+            self?.admissionRefusal(for: connection, expectedIdentity: identity)
         }
-        return liveBoardCount < Self.maxLiveBoards
     }
 
     public static func tooManyBoardsMessage(name: String) -> String {
@@ -248,6 +299,7 @@ public final class BoardSessionStore {
 
         let session = BoardSession(boardID: id, name: name, makeBLETransport: makeBLETransport,
                                    makeConnection: makeConnection)
+        installGate(on: session)
         sessions.append(session)
         return session
     }
@@ -269,6 +321,7 @@ public final class BoardSessionStore {
         }
         let session = BoardSession(boardID: id, name: name, makeBLETransport: makeBLETransport,
                                    makeConnection: makeConnection)
+        installGate(on: session)
         sessions.append(session)
         return session
     }
@@ -370,7 +423,9 @@ public final class BoardSessionStore {
         if let retained = sessions.first {
             select(retained)
         } else {
-            select(BoardSession(makeBLETransport: makeBLETransport, makeConnection: makeConnection))
+            let placeholder = BoardSession(makeBLETransport: makeBLETransport, makeConnection: makeConnection)
+            installGate(on: placeholder)
+            select(placeholder)
         }
     }
 }

@@ -785,10 +785,14 @@ public final class ConnectionViewModel {
         connectTransport: @escaping @MainActor (BoardSession, RinaTransport) async -> Bool
     ) async {
         guard connectingSavedBoardID == nil, !isConnectingBLE else { return }
-        guard sessions.canAdmit(boardID: board.id) else {
+        guard sessions.canAdmit(board: board) else {
             lastErrorMessage = BoardSessionStore.tooManyBoardsMessage(name: board.name)
             return
         }
+        // Held until this dial has a live link of its own (a hotspot join waits
+        // on the system prompt), so no other entry point admits into its slot.
+        let reservation = sessions.reserveSlot(for: board)
+        defer { sessions.releaseSlot(reservation) }
         let target = selects
             ? sessions.session(for: board.id, name: board.name)
             : sessions.backgroundSession(for: board.id, name: board.name)

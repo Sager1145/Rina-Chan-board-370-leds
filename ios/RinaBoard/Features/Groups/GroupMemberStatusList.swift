@@ -105,6 +105,7 @@ struct GroupMemberStatusList: View {
         case .connecting, .reconnecting: return String(localized: "连接中")
         case .disconnected, .failed, nil:
             if autoConnector.isHotspotOnlyMember(member) { return String(localized: "热点直连的板需手动连接") }
+            if autoConnector.isRefusedAtLimit(member) { return String(localized: "已达连接上限，请先断开一块") }
             if autoConnector.hasGivenUp(member) { return String(localized: "连接失败，点击重试") }
             return String(localized: "离线")
         }

@@ -142,6 +142,11 @@ public final class BoardConnection {
     }
     public private(set) var hasCurrentFrame = false
     public private(set) var lastError: String?
+    /// Asked before any explicit dial (`connect(using:)`, `retryNow()`); returns
+    /// the refusal message when the dial would hold a board beyond the live-board
+    /// limit, or `nil` to proceed. The owning `BoardSessionStore` installs it, so
+    /// every entry point shares one check.
+    @ObservationIgnored var admissionGate: (@MainActor (BoardConnection, String?) -> String?)?
     public private(set) var lastLog: RinaLogEvent?
     public private(set) var lastWifiScan: WifiScanReply?
     /// The SoftAP SSID this session expects to be talking to over a `.hotspot`
@@ -318,6 +323,10 @@ public final class BoardConnection {
         expectedBoardIdentity: String? = nil,
         onReady: (@MainActor () -> Void)? = nil
     ) async -> Bool {
+        if let refusal = admissionGate?(self, expectedBoardIdentity) {
+            lastError = refusal
+            return false
+        }
         disconnect()
         // An explicit connection starts a new carrier epoch. Callbacks from the
         // old incoming stream are session-gated, so its retired IDs can go.
@@ -673,6 +682,11 @@ public final class BoardConnection {
     @discardableResult
     public func retryNow() async -> Bool {
         if connectionState == .connected { return true }
+        if let refusal = admissionGate?(self, reconnectCandidateIdentity) {
+            lastError = refusal
+            if case .failed = connectionState { connectionState = .failed(refusal) }
+            return false
+        }
         guard let original = originalReconnectTransport ?? transport else { return false }
         let identity = reconnectCandidateIdentity
         // Carrier teardown clears the status snapshot. Retain alternatives

@@ -251,6 +251,51 @@ final class GroupAutoConnectorTests: XCTestCase {
         XCTAssertEqual(counts["known-C"], 1)
     }
 
+    // MARK: Five-board limit
+
+    func testRefusedMemberIsShownThenDialledWhenANonMemberDisconnects() async throws {
+        let sessions = BoardSessionStore()
+        let boardStore = freshBoardStore()
+        let groupStore = freshGroupStore()
+        let ids = ["AAAA", "BBBB", "CCCC", "DDDD", "EEEE"]
+        var members: [BoardGroup.Member] = []
+        let group = groupStore.create(name: "五块")
+        for id in ids {
+            boardStore.upsert(KnownBoard(id: "known-\(id)", name: id, preferredTransport: "bluetooth"))
+            let m = BoardGroup.Member(physicalBoardID: id, displayName: id, knownBoardIDs: ["known-\(id)"])
+            try groupStore.addMember(groupID: group.id, member: m)
+            members.append(m)
+        }
+        // One outside board is already live: only four of five members fit.
+        let outside = sessions.session(for: "outside", name: "Outside")
+        let outsideWire = GroupAutoConnectorFakeTransport()
+        outsideWire.wifiBoardId = "XXXX"
+        _ = await outside.connection.connect(using: outsideWire)
+        XCTAssertEqual(outside.connection.connectionState, .connected)
+
+        let connector = GroupAutoConnector(
+            sessions: sessions, groupStore: groupStore, boardStore: boardStore,
+            backoffSchedule: [0.05]
+        ) { known, session in
+            let transport = GroupAutoConnectorFakeTransport()
+            transport.wifiBoardId = String(known.id.dropFirst("known-".count))
+            _ = await session.connection.connect(using: transport)
+        }
+        connector.setTarget(.group(group.id), isExplicit: true)
+
+        await waitUntil { sessions.liveBoardCount == 5 && members.contains { connector.isRefusedAtLimit($0) } }
+        XCTAssertEqual(members.filter { connector.isRefusedAtLimit($0) }.count, 1)
+        XCTAssertEqual(sessions.liveBoardCount, 5)
+
+        outside.connection.disconnect()
+        await waitUntil { members.allSatisfy { m in
+            sessions.sessions.contains { $0.connection.connectionState == .connected && $0.connection.boardIdentity == m.physicalBoardID }
+        } }
+        XCTAssertTrue(members.allSatisfy { !connector.isRefusedAtLimit($0) })
+        XCTAssertEqual(sessions.liveBoardCount, 5)
+        sessions.sessions.forEach { $0.connection.disconnect() }
+    }
+
     // MARK: 12. Switching to `.single` stops dialing but keeps existing links
 
     func testSingleTargetStopsDialingButKeepsLinks() async throws {

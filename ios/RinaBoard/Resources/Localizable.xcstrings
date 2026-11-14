@@ -32788,6 +32788,28 @@
           }
         }
       }
+    },
+    "已达连接上限，请先断开一块" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connection limit reached. Disconnect a board first"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "接続数の上限です。先にボードを1台切断してください"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已達連線上限，請先中斷一塊"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
