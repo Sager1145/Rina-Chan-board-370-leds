@@ -1527,6 +1527,14 @@ public final class BoardGroupCoordinator {
     /// The offer for board `boardID` while a stitch plays; nil when there is
     /// nothing to offer (not a member, already playing, offline, paused).
     public func joinOffer(boardID: String) -> JoinOffer? {
+        // A3: while the whole stitch starts, a member's own upload is shown on
+        // its line too, not only a rejoin's.
+        if isStarting, let startingID = startingGroupID,
+           let group = store.groups.first(where: { $0.id == startingID }), group.mode == .stitched,
+           group.members.contains(where: { $0.physicalBoardID == boardID }),
+           case .uploading(let progress)? = memberStatus[boardID] {
+            return .joining(progress: progress)
+        }
         guard let groupID = activeGroupID, isPlaying, !isPaused,
               let group = store.groups.first(where: { $0.id == groupID }), group.mode == .stitched,
               let member = group.members.first(where: { $0.physicalBoardID == boardID }) else { return nil }

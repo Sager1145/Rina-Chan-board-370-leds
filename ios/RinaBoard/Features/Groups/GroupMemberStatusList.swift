@@ -161,6 +161,7 @@ struct JoinStitchButton: View {
                 .font(.caption)
                 .foregroundStyle(.orange)
                 .accessibilityIdentifier("board.join.progress")
+                .statusProbe("joinProgress")
         case nil:
             EmptyView()
         }

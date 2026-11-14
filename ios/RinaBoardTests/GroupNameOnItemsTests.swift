@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 import RinaCore
 @testable import RinaBoard
@@ -55,5 +56,60 @@ final class GroupNameOnItemsTests: XCTestCase {
         rig.look(at: "AAAA")
         rig.scope.refresh()
         XCTAssertTrue(rig.scope.boards[0].name.hasSuffix("测试组 1/2"), rig.scope.boards[0].name)
+    }
+}
+
+/// A3: a board's line says it is uploading while its group STARTS, not only
+/// while it rejoins a stitch that plays.
+@MainActor
+final class StartingStitchLineTests: XCTestCase {
+    private var rig: PageRig!
+
+    override func setUp() async throws { BoardStatusProbe.reset() }
+    override func tearDown() async throws {
+        rig?.unmount()
+        rig = nil
+    }
+
+    private func startHeldStitch() async throws -> (group: BoardGroup, play: Task<Void, Error>) {
+        let rig = PageRig(defaults: makeIsolatedDefaults())
+        self.rig = rig
+        for id in ["AAAA", "BBBB"] {
+            await rig.boards.connect(id)
+            try await rig.boards.connection(id).sendManualFrame(ledFrame(3), reason: "test")
+        }
+        let group = try rig.boards.target(["AAAA", "BBBB"], mode: .stitched)
+        rig.look(at: "AAAA")
+        rig.text.text = "Rina"
+        rig.boards.transport("BBBB").holdsBlobBegin = true
+        let coordinator = rig.boards.coordinator
+        let play = Task { @MainActor in try await coordinator.play(group: group, text: "AB", fps: 10, loop: true) }
+        await waitUntilTrue("the upload never started", timeout: 10) { rig.boards.transport("BBBB").blobBeginHeldCount > 0 }
+        return (group, play)
+    }
+
+    private func finish(_ play: Task<Void, Error>) async throws {
+        rig.boards.transport("BBBB").releaseBlobBegin()
+        try await play.value
+    }
+
+    func testAMemberOffersUploadProgressWhileItsGroupStarts() async throws {
+        let (_, play) = try await startHeldStitch()
+        XCTAssertTrue(rig.boards.coordinator.isStarting)
+        guard case .joining? = rig.boards.coordinator.joinOffer(boardID: "BBBB") else {
+            return XCTFail("no progress offered while the group starts: \(String(describing: rig.boards.coordinator.joinOffer(boardID: "BBBB")))")
+        }
+        try await finish(play)
+        XCTAssertNil(rig.boards.coordinator.joinOffer(boardID: "BBBB"), "playing: nothing to offer")
+    }
+
+    func testTheBannerLineShowsTheProgressOfTheBoardThatUploads() async throws {
+        let (_, play) = try await startHeldStitch()
+        try rig.mount(List { BoardStateCard(page: .text, action: {}) })
+        await rig.settle()
+        XCTAssertEqual(BoardStatusProbe.count("joinProgress"), 1)
+        try await finish(play)
+        await rig.settle()
+        XCTAssertEqual(BoardStatusProbe.count("joinProgress"), 0)
     }
 }
