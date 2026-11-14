@@ -47,6 +47,8 @@ public struct PageModeStatus: Equatable, Sendable {
         public var willSwitch: Bool
         /// A stitch whose linked members are not all doing the same thing.
         public var isMixed: Bool
+        public var isSyncedCycle: Bool
+        public var stitchSize: Int?
     }
 
     public enum Summary: Equatable, Sendable {
@@ -102,7 +104,8 @@ public struct PageModeStatus: Equatable, Sendable {
                 name: set?.name ?? board.name,
                 boardIDs: members.map(\.id), isStitch: set != nil, mode: mode,
                 autoIntervalMs: first.autoIntervalMs,
-                willSwitch: willSwitch, isMixed: isMixed))
+                willSwitch: willSwitch, isMixed: isMixed,
+                isSyncedCycle: first.isSyncedCycle, stitchSize: set?.stitch.memberIDs.count ?? first.stitchSize))
         }
         let summary: Summary
         switch units.count {

@@ -25,7 +25,7 @@ final class ModeBannerTests: XCTestCase {
     private func expectedTone(page: ContentPage, board: B) -> ModeBanner.Tone {
         switch board.mode {
         case .offline: return .notConnected
-        case .observedTimeline: return page == .text ? .neutral : .lockedByOtherDevice
+        case .observedTimeline: return .lockedByOtherDevice
         default:
             return board.mode.modeGroup == page.modeGroup ? .neutral : .switchNeeded
         }
@@ -56,6 +56,12 @@ final class ModeBannerTests: XCTestCase {
         XCTAssertEqual(banner.tone, .lockedByOtherDevice)
         XCTAssertTrue(banner.takesOver)
         XCTAssertFalse(banner.leavesStitch)
+    }
+
+    func testOnTheTextPageAnotherDevicesTimelineIsLockedWithoutASwitchingLine() {
+        let banner = ModeBanner.resolve(page: .text, boards: [B(id: "A", name: "A", mode: .observedTimeline)])
+        XCTAssertEqual(banner.tone, .lockedByOtherDevice)
+        XCTAssertFalse(banner.takesOver, "the text page has its own takeover control")
     }
 
     func testAStitchedBoardMeansTheSwitchLeavesTheStitch() {

@@ -132,6 +132,11 @@ public struct ModeBanner: Equatable, Sendable {
         }
         guard !connected.isEmpty else { return make(.notConnected) }
         guard !connected.contains(where: { $0.relation == .reading }) else { return make(.reading) }
+        // Another device's run is always shown as locked, on the text page
+        // too, where the page's own takeover button is the way in.
+        if connected.allSatisfy({ $0.activity == .otherDeviceTimeline }) {
+            return make(.lockedByOtherDevice, .otherDeviceTimeline)
+        }
         guard connected.contains(where: { $0.relation == .other }) else {
             return make(.neutral, connected[0].activity)
         }
