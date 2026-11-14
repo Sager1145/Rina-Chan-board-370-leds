@@ -295,6 +295,12 @@ public final class GroupAutoConnector {
                 phases[id] = nil
                 continue
             }
+            // A sixth board is never dialled in the background; the member
+            // row keeps its offline state until a slot frees up.
+            guard sessions.canAdmit(boardID: plan.known.id) else {
+                phases[id] = nil
+                continue
+            }
             phases[id] = .dialing(token: token)
             isDialing = true
             // The only place a session may be created/renamed, done in the

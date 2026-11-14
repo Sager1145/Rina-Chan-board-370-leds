@@ -198,6 +198,37 @@ public final class BoardSessionStore {
         arbiter.pageConnection = { [weak self] in self?.active.connection }
     }
 
+    /// The most boards that may hold a link at the same time.
+    public static let maxLiveBoards = BoardGroup.maxMembers
+
+    /// Distinct physical boards with a link that is up or being brought up.
+    /// One board reached over two links counts once.
+    public var liveBoardCount: Int {
+        Set(sessions.filter { session in
+            switch session.connection.connectionState {
+            case .connected, .connecting, .reconnecting: true
+            case .disconnected, .failed: false
+            }
+        }.map { $0.connection.boardIdentity ?? $0.connection.lastKnownBoardIdentity ?? $0.id.uuidString }).count
+    }
+
+    /// Whether a link for `boardID` may start. A board that already holds a
+    /// slot is always admitted; only a new board is refused at the limit.
+    public func canAdmit(boardID: String) -> Bool {
+        if let existing = existingSession(for: boardID) {
+            switch existing.connection.connectionState {
+            case .connected, .connecting, .reconnecting: return true
+            case .disconnected, .failed: break
+            }
+        }
+        return liveBoardCount < Self.maxLiveBoards
+    }
+
+    public static func tooManyBoardsMessage(name: String) -> String {
+        String(format: String(localized: "最多同时连接 %lld 块面板。请先在设定中断开一块，再连接“%@”。"),
+               Int64(maxLiveBoards), name)
+    }
+
     /// Finds a session by its persisted or currently connected identity, or
     /// turns the initial empty session into the first board session.
     public func session(for id: String, name: String) -> BoardSession {

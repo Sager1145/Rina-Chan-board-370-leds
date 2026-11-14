@@ -800,3 +800,54 @@ private final class StubScanner: BoardScanning {
         isScanning = false
     }
 }
+
+// MARK: - At most five boards live at once
+
+@MainActor
+extension BoardSessionStoreTests {
+    private func connectFive(_ store: BoardSessionStore) async -> [BoardSession] {
+        var out: [BoardSession] = []
+        for i in 1...5 {
+            let s = store.session(for: UUID().uuidString, name: "B\(i)")
+            let wire = SessionTransport(kind: i.isMultiple(of: 2) ? .bluetooth : .wifi(host: "10.0.0.\(i)", port: RinaLinkConstants.tcpPort))
+            wire.hotspotBoardID = String(format: "80B54EF4%04X", i)
+            _ = await s.connection.connect(using: wire)
+            out.append(s)
+        }
+        return out
+    }
+
+    func testSixthBoardIsNotAdmittedAndFiveStayUntouched() async throws {
+        let store = BoardSessionStore(scanner: StubScanner(), makeBLETransport: { StubBLECarrier() })
+        let five = await connectFive(store)
+        defer { store.sessions.forEach { $0.connection.disconnect() } }
+        XCTAssertEqual(store.liveBoardCount, 5)
+        XCTAssertFalse(store.canAdmit(boardID: "a-sixth-board"))
+        // A board that already holds a slot is never refused (reconnect, second link).
+        XCTAssertTrue(store.canAdmit(boardID: five[0].boardID!))
+        five[4].connection.disconnect()
+        XCTAssertEqual(store.liveBoardCount, 4)
+        XCTAssertTrue(store.canAdmit(boardID: "a-sixth-board"))
+    }
+
+    func testConnectingSixthSavedBoardShowsMessageAndDialsNothing() async throws {
+        let store = BoardSessionStore(scanner: StubScanner(), makeBLETransport: { StubBLECarrier() })
+        let five = await connectFive(store)
+        defer { store.sessions.forEach { $0.connection.disconnect() } }
+        let suite = "BoardSessionStoreTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let boards = BoardStore(defaults: defaults)
+        let sixth = KnownBoard(id: UUID().uuidString, name: "Sixth")
+        boards.upsert(sixth)
+        var dialled = false
+        let vm = ConnectionViewModel(startBonjourBrowsing: false)
+        await vm.connectSavedBoard(sixth, sessions: store, boardStore: boards,
+            joinBoardHotspot: { _ in XCTFail("no join"); return "x" },
+            connectTransport: { _, _ in dialled = true; return true })
+        XCTAssertFalse(dialled)
+        XCTAssertEqual(vm.lastErrorMessage, BoardSessionStore.tooManyBoardsMessage(name: "Sixth"))
+        XCTAssertEqual(store.sessions.count, 5, "no placeholder session for the refused board")
+        XCTAssertTrue(five.allSatisfy { $0.connection.connectionState == .connected })
+    }
+}

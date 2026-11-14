@@ -32765,6 +32765,29 @@
           }
         }
       }
+    },
+    "最多同时连接 %lld 块面板。请先在设定中断开一块，再连接“%@”。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "At most %lld boards can be connected at once. Disconnect one in Settings first, then connect “%@”."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "同時に接続できるボードは最大 %lld 枚です。設定で 1 枚切断してから「%@」に接続してください。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最多同時連接 %lld 塊面板。請先在設定中中斷一塊，再連接「%@」。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

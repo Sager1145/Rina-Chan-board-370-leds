@@ -785,6 +785,10 @@ public final class ConnectionViewModel {
         connectTransport: @escaping @MainActor (BoardSession, RinaTransport) async -> Bool
     ) async {
         guard connectingSavedBoardID == nil, !isConnectingBLE else { return }
+        guard sessions.canAdmit(boardID: board.id) else {
+            lastErrorMessage = BoardSessionStore.tooManyBoardsMessage(name: board.name)
+            return
+        }
         let target = selects
             ? sessions.session(for: board.id, name: board.name)
             : sessions.backgroundSession(for: board.id, name: board.name)

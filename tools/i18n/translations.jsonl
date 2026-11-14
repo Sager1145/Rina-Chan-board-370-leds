@@ -1421,3 +1421,4 @@
 {"k": "在本页操作会把它切换到%@；本页的内容还没有发送。", "en": "Acting on this page will switch it to %@; this page's content has not been sent yet.", "hant": "在本頁操作會把它切換到%@；本頁的內容還沒有傳送。", "ja": "このページで操作すると、それを%@に切り替えます。このページの内容はまだ送信されていません。"}
 {"k": "拼接 %lld 块", "en": "Stitched, %lld boards", "hant": "拼接 %lld 塊", "ja": "結合 %lld 枚"}
 {"k": "混合", "en": "Mixed", "hant": "混合", "ja": "混在"}
+{"k": "最多同时连接 %lld 块面板。请先在设定中断开一块，再连接“%@”。", "en": "At most %lld boards can be connected at once. Disconnect one in Settings first, then connect “%@”.", "hant": "最多同時連接 %lld 塊面板。請先在設定中中斷一塊，再連接「%@」。", "ja": "同時に接続できるボードは最大 %lld 枚です。設定で 1 枚切断してから「%@」に接続してください。"}
