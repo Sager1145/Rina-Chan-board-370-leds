@@ -387,24 +387,21 @@ struct ConnectionPasswordSheet: View {
                 }
                 MenuToolbarItem(placement: .confirmationAction) {
                     Button("连接") {
-                        let ssid = network.ssid
-                        let password = workspace.passwordInput
-                        workspace.passwordInput = ""
-                        workspace.networkForPassword = nil
                         let viewModel = workspace.connection
                         // Joining another network drops the board's link: a
-                        // stitch member is asked about first.
-                        workspace.breakingStitch(
-                            .changeWiFi, boardName: settingsBoard.current?.name ?? String(localized: "此璃奈板"),
+                        // stitch member is asked first, in this sheet.
+                        workspace.joinNetwork(
+                            network, boardName: settingsBoard.current?.name ?? String(localized: "此璃奈板"),
                             membership: workspace.stitchedMembership(of: connection, runtimes: runtimes,
                                                                      coordinator: coordinator, groupStore: groupStore)
-                        ) {
+                        ) { ssid, password in
                             workspace.run(from: .network) { await viewModel.connectNetwork(ssid: ssid, password: password, connection: connection) }
                         }
                     }
                 }
             }
         }
+        .stitchBreakDialog(workspace, shownBy: .sheet)
         .presentationDetents([.medium])
     }
 }

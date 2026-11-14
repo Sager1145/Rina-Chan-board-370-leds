@@ -320,12 +320,21 @@ final class SettingsWorkspace {
                                 groups: groupStore.groups)
     }
 
+    /// Which view raises the question: a dialog attached under a sheet cannot
+    /// be shown while that sheet is being dismissed, so a question that starts
+    /// in a sheet is asked inside it.
+    enum StitchBreakPresenter: Equatable {
+        case page
+        case sheet
+    }
+
     /// An action waiting for the user to accept that the board leaves the
     /// stitch it plays in.
     struct PendingStitchBreak {
         let boardName: String
         let groupName: String?
         let action: StitchBreakingAction
+        let presenter: StitchBreakPresenter
         fileprivate let run: @MainActor () -> Void
     }
 
@@ -333,10 +342,31 @@ final class SettingsWorkspace {
     /// the user accepts it; a board that is not playing in a stitch is acted
     /// on at once.
     func breakingStitch(_ action: StitchBreakingAction, boardName: String,
-                        membership: StitchedMembership?, then run: @escaping @MainActor () -> Void) {
+                        membership: StitchedMembership?, shownBy presenter: StitchBreakPresenter = .page,
+                        then run: @escaping @MainActor () -> Void) {
         guard let membership else { return run() }
         pendingStitchBreak = PendingStitchBreak(boardName: boardName, groupName: membership.groupName,
-                                                action: action, run: run)
+                                                action: action, presenter: presenter, run: run)
+    }
+
+    /// The pending question, for the view that raises it.
+    func pendingStitchBreak(shownBy presenter: StitchBreakPresenter) -> PendingStitchBreak? {
+        pendingStitchBreak.flatMap { $0.presenter == presenter ? $0 : nil }
+    }
+
+    /// The password sheet's 连接: joining another network drops the board's
+    /// link, so a stitch member is asked first, inside the sheet. The sheet
+    /// and the password stay until the user accepts; cancelling the question
+    /// loses nothing.
+    func joinNetwork(_ network: WifiNetwork, boardName: String, membership: StitchedMembership?,
+                     join: @escaping @MainActor (_ ssid: String, _ password: String) -> Void) {
+        let ssid = network.ssid
+        let password = passwordInput
+        breakingStitch(.changeWiFi, boardName: boardName, membership: membership, shownBy: .sheet) { [self] in
+            passwordInput = ""
+            networkForPassword = nil
+            join(ssid, password)
+        }
     }
 
     func confirmStitchBreak() {

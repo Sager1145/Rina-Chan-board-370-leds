@@ -555,6 +555,51 @@ final class SettingsNavigationTests: XCTestCase {
         XCTAssertNil(workspace.pendingStitchBreak)
     }
 
+    /// The Wi-Fi join is asked from inside the password sheet that started
+    /// it: the sheet stays up with its password, so cancelling loses nothing,
+    /// and no page dialog is raised under a sheet.
+    func testAJoinAskedAboutAStitchIsShownByTheSheetAndKeepsThePassword() {
+        let workspace = SettingsWorkspace(initialSelection: .network)
+        let network = WifiNetwork(ssid: "Home", rssi: -50, secure: true)
+        workspace.passwordInput = "secret"
+        workspace.networkForPassword = network
+        var joined: [(String, String)] = []
+
+        let member = SettingsWorkspace.StitchedMembership(groupName: "舞台拼接")
+        workspace.joinNetwork(network, boardName: "B", membership: member) { joined.append(($0, $1)) }
+        XCTAssertTrue(joined.isEmpty, "the join waits")
+        XCTAssertNil(workspace.pendingStitchBreak(shownBy: .page), "nothing is raised under the sheet")
+        XCTAssertEqual(workspace.pendingStitchBreak(shownBy: .sheet)?.action, .changeWiFi)
+        XCTAssertEqual(workspace.networkForPassword, network, "the sheet stays up")
+        XCTAssertEqual(workspace.passwordInput, "secret")
+
+        workspace.cancelStitchBreak()
+        XCTAssertEqual(workspace.networkForPassword, network)
+        XCTAssertEqual(workspace.passwordInput, "secret", "cancelling keeps what was typed")
+        XCTAssertTrue(joined.isEmpty)
+
+        workspace.joinNetwork(network, boardName: "B", membership: member) { joined.append(($0, $1)) }
+        workspace.confirmStitchBreak()
+        XCTAssertEqual(joined.count, 1)
+        XCTAssertEqual(joined.first?.0, "Home")
+        XCTAssertEqual(joined.first?.1, "secret")
+        XCTAssertNil(workspace.networkForPassword)
+        XCTAssertEqual(workspace.passwordInput, "")
+    }
+
+    func testAJoinOutsideAStitchDismissesTheSheetAndJoinsAtOnce() {
+        let workspace = SettingsWorkspace(initialSelection: .network)
+        let network = WifiNetwork(ssid: "Home", rssi: -50, secure: true)
+        workspace.passwordInput = "secret"
+        workspace.networkForPassword = network
+        var joined = 0
+        workspace.joinNetwork(network, boardName: "B", membership: nil) { _, _ in joined += 1 }
+        XCTAssertEqual(joined, 1)
+        XCTAssertNil(workspace.pendingStitchBreak)
+        XCTAssertNil(workspace.networkForPassword)
+        XCTAssertEqual(workspace.passwordInput, "")
+    }
+
     func testBreakingTheLinkOfABoardOutsideAStitchDoesNotAsk() {
         let workspace = SettingsWorkspace(initialSelection: .connection)
         var ran = 0

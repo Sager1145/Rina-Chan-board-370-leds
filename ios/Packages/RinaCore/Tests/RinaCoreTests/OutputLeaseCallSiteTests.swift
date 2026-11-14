@@ -258,13 +258,37 @@ final class OutputLeaseCallSiteTests: XCTestCase {
     /// listed action no view uses is a page that stopped asking.
     func testEveryPageActionIsAskedThroughTheSharedRequest() throws {
         let code = try appCode()
-        for (path, text) in code where path.hasPrefix("Features/") && path.hasSuffix("View.swift") {
+        // Every view file of Features/ (the models and view models run the
+        // confirmations on purpose): none spells out its own `perform`.
+        for (path, text) in code where path.hasPrefix("Features/") && !path.hasSuffix("Model.swift") {
             XCTAssertEqual(try count(#"\.perform\s*\(\s*\."#, in: text), 0, "\(path) asks with its own perform")
         }
-        let views = code.filter { $0.key.hasPrefix("Features/") }.map(\.value).joined(separator: "\n")
-        for action in ["sendText", "startLipSync", "playVideo", "playPerformance", "showFace", "stepFace"] {
-            XCTAssertGreaterThan(try count("\\.request\\(\\.\(action)\\)", in: views), 0, "no page asks for \(action)")
+        // Each button that starts something asks exactly as often as it has
+        // buttons: one view dropping its ask cannot hide behind another's.
+        let expected: [String: [String: Int]] = [
+            "Features/LipSync/LipSyncView.swift": ["startLipSync": 1],
+            "Features/Video/VideoPlayerView.swift": ["playVideo": 2],
+            "Features/PresetLive/PresetLiveView.swift": ["playPerformance": 1],
+            "Features/Text/ScrollTextView.swift": ["sendText": 1],
+            "Features/Control/ControlView.swift": ["showFace": 1],
+            "Features/Faces/FaceLibraryView.swift": ["showFace": 1],
+            "Features/ControlCenter/BoardControlCenterView.swift": ["stepFace": 1],
+            "Features/ControlCenter/BoardControlCenterAccessory.swift": ["stepFace": 1],
+        ]
+        for (path, text) in code where path.hasPrefix("Features/") {
+            let actions = ["sendText", "startLipSync", "playVideo", "playPerformance", "showFace", "stepFace"]
+            var found: [String: Int] = [:]
+            for action in actions {
+                let n = try count("\\.request\\(\\.\(action)\\)", in: text)
+                if n > 0 { found[action] = n }
+            }
+            XCTAssertEqual(found, expected[path] ?? [:], "\(path) asks for a different set of actions")
         }
+        for path in expected.keys { XCTAssertNotNil(code[path], "\(path) moved; update this test") }
+        // The video page's resume button resumes only inside its ask.
+        let video = try XCTUnwrap(code["Features/Video/VideoPlayerView.swift"])
+        XCTAssertEqual(try count(#"resumeBoardOutput\s*\("#, in: video), 1)
+        XCTAssertEqual(try count(#"\.request\(\.playVideo\)\s*\{\s*model\.resumeBoardOutput\("#, in: video), 1)
     }
 
     /// A user's disconnect on a Settings page goes through the stitch
@@ -277,6 +301,37 @@ final class OutputLeaseCallSiteTests: XCTestCase {
             let gated = try count(#"breakingStitch\s*\(\s*\.disconnect[\s\S]{0,500}?\.disconnect\s*\(\s*userInitiated:\s*true"#, in: text)
             XCTAssertEqual(userDisconnects, gated, "\(path) disconnects without asking about a playing stitch")
         }
+    }
+
+    /// The other things Settings does that drop a board's link ask too: the
+    /// carrier picker, joining a Wi-Fi, the board's Wi-Fi mode and its
+    /// hotspot name and password. Exact counts, per file.
+    func testTheSettingsLinkChangesAskAboutAPlayingStitchFirst() throws {
+        let expected: [String: [String: Int]] = [
+            "Features/Connection/BoardLinkSection.swift": ["switchLink": 1],
+            "Features/Connection/ConnectionView.swift": ["joinNetwork": 1],
+            "Features/Connection/BoardNetworkSettingsView.swift": ["changeWiFi": 2],
+            // `joinNetwork`, which the password sheet calls.
+            "Features/Settings/SettingsWorkspace.swift": ["changeWiFi": 1],
+        ]
+        let code = try appCode()
+        for (path, text) in code where path.hasPrefix("Features/Settings/") || path.hasPrefix("Features/Connection/") {
+            var found: [String: Int] = [:]
+            for action in ["switchLink", "changeWiFi"] {
+                let n = try count("breakingStitch\\s*\\(\\s*\\.\(action)\\b", in: text)
+                if n > 0 { found[action] = n }
+            }
+            let joins = try count(#"workspace\.joinNetwork\s*\("#, in: text)
+            if joins > 0 { found["joinNetwork"] = joins }
+            XCTAssertEqual(found, expected[path] ?? [:], "\(path) changes a link without the stitch question")
+        }
+        // The transport picker's `selectTransport` and the board's mode and
+        // hotspot writes sit inside those asks.
+        let link = try XCTUnwrap(code["Features/Connection/BoardLinkSection.swift"])
+        XCTAssertEqual(try count(#"selectTransport\s*\("#, in: link), 1)
+        let network = try XCTUnwrap(code["Features/Connection/BoardNetworkSettingsView.swift"])
+        XCTAssertEqual(try count(#"breakingStitch\s*\(\s*\.changeWiFi[\s\S]{0,600}?applyMode\s*\("#, in: network), 1)
+        XCTAssertEqual(try count(#"\.setAp\s*\([\s\S]{0,600}?breakingStitch\s*\(\s*\.changeWiFi[\s\S]{0,200}?then:\s*save"#, in: network), 1)
     }
 
     /// Showing another board ends nothing on the one left behind.

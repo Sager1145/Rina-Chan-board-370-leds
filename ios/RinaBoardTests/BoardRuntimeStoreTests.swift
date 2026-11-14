@@ -325,6 +325,36 @@ final class BoardRuntimeStoreTests: XCTestCase {
         XCTAssertEqual(h.mode("AAAA"), .idle)
     }
 
+    /// Settings asks about a link change from what the runtime reports: a
+    /// member of the playing stitch, not a board outside it or in a mirror.
+    func testSettingsFindsTheStitchABoardPlaysInFromTheRealRuntime() async throws {
+        let h = Harness(defaults: makeIsolatedDefaults())
+        for id in ["AAAA", "BBBB", "CCCC", "DDDD"] { await h.connect(id) }
+        let workspace = SettingsWorkspace(initialSelection: .network)
+        func membership(_ id: String) -> SettingsWorkspace.StitchedMembership? {
+            workspace.stitchedMembership(of: h.connection(id), runtimes: h.runtimes,
+                                         coordinator: h.coordinator, groupStore: h.groups)
+        }
+        let stitch = try h.group(["AAAA", "BBBB"], mode: .stitched)
+        XCTAssertNil(membership("AAAA"), "nothing plays yet")
+        try await h.coordinator.play(group: stitch, text: "AB", fps: 10, loop: true)
+        XCTAssertEqual(membership("AAAA"), SettingsWorkspace.StitchedMembership(groupName: "测试组"))
+        XCTAssertEqual(membership("BBBB"), SettingsWorkspace.StitchedMembership(groupName: "测试组"))
+        XCTAssertNil(membership("CCCC"), "a board outside the stitch")
+
+        var memberActed = 0
+        var outsiderActed = 0
+        for action: SettingsWorkspace.StitchBreakingAction in [.disconnect, .switchLink, .changeWiFi] {
+            workspace.breakingStitch(action, boardName: "B", membership: membership("BBBB")) { memberActed += 1 }
+            XCTAssertEqual(memberActed, 0, "\(action) waits for the stitch member")
+            XCTAssertEqual(workspace.pendingStitchBreak?.groupName, "测试组")
+            workspace.cancelStitchBreak()
+            workspace.breakingStitch(action, boardName: "C", membership: membership("CCCC")) { outsiderActed += 1 }
+        }
+        XCTAssertEqual(memberActed, 0)
+        XCTAssertEqual(outsiderActed, 3, "a board outside the stitch is acted on at once")
+    }
+
     func testAStitchedGroupScrollGivesEachMemberItsSlotAndThePhase() async throws {
         let h = Harness(defaults: makeIsolatedDefaults())
         for id in ["AAAA", "BBBB", "CCCC"] { await h.connect(id) }

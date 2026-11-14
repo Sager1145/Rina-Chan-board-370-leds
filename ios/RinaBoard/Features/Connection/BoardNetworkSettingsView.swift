@@ -8,6 +8,9 @@ import RinaCore
 struct BoardNetworkSettingsView: View {
     @Environment(SettingsBoardStore.self) private var settingsBoard
     @Environment(BoardStore.self) private var boardStore
+    @Environment(BoardRuntimeStore.self) private var runtimes
+    @Environment(BoardGroupStore.self) private var groupStore
+    @Environment(BoardGroupCoordinator.self) private var coordinator
     @Bindable private var workspace: SettingsWorkspace
     @Bindable private var viewModel: ConnectionViewModel
 
@@ -123,11 +126,19 @@ struct BoardNetworkSettingsView: View {
 
     private func requestModeChange(_ mode: String) {
         guard mode != connection.wifi?.mode else { return }
-        if modeDropsCurrentTransport(mode) {
-            pendingMode = mode
+        guard modeDropsCurrentTransport(mode) else { return applyMode(mode) }
+        // A stitch member is told about its slot; the dialog for any other
+        // board says the link drops.
+        if let membership = stitchedMembership {
+            workspace.breakingStitch(.changeWiFi, boardName: boardName, membership: membership) { applyMode(mode) }
         } else {
-            applyMode(mode)
+            pendingMode = mode
         }
+    }
+
+    private var stitchedMembership: SettingsWorkspace.StitchedMembership? {
+        workspace.stitchedMembership(of: connection, runtimes: runtimes,
+                                     coordinator: coordinator, groupStore: groupStore)
     }
 
     private func modeDropsCurrentTransport(_ mode: String) -> Bool {
@@ -240,9 +251,18 @@ struct BoardNetworkSettingsView: View {
                 let capturedSSID = workspace.apSSID
                 let capturedPassword = workspace.apPassword
                 let capturedConnection = connection
-                workspace.run(from: .network) {
-                    await viewModel.setAp(ssid: capturedSSID, password: capturedPassword,
-                                          connection: capturedConnection, boardStore: boardStore)
+                let save = { @MainActor in
+                    workspace.run(from: .network) {
+                        await viewModel.setAp(ssid: capturedSSID, password: capturedPassword,
+                                              connection: capturedConnection, boardStore: boardStore)
+                    }
+                }
+                // Over its own hotspot, a new name or password drops the link.
+                if capturedConnection.transportKind == .hotspot {
+                    workspace.breakingStitch(.changeWiFi, boardName: boardName,
+                                             membership: stitchedMembership, then: save)
+                } else {
+                    save()
                 }
             }
             .disabled(workspace.apSSID.isEmpty)
