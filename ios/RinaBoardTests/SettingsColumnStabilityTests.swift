@@ -170,6 +170,19 @@ final class SettingsColumnStabilityTests: XCTestCase {
             assertStable("\(category)")
         }
 
+        // F3: a group's own page opens in the detail column; the sidebar
+        // beside it neither moves nor goes away.
+        let group = groups.create(name: "舞台组")
+        workspace.selection = .groups
+        try await Task.sleep(for: .milliseconds(350))
+        BoardStatusProbe.reset()
+        workspace.editingGroupID = group.id
+        try await Task.sleep(for: .milliseconds(500))
+        assertStable("an open group page")
+        workspace.editingGroupID = nil
+        try await Task.sleep(for: .milliseconds(500))
+        assertStable("a closed group page")
+
         // Config board and link-state changes never rebuild or move a column.
         workspace.selection = .connection
         try await Task.sleep(for: .milliseconds(350))

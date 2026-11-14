@@ -385,7 +385,10 @@ private struct SettingsDetail: View {
             case .controlCenter: BoardControlCenterView()
             case .connection: ConnectionView(workspace: workspace, isPassive: isPassive)
             case .groups:
-                if let id = workspace.editingGroupID, workspace.usesDuoMenuRouting || duoWorkspace || foldedDuo {
+                // F3: the editor replaces the list in place wherever the page sits
+                // beside the category list. A pushed destination is promoted to
+                // the outer stack and would cover the sidebar as well.
+                if let id = workspace.editingGroupID, hidesBar || workspace.usesDuoMenuRouting || duoWorkspace || foldedDuo {
                     BoardGroupEditorView(groupID: id, onReturn: { workspace.editingGroupID = nil })
                 } else {
                     BoardGroupListView(editing: Bindable(workspace).editingGroupID, workspace: workspace)
