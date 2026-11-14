@@ -142,9 +142,51 @@ final class PreviewConsistencyTests: XCTestCase {
         rig.editor.setLivePreview(true, connection: rig.current)
 
         XCTAssertFalse(rig.editor.livePreview, "the switch stays off")
-        XCTAssertNotNil(rig.editor.errorMessage)
+        XCTAssertNil(rig.editor.errorMessage, "the page's own line gives the reason, not an alert")
         XCTAssertEqual(rig.writes("AAAA"), before)
         XCTAssertEqual(rig.leases(["AAAA"]), leases)
+    }
+
+    /// D-c: the question comes first only when there is something to send. An
+    /// empty draft is refused before any dialog.
+    func testTurningLivePreviewOnWithAnEmptyDraftAsksNothing() async throws {
+        let rig = try await makeRig()
+        rig.text.text = "Rina"
+        try await rig.scrollText(on: "AAAA")
+        rig.scope.refresh()
+        rig.editor.clear(connection: rig.current)
+
+        rig.editor.requestLivePreview(true, connection: rig.current, confirmations: rig.confirmations)
+
+        XCTAssertNil(rig.confirmations.pending, "confirm-then-refuse")
+        XCTAssertFalse(rig.editor.livePreview)
+        XCTAssertNil(rig.editor.errorMessage)
+        XCTAssertFalse(rig.editor.canSend, "the inline reason is the page's")
+    }
+
+    /// With the switch on over plain faces, clearing or erasing the last LED
+    /// never writes a blank face; the last frame stays on the board.
+    func testClearingOrErasingTheLastLEDUnderLivePreviewWritesNothing() async throws {
+        let rig = try await makeRig()
+        try await rig.boards.connection("AAAA").sendManualFrame(ledFrame(3), reason: "test")
+        rig.scope.refresh()
+        rig.editor.toggle(led: 5, connection: rig.current)
+        rig.editor.requestLivePreview(true, connection: rig.current, confirmations: rig.confirmations)
+        rig.editor.toggle(led: 6, connection: rig.current)
+        try await Task.sleep(for: .milliseconds(300))
+        let before = rig.writes("AAAA")
+
+        rig.editor.clear(connection: rig.current)
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(rig.writes("AAAA"), before, "clear pushed a blank face")
+
+        rig.editor.toggle(led: 9, connection: rig.current)
+        try await Task.sleep(for: .milliseconds(300))
+        let afterOne = rig.writes("AAAA")
+        XCTAssertGreaterThan(afterOne.count, before.count, "a non-empty edit is still pushed")
+        rig.editor.toggle(led: 9, connection: rig.current)
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(rig.writes("AAAA"), afterOne, "erasing the last LED pushed a blank face")
     }
 
     // MARK: A1 / A7: once per window

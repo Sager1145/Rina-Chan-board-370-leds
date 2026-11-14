@@ -353,6 +353,13 @@ final class ControlViewModel {
     /// The person flipped the 即时预览 switch, on or off.
     func requestLivePreview(_ enabled: Bool, connection: BoardConnection, confirmations: ConfirmationPresenter?) {
         guard enabled else { return setLivePreview(false, connection: connection) }
+        // Nothing to take the boards with: no question first, and the switch
+        // stays off. The page's line says why (D-c).
+        if connection.connectionState == .connected, draftFrame.litCount == 0,
+           !BoardRuntimeStore.showsPlainFaces(around: connection) {
+            livePreview = false
+            return
+        }
         // One stream to every board of the scope: it cannot be narrowed.
         confirmations.perform(.liveStream, on: .control, canLimit: false) { [self] in
             setLivePreview(true, connection: connection)
@@ -371,7 +378,6 @@ final class ControlViewModel {
         // boards keep what they do.
         guard draftFrame.litCount > 0 else {
             livePreview = false
-            errorMessage = Self.emptyDraftReason
             return
         }
         beginLiveOutput(connection: connection)
@@ -738,6 +744,9 @@ final class ControlViewModel {
     /// and only the draft changes.
     private func pushLiveIfNeeded(connection: BoardConnection) {
         guard livePreview, connection.arbiter.anyConnected(around: connection) else { return }
+        // A blank face is never pushed: the last one stays, and the page's
+        // line says why nothing is sent (D-c).
+        guard draftFrame.litCount > 0 else { return }
         // A member that dropped and came back is not in the stream again by
         // itself: while some board of the scope is outside it and every
         // connected board shows a plain face, the stream is rebuilt over them.
