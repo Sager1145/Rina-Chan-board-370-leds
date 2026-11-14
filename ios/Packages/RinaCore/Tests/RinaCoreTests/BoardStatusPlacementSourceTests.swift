@@ -28,7 +28,7 @@ final class BoardStatusPlacementSourceTests: XCTestCase {
         let enumerator = try XCTUnwrap(FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil),
                                        "cannot read the app sources at \(root.path)")
         var code: [String: String] = [:]
-        for case let file as URL in enumerator where file.pathExtension == "swift" {
+        for case let file as URL in enumerator where file.pathExtension == "swift" && !file.lastPathComponent.hasSuffix(" 2.swift") {
             guard !file.lastPathComponent.contains(" 2.") else { continue }
             let path = String(file.path.dropFirst(root.path.count + 1))
             code[path] = try String(contentsOf: file, encoding: .utf8)
