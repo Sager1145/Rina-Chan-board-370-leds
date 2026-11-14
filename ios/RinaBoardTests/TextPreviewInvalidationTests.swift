@@ -90,6 +90,8 @@ final class TextPreviewInvalidationTests: XCTestCase {
                 .environment(groupStore)
                 .environment(groupCoordinator)
                 .environment(selection)
+                .environment(ControlTargetSwitcher(boardStore: boardStore, sessions: sessions,
+                                                   groups: groupStore, selection: selection))
                 .environment(sessions)
                 .environment(AppRouter())
                 .environment(boardStore)

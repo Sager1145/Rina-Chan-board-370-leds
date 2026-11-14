@@ -8,6 +8,7 @@ struct BoardGroupListView: View {
     @Environment(BoardGroupCoordinator.self) private var coordinator
     @Environment(\.duoWorkspace) private var duoWorkspace
     @Environment(\.foldedDuo) private var foldedDuo
+    @Environment(AppRouter.self) private var appRouter
 
     private var keepsActionsInMenu: Bool { duoWorkspace || foldedDuo || workspace?.usesDuoMenuRouting == true }
 
@@ -97,6 +98,10 @@ struct BoardGroupListView: View {
                                         onPlayed: onPlayed))
         .onChange(of: store.groups.map(\.id)) { _, ids in
             if let id = editingGroupID.wrappedValue, !ids.contains(id) { editingGroupID.wrappedValue = nil }
+        }
+        .onChange(of: editingGroupID.wrappedValue) { _, id in
+            // The editor's add-board list goes with the editor.
+            if id == nil { appRouter.addingMemberGroupID = nil }
         }
     }
 

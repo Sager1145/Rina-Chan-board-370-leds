@@ -78,20 +78,40 @@ struct BoardControlCenterView: View {
     /// Which board(s) the sections below act on (BOARD_GROUP_SPEC.md §3's
     /// "控制对象" menu).
     @Environment(BoardSelectionStore.self) private var selectionStore
-    @State private var isPresentingGroupManage = false
-    /// The group id captured when "新建多板组…" created it, so the sheet's
-    /// content doesn't depend on the still-current control target and a
-    /// target change while it's open can't blank it out from under the user.
-    @State private var newGroupEditorTarget: GroupSheetTarget?
-    /// The group id captured at the moment each sheet was presented (B1):
-    /// a `sheet(item:)`, not `sheet(isPresented:)` gated on re-reading
-    /// `controlTarget` — so the target menu changing while either sheet is
-    /// open can't blank its content.
-    @State private var editingGroupTarget: GroupSheetTarget?
-    /// The id `newGroupEditorTarget` was last set to, read back by
-    /// `cleanupNewGroupIfUnused()` after the sheet's `onDismiss` — by then
-    /// `newGroupEditorTarget` itself has already gone back to `nil`.
-    @State private var pendingNewGroupID: UUID?
+    /// This copy's identity: of the several copies of the panel, the one
+    /// that opens a group sheet presents it (`AppRouter.groupSheetHost`).
+    @State private var copyID = UUID()
+
+    private func groupSheetBinding<T>(get: @escaping () -> T, set: @escaping (T) -> Void,
+                                      off: T) -> Binding<T> {
+        Binding(get: { router.groupSheetHost == copyID ? get() : off },
+                set: { newValue in
+                    guard router.groupSheetHost == copyID else { return }
+                    set(newValue)
+                })
+    }
+
+    private var isPresentingGroupManage: Binding<Bool> {
+        groupSheetBinding(get: { router.isManagingGroups }, set: { router.isManagingGroups = $0 }, off: false)
+    }
+
+    private var newGroupEditorTarget: Binding<GroupSheetTarget?> {
+        groupSheetBinding(get: { router.newGroupID.map(GroupSheetTarget.init) },
+                          set: { router.newGroupID = $0?.id }, off: nil)
+    }
+
+    private var editingGroupTarget: Binding<GroupSheetTarget?> {
+        groupSheetBinding(get: { router.editingGroupID.map(GroupSheetTarget.init) },
+                          set: { router.editingGroupID = $0?.id }, off: nil)
+    }
+
+    private func presentGroupSheet(manage: Bool = false, newGroup: UUID? = nil, editing: UUID? = nil) {
+        router.groupSheetHost = copyID
+        router.isManagingGroups = manage
+        router.pendingNewGroupID = newGroup
+        router.newGroupID = newGroup
+        router.editingGroupID = editing
+    }
 
     /// Non-nil in a sheet or page menu, so it can offer a Done button.
     var onDismiss: (() -> Void)?
@@ -192,9 +212,10 @@ struct BoardControlCenterView: View {
     /// Playback moved to the Text tab: take down every sheet above it, this
     /// panel's own included.
     private func closeForPlayback() {
-        isPresentingGroupManage = false
-        newGroupEditorTarget = nil
-        editingGroupTarget = nil
+        router.isManagingGroups = false
+        router.newGroupID = nil
+        router.editingGroupID = nil
+        router.addingMemberGroupID = nil
         onDismiss?()
     }
 
@@ -207,13 +228,13 @@ struct BoardControlCenterView: View {
                 // dead id.
                 selectionStore.validate()
             }
-            .sheet(isPresented: $isPresentingGroupManage) {
+            .sheet(isPresented: isPresentingGroupManage) {
                 NavigationStack { BoardGroupListView(onPlayed: closeForPlayback).sheetDoneButton() }
             }
-            .sheet(item: $newGroupEditorTarget, onDismiss: cleanupNewGroupIfUnused) { target in
+            .sheet(item: newGroupEditorTarget, onDismiss: groupSheetDismissed(cleanupNewGroupIfUnused)) { target in
                 NavigationStack { BoardGroupEditorView(groupID: target.id, onPlayed: closeForPlayback).sheetDoneButton() }
             }
-            .sheet(item: $editingGroupTarget) { target in
+            .sheet(item: editingGroupTarget, onDismiss: groupSheetDismissed({})) { target in
                 NavigationStack { BoardGroupEditorView(groupID: target.id, onPlayed: closeForPlayback).sheetDoneButton() }
             }
     }
@@ -223,9 +244,17 @@ struct BoardControlCenterView: View {
     /// adding a member to it. If the sheet closes and the group it created
     /// is still exactly that — no members, still the default name — delete
     /// it rather than leave an empty phantom group in "管理多板组…".
+    private func groupSheetDismissed(_ then: @escaping () -> Void) -> () -> Void {
+        {
+            // The editor's add-board list went with its sheet.
+            router.addingMemberGroupID = nil
+            then()
+        }
+    }
+
     private func cleanupNewGroupIfUnused() {
-        guard let id = pendingNewGroupID else { return }
-        pendingNewGroupID = nil
+        guard let id = router.pendingNewGroupID else { return }
+        router.pendingNewGroupID = nil
         guard let group = groupStore.groups.first(where: { $0.id == id }) else { return }
         guard group.members.isEmpty, group.name == Self.defaultNewGroupName else { return }
         groupStore.remove(id: id)
@@ -393,7 +422,9 @@ struct BoardControlCenterView: View {
     /// Either model's error, one alert at a time; dismissing clears both.
     private var errorMessage: Binding<String?> {
         Binding(
-            get: { switcher.lastErrorMessage ?? model.errorMessage ?? faceLibrary.errorMessage },
+            // Held while a group sheet is up: on Mac the notice is a sheet of
+            // its own, and a second one from the same row fights the first.
+            get: { router.hasGroupSheet ? nil : (switcher.lastErrorMessage ?? model.errorMessage ?? faceLibrary.errorMessage) },
             set: { if $0 == nil { switcher.lastErrorMessage = nil; model.errorMessage = nil; faceLibrary.errorMessage = nil } }
         )
     }
@@ -506,13 +537,12 @@ struct BoardControlCenterView: View {
             Section {
                 Button {
                     let group = groupStore.create(name: Self.defaultNewGroupName)
-                    pendingNewGroupID = group.id
-                    newGroupEditorTarget = GroupSheetTarget(id: group.id)
+                    presentGroupSheet(newGroup: group.id)
                 } label: {
                     Label("新建多板组…", systemImage: "plus")
                 }
                 Button {
-                    isPresentingGroupManage = true
+                    presentGroupSheet(manage: true)
                 } label: {
                     Label("管理多板组…", systemImage: "list.bullet")
                 }
@@ -642,7 +672,7 @@ struct BoardControlCenterView: View {
                 }
 
                 Button {
-                    editingGroupTarget = GroupSheetTarget(id: group.id)
+                    presentGroupSheet(editing: group.id)
                 } label: {
                     Label("编辑组", systemImage: "pencil")
                 }

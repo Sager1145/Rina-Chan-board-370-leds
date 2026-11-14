@@ -29,7 +29,7 @@ struct ControlTargetEntry: Identifiable, Equatable {
 @Observable
 @MainActor
 final class ControlTargetSwitcher {
-    static let shortcutLimit = 5
+    nonisolated static let shortcutLimit = 5
 
     private let boardStore: BoardStore
     private let sessions: BoardSessionStore

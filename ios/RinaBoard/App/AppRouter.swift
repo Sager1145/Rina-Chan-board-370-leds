@@ -4,6 +4,22 @@ import SwiftUI
 final class AppRouter {
     var selectedTab: AppTab = .initialSelection()
 
+    // The group sheets (新建/编辑/管理多板组 and the editor's add-board list).
+    // They are app state, not state of the view that presents them: the
+    // control centre's copies ride a lazy list row that a status refresh
+    // rebuilds, and the add-board sheet closed by itself on Mac. Only the
+    // copy that opened them (`groupSheetHost`) presents them.
+    var groupSheetHost: UUID?
+    var isManagingGroups = false
+    /// The group "新建多板组…" just created, being edited in a sheet.
+    var newGroupID: UUID?
+    /// Read back by the new-group sheet's `onDismiss`, after `newGroupID` is nil.
+    var pendingNewGroupID: UUID?
+    var editingGroupID: UUID?
+    /// The group whose editor has its add-board list up.
+    var addingMemberGroupID: UUID?
+    var hasGroupSheet: Bool { isManagingGroups || newGroupID != nil || editingGroupID != nil }
+
     /// One-shot launch gate (user requirement: "刚打开app同步时，完成同步再显示预览画面，不要
     /// 让预览画面闪一下"): the boot loader never waits for the board, and
     /// `autoReconnect` only starts after drafts restore, so every board

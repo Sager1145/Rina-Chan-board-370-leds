@@ -25,7 +25,11 @@ struct BoardGroupEditorView: View {
 
     @State private var nameDraft = ""
     @State private var isIdentifying = false
-    @State private var isPresentingAddSheet = false
+    /// App state, so the add-board list outlives a rebuild of this view.
+    private var isPresentingAddSheet: Bool {
+        get { router.addingMemberGroupID == groupID }
+        nonmutating set { router.addingMemberGroupID = newValue ? groupID : nil }
+    }
     @State private var errorMessage: String?
     private var keepsActionsInMenu: Bool { duoWorkspace || foldedDuo || onReturn != nil }
 
@@ -54,6 +58,12 @@ struct BoardGroupEditorView: View {
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(keepsActionsInMenu)
         .errorAlert($errorMessage)
+        // On the editor's own container, not on its lazy list.
+        .sheet(isPresented: Binding(get: { isPresentingAddSheet }, set: { isPresentingAddSheet = $0 })) {
+            NavigationStack {
+                if let group { addMemberSheet(group: group) }
+            }
+        }
         .onAppear {
             if let group { nameDraft = group.name }
         }
@@ -174,11 +184,6 @@ struct BoardGroupEditorView: View {
                 MenuToolbarItem(placement: .primaryAction) {
                     EditButton().accessibilityIdentifier("groups.editMode")
                 }
-            }
-        }
-        .sheet(isPresented: $isPresentingAddSheet) {
-            NavigationStack {
-                addMemberSheet(group: group)
             }
         }
     }
