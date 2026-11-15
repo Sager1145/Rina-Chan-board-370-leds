@@ -3464,3 +3464,53 @@ private final class GroupFakeTransport: RinaTransport {
         }
     }
 }
+
+
+// MARK: - Two stitched sets after a relaunch
+
+extension BoardGroupCoordinatorTests {
+    /// Both sets keep scrolling on their boards while the app is away. A relaunched
+    /// pool takes each one back through its own engine, without a re-upload.
+    func testBothOrphanedStitchedSetsAreTakenOverAfterARelaunch() async throws {
+        let sessions = BoardSessionStore()
+        let store = BoardGroupStore(defaults: makeIsolatedDefaults())
+        let first = BoardGroupPlayback(store: store, sessions: sessions)
+        var transports: [String: GroupFakeTransport] = [:]
+        for id in ["A", "B", "C", "D", "E"] {
+            let transport = GroupFakeTransport()
+            transports[id] = transport
+            _ = await connectedSession(sessions: sessions, identity: id, transport: transport)
+        }
+        func makeGroup(_ name: String, _ ids: [String]) throws -> BoardGroup {
+            let group = store.create(name: name)
+            for id in ids { try store.addMember(groupID: group.id, member: .init(physicalBoardID: id, displayName: id)) }
+            return store.groups.first { $0.id == group.id }!
+        }
+        let one = try makeGroup("一", ["A", "B", "C"])
+        let two = try makeGroup("二", ["D", "E"])
+        try await first.play(group: one, text: "接管", fps: 10, loop: true)
+        try await first.play(group: two, text: "接管", fps: 10, loop: true)
+        for (group, ids) in [(one, ["A", "B", "C"]), (two, ["D", "E"])] {
+            let frameCount = try XCTUnwrap(first.engine(for: group.id).playbackSnapshot?.frameCount)
+            let timelineId = try XCTUnwrap(transports[ids[0]]!.lastBlobBeginMeta?["timelineId"] as? String)
+            for id in ids {
+                transports[id]!.scrollMeta = [
+                    "ok": true, "scrollTimelineId": timelineId, "hasSourceText": true, "sourceText": "接管",
+                    "frameCount": frameCount, "frameIndex": 5, "scrollIntervalMs": 100,
+                    "firmwareScrollActive": true, "firmwareScrollPaused": false, "scrollLoop": true, "groupTimed": true,
+                ]
+            }
+        }
+        let uploads = transports.mapValues(\.blobBeginCount)
+        let relaunched = BoardGroupPlayback(store: store, sessions: sessions)
+
+        let adoptedOne = await relaunched.adoptRunningScrollIfNeeded(group: one, loop: true)
+        let adoptedTwo = await relaunched.adoptRunningScrollIfNeeded(group: two, loop: true)
+
+        XCTAssertTrue(adoptedOne)
+        XCTAssertTrue(adoptedTwo)
+        XCTAssertTrue(relaunched.isActive(one.id))
+        XCTAssertTrue(relaunched.isActive(two.id))
+        XCTAssertEqual(transports.mapValues(\.blobBeginCount), uploads, "adoption must not re-upload")
+    }
+}

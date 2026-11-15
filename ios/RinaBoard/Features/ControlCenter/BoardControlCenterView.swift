@@ -65,7 +65,7 @@ struct BoardControlCenterView: View {
     @Environment(BoardStore.self) private var boardStore
     @Environment(BoardSessionStore.self) private var sessions
     @Environment(BoardGroupStore.self) private var groupStore
-    @Environment(BoardGroupCoordinator.self) private var groupCoordinator
+    @Environment(BoardGroupPlayback.self) private var groupCoordinator
     @Environment(SyncedAutoCycle.self) private var groupAutoCycler
     @Environment(PeerSettingsDispatcher.self) private var peerSettings
     @Environment(BoardRuntimeStore.self) private var runtimes: BoardRuntimeStore?

@@ -10,14 +10,14 @@ final class PeerOutputRig {
     let defaults: UserDefaults
     let sessions = BoardSessionStore()
     let groups: BoardGroupStore
-    let coordinator: BoardGroupCoordinator
+    let coordinator: BoardGroupPlayback
     let selection: BoardSelectionStore
     private(set) var transports: [String: GroupControlFakeTransport] = [:]
 
     init(defaults: UserDefaults) {
         self.defaults = defaults
         groups = BoardGroupStore(defaults: defaults)
-        coordinator = BoardGroupCoordinator(store: groups, sessions: sessions)
+        coordinator = BoardGroupPlayback(store: groups, sessions: sessions)
         selection = BoardSelectionStore(
             groups: groups, sessions: sessions, boards: BoardStore(defaults: defaults),
             defaults: defaults, lastBoardID: nil
@@ -91,4 +91,14 @@ func ledFrame(_ led: Int) -> PackedFrame {
     var frame = PackedFrame()
     frame.set(led)
     return frame
+}
+
+/// The questions the one-group tests ask, answered over the engines the pool has.
+@MainActor
+extension BoardGroupPlayback {
+    var isPlaying: Bool { engines.values.contains { $0.isPlaying } }
+    var isPaused: Bool { engines.values.contains { $0.isPaused } }
+    var isStarting: Bool { engines.values.contains { $0.isStarting } }
+    var activeGroupID: UUID? { activeGroupIDs.first }
+    func debugReanchorNow() async { for engine in engines.values { await engine.debugReanchorNow() } }
 }

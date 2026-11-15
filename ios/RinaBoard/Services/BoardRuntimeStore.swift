@@ -32,12 +32,12 @@ final class BoardRuntimeStore {
 
     private let sessions: BoardSessionStore
     private let groups: BoardGroupStore
-    private let coordinator: BoardGroupCoordinator
+    private let coordinator: BoardGroupPlayback
     /// Whether the device-clock face cycle runs. Its boards stay in
     /// firmware manual mode, so their status cannot tell.
     private let isInSyncedAuto: (BoardConnection) -> Bool
 
-    init(sessions: BoardSessionStore, groups: BoardGroupStore, coordinator: BoardGroupCoordinator,
+    init(sessions: BoardSessionStore, groups: BoardGroupStore, coordinator: BoardGroupPlayback,
          isInSyncedAuto: @escaping (BoardConnection) -> Bool) {
         self.sessions = sessions
         self.groups = groups
@@ -92,34 +92,42 @@ final class BoardRuntimeStore {
     /// The group scroll being prepared wins over the one still playing: a
     /// board claimed for the new one has already left the old one.
     private func groupPlayback(of physicalBoardID: String) -> GroupPlayback? {
-        let starting = coordinator.isStarting ? coordinator.startingGroupID : nil
-        for groupID in [starting, coordinator.activeGroupID] {
-            guard let groupID, let group = groups.groups.first(where: { $0.id == groupID }),
-                  let slot = group.members.firstIndex(where: { $0.physicalBoardID == physicalBoardID })
+        let starting = coordinator.startingGroupIDs
+        // A board in two sets belongs to the one whose playback holds its lease.
+        let lease = sessions.session(matchingGroupMember: physicalBoardID)?.connection
+        var candidates: [(groupID: UUID, group: BoardGroup, slot: Int, phase: OutputArbitration.StitchPhase)] = []
+        for groupID in starting + coordinator.activeGroupIDs {
+            guard let group = groups.groups.first(where: { $0.id == groupID }),
+                  let slot = group.members.firstIndex(where: { $0.physicalBoardID == physicalBoardID }),
+                  !candidates.contains(where: { $0.groupID == groupID })
             else { continue }
+            let engine = coordinator.engine(for: groupID)
             let phase: OutputArbitration.StitchPhase
-            if groupID == starting {
+            if starting.contains(groupID) {
                 phase = .preparing
-            } else if coordinator.isPaused {
+            } else if engine.isPaused {
                 phase = .paused
-            } else if coordinator.isPlaying {
+            } else if engine.isPlaying {
                 phase = .playing
             } else {
                 continue
             }
-            return GroupPlayback(slot: slot, memberCount: group.members.count,
-                                 isStitched: group.mode == .stitched, phase: phase)
+            candidates.append((groupID, group, slot, phase))
         }
-        return nil
+        let chosen = candidates.first { candidate in
+            lease.map { coordinator.engine(for: candidate.groupID).holdsLease(on: $0) } ?? false
+        } ?? candidates.first
+        guard let chosen else { return nil }
+        return GroupPlayback(slot: chosen.slot, memberCount: chosen.group.members.count,
+                             isStitched: chosen.group.mode == .stitched, phase: chosen.phase)
     }
 
     /// The stitch this app is preparing, playing or holding paused, as the
     /// arbitration sees it: its members in slot order.
     func engagedStitches() -> [EngagedStitch] {
-        let starting = coordinator.isStarting ? coordinator.startingGroupID : nil
         var engaged: [EngagedStitch] = []
-        for groupID in [starting, (coordinator.isPlaying || coordinator.isPaused) ? coordinator.activeGroupID : nil] {
-            guard let groupID, !engaged.contains(where: { $0.id == groupID }),
+        for groupID in coordinator.startingGroupIDs + coordinator.activeGroupIDs {
+            guard !engaged.contains(where: { $0.id == groupID }),
                   let group = groups.groups.first(where: { $0.id == groupID }),
                   group.mode == .stitched, group.members.count >= EngagedStitch.minMembers else { continue }
             engaged.append(EngagedStitch(id: groupID, memberIDs: group.members.map(\.physicalBoardID)))
@@ -130,11 +138,9 @@ final class BoardRuntimeStore {
     /// The groups this app is preparing, playing or holding paused, mirror or
     /// stitched, for labelling their boards. Arbitration uses `engagedStitches()`.
     func engagedGroups() -> [BoardGroup] {
-        let starting = coordinator.isStarting ? coordinator.startingGroupID : nil
-        let active = (coordinator.isPlaying || coordinator.isPaused) ? coordinator.activeGroupID : nil
         var ids: [UUID] = []
-        for id in [starting, active] {
-            if let id, !ids.contains(id) { ids.append(id) }
+        for id in coordinator.startingGroupIDs + coordinator.activeGroupIDs where !ids.contains(id) {
+            ids.append(id)
         }
         return ids.compactMap { id in groups.groups.first { $0.id == id } }
     }

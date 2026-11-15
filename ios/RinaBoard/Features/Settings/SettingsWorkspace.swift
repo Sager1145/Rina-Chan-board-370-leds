@@ -325,9 +325,10 @@ final class SettingsWorkspace {
     }
 
     func stitchedMembership(of connection: BoardConnection, runtimes: BoardRuntimeStore,
-                            coordinator: BoardGroupCoordinator, groupStore: BoardGroupStore) -> StitchedMembership? {
+                            coordinator: BoardGroupPlayback, groupStore: BoardGroupStore) -> StitchedMembership? {
         Self.stitchedMembership(mode: runtimes.runtime(on: connection).mode,
-                                playingGroupID: coordinator.activeGroupID ?? coordinator.startingGroupID,
+                                playingGroupID: coordinator.engagedGroupID(holding: connection)
+                                    ?? coordinator.activeGroupIDs.first ?? coordinator.startingGroupIDs.first,
                                 groups: groupStore.groups)
     }
 

@@ -39,7 +39,7 @@ enum SimulatorBoardGroupFixtures {
     static var requested: Bool { argument("seedTestGroups") == "YES" }
 
     static func prepare(store: BoardGroupStore, sessions: BoardSessionStore,
-                        coordinator: BoardGroupCoordinator, textModel: TextViewModel) async {
+                        coordinator: BoardGroupPlayback, textModel: TextViewModel) async {
         guard requested, argument("connectTestBoards") == "YES" else { return }
         let port = argument("testBoardPort").flatMap(UInt16.init) ?? 15370
         // `-testBoardCount 1` is the one-known-board case.
@@ -65,7 +65,7 @@ enum SimulatorBoardGroupFixtures {
                 // The timeline begins with a blank entrance. Pause after the
                 // first glyph enters, so the fixture tests a visible held frame.
                 let deadline = Date().addingTimeInterval(3)
-                while (coordinator.currentFrame() ?? 0) < 12, Date() < deadline {
+                while (coordinator.engine(for: group.id).currentFrame() ?? 0) < 12, Date() < deadline {
                     try await Task.sleep(for: .milliseconds(50))
                 }
                 await coordinator.pause(group: group)

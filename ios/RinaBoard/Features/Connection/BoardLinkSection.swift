@@ -11,7 +11,7 @@ struct BoardLinkSection: View {
     @Environment(BoardSessionStore.self) private var sessions
     @Environment(BoardStore.self) private var boardStore
     @Environment(BoardGroupStore.self) private var groupStore
-    @Environment(BoardGroupCoordinator.self) private var coordinator
+    @Environment(BoardGroupPlayback.self) private var coordinator
     @Environment(BoardRuntimeStore.self) private var runtimes
     @Environment(BoardSelectionStore.self) private var selectionStore
 

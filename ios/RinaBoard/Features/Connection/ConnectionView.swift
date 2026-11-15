@@ -17,7 +17,7 @@ struct ConnectionView: View {
     @Environment(BoardStore.self) private var boardStore
     @Environment(BoardGroupStore.self) private var groupStore
     @Environment(BoardSelectionStore.self) private var selectionStore
-    @Environment(BoardGroupCoordinator.self) private var coordinator
+    @Environment(BoardGroupPlayback.self) private var coordinator
     @Environment(BoardRuntimeStore.self) private var runtimes
     @Environment(\.settingsSidebarIsVisible) private var sidebarIsVisible
     @Bindable private var viewModel: ConnectionViewModel
@@ -317,9 +317,7 @@ struct ConnectionView: View {
             physicalBoardIDs: physicalBoardIDs,
             affectedGroupIDs: Array(affectedGroupIDs),
             groupCount: affectedGroups.count,
-            stopsPlayingGroup: (coordinator.activeGroupID.map { affectedGroupIDs.contains($0) } == true
-                && (coordinator.isPlaying || coordinator.isPaused))
-                || (coordinator.startingGroupID.map { affectedGroupIDs.contains($0) } == true && coordinator.isStarting)
+            stopsPlayingGroup: affectedGroupIDs.contains { coordinator.isEngaged($0) }
         )
     }
 
@@ -330,9 +328,7 @@ struct ConnectionView: View {
         Task {
             for groupID in request.affectedGroupIDs {
                 guard let group = groupStore.groups.first(where: { $0.id == groupID }) else { continue }
-                let active = coordinator.activeGroupID == groupID && (coordinator.isPlaying || coordinator.isPaused)
-                let starting = coordinator.startingGroupID == groupID && coordinator.isStarting
-                if active || starting { await coordinator.stop(group: group) }
+                if coordinator.isEngaged(groupID) { await coordinator.stop(group: group) }
             }
             if let id = request.sessionBoardID { sessions.remove(id: id) }
             for id in request.recordIDs {
@@ -391,7 +387,7 @@ struct ConnectionPasswordSheet: View {
     let connection: BoardConnection
     @Environment(BoardRuntimeStore.self) private var runtimes
     @Environment(BoardGroupStore.self) private var groupStore
-    @Environment(BoardGroupCoordinator.self) private var coordinator
+    @Environment(BoardGroupPlayback.self) private var coordinator
     @Environment(SettingsBoardStore.self) private var settingsBoard
 
     var body: some View {

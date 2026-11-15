@@ -224,6 +224,37 @@ public final class BoardGroupCoordinator {
     /// overwritten wholesale by the next `play()`'s own claim.
     private var claimedBoardIDs: Set<String> = []
 
+    /// The one group this engine drives when it belongs to a `BoardGroupPlayback`
+    /// (nil for an engine used on its own). A board it reports on, and an
+    /// orphaned scroll it takes back, are this group's alone.
+    var ownGroupID: UUID?
+    /// The other engines of the same pool. A board whose output lease belongs to
+    /// one of them is theirs: this engine never stops, re-anchors or rejoins it.
+    var peers: () -> [BoardGroupCoordinator] = { [] }
+
+    /// Whether `connection` holds this engine's current playback lease.
+    func holdsLease(on connection: BoardConnection) -> Bool {
+        connection.arbiter.activity(on: connection)?.id == playbackActivity
+    }
+
+    /// Whether another engine's playback currently holds the board.
+    private func isOwnedElsewhere(_ connection: BoardConnection) -> Bool {
+        guard let activity = connection.arbiter.activity(on: connection)?.id else { return false }
+        return peers().contains { $0 !== self && $0.playbackActivity == activity }
+    }
+
+    /// Takes the board's `.group` lease for this engine's playback. A board another
+    /// engine plays gets a fresh lease (the continued one would carry that engine's
+    /// callbacks along), and that engine is told it lost the board.
+    private func claimLease(on connection: BoardConnection, by initiator: OutputArbitration.Initiator) -> UUID {
+        let previous = peers().first { $0 !== self && connection.arbiter.activity(on: connection)?.id == $0.playbackActivity }
+        let token = connection.arbiter.request(
+            .group, on: connection, by: initiator, continuing: previous == nil, activity: playbackActivity,
+            onLeave: { [weak self] in self?.leaseEnded(on: $0) }).token
+        previous?.boardTaken(connection)
+        return token
+    }
+
     public init(
         store: BoardGroupStore,
         sessions: BoardSessionStore,
@@ -457,7 +488,8 @@ public final class BoardGroupCoordinator {
         return group.members.contains { member in
             guard let session = session(for: member), session.connection.connectionState == .connected else { return false }
             let source = session.connection.output.source
-            return (source == nil || source == .group) && Self.isScrolling(session.connection)
+            return (source == nil || source == .group) && !isOwnedElsewhere(session.connection)
+                && Self.isScrolling(session.connection)
         }
     }
 
@@ -630,7 +662,8 @@ public final class BoardGroupCoordinator {
               let boardID = connection.boardIdentity,
               let renderer = connection.status?.renderer,
               let timelineId = renderer.scrollTimelineId, !timelineId.isEmpty else { return }
-        for group in store.groups where group.members.contains(where: { $0.physicalBoardID == boardID }) {
+        for group in store.groups where (ownGroupID == nil || group.id == ownGroupID)
+            && group.members.contains(where: { $0.physicalBoardID == boardID }) {
             guard hasOrphanedScroll(group: group), playedLayoutMatches(group, timelineId: timelineId),
                   group.members.allSatisfy({ member in
                       guard let other = session(for: member)?.connection,
@@ -779,9 +812,7 @@ public final class BoardGroupCoordinator {
         playbackInitiator = adoption?.initiator ?? .user
         for captured in online {
             let connection = captured.session.connection
-            tokens[captured.member.physicalBoardID] = connection.arbiter.request(
-                .group, on: connection, by: playbackInitiator, continuing: true, activity: playbackActivity,
-                onLeave: { [weak self] in self?.leaseEnded(on: $0) }).token
+            tokens[captured.member.physicalBoardID] = claimLease(on: connection, by: playbackInitiator)
         }
         claimedBoardIDs = Set(tokens.keys)
 
@@ -1075,7 +1106,8 @@ public final class BoardGroupCoordinator {
         for id in boardIDs {
             guard !claimedBoardIDs.contains(id) else { continue }
             guard let session = sessions.session(matchingGroupMember: id),
-                  session.connection.output.source == .group else { continue }
+                  session.connection.output.source == .group,
+                  !isOwnedElsewhere(session.connection) else { continue }
             let token = session.connection.arbiter.request(
                 .group, on: session.connection, by: .user, continuing: true).token
             _ = try? await session.connection.withOutput(token) {
@@ -1097,6 +1129,13 @@ public final class BoardGroupCoordinator {
     /// later rejoin would steal the board back from whatever now owns it.
     private func leaseEnded(on connection: BoardConnection) {
         guard let source = connection.output.source, source != .group else { return }
+        boardLost(connection)
+    }
+
+    /// Another engine's playback took `connection` for its own group.
+    private func boardTaken(_ connection: BoardConnection) { boardLost(connection) }
+
+    private func boardLost(_ connection: BoardConnection) {
         if let match = participants.first(where: {
             $0.value.session.connection === connection && $0.value.generation == connection.connectionGeneration
         }) {
@@ -1111,7 +1150,7 @@ public final class BoardGroupCoordinator {
         // not taken, it rejoins when it returns (R9).
         let stillHeld = boards.contains { id in
             let member = sessions.session(matchingGroupMember: id)?.connection
-            if member?.output.source == .group { return true }
+            if member?.output.source == .group, !(member.map(isOwnedElsewhere) ?? false) { return true }
             return member?.connectionState != .connected && !evictedByOwnership.contains(id)
         }
         if !stillHeld { markSupersededByControl() }
@@ -1219,7 +1258,7 @@ public final class BoardGroupCoordinator {
                 // different source was actually taken over — never rejoin
                 // it. A member dropped by a generation/bootId change (or a
                 // disconnect) stays eligible.
-                if sameConnection, connection.output.source != .group {
+                if sameConnection, connection.output.source != .group || isOwnedElsewhere(connection) {
                     evictedByOwnership.insert(id)
                 }
                 continue
@@ -1329,7 +1368,8 @@ public final class BoardGroupCoordinator {
         guard let session = session(for: member), session.connection.connectionState == .connected else { return }
         guard hasAllCaps(session.connection) else { return }
         let source = session.connection.output.source
-        guard takingOver || source == nil || source == .group else { return } // never steal from another feature
+        // never steal from another feature, nor from another set's playback
+        guard takingOver || ((source == nil || source == .group) && !isOwnedElsewhere(session.connection)) else { return }
         guard let playState, let anchor = currentAnchor,
               let slot = playState.memberOrder.firstIndex(where: { $0.physicalBoardID == id }) else { return }
 
@@ -1354,10 +1394,7 @@ public final class BoardGroupCoordinator {
         // path below runs — `source` is already known to be `nil` or
         // `.group` above, so this can never steal a board another feature
         // owns.
-        let token = session.connection.arbiter.request(
-            .group, on: session.connection, by: takingOver ? .user : playbackInitiator, continuing: true,
-            activity: playbackActivity,
-            onLeave: { [weak self] in self?.leaseEnded(on: $0) }).token
+        let token = claimLease(on: session.connection, by: takingOver ? .user : playbackInitiator)
 
         // R6b: a board that still holds this exact group content (same
         // bootId/timeline/viewport, confirmed live via `GET_SCROLL_META`)
@@ -1758,7 +1795,7 @@ public final class BoardGroupCoordinator {
             guard sameConnection, connection.output.source == .group,
                   connection.output.isCurrent(participant.token) else {
                 memberStatus.removeValue(forKey: id) // M3: falls back to live status
-                if sameConnection, connection.output.source != .group {
+                if sameConnection, connection.output.source != .group || isOwnedElsewhere(connection) {
                     evictedByOwnership.insert(id) // N1: never auto-rejoined
                 }
                 continue
@@ -2400,7 +2437,8 @@ public final class BoardGroupCoordinator {
                       let session = session(for: member),
                       session.connection.connectionState == .connected,
                       session.connection.output.source == .group
-                          || (session.connection.output.source == nil && Self.isScrolling(session.connection))
+                          || (session.connection.output.source == nil && Self.isScrolling(session.connection)),
+                      !isOwnedElsewhere(session.connection)
                 else { continue }
                 let token = session.connection.arbiter.request(
                     .group, on: session.connection, by: .user, continuing: true).token
@@ -2473,7 +2511,8 @@ public final class BoardGroupCoordinator {
             guard let session = session(for: member),
                   session.connection.connectionState == .connected,
                   session.connection.output.source == .group
-                      || (session.connection.output.source == nil && Self.isScrolling(session.connection))
+                      || (session.connection.output.source == nil && Self.isScrolling(session.connection)),
+                  !isOwnedElsewhere(session.connection)
             else { continue }
             let token = session.connection.arbiter.request(
                 .group, on: session.connection, by: .user, continuing: true).token

@@ -12,7 +12,7 @@ final class OutputRequestSiteTests: XCTestCase {
     @MainActor private struct Harness {
         let sessions: BoardSessionStore
         let store: BoardGroupStore
-        let coordinator: BoardGroupCoordinator
+        let coordinator: BoardGroupPlayback
         let selection: BoardSelectionStore
         var transports: [String: GroupControlFakeTransport]
         let group: BoardGroup
@@ -34,7 +34,7 @@ final class OutputRequestSiteTests: XCTestCase {
         let sessions = BoardSessionStore()
         let defaults = makeIsolatedDefaults()
         let store = BoardGroupStore(defaults: defaults)
-        let coordinator = BoardGroupCoordinator(store: store, sessions: sessions)
+        let coordinator = BoardGroupPlayback(store: store, sessions: sessions)
         let selection = BoardSelectionStore(groups: store, sessions: sessions, boards: BoardStore(defaults: defaults),
                                             defaults: defaults, lastBoardID: nil)
         sessions.arbiter.scope = { [selection] in selection.outputMembers }
@@ -477,7 +477,9 @@ final class OutputRequestSiteTests: XCTestCase {
         XCTAssertTrue(h.arbiter.activities.isEmpty)
     }
 
-    func testPlayingAnotherGroupStopsTheBoardItLeftOutUnderTheLeaseItHeld() async throws {
+    /// Another set playing takes only the boards it shares: the board it left out keeps
+    /// playing its own set, with nothing sent to it.
+    func testPlayingAnotherGroupLeavesTheBoardItLeftOutPlaying() async throws {
         let h = try await harness(["AAAA", "BBBB", "CCCC"])
         let a = h.connection("AAAA")
         let second = h.store.create(name: "第二组")
@@ -491,20 +493,16 @@ final class OutputRequestSiteTests: XCTestCase {
         try await h.coordinator.play(group: first, text: "AB", fps: 10, loop: true)
         let scroll = try XCTUnwrap(h.arbiter.activity(on: a))
         let token = a.output.session
-        h.transports["AAAA"]!.holdCmds = ["stop_scroll"]
 
         try await h.coordinator.play(group: try XCTUnwrap(h.store.groups.first { $0.id == second.id }),
                                      text: "CD", fps: 10, loop: true)
-        await waitUntil { h.transports["AAAA"]!.heldCount("stop_scroll") == 1 }
 
-        XCTAssertEqual(h.transports["AAAA"]!.heldCount("stop_scroll"), 1)
-        XCTAssertEqual(a.output.session, token, "the board left out was given a new lease to be stopped")
+        XCTAssertFalse(h.transports["AAAA"]!.receivedCmdNames.contains("stop_scroll"))
+        XCTAssertEqual(a.output.session, token, "the board left out keeps its lease")
         XCTAssertEqual(h.arbiter.activity(on: a), scroll)
         XCTAssertNotEqual(h.arbiter.activity(on: h.connection("BBBB")), scroll)
-
-        h.transports["AAAA"]!.releaseHeld("stop_scroll")
-        await waitUntil { a.output.source == nil }
-        XCTAssertNil(h.arbiter.activity(on: a))
+        XCTAssertTrue(h.coordinator.isActive(first.id))
+        XCTAssertTrue(h.coordinator.isActive(second.id))
     }
 
     /// A board found scrolling with no lease (the app relaunched, or its

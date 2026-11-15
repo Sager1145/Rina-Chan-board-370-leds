@@ -39,7 +39,7 @@ struct ScrollTextView: View {
     @Environment(BoardConnection.self) private var connection
     @Environment(TextViewModel.self) private var model
     @Environment(BoardGroupStore.self) private var groupStore
-    @Environment(BoardGroupCoordinator.self) private var groupCoordinator
+    @Environment(BoardGroupPlayback.self) private var groupCoordinator
     @Environment(\.scenePhase) private var scenePhase
     @FocusState private var isEditorFocused: Bool
     @Environment(\.displayScale) private var displayScale
@@ -187,7 +187,7 @@ struct ScrollTextView: View {
             model: model,
             connection: connection,
             groupPhase: groupPhase,
-            groupFrame: pausedGroupSnapshot.flatMap { _ in groupCoordinator.currentFrame() },
+            groupFrame: pausedGroupSnapshot.flatMap { groupCoordinator.engine(for: $0.groupID).currentFrame() },
             groupFrameCount: pausedGroupSnapshot?.frameCount,
             groupRowStatesStatus: previewGroup != nil
         )
@@ -196,8 +196,9 @@ struct ScrollTextView: View {
     /// The footer's frame counter is not clock-driven, so it only shows the
     /// group's position while that is a fixed frame: the targeted group, paused.
     private var pausedGroupSnapshot: BoardGroupCoordinator.PlaybackSnapshot? {
-        guard let group = previewGroup, groupCoordinator.isPaused,
-              let snapshot = groupCoordinator.playbackSnapshot, snapshot.groupID == group.id else { return nil }
+        guard let group = previewGroup, groupCoordinator.engine(for: group.id).isPaused,
+              let snapshot = groupCoordinator.engine(for: group.id).playbackSnapshot,
+              snapshot.groupID == group.id else { return nil }
         return snapshot
     }
 
@@ -205,11 +206,12 @@ struct ScrollTextView: View {
     /// preview; `nil` with a single-board target or an idle group.
     private var groupPhase: TextPreviewStatusFooter.GroupPhase? {
         guard let group = previewGroup else { return nil }
-        if groupCoordinator.activeGroupID == group.id {
-            if groupCoordinator.isPlaying { return .playing }
-            if groupCoordinator.isPaused { return .paused }
+        let engine = groupCoordinator.engine(for: group.id)
+        if engine.activeGroupID == group.id {
+            if engine.isPlaying { return .playing }
+            if engine.isPaused { return .paused }
         }
-        let starting = groupCoordinator.isStarting && groupCoordinator.startingGroupID == group.id
+        let starting = groupCoordinator.isStarting(group.id)
         return !starting && groupCoordinator.hasOrphanedScroll(group: group) ? .adopting : nil
     }
 
@@ -235,11 +237,12 @@ struct ScrollTextView: View {
     /// spinner (`isUploading: starting`) is the only loading indicator —
     /// no extra row.
     private func groupPlaybackSection(_ group: BoardGroup) -> some View {
-        let playing = groupCoordinator.isPlaying && groupCoordinator.activeGroupID == group.id
-        let paused = groupCoordinator.isPaused && groupCoordinator.activeGroupID == group.id
+        let engine = groupCoordinator.engine(for: group.id)
+        let playing = engine.isPlaying && engine.activeGroupID == group.id
+        let paused = engine.isPaused && engine.activeGroupID == group.id
         let allOnline = !group.members.isEmpty
             && group.members.allSatisfy { groupCoordinator.status(for: $0) != .offline }
-        let starting = groupCoordinator.isStarting && groupCoordinator.startingGroupID == group.id
+        let starting = groupCoordinator.isStarting(group.id)
         // Boards still scrolling a group the app lost track of (relaunch,
         // reconnect): keep the transport live. Stop works as is; the other
         // controls take the scroll over first (`adoptRunningScroll`).
@@ -271,13 +274,13 @@ struct ScrollTextView: View {
                 canStop: starting || playing || paused || orphaned,
                 sendTitle: scope?.switchTitle(for: .text)
             )
-            if playing && groupCoordinator.allMembersOffline {
+            if playing && engine.allMembersOffline {
                 Text("所有板子均已离线，重新连接后会自动继续")
                     .font(.caption)
                     .foregroundStyle(.orange)
             }
-            if let error = groupCoordinator.lastPlayError,
-               groupCoordinator.lastPlayErrorGroupID == group.id {
+            if let error = engine.lastPlayError,
+               engine.lastPlayErrorGroupID == group.id {
                 Text(error)
                     .font(.caption)
                     .foregroundStyle(.red)
@@ -291,12 +294,10 @@ struct ScrollTextView: View {
     /// transport tap comes here; a scroll the boards report is taken over
     /// by `BoardGroupCoordinator.boardReported`, with no page involved.
     private func adoptIfOrphaned(_ group: BoardGroup) async -> Bool {
-        let driving = groupCoordinator.activeGroupID == group.id
-            && (groupCoordinator.isPlaying || groupCoordinator.isPaused)
-        if driving { return true }
+        if groupCoordinator.isActive(group.id) { return true }
         guard await groupCoordinator.adoptRunningScrollIfNeeded(group: group, loop: model.loopPlayback) else { return false }
         // The speed follows the boards, as on a single-board reconnect.
-        if let fps = groupCoordinator.activeFps { model.adoptGroupFps(fps) }
+        if let fps = groupCoordinator.engine(for: group.id).activeFps { model.adoptGroupFps(fps) }
         return true
     }
 
@@ -451,11 +452,7 @@ struct ScrollTextView: View {
         }
         groupPlaybackUpdateTask?.cancel()
         groupPlaybackUpdateTask = nil
-        let activeTargetID = groupCoordinator.activeGroupID ?? groupCoordinator.startingGroupID
-        let groupToStop = activeTargetID == group.id
-            ? groupStore.groups.first(where: { $0.id == activeTargetID }) ?? group
-            : group
-        await groupCoordinator.stop(group: groupToStop)
+        await groupCoordinator.stop(group: group)
     }
 
     // MARK: §25 Text input, §26 restore conflict
@@ -669,9 +666,7 @@ struct ScrollTextView: View {
                 // just remember the new fps on the anchor (no live send) so
                 // `resume()` picks it up, rather than silently dropping a
                 // speed change made while paused.
-                let active = groupCoordinator.activeGroupID == group.id
-                    && (groupCoordinator.isPlaying || groupCoordinator.isPaused)
-                if active {
+                if groupCoordinator.isActive(group.id) {
                     scheduleGroupPlaybackUpdate(group: group, delayNanoseconds: 0)
                 }
             } else {
@@ -683,8 +678,7 @@ struct ScrollTextView: View {
     /// A scroll this page started or took over is on the boards in scope.
     private var controlsRunningScroll: Bool {
         if let group = targetedGroup {
-            return groupCoordinator.activeGroupID == group.id
-                && (groupCoordinator.isPlaying || groupCoordinator.isPaused)
+            return groupCoordinator.isActive(group.id)
         }
         return model.controlsScroll(on: connection)
     }
@@ -977,7 +971,7 @@ private struct GroupScrollTelemetry {
     var boardFps: [Int] = []
 
     @MainActor
-    init(group: BoardGroup, coordinator: BoardGroupCoordinator, active: Bool, paused: Bool) {
+    init(group: BoardGroup, coordinator: BoardGroupPlayback, active: Bool, paused: Bool) {
         memberCount = group.members.count
         guard active else { return }
         for member in group.members {
@@ -1004,28 +998,26 @@ private struct GroupScrollTelemetry {
     }
 }
 
-private extension BoardGroupCoordinator {
-    func groupIsActive(_ group: BoardGroup) -> Bool {
-        activeGroupID == group.id && (isPlaying || isPaused)
-    }
+private extension BoardGroupPlayback {
+    func groupIsActive(_ group: BoardGroup) -> Bool { isActive(group.id) }
 
     func groupIsPaused(_ group: BoardGroup) -> Bool {
-        activeGroupID == group.id && isPaused
+        let engine = engine(for: group.id)
+        return engine.activeGroupID == group.id && engine.isPaused
     }
 
-    func groupIsStarting(_ group: BoardGroup) -> Bool {
-        isStarting && startingGroupID == group.id
-    }
+    func groupIsStarting(_ group: BoardGroup) -> Bool { isStarting(group.id) }
 }
 
 /// Configured group rate reported by member boards, or
 /// a range when they disagree (a member that missed the last speed change).
 private struct GroupMeasuredFpsRow: View {
     var group: BoardGroup
-    @Environment(BoardGroupCoordinator.self) private var coordinator
+    @Environment(BoardGroupPlayback.self) private var coordinator
 
     var body: some View {
-        let holdsPausedPreview = coordinator.isPaused && coordinator.playbackSnapshot?.groupID == group.id
+        let holdsPausedPreview = coordinator.engine(for: group.id).isPaused
+            && coordinator.engine(for: group.id).playbackSnapshot?.groupID == group.id
         let telemetry = GroupScrollTelemetry(
             group: group, coordinator: coordinator,
             active: coordinator.groupIsActive(group) || holdsPausedPreview,
@@ -1049,7 +1041,7 @@ private struct GroupMeasuredFpsRow: View {
 /// measure physical presentation phase.
 private struct GroupSyncDiagnosticsRows: View {
     var group: BoardGroup
-    @Environment(BoardGroupCoordinator.self) private var coordinator
+    @Environment(BoardGroupPlayback.self) private var coordinator
 
     var body: some View {
         let active = coordinator.groupIsActive(group)

@@ -9,7 +9,7 @@ struct BoardControlCenterAccessory: View {
     @Environment(BoardConnection.self) private var connection
     @Environment(BoardControlCenterModel.self) private var model
     @Environment(BoardGroupStore.self) private var groupStore
-    @Environment(BoardGroupCoordinator.self) private var groupCoordinator
+    @Environment(BoardGroupPlayback.self) private var groupCoordinator
     @Environment(SyncedAutoCycle.self) private var groupAutoCycler
     @Environment(PeerSettingsDispatcher.self) private var peerSettings
     /// Optional, like every object a preview or a test host may leave out.
@@ -624,9 +624,10 @@ struct BoardControlCenterAccessory: View {
         // N1: paused counts as active here too — app-level pause never ends
         // group ownership, so this must keep reading "已暂停" rather than
         // falling back to the plain online count.
-        if groupCoordinator.activeGroupID == group.id {
-            if groupCoordinator.isPlaying { return String(localized: "播放中") }
-            if groupCoordinator.isPaused { return String(localized: "已暂停") }
+        let engine = groupCoordinator.engine(for: group.id)
+        if engine.activeGroupID == group.id {
+            if engine.isPlaying { return String(localized: "播放中") }
+            if engine.isPaused { return String(localized: "已暂停") }
         }
         let online = group.members.filter { groupCoordinator.status(for: $0) != .offline }.count
         return String(localized: "\(online)/\(group.members.count) 在线")

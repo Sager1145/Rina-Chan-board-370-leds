@@ -123,7 +123,7 @@ final class SettingsColumnStabilityTests: XCTestCase {
         defer { sessions.sessions.forEach { $0.connection.disconnect() } }
         let store = SettingsBoardStore(sessions: sessions, boardStore: boards, defaults: defaults)
         let groups = BoardGroupStore(defaults: defaults)
-        let coordinator = BoardGroupCoordinator(store: groups, sessions: sessions)
+        let coordinator = BoardGroupPlayback(store: groups, sessions: sessions)
         let selection = BoardSelectionStore(groups: groups, sessions: sessions, boards: boards,
                                             defaults: defaults, lastBoardID: nil)
         let runtimes = BoardRuntimeStore(sessions: sessions, groups: groups, coordinator: coordinator,
@@ -215,7 +215,7 @@ final class SettingsColumnStabilityTests: XCTestCase {
         defer { sessions.sessions.forEach { $0.connection.disconnect() } }
         let store = SettingsBoardStore(sessions: sessions, boardStore: boards, defaults: defaults)
         let groups = BoardGroupStore(defaults: defaults)
-        let coordinator = BoardGroupCoordinator(store: groups, sessions: sessions)
+        let coordinator = BoardGroupPlayback(store: groups, sessions: sessions)
         let runtimes = BoardRuntimeStore(sessions: sessions, groups: groups, coordinator: coordinator,
                                          isInSyncedAuto: { _ in false })
         let selection = BoardSelectionStore(groups: groups, sessions: sessions, boards: boards, lastBoardID: nil)

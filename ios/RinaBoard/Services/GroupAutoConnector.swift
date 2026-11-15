@@ -72,6 +72,9 @@ public final class GroupAutoConnector {
     /// edit and invalidates queued attempts.
     @ObservationIgnored private var memberSnapshot: [String] = []
     @ObservationIgnored private var reconcileEpoch = 0
+    /// Groups playing or held paused besides the targeted one. A dropped member of
+    /// a set the person is not looking at is redialled all the same.
+    @ObservationIgnored var engagedGroupIDs: () -> [UUID] = { [] }
 
     private struct DialPlan {
         let known: KnownBoard
@@ -132,7 +135,7 @@ public final class GroupAutoConnector {
         if changed { refusedAtLimit.removeAll() }
         if changed || isExplicit { invalidateQueued() }
         if let group = targetedGroup() {
-            memberSnapshot = group.members.map(\.physicalBoardID)
+            memberSnapshot = dialedMembers().map(\.physicalBoardID)
             if isExplicit {
                 for member in group.members {
                     failureCount[member.physicalBoardID] = nil
@@ -212,19 +215,20 @@ public final class GroupAutoConnector {
         // Reading the live count makes a freed slot (any board, member or not)
         // re-run this, so a refused member is dialled once there is room.
         _ = sessions.liveBoardCount
-        guard let group = targetedGroup() else {
+        let members = dialedMembers()
+        guard !members.isEmpty else {
             invalidateQueued()
             memberSnapshot = []
             refusedAtLimit.removeAll()
             return
         }
-        let memberIDs = group.members.map(\.physicalBoardID)
+        let memberIDs = members.map(\.physicalBoardID)
         if memberIDs != memberSnapshot {
             invalidateQueued()
             memberSnapshot = memberIDs
         }
 
-        for member in group.members {
+        for member in members {
             let id = member.physicalBoardID
             let matching = matchingSessions(for: member)
             for session in matching {
@@ -429,8 +433,20 @@ public final class GroupAutoConnector {
         return groupStore.groups.first { $0.id == groupID }
     }
 
+    /// The targeted group's members, then those of every other engaged set.
+    private func dialedMembers() -> [BoardGroup.Member] {
+        var members = targetedGroup()?.members ?? []
+        for id in engagedGroupIDs() {
+            guard let group = groupStore.groups.first(where: { $0.id == id }) else { continue }
+            for member in group.members where !members.contains(where: { $0.physicalBoardID == member.physicalBoardID }) {
+                members.append(member)
+            }
+        }
+        return members
+    }
+
     private func targetedMember(_ id: String) -> BoardGroup.Member? {
-        targetedGroup()?.members.first { $0.physicalBoardID == id }
+        dialedMembers().first { $0.physicalBoardID == id }
     }
 
     /// Every session that could be this member: live/sticky board identity,

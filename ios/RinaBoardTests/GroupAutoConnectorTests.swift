@@ -330,6 +330,38 @@ final class GroupAutoConnectorTests: XCTestCase {
         sessions.sessions.forEach { $0.connection.disconnect() }
     }
 
+    /// Two sets play at once, but only one is the target: a board of the other
+    /// one that drops is redialled too.
+    func testADroppedMemberOfAnEngagedSetThatIsNotTargetedIsRedialled() async throws {
+        let sessions = BoardSessionStore()
+        let boardStore = freshBoardStore()
+        let groupStore = freshGroupStore()
+        var groups: [BoardGroup] = []
+        for (name, ids) in [("一", ["AAAA", "BBBB"]), ("二", ["CCCC", "DDDD"])] {
+            let group = groupStore.create(name: name)
+            for id in ids {
+                boardStore.upsert(KnownBoard(id: "known-\(id)", name: id, preferredTransport: "bluetooth"))
+                try groupStore.addMember(groupID: group.id, member: .init(
+                    physicalBoardID: id, displayName: id, knownBoardIDs: ["known-\(id)"]))
+            }
+            groups.append(groupStore.groups.first { $0.id == group.id }!)
+        }
+        var dialled: [String] = []
+        let connector = GroupAutoConnector(
+            sessions: sessions, groupStore: groupStore, boardStore: boardStore, backoffSchedule: [0.05]
+        ) { known, session in
+            dialled.append(known.id)
+            let transport = GroupAutoConnectorFakeTransport()
+            transport.wifiBoardId = String(known.id.dropFirst("known-".count))
+            _ = await session.connection.connect(using: transport)
+        }
+        connector.engagedGroupIDs = { [groups] in [groups[1].id] }
+        connector.setTarget(.group(groups[0].id), isExplicit: true)
+        await waitUntil { Set(dialled) == ["known-AAAA", "known-BBBB", "known-CCCC", "known-DDDD"] }
+        XCTAssertEqual(Set(dialled), ["known-AAAA", "known-BBBB", "known-CCCC", "known-DDDD"])
+        sessions.sessions.forEach { $0.connection.disconnect() }
+    }
+
     // MARK: 12. Switching to `.single` stops dialing but keeps existing links
 
     func testSingleTargetStopsDialingButKeepsLinks() async throws {

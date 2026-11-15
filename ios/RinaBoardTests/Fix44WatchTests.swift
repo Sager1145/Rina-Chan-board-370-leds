@@ -116,7 +116,7 @@ final class Fix44WatchTests: XCTestCase {
     private func harness() async -> Harness {
         let sessions = BoardSessionStore()
         let store = BoardGroupStore(defaults: makeIsolatedDefaults())
-        let coordinator = BoardGroupCoordinator(store: store, sessions: sessions)
+        let coordinator = BoardGroupPlayback(store: store, sessions: sessions)
         let controlCenter = BoardControlCenterModel()
         controlCenter.loadDefaultsIfNeeded()
         let cycler = SyncedAutoCycle(faceLibrary: FaceLibraryModel(), intervalProvider: { 3 })

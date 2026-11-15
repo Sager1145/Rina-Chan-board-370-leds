@@ -13,7 +13,7 @@ struct BoardGroupEditorView: View {
     var onReturn: (() -> Void)?
 
     @Environment(BoardGroupStore.self) private var store
-    @Environment(BoardGroupCoordinator.self) private var coordinator
+    @Environment(BoardGroupPlayback.self) private var coordinator
     @Environment(BoardSessionStore.self) private var sessions
     @Environment(AppRouter.self) private var router
     @Environment(\.editMode) private var editMode
@@ -422,7 +422,7 @@ private extension Array {
     let store = BoardGroupStore()
     let group = store.create(name: "客厅拼接屏")
     let sessions = BoardSessionStore()
-    let coordinator = BoardGroupCoordinator(store: store, sessions: sessions)
+    let coordinator = BoardGroupPlayback(store: store, sessions: sessions)
     return NavigationStack {
         BoardGroupEditorView(groupID: group.id)
     }

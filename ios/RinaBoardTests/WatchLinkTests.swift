@@ -345,7 +345,7 @@ final class WatchLinkTests: XCTestCase {
         let lipSync: LipSyncModel
         let service: WatchLinkService
         let cycler: SyncedAutoCycle
-        let coordinator: BoardGroupCoordinator
+        let coordinator: BoardGroupPlayback
         let text: TextViewModel
         let transports: [String: WatchLinkFakeTransport]
         let group: BoardGroup
@@ -365,7 +365,7 @@ final class WatchLinkTests: XCTestCase {
         let sessions = BoardSessionStore()
         let defaults = makeIsolatedDefaults()
         let store = BoardGroupStore(defaults: defaults)
-        let coordinator = BoardGroupCoordinator(store: store, sessions: sessions)
+        let coordinator = BoardGroupPlayback(store: store, sessions: sessions)
         let controlCenter = BoardControlCenterModel()
         controlCenter.loadDefaultsIfNeeded()
         let faceLibrary = FaceLibraryModel()

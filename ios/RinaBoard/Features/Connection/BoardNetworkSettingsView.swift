@@ -10,7 +10,7 @@ struct BoardNetworkSettingsView: View {
     @Environment(BoardStore.self) private var boardStore
     @Environment(BoardRuntimeStore.self) private var runtimes
     @Environment(BoardGroupStore.self) private var groupStore
-    @Environment(BoardGroupCoordinator.self) private var coordinator
+    @Environment(BoardGroupPlayback.self) private var coordinator
     @Bindable private var workspace: SettingsWorkspace
     @Bindable private var viewModel: ConnectionViewModel
 

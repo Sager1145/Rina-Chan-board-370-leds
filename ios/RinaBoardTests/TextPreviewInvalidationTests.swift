@@ -68,7 +68,7 @@ final class TextPreviewInvalidationTests: XCTestCase {
         // Control Center through BoardSplitPage. Supply its real app
         // dependencies so this fixture exercises that layout as well.
         let sessions = BoardSessionStore(makeConnection: { connection })
-        let groupCoordinator = BoardGroupCoordinator(store: groupStore, sessions: sessions)
+        let groupCoordinator = BoardGroupPlayback(store: groupStore, sessions: sessions)
         let controlCenter = BoardControlCenterModel()
         let faceLibrary = FaceLibraryModel()
         let groupAutoCycle = SyncedAutoCycle(

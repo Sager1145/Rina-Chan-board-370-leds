@@ -463,12 +463,12 @@ struct PreviewSourcePicker: View {
 struct GroupPreviewDarkNote: View {
     let group: BoardGroup
 
-    @Environment(BoardGroupCoordinator.self) private var coordinator
+    @Environment(BoardGroupPlayback.self) private var coordinator
     @Environment(PageScope.self) private var scope: PageScope?
 
     var body: some View {
-        if GroupPreviewPolicy.mode(snapshotGroupID: coordinator.playbackSnapshot?.groupID, groupID: group.id,
-                                   isPaused: coordinator.isPaused) == .dark,
+        if GroupPreviewPolicy.mode(snapshotGroupID: coordinator.engine(for: group.id).playbackSnapshot?.groupID, groupID: group.id,
+                                   isPaused: coordinator.engine(for: group.id).isPaused) == .dark,
            let board = PagePreviewChoice.boardDescribedWhenDark(scope),
            let connection = scope?.connection(of: board.id) {
             OnBoardPlaceholderText(board: board, connection: connection, compact: true)

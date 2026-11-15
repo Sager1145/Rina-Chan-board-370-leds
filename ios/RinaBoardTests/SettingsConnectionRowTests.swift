@@ -211,7 +211,7 @@ final class SettingsConnectionRowTests: XCTestCase {
         let workspace = SettingsWorkspace(initialSelection: .connection)
         let groups = BoardGroupStore(defaults: defaults)
         let width = SettingsHostWidth(SettingsLayoutPolicy.leaveSplitWidth - 300)
-        let coordinator = BoardGroupCoordinator(store: groups, sessions: sessions)
+        let coordinator = BoardGroupPlayback(store: groups, sessions: sessions)
         let selection = BoardSelectionStore(groups: groups, sessions: sessions, boards: boards,
                                             defaults: defaults, lastBoardID: nil)
         let runtimes = BoardRuntimeStore(sessions: sessions, groups: groups, coordinator: coordinator,
@@ -268,7 +268,7 @@ final class SettingsConnectionRowTests: XCTestCase {
             BoardStatusProbe.reset()
             let workspace = SettingsWorkspace(initialSelection: .board)
             let groups = BoardGroupStore(defaults: defaults)
-            let coordinator = BoardGroupCoordinator(store: groups, sessions: sessions)
+            let coordinator = BoardGroupPlayback(store: groups, sessions: sessions)
             let selection = BoardSelectionStore(groups: groups, sessions: sessions, boards: boards,
                                                 defaults: defaults, lastBoardID: nil)
             let runtimes = BoardRuntimeStore(sessions: sessions, groups: groups, coordinator: coordinator,

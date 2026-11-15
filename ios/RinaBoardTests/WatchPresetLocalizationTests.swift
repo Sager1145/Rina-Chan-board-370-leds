@@ -10,7 +10,7 @@ final class WatchPresetLocalizationTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suiteName) }
         let sessions = BoardSessionStore()
         let store = BoardGroupStore(defaults: defaults)
-        let coordinator = BoardGroupCoordinator(store: store, sessions: sessions)
+        let coordinator = BoardGroupPlayback(store: store, sessions: sessions)
         let controlCenter = BoardControlCenterModel()
         let rawName = "AZALEA-粉色"
         let presetJSON = ##"{"parents":[{"id":1,"name":"AZALEA-粉色","color":"#ff88cc","desc":""}],"children":{}}"##

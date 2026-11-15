@@ -34,7 +34,7 @@ final class WatchLinkService {
         let groupAutoCycle: SyncedAutoCycle
         /// Retunes a live group-timed scroll; the phone's Text tab never
         /// touches one board's own scroll timing while a group plays.
-        let groupCoordinator: BoardGroupCoordinator
+        let groupCoordinator: BoardGroupPlayback
         /// The phone's "控制对象", with a deleted group read as `.single`
         /// (`BoardSelectionStore.resolvedTarget`).
         let controlTarget: () -> ControlTarget
@@ -290,8 +290,7 @@ final class WatchLinkService {
     /// True while the group coordinator is driving (or holding paused) a
     /// group-timed scroll for `group` — the only scroll a synced group has.
     private func groupScrollActive(_ group: BoardGroup) -> Bool {
-        deps.groupCoordinator.activeGroupID == group.id
-            && (deps.groupCoordinator.isPlaying || deps.groupCoordinator.isPaused)
+        deps.groupCoordinator.isActive(group.id)
     }
 
     // MARK: Snapshot

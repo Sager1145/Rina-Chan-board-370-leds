@@ -17,7 +17,7 @@ struct GroupScrollPreview: View {
     /// Commits one insertion move after the local drag preview settles.
     let onMove: (String, String) async throws -> Void
 
-    @Environment(BoardGroupCoordinator.self) private var coordinator
+    @Environment(BoardGroupPlayback.self) private var coordinator
     /// Optional for the same reason as in `BoardPreviewRow`: test hosts and
     /// previews don't inject it.
     @Environment(BoardControlCenterModel.self) private var controlCenter: BoardControlCenterModel?
@@ -79,6 +79,8 @@ struct GroupScrollPreview: View {
 
     /// The text scrolls: the order waits for Stop (B6).
     private var isLocked: Bool { coordinator.isLayoutLocked(group: group) }
+    /// This group's own playback; another set playing does not touch the preview.
+    private var engine: BoardGroupCoordinator { coordinator.engine(for: group.id) }
 
     private static let minCellSide: CGFloat = 70
 
@@ -87,9 +89,9 @@ struct GroupScrollPreview: View {
             if router?.launchPreviewPending == true {
                 boardRow(members: group.members) { _ in PackedFrame() }
             } else {
-                let snapshot = coordinator.playbackSnapshot
+                let snapshot = engine.playbackSnapshot
                 let mode = GroupPreviewPolicy.mode(
-                    snapshotGroupID: snapshot?.groupID, groupID: group.id, isPaused: coordinator.isPaused
+                    snapshotGroupID: snapshot?.groupID, groupID: group.id, isPaused: engine.isPaused
                 )
                 if let snapshot, mode != .dark {
                     livePreview(snapshot: snapshot)
@@ -121,7 +123,7 @@ struct GroupScrollPreview: View {
             // GestureState also resets when the system cancels a drag.
             if !active, drag?.released == false { cancelDrag() }
         }
-        .onChange(of: coordinator.isStarting) { _, starting in
+        .onChange(of: engine.isStarting) { _, starting in
             if starting, drag?.released == false { cancelDrag() }
         }
         .onChange(of: group.members.map(\.physicalBoardID)) { _, ids in
@@ -139,13 +141,13 @@ struct GroupScrollPreview: View {
     /// uploading, not yet a participant) draws a dark placeholder frame.
     @ViewBuilder
     private func livePreview(snapshot: BoardGroupCoordinator.PlaybackSnapshot) -> some View {
-        let groupPaused = coordinator.isPaused
+        let groupPaused = engine.isPaused
         let row = { (frameIndex: Int) in
             boardRow(members: snapshot.memberOrder) { index in
                 let member = snapshot.memberOrder[index]
                 let isLive = GroupPreviewPolicy.cellIsLive(
                     coordinator.status(for: member),
-                    isLiveParticipant: coordinator.isLiveParticipant(member),
+                    isLiveParticipant: engine.isLiveParticipant(member),
                     groupPaused: groupPaused
                 )
                 guard isLive else { return PackedFrame() }
@@ -154,10 +156,10 @@ struct GroupScrollPreview: View {
         }
         if groupPaused {
             // A still frame; step() changes pausedFrame, which re-renders.
-            row(coordinator.currentFrame() ?? 0)
+            row(engine.currentFrame() ?? 0)
         } else {
             TimelineView(.animation(minimumInterval: Double(max(snapshot.intervalMs, 1)) / 1000)) { _ in
-                row(coordinator.currentFrame() ?? 0)
+                row(engine.currentFrame() ?? 0)
             }
         }
     }
@@ -222,7 +224,7 @@ struct GroupScrollPreview: View {
                 #else
                 .overlay {
                     NativeMemberDragHandle(
-                        isEnabled: !coordinator.isStarting,
+                        isEnabled: !engine.isStarting,
                         onBegan: {
                             beginMemberDrag(memberID: member.physicalBoardID, ids: ids)
                             isNativeDragging = drag != nil
@@ -290,7 +292,7 @@ struct GroupScrollPreview: View {
         .accessibilityLabel("板 \(index + 1)，\(name)，\(BoardGroupStatusFormatting.text(status))")
         .accessibilityIdentifier("group.preview.member.\(member.physicalBoardID)")
         .accessibilityValue("\(frame.litCount) / \(PackedFrame.ledCount)")
-        .disabled(coordinator.isStarting)
+        .disabled(engine.isStarting)
     }
 
     private func memberDrag(memberID: String, ids: [String]) -> some Gesture {
@@ -300,7 +302,7 @@ struct GroupScrollPreview: View {
                 if case .second(true, _) = value { active = true }
             }
             .onChanged { value in
-                guard !coordinator.isStarting, case .second(true, let movement) = value else { return }
+                guard !engine.isStarting, case .second(true, let movement) = value else { return }
                 beginMemberDrag(memberID: memberID, ids: ids)
                 guard let movement else { return }
                 updateDrag(translation: movement.translation)
@@ -317,7 +319,7 @@ struct GroupScrollPreview: View {
     }
 
     private func beginMemberDrag(memberID: String, ids: [String]) {
-        guard !coordinator.isStarting, drag == nil || drag?.released == true else { return }
+        guard !engine.isStarting, drag == nil || drag?.released == true else { return }
         let centers = ids.compactMap { memberFrames[$0]?.midX }
         guard centers.count == ids.count else { return }
         drag = MemberDrag(sourceID: memberID, originalIDs: ids,
@@ -398,7 +400,7 @@ struct GroupScrollPreview: View {
     }
 
     private func moveAccessibly(_ memberID: String, to targetID: String) {
-        guard !coordinator.isStarting, drag == nil else { return }
+        guard !engine.isStarting, drag == nil else { return }
         guard !isLocked else {
             announceLocked()
             return

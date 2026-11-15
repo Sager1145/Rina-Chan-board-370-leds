@@ -171,7 +171,7 @@ final class BoardRuntimeStoreTests: XCTestCase {
     @MainActor private final class Harness {
         let sessions = BoardSessionStore()
         let groups: BoardGroupStore
-        let coordinator: BoardGroupCoordinator
+        let coordinator: BoardGroupPlayback
         let runtimes: BoardRuntimeStore
         final class Flag { var isOn = false }
         let syncedAuto = Flag()
@@ -179,7 +179,7 @@ final class BoardRuntimeStoreTests: XCTestCase {
 
         init(defaults: UserDefaults) {
             groups = BoardGroupStore(defaults: defaults)
-            let coordinator = BoardGroupCoordinator(store: groups, sessions: sessions)
+            let coordinator = BoardGroupPlayback(store: groups, sessions: sessions)
             self.coordinator = coordinator
             runtimes = BoardRuntimeStore(sessions: sessions, groups: groups, coordinator: coordinator,
                                          isInSyncedAuto: { [syncedAuto] _ in syncedAuto.isOn })
@@ -313,16 +313,16 @@ final class BoardRuntimeStoreTests: XCTestCase {
                        BoardRuntime(physicalBoardID: "BBBB", mode: .stitched(slot: 0, phase: .preparing),
                                     stitchSize: 2))
         XCTAssertEqual(h.mode("DDDD"), .stitched(slot: 1, phase: .preparing))
-        // The scroll the old group's other boards were in is over.
-        XCTAssertEqual(h.mode("AAAA"), .idle)
-        XCTAssertEqual(h.mode("CCCC"), .idle)
+        // B left the old stitch; its other boards go on playing it.
+        XCTAssertEqual(h.mode("AAAA"), .stitched(slot: 0, phase: .playing))
+        XCTAssertEqual(h.mode("CCCC"), .stitched(slot: 2, phase: .playing))
 
         h.transports["DDDD"]!.holdCmds = []
         h.transports["DDDD"]!.releaseHeld("clock_sample")
         try await play.value
         XCTAssertEqual(h.mode("BBBB"), .stitched(slot: 0, phase: .playing))
         XCTAssertEqual(h.mode("DDDD"), .stitched(slot: 1, phase: .playing))
-        XCTAssertEqual(h.mode("AAAA"), .idle)
+        XCTAssertEqual(h.mode("AAAA"), .stitched(slot: 0, phase: .playing))
     }
 
     /// Settings asks about a link change from what the runtime reports: a

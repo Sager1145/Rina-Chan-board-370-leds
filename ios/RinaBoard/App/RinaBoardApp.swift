@@ -14,7 +14,7 @@ struct RinaBoardApp: App {
     @State private var sessions: BoardSessionStore
     @State private var boardStore = RinaPerf.measure("ModelInit.boardStore") { BoardStore() }
     @State private var boardGroupStore: BoardGroupStore
-    @State private var boardGroupCoordinator: BoardGroupCoordinator
+    @State private var boardGroupCoordinator: BoardGroupPlayback
     /// Auto-connects every member of a targeted board group in the
     /// background (user requirement: "切换到多板组时自动连接多个板子"; root cause of
     /// "多板组同步功能没有生效" — output only reaches members that are
@@ -70,14 +70,15 @@ struct RinaBoardApp: App {
         }
         _router = State(initialValue: router)
         let boardGroupStore = BoardGroupStore()
-        let coordinator = BoardGroupCoordinator(store: boardGroupStore, sessions: sessions)
+        let coordinator = BoardGroupPlayback(store: boardGroupStore, sessions: sessions)
         _sessions = State(initialValue: sessions)
         _settingsBoardStore = State(initialValue: SettingsBoardStore(sessions: sessions, boardStore: boardStore))
         _boardGroupStore = State(initialValue: boardGroupStore)
         _boardGroupCoordinator = State(initialValue: coordinator)
-        _groupAutoConnector = State(initialValue: GroupAutoConnector(
+        let engagedConnector = GroupAutoConnector(
             sessions: sessions, groupStore: boardGroupStore, boardStore: boardStore
-        ))
+        )
+        _groupAutoConnector = State(initialValue: engagedConnector)
         let controlCenter = RinaPerf.measure("ModelInit.controlCenter") { BoardControlCenterModel() }
         let faceLibrary = RinaPerf.measure("ModelInit.faceLibrary") { FaceLibraryModel() }
         _controlCenter = State(initialValue: controlCenter)
@@ -92,6 +93,7 @@ struct RinaBoardApp: App {
             isInSyncedAuto: { [groupAutoCycle] in groupAutoCycle.isCycling($0) }
         )
         _boardRuntimes = State(initialValue: boardRuntimes)
+        engagedConnector.engagedGroupIDs = { [boardRuntimes] in boardRuntimes.engagedGroups().map(\.id) }
         // Before any service acts on the target: this is where the previous
         // version's target is read once and carried over.
         let selectionStore = BoardSelectionStore(
@@ -120,7 +122,10 @@ struct RinaBoardApp: App {
         // A group scroll left running is taken over when its boards report
         // it, whatever page is showing; the speed control then shows its rate.
         sessions.arbiter.onBoardReported = { [coordinator] in coordinator.boardReported($0) }
-        coordinator.onScrollAdopted = { [textModel] in textModel.adoptGroupFps($0) }
+        // Only the targeted group's rate belongs on the Text page's speed control.
+        coordinator.onScrollAdopted = { [textModel, selectionStore] groupID, fps in
+            if case .group(let id) = selectionStore.resolvedTarget, id == groupID { textModel.adoptGroupFps(fps) }
+        }
         #if DEBUG
         Self.seedDemoGroupIfNeeded(store: boardGroupStore, selection: selectionStore)
         #if targetEnvironment(simulator)

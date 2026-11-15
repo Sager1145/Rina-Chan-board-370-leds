@@ -5,7 +5,7 @@ import RinaCore
 /// creates new ones, and pushes the editor for an existing one.
 struct BoardGroupListView: View {
     @Environment(BoardGroupStore.self) private var store
-    @Environment(BoardGroupCoordinator.self) private var coordinator
+    @Environment(BoardGroupPlayback.self) private var coordinator
     @Environment(\.duoWorkspace) private var duoWorkspace
     @Environment(\.foldedDuo) private var foldedDuo
     @Environment(AppRouter.self) private var appRouter
@@ -148,11 +148,12 @@ struct BoardGroupListView: View {
             // N1: paused counts as active here too — app-level pause never
             // ends group ownership, so this row must keep showing the group
             // is "live" rather than reading as idle.
-            if coordinator.activeGroupID == group.id, coordinator.isPlaying || coordinator.isPaused {
-                SwapLabel(coordinator.isPaused ? "已暂停" : "播放中", systemImage: coordinator.isPaused ? "pause.fill" : "play.fill")
+            if coordinator.isActive(group.id) {
+                let paused = coordinator.engine(for: group.id).isPaused
+                SwapLabel(paused ? "已暂停" : "播放中", systemImage: paused ? "pause.fill" : "play.fill")
                     .labelStyle(.iconOnly)
                     .foregroundStyle(Color.rinaPink)
-                    .accessibilityLabel(coordinator.isPaused ? "已暂停" : "播放中")
+                    .accessibilityLabel(paused ? "已暂停" : "播放中")
             }
         }
     }
@@ -170,8 +171,7 @@ struct BoardGroupListView: View {
             // becomes unreachable. The row goes away now; the stop runs
             // behind it so a slow board can't make the row snap back.
             if let group = groupsByID[id],
-               coordinator.activeGroupID == id && (coordinator.isPlaying || coordinator.isPaused)
-                || (coordinator.isStarting && coordinator.startingGroupID == id) {
+               coordinator.isEngaged(id) {
                 Task { await coordinator.stop(group: group) }
             }
             store.remove(id: id)
@@ -206,7 +206,7 @@ private struct GroupEditorNavigation: ViewModifier {
         BoardGroupListView()
     }
     .environment(store)
-    .environment(BoardGroupCoordinator(store: store, sessions: sessions))
+    .environment(BoardGroupPlayback(store: store, sessions: sessions))
     .environment(BoardSelectionStore(groups: store, sessions: sessions, boards: BoardStore(), lastBoardID: nil))
     .environment(AppRouter())
 }

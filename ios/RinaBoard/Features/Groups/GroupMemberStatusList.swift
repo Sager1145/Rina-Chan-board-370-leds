@@ -20,7 +20,7 @@ import RinaCore
 struct GroupMemberStatusList: View {
     let group: BoardGroup
 
-    @Environment(BoardGroupCoordinator.self) private var coordinator
+    @Environment(BoardGroupPlayback.self) private var coordinator
     @Environment(GroupAutoConnector.self) private var autoConnector
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -149,7 +149,7 @@ struct JoinStitchButton: View {
     /// False where the line beside it already shows the upload progress.
     var showsProgress = true
 
-    @Environment(BoardGroupCoordinator.self) private var coordinator
+    @Environment(BoardGroupPlayback.self) private var coordinator
     @Environment(ConfirmationPresenter.self) private var confirmations: ConfirmationPresenter?
 
     var body: some View {
