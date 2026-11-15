@@ -156,22 +156,25 @@ struct ScrollTextView: View {
         // stitched, is drawn from the group coordinator, which the page's own
         // model does not follow: a mirror group shows one board of it.
         if let group = previewGroup {
-            GroupScrollPreview(
-                group: group,
-                showsOneBoard: (scope?.previewKind(for: .text) ?? .single) != .sideBySide,
-                onMove: { sourceID, targetID in
-                    do {
-                        try groupCoordinator.moveMember(group: group, from: sourceID, to: targetID)
-                    } catch {
-                        model.errorMessage = String(localized: "调整顺序失败：\(error.rinaUserMessage)")
-                        throw error
+            VStack(spacing: 6) {
+                GroupScrollPreview(
+                    group: group,
+                    showsOneBoard: (scope?.previewKind(for: .text) ?? .single) != .sideBySide,
+                    onMove: { sourceID, targetID in
+                        do {
+                            try groupCoordinator.moveMember(group: group, from: sourceID, to: targetID)
+                        } catch {
+                            model.errorMessage = String(localized: "调整顺序失败：\(error.rinaUserMessage)")
+                            throw error
+                        }
                     }
-                }
-            )
-            // Not driven by this app's coordinator (a face, another device's
-            // run, a scroll started before): the dark row says what the
-            // boards do instead of staying blank (A4).
-            .overlay { GroupPreviewDarkNote(group: group) }
+                )
+                // Not driven by this app's coordinator (a face, another device's
+                // run, a scroll started before): the dark row says what the
+                // boards do instead of staying blank (A4). One line under the
+                // row, not across the boards' pictures.
+                GroupPreviewDarkNote(group: group)
+            }
         } else {
             // `.inert` by default: the scroll preview mirrors the board's
             // own animation and is not editable (§22.1).
@@ -185,7 +188,8 @@ struct ScrollTextView: View {
             connection: connection,
             groupPhase: groupPhase,
             groupFrame: pausedGroupSnapshot.flatMap { _ in groupCoordinator.currentFrame() },
-            groupFrameCount: pausedGroupSnapshot?.frameCount
+            groupFrameCount: pausedGroupSnapshot?.frameCount,
+            groupRowStatesStatus: previewGroup != nil
         )
     }
 
@@ -754,6 +758,10 @@ private struct TextPreviewStatusFooter: View {
     /// (unbound) `model.frameCount`/`displayIndex`.
     var groupFrame: Int? = nil
     var groupFrameCount: Int? = nil
+    /// A targeted group's own row (mode line, per-board lines) states the
+    /// boards' state; this footer then keeps only the frame counter instead
+    /// of repeating it ("Idle" twice).
+    var groupRowStatesStatus = false
 
     private var isConnected: Bool { connection.connectionState == .connected }
 
@@ -791,6 +799,10 @@ private struct TextPreviewStatusFooter: View {
             }
         } else if model.restoreConflict {
             BoardPreviewStatus("草稿与面板不同", systemImage: "exclamationmark.circle", tone: .pending) {
+                frameCounter
+            }
+        } else if groupRowStatesStatus {
+            BoardPreviewDetailOnly {
                 frameCounter
             }
         } else if isConnected, let source = connection.output.source, source != .text, source != .group {

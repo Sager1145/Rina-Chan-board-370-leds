@@ -419,16 +419,30 @@ struct GroupScrollPreview: View {
 
 }
 
-/// Playback restarts during a reorder. Every status uses the same line
-/// height so uploading or error text cannot move the whole preview row.
+/// The line under one board of a group row. A member that is simply
+/// connected, ready or playing is described by the group's own status line
+/// (the page's mode line and footer), so repeating it under every board said
+/// the same thing three times; only what differs for this board (offline,
+/// unsupported, uploading, an error) is written. The line keeps its height
+/// either way, so a status appearing cannot move the whole preview row.
 struct GroupPreviewMemberStatus: View {
     let status: BoardGroupCoordinator.MemberStatus
+
+    /// True where the group's status line already states it for every board.
+    static func isStatedByTheGroup(_ status: BoardGroupCoordinator.MemberStatus) -> Bool {
+        switch status {
+        case .connected, .ready, .playing: true
+        case .offline, .unsupported, .uploading, .error: false
+        }
+    }
 
     var body: some View {
         Text(BoardGroupStatusFormatting.text(status))
             .font(.caption2)
             .lineLimit(1)
             .foregroundStyle(BoardGroupStatusFormatting.color(status))
+            .opacity(Self.isStatedByTheGroup(status) ? 0 : 1)
+            .accessibilityHidden(true)
     }
 }
 
@@ -479,17 +493,21 @@ struct BoardRowLayout: Layout {
     }
 
     /// The board width that fits the available width and the height cap. A
-    /// cell's height follows its width (plus a fixed caption), so a few
-    /// proportional steps settle on it.
+    /// cell's height is the board's (proportional to its width) plus a caption
+    /// of fixed height, so the cap applies to the board part only: two
+    /// measurements give the proportion and the caption, and the width solves
+    /// the cap directly. Never narrower than `minBoardWidth`: below that the
+    /// row scrolls sideways rather than shrinking to slivers.
     private func fittedWidth(available: CGFloat?, subviews: Subviews) -> CGFloat {
-        var width = boardWidth(available: available, count: subviews.count)
-        guard maxHeight.isFinite, maxHeight > 0 else { return width }
-        for _ in 0..<4 {
-            let height = rowHeight(at: width, subviews: subviews)
-            guard height > maxHeight + 0.5 else { break }
-            width = max(1, width * maxHeight / height)
-        }
-        return width
+        let width = boardWidth(available: available, count: subviews.count)
+        guard maxHeight.isFinite, maxHeight > 0, !subviews.isEmpty else { return width }
+        let low = rowHeight(at: minBoardWidth, subviews: subviews)
+        let high = rowHeight(at: minBoardWidth * 2, subviews: subviews)
+        let slope = (high - low) / minBoardWidth
+        guard slope > 0.01 else { return width }
+        let caption = max(0, low - slope * minBoardWidth)
+        let capped = (maxHeight - caption) / slope
+        return max(minBoardWidth, min(width, capped))
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {

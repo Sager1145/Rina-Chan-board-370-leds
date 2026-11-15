@@ -176,7 +176,9 @@ struct BoardSplitPage<Board: View, Status: View, Controls: View>: View {
                 }
                 .rinaTranslucentRows()
             }
-            .environment(\.boardPreviewMaximumHeight, PhonePreviewHeight.cap(screenHeight: screen))
+            .environment(\.boardPreviewMaximumHeight,
+                         PhonePreviewHeight.cap(screenHeight: screen,
+                                                footerHeight: previewFooterHeight * (dynamicTypeSize.isAccessibilitySize ? 2 : 1)))
             .modifier(ControlCenterCardClearance())
         }
     }
@@ -395,10 +397,18 @@ private struct ScrollViewLink: UIViewRepresentable {
 }
 
 /// The tallest the board picture may be on a phone: about 30% of the screen,
-/// so the controls under it are in reach. Rounded to whole points.
+/// so the controls under it are in reach. The preview's caption (the status
+/// line under the board) counts toward the 30%: `footerHeight` is what the
+/// caption takes beyond the 34 pt one default-size line, so large text does
+/// not push the whole preview past a third of the screen. Rounded to whole
+/// points, and never below 80 pt.
 enum PhonePreviewHeight {
-    static func cap(screenHeight: CGFloat) -> CGFloat {
-        (screenHeight * 0.30).rounded()
+    static let defaultFooterHeight: CGFloat = 34
+
+    static func cap(screenHeight: CGFloat, footerHeight: CGFloat = defaultFooterHeight) -> CGFloat {
+        let share = screenHeight * 0.30
+        let extra = max(0, footerHeight - defaultFooterHeight)
+        return max(80, (share - extra).rounded())
     }
 }
 

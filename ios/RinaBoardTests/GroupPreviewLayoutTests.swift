@@ -26,6 +26,17 @@ final class GroupPreviewLayoutTests: XCTestCase {
         }
     }
 
+    /// G3: under a board, only what differs for that board is written; the
+    /// group's own line states a plain connected/ready/playing member.
+    func testOnlyAMemberThatDiffersWritesItsOwnStatusUnderItsBoard() {
+        for status: BoardGroupCoordinator.MemberStatus in [.connected, .ready, .playing] {
+            XCTAssertTrue(GroupPreviewMemberStatus.isStatedByTheGroup(status), "\(status)")
+        }
+        for status: BoardGroupCoordinator.MemberStatus in [.offline, .unsupported, .uploading(progress: 0.4), .error("x")] {
+            XCTAssertFalse(GroupPreviewMemberStatus.isStatedByTheGroup(status), "\(status)")
+        }
+    }
+
     /// The preview must draw every gap step, with the board photo on and off.
     func testSpacingGrowsWithTheGapWithPhotoOnAndOff() {
         for usePhoto in [true, false] {
