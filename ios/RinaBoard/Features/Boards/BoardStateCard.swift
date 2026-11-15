@@ -877,6 +877,10 @@ private struct OnBoardPreview: View {
     }
 }
 
+/// The board with no frame to show (it plays, scrolls or streams): the empty
+/// board at full brightness, never dimmed or under a dark layer (owner, J5b,
+/// R6 P2: a faded board read as a dark grey face in dark mode). Its caption
+/// sits on a light card, so it reads on the light board in either appearance.
 struct OnBoardPlaceholder: View {
     let board: PageScope.Board
     let connection: BoardConnection
@@ -885,8 +889,13 @@ struct OnBoardPlaceholder: View {
     var body: some View {
         BoardPreviewRow(frame: PackedFrame(),
                         accessibilityDescription: String(localized: "\(board.name) 的板上画面"))
-            .opacity(0.3)
-            .overlay { if showsText { OnBoardPlaceholderText(board: board, connection: connection) } }
+            .overlay {
+                if showsText {
+                    OnBoardPlaceholderText(board: board, connection: connection)
+                        .background(Color.white.opacity(0.85), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .environment(\.colorScheme, .light)
+                }
+            }
             .accessibilityIdentifier("board.onBoardPlaceholder")
     }
 }

@@ -27,6 +27,8 @@ final class ConfirmationPresenter {
         /// Going ahead may be the Return key's choice: not when it stops a
         /// protected stitch or takes over another device's timeline.
         var proceedIsSafeDefault: Bool { !stopsStitch && conflict.reason != .observedTimeline }
+        /// How many answers the dialog offers besides Cancel.
+        var answerCount: Int { 1 + (onlyOthersTitle == nil ? 0 : 1) + (leaveTitle == nil ? 0 : 1) }
         fileprivate let page: ContentPage
         fileprivate let request: OutputArbitration.Request
         fileprivate let conflict: OutputArbitration.Conflict
