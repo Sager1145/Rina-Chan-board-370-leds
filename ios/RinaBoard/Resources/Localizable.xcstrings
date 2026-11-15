@@ -35765,6 +35765,29 @@
           }
         }
       }
+    },
+    "此板不在当前模式，预览已暂停" : {
+      "comment" : "group preview: tile of a board not in the page's mode, paused",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not in this mode, paused"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このモードではないため一時停止"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此板不在目前模式，預覽已暫停"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
