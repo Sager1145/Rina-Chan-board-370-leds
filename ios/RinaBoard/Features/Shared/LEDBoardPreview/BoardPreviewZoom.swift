@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 import UIKit.UIGestureRecognizerSubclass
+import RinaCore
 
 // MARK: - Zoom mode
 
@@ -139,11 +140,13 @@ struct BoardPreviewZoom: ViewModifier {
     /// itself when the gesture ends *or is cancelled*, which is what makes it
     /// the honest signal here.
     @GestureState private var isTouchingBoard = false
+    /// A trackpad or wheel scroll is panning a magnified board; the page
+    /// must not scroll under the pointer meanwhile.
+    @State private var isScrolling = false
 
-    /// How far in the board can be magnified. Three times is about where a
-    /// single LED becomes a comfortable target; beyond it the board photo is
-    /// only being enlarged, not resolved.
-    static let maxScale: CGFloat = 3
+    /// How far in the board can be magnified: the limit `BoardZoomMath` keeps
+    /// (4x), where a single LED is a comfortable target.
+    static let maxScale = BoardZoomMath.maxScale
     /// How far past either limit (1× and `maxScale`) the board can be
     /// stretched: the rubber band approaches this ratio but never reaches
     /// it, however far the fingers keep going.
@@ -201,8 +204,11 @@ struct BoardPreviewZoom: ViewModifier {
                         }
                 }
                 TwoFingerTransformTracker(suspension: paintSuspension,
+                                          canScroll: { scale > 1 },
                                           onChange: transform,
-                                          onEnd: endTransform)
+                                          onEnd: endTransform,
+                                          onScroll: scroll,
+                                          onScrollEnd: { isScrolling = false; syncTouching() })
             }
         }
         // One mask, not a mask plus a clip: the fade's own hard outer edge
@@ -213,6 +219,7 @@ struct BoardPreviewZoom: ViewModifier {
         // the status bar and the command section below.
         .contentShape(Rectangle())
         .simultaneousGesture(touchGesture)
+        .overlay(alignment: .topTrailing) { resetButton }
         .onChange(of: isTouchingBoard) { _, touching in
             // Backstop: every finger is up and no recognizer still holds the
             // suspension, yet the transform never heard an end — it must not
@@ -232,7 +239,52 @@ struct BoardPreviewZoom: ViewModifier {
     }
 
     private func syncTouching() {
-        isTouching = isTouchingBoard || isTransforming
+        isTouching = isTouchingBoard || isTransforming || isScrolling
+    }
+
+    /// Back to 1x. Shown only while the board is magnified.
+    @ViewBuilder
+    private var resetButton: some View {
+        if scale > 1.01 {
+            Button(action: resetZoom) {
+                Image(systemName: "arrow.down.right.and.arrow.up.left")
+                    .font(.footnote.weight(.semibold))
+                    .padding(8)
+                    .background(.regularMaterial, in: Circle())
+            }
+            .buttonStyle(.plain)
+            .padding(6)
+            .accessibilityLabel(Text("还原缩放"))
+            .accessibilityIdentifier("board.zoom.reset")
+            .transition(.opacity)
+        }
+    }
+
+    private func resetZoom() {
+        requestedScale = 1
+        withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) {
+            scale = 1
+            offset = .zero
+        }
+    }
+
+    /// A trackpad or mouse-wheel scroll on the board (no touches involved).
+    /// Pans the magnified board; with a zoom modifier held (command or
+    /// option) it zooms about the pointer instead.
+    private func scroll(delta: CGSize, zooms: Bool, at point: CGPoint) {
+        guard !isTransforming, viewport.width > 0 else { return }
+        if zooms {
+            let result = BoardZoomMath.zoomed(scale: scale, offset: offset,
+                                              by: BoardZoomMath.wheelZoomFactor(forScrollDelta: delta.height),
+                                              about: point, viewport: viewport)
+            scale = result.scale
+            offset = result.offset
+        } else {
+            offset = BoardZoomMath.panned(offset: offset, by: delta, scale: scale, viewport: viewport)
+        }
+        requestedScale = scale
+        isScrolling = scale > 1
+        syncTouching()
     }
 
     // MARK: The frame
@@ -336,10 +388,7 @@ struct BoardPreviewZoom: ViewModifier {
     /// inside it, but never far enough to expose an empty edge. At 1× there
     /// is no slack at all, so two fingers only pan a board that is zoomed.
     private func clampedOffset(_ offset: CGSize, scale: CGFloat) -> CGSize {
-        let slack = CGSize(width: max((scale - 1) * viewport.width / 2, 0),
-                           height: max((scale - 1) * viewport.height / 2, 0))
-        return CGSize(width: min(max(offset.width, -slack.width), slack.width),
-                      height: min(max(offset.height, -slack.height), slack.height))
+        BoardZoomMath.clampedOffset(offset, scale: scale, viewport: viewport)
     }
 
     /// Every finger has lifted: release the transform. A board stretched
@@ -348,7 +397,7 @@ struct BoardPreviewZoom: ViewModifier {
     /// bounce, so the limit reads as elastic rather than as a wall.
     private func endTransform() {
         isTransforming = false
-        let target = min(max(scale, 1), Self.maxScale)
+        let target = BoardZoomMath.clampedScale(scale)
         requestedScale = target
         guard target != scale, scale > 0 else { return }
 
@@ -380,11 +429,18 @@ struct BoardPreviewZoom: ViewModifier {
 /// touch-down drag that holds the page still, and the list all keep
 /// receiving their touches exactly as before; and it works on every
 /// supported iOS version. A second, touch-less pinch recognizer beside it
-/// keeps trackpad and Mac pinches zooming.
+/// keeps trackpad and Mac pinches zooming, and a touch-less pan recognizer
+/// (all scroll types) turns trackpad scrolling and the mouse wheel into pan,
+/// or zoom with command or option held.
 private struct TwoFingerTransformTracker: UIViewRepresentable {
     var suspension: LEDBoardPaintSuspension
+    /// Whether a scroll should pan the board (it is magnified); read when a
+    /// scroll starts, so at 1x the page keeps its own scrolling.
+    var canScroll: () -> Bool
     var onChange: (_ segment: Int, _ fingers: CGPoint, _ spread: CGFloat) -> Void
     var onEnd: () -> Void
+    var onScroll: (_ delta: CGSize, _ zooms: Bool, _ point: CGPoint) -> Void
+    var onScrollEnd: () -> Void
 
     func makeUIView(context: Context) -> TrackerView {
         TrackerView()
@@ -392,8 +448,11 @@ private struct TwoFingerTransformTracker: UIViewRepresentable {
 
     func updateUIView(_ view: TrackerView, context: Context) {
         view.suspension = suspension
+        view.canScroll = canScroll
         view.onChange = onChange
         view.onEnd = onEnd
+        view.onScroll = onScroll
+        view.onScrollEnd = onScrollEnd
     }
 
     static func dismantleUIView(_ view: TrackerView, coordinator: ()) {
@@ -404,6 +463,9 @@ private struct TwoFingerTransformTracker: UIViewRepresentable {
         var suspension: LEDBoardPaintSuspension?
         var onChange: ((Int, CGPoint, CGFloat) -> Void)?
         var onEnd: (() -> Void)?
+        var canScroll: (() -> Bool)?
+        var onScroll: ((CGSize, Bool, CGPoint) -> Void)?
+        var onScrollEnd: (() -> Void)?
 
         /// Segments as reported to the modifier, shared by both recognizers.
         private var segment = 0
@@ -426,6 +488,17 @@ private struct TwoFingerTransformTracker: UIViewRepresentable {
         /// sees.
         private lazy var indirectPinch: UIPinchGestureRecognizer = {
             let recognizer = UIPinchGestureRecognizer(target: self, action: #selector(handleIndirectPinch(_:)))
+            recognizer.allowedTouchTypes = []
+            observe(recognizer)
+            return recognizer
+        }()
+
+        /// Trackpad and mouse-wheel scrolling (continuous and discrete), which
+        /// arrives with no touches. Touches never reach it, so on a phone one
+        /// finger cannot pan and the two-finger recognizer above owns panning.
+        private(set) lazy var scrollPan: UIPanGestureRecognizer = {
+            let recognizer = UIPanGestureRecognizer(target: self, action: #selector(handleScroll(_:)))
+            recognizer.allowedScrollTypesMask = .all
             recognizer.allowedTouchTypes = []
             observe(recognizer)
             return recognizer
@@ -468,13 +541,15 @@ private struct TwoFingerTransformTracker: UIViewRepresentable {
             detach()
             window.addGestureRecognizer(fingers)
             window.addGestureRecognizer(indirectPinch)
+            window.addGestureRecognizer(scrollPan)
         }
 
         func detach() {
             pendingDetach = false
-            let wasLive = Self.isLive(fingers) || Self.isLive(indirectPinch)
+            let wasLive = Self.isLive(fingers) || Self.isLive(indirectPinch) || Self.isLive(scrollPan)
             fingers.view?.removeGestureRecognizer(fingers)
             indirectPinch.view?.removeGestureRecognizer(indirectPinch)
+            scrollPan.view?.removeGestureRecognizer(scrollPan)
             guard wasLive else { return }
             // Removal reset the gesture without an end, so finish it here —
             // otherwise painting stays suspended and the page unscrollable.
@@ -499,6 +574,20 @@ private struct TwoFingerTransformTracker: UIViewRepresentable {
                 onChange?(segment, recognizer.midpoint, recognizer.spread)
             case .ended, .cancelled:
                 finish(unless: indirectPinch)
+            default:
+                break
+            }
+        }
+
+        @objc private func handleScroll(_ recognizer: UIPanGestureRecognizer) {
+            switch recognizer.state {
+            case .changed:
+                let translation = recognizer.translation(in: self)
+                recognizer.setTranslation(.zero, in: self)
+                let zooms = !recognizer.modifierFlags.isDisjoint(with: [.command, .alternate])
+                onScroll?(CGSize(width: translation.x, height: translation.y), zooms, recognizer.location(in: self))
+            case .ended, .cancelled, .failed:
+                onScrollEnd?()
             default:
                 break
             }
@@ -549,10 +638,16 @@ private struct TwoFingerTransformTracker: UIViewRepresentable {
         /// An indirect pinch has no touch to vet, so the same test is run on
         /// what sits under the pointer when it starts.
         override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-            guard gestureRecognizer === indirectPinch else { return true }
+            guard gestureRecognizer === indirectPinch || gestureRecognizer === scrollPan else { return true }
             guard let window else { return false }
             let point = gestureRecognizer.location(in: self)
-            return accepts(hit: window.hitTest(convert(point, to: window), with: nil), at: point)
+            guard accepts(hit: window.hitTest(convert(point, to: window), with: nil), at: point) else { return false }
+            // At 1x a plain scroll belongs to the page; only a zoom modifier
+            // takes it.
+            if gestureRecognizer === scrollPan {
+                return (canScroll?() ?? false) || !gestureRecognizer.modifierFlags.isDisjoint(with: [.command, .alternate])
+            }
+            return true
         }
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,

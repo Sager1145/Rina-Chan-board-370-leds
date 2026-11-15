@@ -29,7 +29,7 @@ struct LipSyncView: View {
             } status: {
                 previewStatus
             } controls: {
-                BoardStateCard(page: .lipSync, isEnabled: canStart, action: requestStart)
+                BoardStateCard(page: .lipSync)
                 transportSection
                 recognitionSection(model: $model)
                 calibrationSection
@@ -57,7 +57,7 @@ struct LipSyncView: View {
 
     @ViewBuilder
     private var previewBoard: some View {
-        BoardPagePreview(page: .lipSync) {
+        BoardPagePreview(page: .lipSync, isEnabled: canStart, action: requestStart) {
             BoardPreviewRow(frame: model.previewFrame,
                             accessibilityDescription: previewAccessibilityDescription)
         }

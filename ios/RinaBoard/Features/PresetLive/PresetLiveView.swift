@@ -52,7 +52,7 @@ struct PresetLiveView: View {
 
     @ViewBuilder
     private var previewBoard: some View {
-        BoardPagePreview(page: .performance) {
+        BoardPagePreview(page: .performance, isEnabled: !model.isPlaying && model.canPlay, action: requestPlay) {
             BoardPreviewRow(
                 frame: model.previewFrame,
                 accessibilityDescription: previewAccessibilityDescription
@@ -118,7 +118,7 @@ struct PresetLiveView: View {
     /// section with ordinary rows left it sitting on top of a broken card.
     @ViewBuilder
     private var playbackSection: some View {
-        BoardStateCard(page: .performance, isEnabled: !model.isPlaying && model.canPlay, action: requestPlay)
+        BoardStateCard(page: .performance)
         Section {
             HStack(spacing: 8) {
                 Button {

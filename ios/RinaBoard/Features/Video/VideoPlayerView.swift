@@ -93,7 +93,8 @@ struct VideoPlayerView: View {
 
     @ViewBuilder
     private var previewBoard: some View {
-        BoardPagePreview(page: .video) {
+        BoardPagePreview(page: .video, isEnabled: !model.isPlaying && model.hasVideo && !model.isLoading,
+                         action: requestPlay) {
             #if DEBUG
             BoardPreviewRow(
                 frame: model.previewFrame,
@@ -163,8 +164,7 @@ struct VideoPlayerView: View {
     /// section with ordinary rows left it sitting on top of a broken card.
     @ViewBuilder
     private var playbackSection: some View {
-        BoardStateCard(page: .video, isEnabled: !model.isPlaying && model.hasVideo && !model.isLoading,
-                       action: requestPlay)
+        BoardStateCard(page: .video)
         Section {
             HStack(spacing: 8) {
                 Button {

@@ -33,6 +33,21 @@ extension PageScope {
     }
 }
 
+private struct BoardNoticeOnPreviewKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// True under `BoardSplitPage`: the page's preview draws the notice about
+    /// a board in another mode as an overlay (`BoardNoticeOverlay`), so
+    /// `BoardStateCard` leaves it out of the page's controls. Without a
+    /// preview to draw it on (the face library) the card keeps it.
+    var boardNoticeOnPreview: Bool {
+        get { self[BoardNoticeOnPreviewKey.self] }
+        set { self[BoardNoticeOnPreviewKey.self] = newValue }
+    }
+}
+
 /// The banner every page shows at the top of its controls (A1): what the
 /// boards the page looks at are doing, always. Neutral when that is what
 /// the page shows; orange with the page's own action under its explicit
@@ -58,10 +73,13 @@ struct BoardStateCard: View {
     @Environment(PageScope.self) private var scope: PageScope?
     @Environment(\.boardStatusOwner) private var statusOwner
     @Environment(\.controlCenterSharesPageList) private var sharesPageList
+    @Environment(\.boardNoticeOnPreview) private var noticeOnPreview
 
     var body: some View {
         if let scope {
             let banner = scope.banner(for: page)
+            // Drawn on the preview instead (`BoardNoticeOverlay`).
+            let noticeIsOnPreview = noticeOnPreview && BoardStateCard.isNotice(banner)
             // One line per board when the boards differ (mixed, or one is away
             // or in a stitch) is the banner's own content, so the name-and-mode
             // row would say the same again (A3).
@@ -76,7 +94,7 @@ struct BoardStateCard: View {
             // inside the page's group, away, reading) are the control
             // centre's, so each is shown once per window.
             let ownsOnlyTheNotice = statusOwner == .controlCenter
-            if ownsOnlyTheNotice, !BoardStateCard.isNotice(banner) {
+            if ownsOnlyTheNotice, !BoardStateCard.isNotice(banner) || noticeIsOnPreview {
                 EmptyView()
             } else {
             Section {
@@ -91,7 +109,7 @@ struct BoardStateCard: View {
                 // A neutral banner only says what the mode line above it says.
                 let modeLineStatesIt = banner.tone == .neutral && statusOwner == .page && !listsBoards
                     && scope.modeStatus(for: page).summary != .empty
-                if !modeLineStatesIt,
+                if !modeLineStatesIt, !noticeIsOnPreview,
                    !(sharesPageList && !BoardStateCard.isNotice(banner) && banner.tone != .notConnected) {
                     BoardModeBanner(page: page, banner: banner, scope: scope, listsBoards: listsBoards,
                                     isEnabled: isEnabled, disabledReason: disabledReason, action: action)
@@ -151,14 +169,10 @@ private struct BoardModeBanner: View {
     let disabledReason: String?
     let action: (() -> Void)?
 
-    @Environment(AppRouter.self) private var router: AppRouter?
     @Environment(\.boardControlCenterLauncher) private var launcher
     @Environment(\.boardConnectEntry) private var connectEntry
     @Environment(\.boardStatusOwner) private var statusOwner
     @Environment(\.controlCenterSharesPageList) private var sharesPageList
-    @Environment(ConfirmationPresenter.self) private var confirmations: ConfirmationPresenter?
-    @Environment(TextViewModel.self) private var textModel: TextViewModel?
-    @Environment(BoardConnection.self) private var viewedConnection: BoardConnection?
 
     /// The board's own action on its line. Beside the control centre its row
     /// owns it, so it is shown once per window.
@@ -264,53 +278,89 @@ private struct BoardModeBanner: View {
                 Text(verbatim: consequence)
                     .font(.subheadline)
             }
-            // On the text page another device's timeline counts as the page's own
-            // mode, so no switch button exists; taking it over is its own
-            // question, asked through the same confirmation.
-            if presentation.showsTakeOver, let textModel, let viewedConnection {
-                Button("接管…") {
-                    let ids = banner.lines.filter { $0.activity == .otherDeviceTimeline }.map(\.id)
-                    confirmations.requestTakeOver(boards: ids) {
-                        // Every listed board is claimed; the viewed one last, so the
-                        // page's controls end up on it.
-                        for id in ids {
-                            if let connection = scope.connection(of: id), connection !== viewedConnection {
-                                textModel.takeOverControl(connection: connection)
-                            }
-                        }
-                        textModel.takeOverControl(connection: viewedConnection)
-                    }
-                }
-                .buttonStyle(.borderedProminent)
-                .accessibilityIdentifier("board.stateCard.takeOver")
-                .statusProbe("takeOverButton")
-            }
-            if let action, let title = presentation.switchTitle {
-                Button(title, action: action)
-                    .buttonStyle(.borderedProminent)
-                    .disabled(!isEnabled || scope.isReading(for: page))
-                    .accessibilityIdentifier("board.stateCard.switch")
+            BoardNoticeButtons(page: page, banner: banner, scope: scope, isEnabled: isEnabled, action: action)
+            if action != nil, presentation.switchTitle != nil {
                 if let disabledReason, !isEnabled {
                     Text(verbatim: disabledReason)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .accessibilityIdentifier("board.stateCard.reason")
                 }
-                if let home = homePage(of: banner.switching), let router {
-                    Button {
-                        router.show(home)
-                    } label: {
-                        Text("前往“\(Self.tabTitle(home))”") + Text(verbatim: " ›")
+                BoardNoticeGoToLink(banner: banner)
+            }
+        }
+    }
+}
+
+/// The notice's own buttons: taking over another device's run on the text
+/// page, and the page's main action under its consequence title. Shared by the
+/// in-list card and the preview overlay, so both ask the same confirmation.
+struct BoardNoticeButtons: View {
+    let page: ContentPage
+    let banner: ModeBanner
+    let scope: PageScope
+    let isEnabled: Bool
+    let action: (() -> Void)?
+
+    @Environment(ConfirmationPresenter.self) private var confirmations: ConfirmationPresenter?
+    @Environment(TextViewModel.self) private var textModel: TextViewModel?
+    @Environment(BoardConnection.self) private var viewedConnection: BoardConnection?
+
+    private var presentation: ModeBannerPresentation {
+        scope.presentation(for: page, hasAction: action != nil)
+    }
+
+    var body: some View {
+        // On the text page another device's timeline counts as the page's own
+        // mode, so no switch button exists; taking it over is its own
+        // question, asked through the same confirmation.
+        if presentation.showsTakeOver, let textModel, let viewedConnection {
+            Button("接管…") {
+                let ids = banner.lines.filter { $0.activity == .otherDeviceTimeline }.map(\.id)
+                confirmations.requestTakeOver(boards: ids) {
+                    // Every listed board is claimed; the viewed one last, so the
+                    // page's controls end up on it.
+                    for id in ids {
+                        if let connection = scope.connection(of: id), connection !== viewedConnection {
+                            textModel.takeOverControl(connection: connection)
+                        }
                     }
-                    .font(.footnote)
-                    .accessibilityIdentifier("board.stateCard.goToPage")
+                    textModel.takeOverControl(connection: viewedConnection)
                 }
             }
+            .buttonStyle(.borderedProminent)
+            .accessibilityIdentifier("board.stateCard.takeOver")
+            .statusProbe("takeOverButton")
+        }
+        if let action, let title = presentation.switchTitle {
+            Button(title, action: action)
+                .buttonStyle(.borderedProminent)
+                .disabled(!isEnabled || scope.isReading(for: page))
+                .accessibilityIdentifier("board.stateCard.switch")
+        }
+    }
+}
+
+/// "前往“表情显示” ›": opens the page the boards are controlled from.
+struct BoardNoticeGoToLink: View {
+    let banner: ModeBanner
+
+    @Environment(AppRouter.self) private var router: AppRouter?
+
+    var body: some View {
+        if let home = Self.homePage(of: banner.switching), let router {
+            Button {
+                router.show(home)
+            } label: {
+                Text("前往“\(Self.tabTitle(home))”") + Text(verbatim: " ›")
+            }
+            .font(.footnote)
+            .accessibilityIdentifier("board.stateCard.goToPage")
         }
     }
 
     /// The page the boards are controlled from, when it is one page.
-    private func homePage(of lines: [ModeBanner.Line]) -> ContentPage? {
+    private static func homePage(of lines: [ModeBanner.Line]) -> ContentPage? {
         let homes = Set(lines.compactMap { ModeSwitchText.homePage(of: $0.activity) })
         return homes.count == 1 ? homes.first : nil
     }
@@ -377,6 +427,109 @@ enum PagePreviewChoice {
     }
 }
 
+/// The notice about a board in another mode (or another device's run), drawn
+/// over the page's preview instead of as a card above the controls: the
+/// picture is dimmed and the headline, the page's action and the link to the
+/// page the boards are controlled from sit on it. It is an overlay, so it
+/// never changes the preview's height. On a phone's capped preview it is one
+/// compact line (headline and button) with the details one tap away.
+/// Draws nothing for a neutral state. Looking at it sends nothing; only its
+/// button does, through the same confirmation as the in-list card.
+struct BoardNoticeOverlay: View {
+    let page: ContentPage
+    /// The picture under it is the page's editable draft: no dimming, and the
+    /// card sits at the bottom so the board stays reachable.
+    var overDraft = false
+    var isEnabled = true
+    var disabledReason: String?
+    var action: (() -> Void)?
+
+    @Environment(PageScope.self) private var scope: PageScope?
+    @Environment(\.boardPreviewMaximumHeight) private var maximumHeight
+    @State private var showsDetails = false
+
+    /// Below this a preview has no room for more than one line.
+    private static let compactHeight: CGFloat = 220
+
+    var body: some View {
+        if let scope {
+            let banner = scope.banner(for: page)
+            if BoardStateCard.isNotice(banner) {
+                overlay(banner: banner, scope: scope)
+            }
+        }
+    }
+
+    private func overlay(banner: ModeBanner, scope: PageScope) -> some View {
+        let presentation = scope.presentation(for: page, hasAction: action != nil)
+        let compact = maximumHeight < Self.compactHeight
+        let tint: Color = banner.tone == .lockedByOtherDevice ? .blue : .orange
+        let icon = banner.tone == .lockedByOtherDevice ? "lock.fill" : "exclamationmark.triangle.fill"
+        let headline = Label { Text(verbatim: presentation.headline).lineLimit(2) } icon: { Image(systemName: icon) }
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(tint)
+        let buttons = BoardNoticeButtons(page: page, banner: banner, scope: scope, isEnabled: isEnabled, action: action)
+            .controlSize(.small)
+        let hasAction = action != nil && presentation.switchTitle != nil
+        return ZStack(alignment: overDraft ? .bottom : .center) {
+            if !overDraft {
+                Color.black.opacity(0.55).allowsHitTesting(false)
+            }
+            Group {
+                if compact {
+                    HStack(spacing: 8) {
+                        headline.frame(maxWidth: .infinity, alignment: .leading)
+                        buttons
+                        Button { showsDetails = true } label: { Image(systemName: "info.circle") }
+                            .accessibilityLabel(Text("详情"))
+                            .accessibilityIdentifier("board.notice.details")
+                            .popover(isPresented: $showsDetails) {
+                                details(banner: banner, presentation: presentation, hasAction: hasAction)
+                                    .presentationCompactAdaptation(.popover)
+                            }
+                    }
+                } else {
+                    VStack(spacing: 6) {
+                        headline.multilineTextAlignment(.center)
+                        details(banner: banner, presentation: presentation, hasAction: hasAction, includesReason: false)
+                        buttons
+                        if hasAction { BoardNoticeGoToLink(banner: banner) }
+                    }
+                }
+            }
+            .padding(10)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .padding(8)
+            // Text on the picture, not a row of the page: the page's own lines
+            // carry the large text sizes.
+            .dynamicTypeSize(...DynamicTypeSize.xLarge)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("board.stateCard")
+            .statusProbe("notice")
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func details(banner: ModeBanner, presentation: ModeBannerPresentation, hasAction: Bool,
+                         includesReason: Bool = true) -> some View {
+        VStack(spacing: 6) {
+            Text(verbatim: presentation.consequence)
+                .font(.caption)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            if includesReason, let disabledReason, !isEnabled, hasAction {
+                Text(verbatim: disabledReason)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("board.stateCard.reason")
+            }
+            if includesReason, hasAction { BoardNoticeGoToLink(banner: banner) }
+        }
+        .padding(includesReason ? 12 : 0)
+        .frame(maxWidth: includesReason ? 280 : nil)
+    }
+}
+
 /// A page's preview: one board's picture, never the boards of a stitched
 /// set side by side (that is the text page's own preview, A9). While the
 /// board's picture can be shown the draft is one tap away under "草稿".
@@ -396,9 +549,15 @@ struct BoardPagePreview<Draft: View>: View {
     /// the 表情 page does in its status line: under the picture it would
     /// sit between the grid and the controls the page lays out itself.
     var drawsOwnPicker = false
+    /// What the notice drawn over the picture offers: the page's main action,
+    /// the same one its main button runs, and whether it can run now.
+    var isEnabled = true
+    var disabledReason: String?
+    var action: (() -> Void)?
     @ViewBuilder var draft: Draft
 
     @Environment(PageScope.self) private var scope: PageScope?
+    @Environment(\.boardNoticeOnPreview) private var noticeOnPreview
     @State private var ownChoice: Bool?
     /// Whether the draft was empty when the page opened on this scope: the
     /// board's picture is the default then (C7). Fixed at entry, so clearing
@@ -407,6 +566,7 @@ struct BoardPagePreview<Draft: View>: View {
 
     private var openedOnEmptyDraft: Binding<Bool?> { entrySnapshot ?? $ownOpenedOnEmptyDraft }
     private var selection: Binding<Bool?> { choice ?? $ownChoice }
+    private var hasNotice: Bool { scope.map { BoardStateCard.isNotice($0.banner(for: page)) } ?? false }
 
     var body: some View {
         if PagePreviewChoice.offersBoardView(page: page, scope: scope) {
@@ -416,10 +576,20 @@ struct BoardPagePreview<Draft: View>: View {
             // The picker sits under the picture, not on it: over the board's
             // corner it hid the frame and the stars.
             VStack(spacing: 6) {
-                if showsDraft {
-                    draft.statusProbe("previewDraft")
-                } else {
-                    OnBoardPreview(boards: PagePreviewChoice.connectedBoards(scope)).statusProbe("previewBoard")
+                Group {
+                    if showsDraft {
+                        draft.statusProbe("previewDraft")
+                    } else {
+                        OnBoardPreview(boards: PagePreviewChoice.connectedBoards(scope),
+                                       placeholderText: !noticeOnPreview || !hasNotice)
+                            .statusProbe("previewBoard")
+                    }
+                }
+                .overlay {
+                    if noticeOnPreview {
+                        BoardNoticeOverlay(page: page, overDraft: showsDraft, isEnabled: isEnabled,
+                                           disabledReason: disabledReason, action: action)
+                    }
                 }
                 if !drawsOwnPicker {
                     PreviewSourcePicker(showsDraft: Binding(get: { showsDraft }, set: { selection.wrappedValue = $0 }))
@@ -551,6 +721,9 @@ enum OnBoardFrameSync {
 /// scope; the page's per-board lines carry each board's own state.
 private struct OnBoardPreview: View {
     let boards: [PageScope.Board]
+    /// False while the notice overlay says what the board is doing: the
+    /// placeholder's own text would be a second overlay.
+    var placeholderText = true
 
     @Environment(PageScope.self) private var scope: PageScope?
 
@@ -561,7 +734,7 @@ private struct OnBoardPreview: View {
                     BoardPreviewRow(frame: connection.currentFrame,
                                     accessibilityDescription: String(localized: "\(board.name) 的板上画面"))
                 } else {
-                    OnBoardPlaceholder(board: board, connection: connection)
+                    OnBoardPlaceholder(board: board, connection: connection, showsText: placeholderText)
                 }
                 if boards.count > 1 {
                     Text(verbatim: board.name)
@@ -579,12 +752,13 @@ private struct OnBoardPreview: View {
 struct OnBoardPlaceholder: View {
     let board: PageScope.Board
     let connection: BoardConnection
+    var showsText = true
 
     var body: some View {
         BoardPreviewRow(frame: PackedFrame(),
                         accessibilityDescription: String(localized: "\(board.name) 的板上画面"))
             .opacity(0.3)
-            .overlay { OnBoardPlaceholderText(board: board, connection: connection) }
+            .overlay { if showsText { OnBoardPlaceholderText(board: board, connection: connection) } }
             .accessibilityIdentifier("board.onBoardPlaceholder")
     }
 }

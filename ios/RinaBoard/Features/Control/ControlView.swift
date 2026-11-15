@@ -59,8 +59,7 @@ struct ControlView: View {
             } status: {
                 previewStatus
             } controls: {
-                BoardStateCard(page: .control, isEnabled: isConnected && !model.isSending && model.canSend,
-                               disabledReason: model.canSend ? nil : ControlViewModel.emptyDraftReason, action: requestSend)
+                BoardStateCard(page: .control)
                 commandSection
                 partsSection
             }
@@ -143,7 +142,10 @@ struct ControlView: View {
     private var previewBoard: some View {
         BoardPagePreview(page: .control, draftIsEmpty: model.draftFrame.litCount == 0,
                          choice: $previewChoice, entrySnapshot: $openedOnEmptyDraft,
-                         drawsOwnPicker: true) { editorBoard }
+                         drawsOwnPicker: true,
+                         isEnabled: isConnected && !model.isSending && model.canSend,
+                         disabledReason: model.canSend ? nil : ControlViewModel.emptyDraftReason,
+                         action: requestSend) { editorBoard }
             .bootReveal(index: 0)
     }
 

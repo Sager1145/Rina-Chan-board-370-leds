@@ -106,7 +106,7 @@ struct ScrollTextView: View {
             } status: {
                 previewStatus
             } controls: {
-                BoardStateCard(page: .text, isEnabled: canSend, action: requestSend)
+                BoardStateCard(page: .text)
                 playbackSection
                 editorSection
                 speedSection
@@ -181,7 +181,7 @@ struct ScrollTextView: View {
         } else {
             // `.inert` by default: the scroll preview mirrors the board's
             // own animation and is not editable (§22.1).
-            BoardPagePreview(page: .text) { TextPreviewBoard(model: model) }
+            BoardPagePreview(page: .text, isEnabled: canSend, action: requestSend) { TextPreviewBoard(model: model) }
         }
     }
 
