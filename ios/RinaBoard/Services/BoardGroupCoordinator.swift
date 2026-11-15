@@ -459,7 +459,25 @@ public final class BoardGroupCoordinator {
     /// to the group. Requires every member online and supported (L2): a
     /// group never plays with a silently-skipped gap.
     public func play(group: BoardGroup, text: String, fps: Int, loop: Bool) async throws {
+        // A drop released in the preview that is still settling is stored
+        // first, so the stitch starts in the order the row shows (O5).
+        let group = try applyPendingMove(to: group)
         try await startGroup(group: group, text: text, fps: fps, loop: loop, startFrame: 0, adoption: nil)
+    }
+
+    /// A member move the group preview released but has not stored yet (it
+    /// waits for the board to settle, O5). Whoever reads the store before
+    /// that must apply it first: `play` does, the preview's own delayed
+    /// commit finds it gone and does nothing.
+    @ObservationIgnored var pendingMove: (source: String, target: String)?
+
+    /// Stores `pendingMove` now and returns `group` as the store has it.
+    func applyPendingMove(to group: BoardGroup) throws -> BoardGroup {
+        if let move = pendingMove {
+            pendingMove = nil
+            try moveMember(group: group, from: move.source, to: move.target)
+        }
+        return store.groups.first { $0.id == group.id } ?? group
     }
 
     /// The `stop_scroll` that ends a stitch on one board. A stitch never

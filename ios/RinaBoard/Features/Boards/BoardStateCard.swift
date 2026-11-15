@@ -764,19 +764,13 @@ struct GroupPreviewDarkNote: View {
                                    isPaused: coordinator.engine(for: group.id).isPaused) == .dark,
            let board = PagePreviewChoice.boardDescribedWhenDark(scope),
            let connection = scope?.connection(of: board.id) {
-            OnBoardPlaceholderText(board: board, connection: connection, compact: true,
-                                   showsProgress: Self.showsFrameCount(groupTextRuns: coordinator.hasOrphanedScroll(group: group)))
+            OnBoardPlaceholderText(board: board, connection: connection, compact: true)
                 .allowsHitTesting(false)
                 .accessibilityIdentifier("board.onBoardPlaceholder")
                 .statusProbe("groupDarkNote")
         }
     }
 
-    /// O1/J3: the note under the group row gives a frame count only while
-    /// this group's text plays or is paused on the boards. Once stopped the
-    /// boards' last scroll report still carries a position ("Frame 272 of
-    /// 347") that no longer describes anything they show.
-    static func showsFrameCount(groupTextRuns: Bool) -> Bool { groupTextRuns }
 }
 
 /// Asks the boards in scope what they show, read-only: nothing goes through
@@ -904,16 +898,13 @@ struct OnBoardPlaceholderText: View {
     /// One caption line for a spot beside the boards (the side-by-side row):
     /// text drawn across three small boards ran over their pictures.
     var compact = false
-    /// False where the board's reported position may be stale (the group
-    /// row once its text stopped, `GroupPreviewDarkNote.showsFrameCount`).
-    var showsProgress = true
 
     var body: some View {
         let activity = BoardActivity(mode: board.mode, isSyncedCycle: board.isSyncedCycle,
                                      stitchSize: board.stitchSize, autoIntervalMs: board.autoIntervalMs)
         if compact {
             Text(verbatim: Self.compactCaption(headline: ModeSwitchText.headline(activity),
-                                               progress: showsProgress ? progress : nil))
+                                               progress: progress))
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -923,7 +914,7 @@ struct OnBoardPlaceholderText: View {
                 Text(verbatim: ModeSwitchText.headline(activity))
                     .font(.headline)
                     .multilineTextAlignment(.center)
-                if showsProgress, let progress {
+                if let progress {
                     Text(verbatim: progress)
                         .font(.subheadline.monospacedDigit())
                         .foregroundStyle(.secondary)
@@ -944,9 +935,12 @@ struct OnBoardPlaceholderText: View {
         [headline, progress].compactMap { $0 }.joined(separator: " · ")
     }
 
-    /// "第 12/340 帧", from what the board last reported.
+    /// "第 12/340 帧", from what the board last reported, only while that
+    /// board scrolls: once the text stopped (O1/J3) its last report still
+    /// carries a position that no longer describes anything it shows.
     static func progress(of connection: BoardConnection?) -> String? {
-        guard let preview = connection?.preview,
+        guard let connection, BoardGroupCoordinator.isScrolling(connection),
+              let preview = connection.preview,
               let index = preview.presentedFrameIndex ?? preview.frameIndex,
               let count = preview.presentedFrameCount ?? preview.frameCount, count > 0 else { return nil }
         return String(localized: "第 \(index + 1)/\(count) 帧")

@@ -211,11 +211,15 @@ struct GroupScrollPreview: View {
             if let drag, drag.released, ids == drag.previewIDs { noteDrop(drag.id, orderDrawn: true) }
         }
         .onChange(of: group.id) { _, _ in
+            flushPendingDrop()
             cancelDrag()
             holds.reset()
         }
         .onChange(of: contentKey) { _, _ in holds.reset() }
-        .onDisappear { cancelDrag() }
+        .onDisappear {
+            flushPendingDrop()
+            cancelDrag()
+        }
     }
 
     // MARK: - Live (playing/paused) preview
@@ -451,6 +455,8 @@ struct GroupScrollPreview: View {
         AccessibilityNotification.Announcement(String(localized: "播放中不能修改布局，请先停止。")).post()
     }
 
+    @State private var dropTask: Task<Void, Never>?
+
     private func finishDrag() {
         guard var current = drag, !current.released else { return }
         switch current.reorder.end() {
@@ -473,6 +479,7 @@ struct GroupScrollPreview: View {
                 drag = current
                 dragTranslation = .zero
             }
+            engine.pendingMove = (sourceID, targetID)
             commitDrop(dropID, from: sourceID, to: targetID, after: dropAnimation == nil ? .zero : Self.dropSettle)
             #if DEBUG
             GroupDragTrace.shared.ended("commit")
@@ -481,12 +488,19 @@ struct GroupScrollPreview: View {
     }
 
     /// Hands drop `dropID` to `onMove` `delay` after the release.
+    /// Cancelling `dropTask` ends the wait: the commit then runs at once
+    /// (`flushPendingDrop`), and so does a Play pressed meanwhile
+    /// (`BoardGroupCoordinator.applyPendingMove`, which takes it first).
     private func commitDrop(_ dropID: UUID, from sourceID: String, to targetID: String, after delay: Duration) {
-        Task { @MainActor in
+        let pendingEngine = engine
+        dropTask = Task { @MainActor in
             if delay > .zero { try? await Task.sleep(for: delay) }
             let committed: Bool
             do {
-                try await onMove(sourceID, targetID)
+                if pendingEngine.pendingMove != nil {
+                    pendingEngine.pendingMove = nil
+                    try await onMove(sourceID, targetID)
+                }
                 committed = true
             } catch BoardGroupCoordinator.GroupPlayError.layoutLocked {
                 announceLocked()
@@ -535,6 +549,10 @@ struct GroupScrollPreview: View {
             catch { /* The caller presents the existing reorder error. */ }
         }
     }
+
+    /// A released drop whose commit still waits: store it now, so what the
+    /// row shows when the drag is cleared is what the store holds.
+    private func flushPendingDrop() { dropTask?.cancel() }
 
     /// Settles the board back into its slot (or ends a committed drop);
     /// `outcome` records why a drag under way ended.

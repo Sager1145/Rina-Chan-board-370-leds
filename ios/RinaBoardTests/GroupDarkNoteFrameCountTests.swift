@@ -18,8 +18,9 @@ final class GroupDarkNoteFrameCountTests: XCTestCase {
         rig = nil
     }
 
-    /// Two boards of a stitch, each reporting a scroll position 271 of 347.
-    private func makeGroup(scrolling: Bool) async throws -> BoardGroup {
+    /// Two boards of a stitch, each reporting a scroll position 271 of 347;
+    /// only the ids in `scrolling` still scroll.
+    private func makeGroup(scrolling: Set<String>) async throws -> BoardGroup {
         let rig = PageRig(defaults: makeIsolatedDefaults())
         self.rig = rig
         for id in ["AAAA", "BBBB"] {
@@ -27,7 +28,7 @@ final class GroupDarkNoteFrameCountTests: XCTestCase {
             let wire = rig.boards.transport(id)
             wire.rendererMode = "auto"
             wire.rendererAutoIntervalMs = 3000
-            wire.rendererFields = ["firmwareScrollActive": scrolling]
+            wire.rendererFields = ["firmwareScrollActive": scrolling.contains(id)]
             wire.previewFields = ["frameIndex": 271, "frameCount": 347]
             _ = try await rig.boards.connection(id).getStatus()
             _ = try await rig.boards.connection(id).getPreviewSync()
@@ -38,23 +39,24 @@ final class GroupDarkNoteFrameCountTests: XCTestCase {
         return group
     }
 
-    func testAStoppedGroupsNoteHasNoFrameCount() async throws {
-        let group = try await makeGroup(scrolling: false)
-        let connection = rig.boards.connection("AAAA")
-        XCTAssertNotNil(OnBoardPlaceholderText.progress(of: connection), "the board still reports the old position")
-        XCTAssertFalse(rig.boards.coordinator.hasOrphanedScroll(group: group))
-        XCTAssertFalse(GroupPreviewDarkNote.showsFrameCount(groupTextRuns: rig.boards.coordinator.hasOrphanedScroll(group: group)))
-        XCTAssertEqual(OnBoardPlaceholderText.compactCaption(headline: "Cycling", progress: nil), "Cycling")
+    func testAStoppedBoardHasNoFrameCount() async throws {
+        let group = try await makeGroup(scrolling: [])
+        XCTAssertNil(OnBoardPlaceholderText.progress(of: rig.boards.connection("AAAA")), "the old position is not shown")
         try rig.mount(GroupPreviewDarkNote(group: group))
         await rig.settle()
         XCTAssertEqual(BoardStatusProbe.count("groupDarkNote"), 1, "the note still says what the boards do")
     }
 
-    func testAGroupWhoseTextStillScrollsKeepsTheFrameCount() async throws {
-        let group = try await makeGroup(scrolling: true)
-        let connection = rig.boards.connection("AAAA")
-        let progress = try XCTUnwrap(OnBoardPlaceholderText.progress(of: connection))
-        XCTAssertTrue(GroupPreviewDarkNote.showsFrameCount(groupTextRuns: rig.boards.coordinator.hasOrphanedScroll(group: group)))
+    func testAScrollingBoardKeepsTheFrameCount() async throws {
+        _ = try await makeGroup(scrolling: ["AAAA", "BBBB"])
+        let progress = try XCTUnwrap(OnBoardPlaceholderText.progress(of: rig.boards.connection("AAAA")))
         XCTAssertEqual(OnBoardPlaceholderText.compactCaption(headline: "Scrolling", progress: progress), "Scrolling · \(progress)")
+    }
+
+    /// The count follows the board it describes, not another member.
+    func testAnotherMemberScrollingGivesNoCountForThisBoard() async throws {
+        _ = try await makeGroup(scrolling: ["BBBB"])
+        XCTAssertNil(OnBoardPlaceholderText.progress(of: rig.boards.connection("AAAA")))
+        XCTAssertNotNil(OnBoardPlaceholderText.progress(of: rig.boards.connection("BBBB")))
     }
 }
