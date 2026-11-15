@@ -157,15 +157,6 @@ enum SettingsLayoutPolicy {
     static let accessibilityEnterSplitWidth: CGFloat = 1024
     static let accessibilityLeaveSplitWidth: CGFloat = 960
 
-    /// How wide the category column is beside the page, or `nil` for the
-    /// equal columns of the other tabs. A list of short names does not need
-    /// half a window; a Duo workspace keeps its halves, because there the
-    /// fold decides where the columns meet.
-    static func sidebarWidth(dynamicTypeSize: DynamicTypeSize, duoWorkspace: Bool) -> CGFloat? {
-        guard !duoWorkspace else { return nil }
-        return dynamicTypeSize.isAccessibilitySize ? 360 : 280
-    }
-
     static func resolve(width: CGFloat,
                         horizontalSizeClass: UserInterfaceSizeClass?,
                         dynamicTypeSize: DynamicTypeSize,
@@ -183,6 +174,33 @@ enum SettingsLayoutPolicy {
         case .compact, nil: return width >= enter ? .split : .compact
         }
     }
+}
+
+/// How many equal columns Settings shows beside each other, as a pure
+/// function of the width and of whether the selected page has a sub-sub menu
+/// (a third level under the page, today the board-group editor).
+///
+/// Three columns (categories | page | sub-sub page) only when the page has a
+/// sub-sub menu and the width gives each column its usable minimum; otherwise
+/// two equal columns, with the sub-sub page pushing inside the second. The
+/// choice depends on the page, never on whether the sub-sub page is open right
+/// now, so pushing and popping never changes a column width.
+struct SettingsColumnLayout: Equatable {
+    /// The narrowest a column may be and still read as a settings page.
+    static let minimumColumnWidth: CGFloat = 360
+
+    let count: Int
+
+    static func resolve(width: CGFloat, pageHasSubSubMenu: Bool, isDuo: Bool = false) -> SettingsColumnLayout {
+        guard pageHasSubSubMenu, !isDuo,
+              width >= minimumColumnWidth * 3 else { return SettingsColumnLayout(count: 2) }
+        return SettingsColumnLayout(count: 3)
+    }
+
+    /// Categories with a sub-sub menu.
+    static func hasSubSubMenu(_ category: SettingsCategory) -> Bool { category == .groups }
+
+    func widths(total: CGFloat) -> [CGFloat] { EqualColumns.widths(total: total, count: count, gap: 0) }
 }
 
 /// How the two Settings columns are laid out, as pure functions of the window

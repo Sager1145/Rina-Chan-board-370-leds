@@ -97,30 +97,33 @@ struct SettingsView: View {
 
 /// The categories beside the selected page, on one backdrop with no
 /// navigation bars. There is no board preview here, so the left column is
-/// only the category list — a narrow one (`SettingsLayoutPolicy.sidebarWidth`)
-/// except in a Duo workspace, which keeps the halves every other tab has
-/// (`BoardSplitPage`). It is a native selection list, so the arrow keys move
-/// between categories and step over the group headings.
+/// only the category list. All columns are equal width (`SettingsColumnLayout`):
+/// two, or three when the page has a sub-sub menu and the width fits. The
+/// category list is a native selection list, so the arrow keys move between
+/// categories and step over the group headings.
 private struct SettingsSplitLayout: View {
     @Environment(SettingsWorkspace.self) private var workspace
     @Environment(\.duoWorkspace) private var duoWorkspace
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         let shown = workspace.selection ?? workspace.lastVisited
         NavigationStack {
             GeometryReader { proxy in
                 let activeDivision = division(in: proxy)
-                let sidebarWidth = SettingsLayoutPolicy.sidebarWidth(dynamicTypeSize: dynamicTypeSize,
-                                                                     duoWorkspace: duoWorkspace)
-                let detailWidth = SettingsColumnPlacement(size: proxy.size, division: activeDivision,
-                                                          sidebarWidth: sidebarWidth).panes[1].width
+                let columns = SettingsColumnLayout.resolve(
+                    width: proxy.size.width,
+                    pageHasSubSubMenu: SettingsColumnLayout.hasSubSubMenu(shown),
+                    isDuo: duoWorkspace)
+                let threeColumns = columns.count == 3 && activeDivision == nil
+                let placement = SettingsColumnPlacement(size: proxy.size, division: activeDivision,
+                                                        columnCount: threeColumns ? 3 : 2)
+                let detailWidth = placement.panes[1].width
                 let margin = SettingsColumnMetrics.detailMargin(detailWidth: detailWidth,
                                                                 isMac: SettingsColumnMetrics.isMac,
                                                                 capsContent: SettingsColumnMetrics.capsContent(shown))
                 SettingsColumnPlacement(
                     size: proxy.size, division: activeDivision,
-                    sidebarWidth: sidebarWidth
+                    columnCount: threeColumns ? 3 : 2
                 ) {
                     List(selection: shownCategory) {
                         SettingsCategoryRows(presentation: .selection)
@@ -140,16 +143,34 @@ private struct SettingsSplitLayout: View {
                     // safe content width is divided once, above both lists.
                     NavigationStack {
                         SettingsDetail(category: shown, isPassive: workspace.selection == nil,
-                                       hidesBar: true)
+                                       hidesBar: true, subSub: threeColumns ? .listOnly : .inline)
                     }
                     .contentMargins(.leading, margin, for: .scrollContent)
-                    // Scroll views extend beneath the native trailing bar.
-                    // Preserve its measured exclusion when setting margins.
-                    .contentMargins(.trailing, margin + proxy.safeAreaInsets.trailing, for: .scrollContent)
+                    // Scroll views extend beneath the native trailing bar; only
+                    // the last column reaches it. Preserve its measured
+                    // exclusion when setting margins.
+                    .contentMargins(.trailing, margin + (threeColumns ? 0 : proxy.safeAreaInsets.trailing),
+                                    for: .scrollContent)
                     .environment(\.boardControlCenterLauncher, nil)
                     .environment(\.settingsSidebarIsVisible, true)
                     .environment(\.settingsDetailMargin, margin)
                     .statusProbe("settingsDetailColumn")
+
+                    // The sub-sub page, in a column of its own: always the same
+                    // third column while the page has a sub-sub menu, empty
+                    // until one is opened.
+                    if threeColumns {
+                        NavigationStack {
+                            SettingsDetail(category: shown, isPassive: workspace.selection == nil,
+                                           hidesBar: true, subSub: .editorOnly)
+                        }
+                        .contentMargins(.leading, margin, for: .scrollContent)
+                        .contentMargins(.trailing, margin + proxy.safeAreaInsets.trailing, for: .scrollContent)
+                        .environment(\.boardControlCenterLauncher, nil)
+                        .environment(\.settingsSidebarIsVisible, true)
+                        .environment(\.settingsDetailMargin, margin)
+                        .statusProbe("settingsSubSubColumn")
+                    }
                 }
                 .transaction(value: proxy.size) { $0.animation = nil }
                 .animation(reduceMotion ? nil : .smooth(duration: 0.35), value: activeDivision != nil)
@@ -372,6 +393,10 @@ private struct SettingsDetail: View {
     /// names it, so the bar is only a blank band, as on the other tabs.
     /// Ordinary devices keep the groups toolbar; Duo keeps its actions in the menu.
     let hidesBar: Bool
+    /// Where a page's sub-sub page shows: pushed or swapped inside this
+    /// column, or split into the three-column layout's own columns.
+    var subSub: SubSubPlacement = .inline
+    enum SubSubPlacement { case inline, listOnly, editorOnly }
     @Environment(SettingsWorkspace.self) private var workspace
     @Environment(\.duoWorkspace) private var duoWorkspace
     @Environment(\.foldedDuo) private var foldedDuo
@@ -389,7 +414,15 @@ private struct SettingsDetail: View {
                 // F3: the editor replaces the list in place wherever the page sits
                 // beside the category list. A pushed destination is promoted to
                 // the outer stack and would cover the sidebar as well.
-                if let id = workspace.editingGroupID, hidesBar || workspace.usesDuoMenuRouting || duoWorkspace || foldedDuo {
+                if subSub == .editorOnly {
+                    if let id = workspace.editingGroupID {
+                        BoardGroupEditorView(groupID: id, onReturn: { workspace.editingGroupID = nil })
+                    } else {
+                        Color.clear
+                    }
+                } else if subSub == .listOnly {
+                    BoardGroupListView(editing: Bindable(workspace).editingGroupID, workspace: workspace)
+                } else if let id = workspace.editingGroupID, hidesBar || workspace.usesDuoMenuRouting || duoWorkspace || foldedDuo {
                     BoardGroupEditorView(groupID: id, onReturn: { workspace.editingGroupID = nil })
                 } else {
                     BoardGroupListView(editing: Bindable(workspace).editingGroupID, workspace: workspace)

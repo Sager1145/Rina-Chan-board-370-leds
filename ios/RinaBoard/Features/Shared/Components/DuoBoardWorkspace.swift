@@ -193,16 +193,18 @@ struct DuoWorkspacePlacement: Layout {
 struct SettingsColumnPlacement: Layout {
     let size: CGSize
     let division: CGRect?
-    /// The category column's fixed width; `nil` divides the page as the
-    /// other tabs do. A fold decides the columns itself, so it wins.
-    var sidebarWidth: CGFloat?
+    /// How many equal columns the page is divided into when no fold decides
+    /// them (`SettingsColumnLayout`); a fold wins and always gives two.
+    var columnCount = 2
 
     var panes: [CGRect] {
-        if let sidebarWidth, division.flatMap({ DuoWorkspaceFrames.validDivision($0, in: size) }) == nil {
-            // Never more than half: the page is what the user came for.
-            let width = max(0, min(sidebarWidth, size.width / 2))
-            return [CGRect(x: 0, y: 0, width: width, height: size.height),
-                    CGRect(x: width, y: 0, width: size.width - width, height: size.height)]
+        if division.flatMap({ DuoWorkspaceFrames.validDivision($0, in: size) }) == nil {
+            let widths = EqualColumns.widths(total: size.width, count: columnCount, gap: 0)
+            var x: CGFloat = 0
+            return widths.map { width in
+                defer { x += width }
+                return CGRect(x: x, y: 0, width: width, height: size.height)
+            }
         }
         let frames = DuoWorkspaceFrames.resolve(size: size, division: division, stackLowerPanels: false)
         if frames.tabControls.minY > 0 {
