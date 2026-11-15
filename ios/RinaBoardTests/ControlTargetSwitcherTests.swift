@@ -99,18 +99,24 @@ final class ControlTargetSwitcherTests: XCTestCase {
         XCTAssertFalse(rig.targetSwitcher.isSwitching)
     }
 
-    /// The menu-bar lines select through the entry's own choice, as a mouse
-    /// click does (a Button, not a Toggle setter that only the shortcut ran).
-    func testSelectingEachMenuEntryByItsChoiceChecksIt() async throws {
+    /// The menu-bar line action selects its entry, including when the entry is
+    /// already checked or was drawn stale.
+    func testMenuLineActivationSelectsEntryEvenWhenCheckedOrStale() async throws {
         let rig = try await makeRig()
         let group = rig.boards.groups.create(name: "pair")
         let switcher = rig.targetSwitcher
-        let groupEntry = try XCTUnwrap(switcher.entries.first { $0.choice == .group(group.id) })
-        XCTAssertFalse(groupEntry.isChecked)
-        switcher.select(groupEntry.choice)
+        let staleGroupEntry = try XCTUnwrap(switcher.entries.first { $0.choice == .group(group.id) })
+        XCTAssertFalse(staleGroupEntry.isChecked)
+        BoardMenuCommands.activate(staleGroupEntry, switcher: switcher)
         XCTAssertEqual(switcher.entries.filter(\.isChecked).map(\.choice), [.group(group.id)])
         let single = try XCTUnwrap(switcher.entries.first { $0.choice == .currentSingle })
-        switcher.select(single.choice)
+        BoardMenuCommands.activate(single, switcher: switcher)
         XCTAssertEqual(switcher.entries.filter(\.isChecked).map(\.choice), [.currentSingle])
+        // The group line, drawn before the switch, is now stale and unchecked.
+        BoardMenuCommands.activate(staleGroupEntry, switcher: switcher)
+        XCTAssertEqual(switcher.entries.filter(\.isChecked).map(\.choice), [.group(group.id)])
+        // Activating the already-checked entry keeps it selected.
+        BoardMenuCommands.activate(staleGroupEntry, switcher: switcher)
+        XCTAssertEqual(switcher.entries.filter(\.isChecked).map(\.choice), [.group(group.id)])
     }
 }

@@ -28,20 +28,21 @@ struct BoardMenuCommands: Commands {
         }
     }
 
+    /// What a click or shortcut on a menu line does: always select that entry,
+    /// whatever the line's checked state looked like when it was drawn.
+    static func activate(_ entry: ControlTargetEntry, switcher: ControlTargetSwitcher) {
+        switcher.select(entry.choice)
+    }
+
     @ViewBuilder
     private func line(_ entry: ControlTargetEntry) -> some View {
-        // A Button, not a Toggle: a Catalyst menu Toggle only ran its setter
-        // for the keyboard shortcut, never for a mouse click. The check is
-        // drawn by hand.
-        let toggle = Button {
-            switcher.select(entry.choice)
-        } label: {
-            if entry.isChecked {
-                Label(entry.title, systemImage: "checkmark")
-            } else {
-                Text(entry.title)
-            }
-        }
+        // A Toggle shows the menu's state checkmark. Its setter ignores the new
+        // value: a click on a line drawn stale (unchecked, so it sends false)
+        // must still select, as the shortcut does.
+        let toggle = Toggle(entry.title, isOn: Binding(
+            get: { entry.isChecked },
+            set: { _ in Self.activate(entry, switcher: switcher) }
+        ))
         .disabled(switcher.isSwitching)
         if let number = entry.shortcutNumber {
             toggle.keyboardShortcut(KeyEquivalent(Character("\(number)")), modifiers: .command)

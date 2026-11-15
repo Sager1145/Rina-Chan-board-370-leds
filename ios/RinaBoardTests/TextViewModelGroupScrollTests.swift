@@ -160,4 +160,17 @@ private final class MinimalStatusPushTransport: @MainActor RinaTransport {
         XCTAssertEqual(TextViewModel.groupFramePosition(frame: 41, count: 347)?.shown, 42)
         XCTAssertEqual(TextViewModel.groupFramePosition(frame: 999, count: 347)?.shown, 347)
     }
+
+    /// After a stitch the viewed member played in stops, the page model must
+    /// not keep the played frames: the footer would keep counting them.
+    func testClearPlaybackStateDropsTheFrameCount() throws {
+        let model = TextViewModel()
+        let font = try BoardGroupCoordinator.loadDefaultFont()
+        model.timeline = try ScrollRasterizer.makeTimeline(text: "RINA", font: font, fps: 20)
+        model.boundTimelineId = "t1"
+        XCTAssertGreaterThan(model.frameCount, 0)
+        model.clearPlaybackState()
+        XCTAssertEqual(model.frameCount, 0)
+        XCTAssertNil(model.boundTimelineId)
+    }
 }

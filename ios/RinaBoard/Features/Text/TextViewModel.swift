@@ -650,11 +650,18 @@ final class TextViewModel {
         let restoreAuto = connection.status?.renderer?.restoreAutoAfterScroll
             ?? (connection.preview?.playback == "scroll")
         if await run(connection, { _ = try await $0.command(.stopScroll(restoreAuto: restoreAuto, clear: true)) }) {
-            pllTask?.cancel(); pllTask = nil
-            timeline = nil; boundTimelineId = nil; pll.reset()
-            syncPlayhead()
-            boardPaused = false
+            clearPlaybackState()
         }
+    }
+
+    /// Forgets the scroll this page was playing, so the footer's frame counter
+    /// falls back to the draft's byte count. Also used when a stitch the viewed
+    /// board played in stops: that stop never goes through `stop(connection:)`.
+    func clearPlaybackState() {
+        pllTask?.cancel(); pllTask = nil
+        timeline = nil; boundTimelineId = nil; pll.reset()
+        syncPlayhead()
+        boardPaused = false
     }
 
     /// Whether a scroll this page started or took over runs on the board:
