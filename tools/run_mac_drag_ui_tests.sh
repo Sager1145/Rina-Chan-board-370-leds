@@ -8,9 +8,10 @@ usage() {
 Usage: tools/run_mac_drag_ui_tests.sh [--build-only]
 
 Before running UI tests, leave the shipping Mac app open on Text with the
-existing "Rina Drag Test" group selected, B (74801) before A (48E09).
-Set RINA_MAC_GROUP_DRAG=1 to opt into real application UI input.
-Set RINA_MAC_DRAG_REQUIRE_PAUSED_60=1 only after preparing paused 60-fps playback.
+existing "Rina Drag Test" group selected, B (74801) before A (48E09), and
+the text stopped: while it scrolls every drop springs back by design.
+Set RINA_MAC_GROUP_DRAG=1 to opt into real application UI input. The test
+click-drags (no hold) and posts one Escape key to the app mid-drag.
 RINA_MAC_SIGN_IDENTITY selects an installed signing identity (default: -).
 RINA_MAC_DRAG_WORKDIR optionally selects a parent for fresh runner artifacts.
 
@@ -36,7 +37,6 @@ source_project="$repo_root/ios/RinaBoard.xcodeproj/project.pbxproj"
 source_test="$repo_root/ios/RinaBoardUITests/GroupDragHardwareUITests.swift"
 source_scheme="$repo_root/ios/RinaBoard.xcodeproj/xcshareddata/xcschemes/MacDragUITests.xcscheme"
 sign_identity="${RINA_MAC_SIGN_IDENTITY:--}"
-paused60="${RINA_MAC_DRAG_REQUIRE_PAUSED_60:-0}"
 
 if [[ "$build_only" == 0 ]]; then
     if [[ "${RINA_MAC_GROUP_DRAG:-0}" != 1 ]]; then
@@ -73,14 +73,14 @@ cp -- "$source_test" "$work_dir/RinaBoardUITests/GroupDragHardwareUITests.swift"
 /usr/bin/plutil -convert json -o "$work_dir/source-project.json" "$source_project"
 
 python3 - "$work_dir/source-project.json" "$project_dir/project.pbxproj" "$source_scheme" \
-    "$project_dir/xcshareddata/xcschemes/MacDragUITests.xcscheme" "$sign_identity" "$paused60" <<'PY'
+    "$project_dir/xcshareddata/xcschemes/MacDragUITests.xcscheme" "$sign_identity" <<'PY'
 import json
 import plistlib
 import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-source, destination, scheme_source, scheme_destination, identity, paused60 = sys.argv[1:]
+source, destination, scheme_source, scheme_destination, identity = sys.argv[1:]
 project = json.loads(Path(source).read_text())
 objects = project['objects']
 ui_target_id = 'A20000000000000000000003'
@@ -136,7 +136,6 @@ environment = ET.SubElement(test_action, 'EnvironmentVariables')
 for key, value in (
     ('RINA_GROUP_DRAG_HARDWARE', '1'),
     ('RINA_GROUP_DRAG_GROUP_SELECTED', 'Rina Drag Test'),
-    ('RINA_GROUP_DRAG_REQUIRE_PAUSED_60', paused60),
 ):
     ET.SubElement(environment, 'EnvironmentVariable', key=key, value=value, isEnabled='YES')
 scheme.write(scheme_destination, encoding='UTF-8', xml_declaration=True)
@@ -167,7 +166,6 @@ fi
 # opening this isolated project in Xcode reproduce the same explicit test scope.
 if ! env TEST_RUNNER_RINA_GROUP_DRAG_HARDWARE=1 \
     'TEST_RUNNER_RINA_GROUP_DRAG_GROUP_SELECTED=Rina Drag Test' \
-    "TEST_RUNNER_RINA_GROUP_DRAG_REQUIRE_PAUSED_60=$paused60" \
     /usr/bin/xcodebuild "${project_args[@]}" test-without-building \
     -only-testing:RinaBoardUITests/GroupDragHardwareUITests \
     -resultBundlePath "$work_dir/DragUITests.xcresult" > "$work_dir/test.log" 2>&1; then

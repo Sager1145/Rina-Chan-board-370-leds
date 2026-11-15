@@ -6,7 +6,8 @@ import ApplicationServices
 
 /// Opt in with TEST_RUNNER_RINA_GROUP_DRAG_HARDWARE=1 when invoking xcodebuild.
 /// The operator must leave the existing "Rina Drag Test" two-board group selected
-/// on the Text page. This test activates the running app; it never launches with
+/// on the Text page, with the text stopped (while it scrolls the order is
+/// locked by design and every drop springs back). This test activates the running app; it never launches with
 /// fixture arguments, changes defaults, creates groups, or handles system alerts.
 @MainActor
 final class GroupDragHardwareUITests: XCTestCase {
@@ -14,7 +15,10 @@ final class GroupDragHardwareUITests: XCTestCase {
     private let rightName = "RinaBoard-80B54EF48E09"
     private var app: XCUIApplication!
 
-    func testHeldDragSlidesNeighbourAndRestoresOrder() throws {
+    /// B7 on the Mac: a plain click-and-drag (no hold) lifts the board, the
+    /// neighbour slides while the mouse is down, the drop commits, and
+    /// Escape mid-drag settles the board back.
+    func testClickDragSlidesNeighbourAndRestoresOrder() throws {
         try prepare()
         #if os(macOS)
         guard AXIsProcessTrusted() else {
@@ -38,20 +42,26 @@ final class GroupDragHardwareUITests: XCTestCase {
         waitForOrder(left: leftName, right: rightName)
         attachScreen("after-reverse-drop-original-order-restored")
 
-        // Holding and releasing at the same point is the valid no-move path.
+        // Clicking and releasing at the same point is the valid no-move path.
         let point = try cell(named: leftName).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
-        point.click(forDuration: 0.4, thenDragTo: point, withVelocity: .slow, thenHoldForDuration: 0.3)
+        point.click(forDuration: 0.05, thenDragTo: point, withVelocity: .slow, thenHoldForDuration: 0.3)
         waitForOrder(left: leftName, right: rightName)
-        attachScreen("long-press-no-move-order-unchanged")
+        attachScreen("click-no-move-order-unchanged")
 
-        // Moving more than the long-press tolerance before activation cancels
-        // the long-press sequence. This does not claim OS cancellation after a
-        // live reorder; the public synchronous gesture API cannot inject that.
-        let cancelStart = try cell(named: leftName).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
-        let cancelEnd = cancelStart.withOffset(CGVector(dx: 35, dy: 0))
-        cancelStart.click(forDuration: 0.01, thenDragTo: cancelEnd, withVelocity: .fast, thenHoldForDuration: 0)
+        // A short click-drag lifts the board at once but does not cross the
+        // midpoint: it settles back in its own slot.
+        let shortStart = try cell(named: leftName).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
+        let shortEnd = shortStart.withOffset(CGVector(dx: 35, dy: 0))
+        shortStart.click(forDuration: 0.01, thenDragTo: shortEnd, withVelocity: .fast, thenHoldForDuration: 0)
         waitForOrder(left: leftName, right: rightName)
-        attachScreen("cancel-before-long-press-activation-order-unchanged")
+        attachScreen("short-click-drag-order-unchanged")
+
+        // Escape while the mouse is still down over the neighbour's slot:
+        // the board settles back and the drop commits nothing.
+        try dragAndObserve(sourceName: leftName, targetName: rightName, pid: running.processIdentifier,
+                           attachmentName: "escape", escapeAfter: 2.0)
+        waitForOrder(left: leftName, right: rightName)
+        attachScreen("escape-mid-drag-order-unchanged")
         #else
         throw XCTSkip("This focused physical-board observer requires the native macOS runner.")
         #endif
@@ -120,7 +130,7 @@ final class GroupDragHardwareUITests: XCTestCase {
 
     #if os(macOS)
     private func dragAndObserve(sourceName: String, targetName: String, pid: pid_t,
-                                attachmentName: String) throws {
+                                attachmentName: String, escapeAfter: TimeInterval? = nil) throws {
         let source = try cell(named: sourceName)
         let target = try cell(named: targetName)
         let targetInitialX = target.frame.midX
@@ -132,10 +142,11 @@ final class GroupDragHardwareUITests: XCTestCase {
                                               dy: source.frame.minY + source.frame.height * 0.35 - window.frame.minY))
         let to = origin.withOffset(CGVector(dx: target.frame.midX - window.frame.minX,
                                             dy: target.frame.minY + target.frame.height * 0.35 - window.frame.minY))
-        let observer = DragAXObserver(pid: pid, boardName: targetName)
+        let observer = DragAXObserver(pid: pid, boardName: targetName, escapeAfter: escapeAfter)
         observer.start()
         defer { observer.stop() }
-        from.click(forDuration: 0.4, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 2)
+        // No hold: a mouse drags a board at once.
+        from.click(forDuration: 0.05, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 2)
         observer.stop()
         let samples = observer.samples
         let evidence = samples.map { sample in
@@ -148,41 +159,66 @@ final class GroupDragHardwareUITests: XCTestCase {
         add(attachment)
         XCTAssertTrue(samples.contains { $0.mouseDown && abs($0.midX - targetInitialX) > 20 },
                       "No neighbour displacement observed while the mouse remained pressed. Final order alone cannot prove live movement.")
+        if escapeAfter != nil {
+            XCTAssertTrue(observer.sentEscape, "Escape was not posted while the mouse was down")
+            XCTAssertTrue(samples.contains { $0.mouseDown && $0.escaped && abs($0.midX - targetInitialX) < 4 },
+                          "After Escape the neighbour must slide back while the mouse is still down.")
+        }
 
     }
     #endif
 }
 
 #if os(macOS)
-/// Reads only this application's native AX tree. It does not send input,
-/// automate system dialogs, or change application state.
+/// Reads only this application's native AX tree. The only input it sends is
+/// the optional Escape key, to this application; it never automates system
+/// dialogs.
 private final class DragAXObserver: @unchecked Sendable {
     struct Sample {
         let time: TimeInterval
         let mouseDown: Bool
+        /// Escape had been posted when this sample was taken.
+        let escaped: Bool
         let midX: CGFloat
         let description: String
     }
     private let pid: pid_t
     private let boardName: String
+    /// Seconds after the mouse goes down to post Escape to the app, if any.
+    private let escapeAfter: TimeInterval?
     private let lock = NSLock()
     private var stopped = false
+    private var escaped = false
     private var recorded: [Sample] = []
     private let queue = DispatchQueue(label: "rina.drag.ax-observer")
 
-    init(pid: pid_t, boardName: String) { self.pid = pid; self.boardName = boardName }
+    init(pid: pid_t, boardName: String, escapeAfter: TimeInterval? = nil) {
+        self.pid = pid
+        self.boardName = boardName
+        self.escapeAfter = escapeAfter
+    }
     var samples: [Sample] { lock.lock(); defer { lock.unlock() }; return recorded }
+    var sentEscape: Bool { lock.lock(); defer { lock.unlock() }; return escaped }
 
     func start() {
         queue.async { [self] in
             let application = AXUIElementCreateApplication(pid)
+            var downSince: TimeInterval?
             while !isStopped {
+                let now = ProcessInfo.processInfo.systemUptime
+                let down = CGEventSource.buttonState(.combinedSessionState, button: .left)
+                if down, downSince == nil { downSince = now }
+                if let escapeAfter, let downSince, down, !sentEscape, now - downSince >= escapeAfter {
+                    // kVK_Escape, sent to this app only.
+                    for keyDown in [true, false] {
+                        CGEvent(keyboardEventSource: nil, virtualKey: 0x35, keyDown: keyDown)?.postToPid(pid)
+                    }
+                    lock.lock(); escaped = true; lock.unlock()
+                }
                 if let (label, midX) = findBoard(in: application, depth: 0) {
-                    let down = CGEventSource.buttonState(.combinedSessionState, button: .left)
-                    let sample = Sample(time: ProcessInfo.processInfo.systemUptime,
-                                        mouseDown: down, midX: midX, description: label)
+                    let sample = Sample(time: now, mouseDown: down, escaped: sentEscape,
+                                        midX: midX, description: label)
                     lock.lock(); recorded.append(sample); lock.unlock()
-
                 }
                 Thread.sleep(forTimeInterval: 0.05)
             }
