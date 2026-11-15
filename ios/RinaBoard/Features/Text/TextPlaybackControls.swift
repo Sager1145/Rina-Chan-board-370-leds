@@ -62,7 +62,8 @@ struct TextPlaybackControls: View {
         .buttonStyle(.pill)
         // The pills fill their row (`maxHeight: .infinity`): without a fixed
         // height the row grew to about 51 points.
-        .frame(height: PillMetrics.height)
+        .frame(minHeight: PillMetrics.height)
+        .fixedSize(horizontal: false, vertical: true)
         .pillButtonRow()
     }
 

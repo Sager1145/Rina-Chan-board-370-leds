@@ -146,7 +146,9 @@ struct LipSyncView: View {
         // While the notice on the preview offers the same switch, its button
         // is the only one; this full-width copy returns with the notice gone.
         if NoticeLayoutRules.showsPageOwnSwitchAction(
-            noticeOnPreview: true, switchPending: !model.isRunning && scope?.switchTitle(for: .lipSync) != nil) {
+            noticeOnPreview: scope?.banner(for: .lipSync).showsNotice == true,
+            switchPending: !model.isRunning
+                && scope?.presentation(for: .lipSync, hasAction: true).switchTitle != nil) {
             transportButtonSection
         }
         transportReadoutSection

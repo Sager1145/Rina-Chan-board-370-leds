@@ -485,7 +485,9 @@ struct ControlCenterCardClearance: ViewModifier {
         let placement = ControlCenterPlacement.resolve(
             splitLayout: BoardPageColumns.isSplit(horizontalSizeClass, duoWorkspace: duoWorkspace),
             foldedDuo: foldedDuo)
-        return CGFloat(NoticeLayoutRules.bottomInset(cardIsFloating: placement == .menuCard))
+        return CGFloat(NoticeLayoutRules.bottomInset(
+            cardIsFloating: placement == .menuCard,
+            cardHeight: Double(ControlCenterCardStop.collapsed.height(in: .infinity))))
     }
 
     func body(content: Content) -> some View {

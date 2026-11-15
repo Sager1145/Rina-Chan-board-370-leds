@@ -18,6 +18,20 @@ extension PageScope {
     /// which always ask. It names the consequence: leaving a stitch, or
     /// taking over another device's run.
     func switchTitle(for page: ContentPage) -> String? {
+        guard let kind = switchKind(for: page) else { return nil }
+        return ModeSwitchText.switchTitle(page, asks: kind.asks, leavesStitch: kind.leavesStitch,
+                                          takesOver: kind.takesOver, count: kind.count)
+    }
+
+    /// The short title of the same button, for the compact notice.
+    func shortSwitchTitle(for page: ContentPage) -> String? {
+        guard let kind = switchKind(for: page) else { return nil }
+        return ModeSwitchText.shortSwitchTitle(
+            page, kind: NoticeLayoutRules.switchKind(asks: kind.asks, leavesStitch: kind.leavesStitch,
+                                                     takesOver: kind.takesOver))
+    }
+
+    private func switchKind(for page: ContentPage) -> (asks: Bool, leavesStitch: Bool, takesOver: Bool, count: Int)? {
         let banner = banner(for: page)
         // Another device's run and a stitch member are protected: the page's
         // own button then takes over / leaves, with a question (B4, A5), also
@@ -28,9 +42,8 @@ extension PageScope {
         // The boards that leave are the stitch members in scope, not the ones
         // another mode would switch.
         let stitched = boards.filter { if case .stitched = $0.mode { true } else { false } }.count
-        return ModeSwitchText.switchTitle(page, asks: connectedBoardCount > 1 || takesOver || leavesStitch,
-                                          leavesStitch: leavesStitch, takesOver: takesOver,
-                                          count: max(1, leavesStitch ? stitched : banner.switching.count))
+        return (connectedBoardCount > 1 || takesOver || leavesStitch, leavesStitch, takesOver,
+                max(1, leavesStitch ? stitched : banner.switching.count))
     }
 }
 
@@ -356,15 +369,15 @@ struct BoardNoticeButtons: View {
             .statusProbe("takeOverButton")
         }
         if let action, let title = presentation.switchTitle {
-            Button(NoticeLayoutRules.buttonTitle(full: title,
-                                                 short: compact && !presentation.showsTakeOver ? String(localized: "切换") : nil,
-                                                 compact: compact),
+            let short = scope.shortSwitchTitle(for: page) ?? title
+            Button(NoticeLayoutRules.buttonTitle(full: title, short: short, compact: compact),
                    action: action)
                 .buttonStyle(.borderedProminent)
                 .lineLimit(compact ? 1 : nil)
                 .fixedSize(horizontal: compact, vertical: false)
                 .frame(maxHeight: compact ? PillMetrics.height : nil)
                 .accessibilityLabel(Text(verbatim: title))
+                .accessibilityInputLabels([short, title])
                 .disabled(!isEnabled || scope.isReading(for: page))
                 .accessibilityIdentifier("board.stateCard.switch")
         }
@@ -534,11 +547,11 @@ struct BoardNoticeOverlay: View {
                     }
                 }
             }
-            .padding(overDraft ? 6 : 10)
+            .padding(compact ? 6 : 10)
             .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .background(tint.opacity(0.14), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(tint.opacity(0.45), lineWidth: 1))
-            .padding(overDraft ? 4 : 8)
+            .padding(compact ? 4 : 8)
             // Text on the picture, not a row of the page: the page's own lines
             // carry the large text sizes.
             .dynamicTypeSize(...DynamicTypeSize.xLarge)

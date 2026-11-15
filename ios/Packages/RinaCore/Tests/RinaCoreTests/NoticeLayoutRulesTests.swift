@@ -10,10 +10,16 @@ final class NoticeLayoutRulesTests: XCTestCase {
     }
 
     func testButtonTitleIsShortOnlyInCompact() {
-        XCTAssertEqual(NoticeLayoutRules.buttonTitle(full: "Switch to Lip Sync and Start…", short: "Switch", compact: true), "Switch")
-        XCTAssertEqual(NoticeLayoutRules.buttonTitle(full: "Switch to Lip Sync and Start…", short: "Switch", compact: false),
+        XCTAssertEqual(NoticeLayoutRules.buttonTitle(full: "Switch to Lip Sync and Start…", short: "Switch…", compact: true), "Switch…")
+        XCTAssertEqual(NoticeLayoutRules.buttonTitle(full: "Switch to Lip Sync and Start…", short: "Switch…", compact: false),
                        "Switch to Lip Sync and Start…")
-        XCTAssertEqual(NoticeLayoutRules.buttonTitle(full: "接管…", short: nil, compact: true), "接管…")
+    }
+
+    func testSwitchKindNamesTheConsequence() {
+        XCTAssertEqual(NoticeLayoutRules.switchKind(asks: false, leavesStitch: false, takesOver: false), .switchesMode(asks: false))
+        XCTAssertEqual(NoticeLayoutRules.switchKind(asks: true, leavesStitch: false, takesOver: false), .switchesMode(asks: true))
+        XCTAssertEqual(NoticeLayoutRules.switchKind(asks: true, leavesStitch: true, takesOver: false), .leavesStitch)
+        XCTAssertEqual(NoticeLayoutRules.switchKind(asks: true, leavesStitch: true, takesOver: true), .takesOver)
     }
 
     func testPageActionHiddenOnlyWhileNoticeOffersIt() {
@@ -23,8 +29,7 @@ final class NoticeLayoutRulesTests: XCTestCase {
     }
 
     func testBottomInsetClearsTheCard() {
-        XCTAssertEqual(NoticeLayoutRules.bottomInset(cardIsFloating: false), 0)
-        XCTAssertGreaterThanOrEqual(NoticeLayoutRules.bottomInset(cardIsFloating: true),
-                                    NoticeLayoutRules.controlCenterCardRestingHeight)
+        XCTAssertEqual(NoticeLayoutRules.bottomInset(cardIsFloating: true, cardHeight: 84), 84 + NoticeLayoutRules.controlCenterCardGap)
+        XCTAssertEqual(NoticeLayoutRules.bottomInset(cardIsFloating: false, cardHeight: 84), 0)
     }
 }

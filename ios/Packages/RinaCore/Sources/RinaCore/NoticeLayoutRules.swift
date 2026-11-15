@@ -13,12 +13,28 @@ public enum NoticeLayoutRules {
         overDraft || isCompactWidth || previewHeight < compactPreviewHeight
     }
 
+    /// What pressing the notice's button does, which decides its short title.
+    public enum SwitchKind: Equatable {
+        /// A board in another mode; one connected board with nothing
+        /// protected needs no question, so the title names the result.
+        case switchesMode(asks: Bool)
+        /// Another device's run; always asks.
+        case takesOver
+        /// A stitch member; always asks.
+        case leavesStitch
+    }
+
+    public static func switchKind(asks: Bool, leavesStitch: Bool, takesOver: Bool) -> SwitchKind {
+        if takesOver { return .takesOver }
+        if leavesStitch { return .leavesStitch }
+        return .switchesMode(asks: asks)
+    }
+
     /// The button's title: the page's full consequence sentence outside the
-    /// compact line, a short verb inside it (the sentence lives in the
-    /// details and the confirmation). `short` is nil for a button that is
-    /// already short (take over), which keeps `full`.
-    public static func buttonTitle(full: String, short: String?, compact: Bool) -> String {
-        compact ? (short ?? full) : full
+    /// compact line, the short title for the consequence inside it (the
+    /// sentence lives in the details and the confirmation).
+    public static func buttonTitle(full: String, short: String, compact: Bool) -> String {
+        compact ? short : full
     }
 
     /// Whether a page's own full-width action (the one that carries the same
@@ -28,15 +44,13 @@ public enum NoticeLayoutRules {
         !(noticeOnPreview && switchPending)
     }
 
-    /// Height of the collapsed floating control-centre card (handle row plus
-    /// the accessory row) and the gap the last row keeps above it, so a page's
-    /// final row rests clear of the card.
-    public static let controlCenterCardRestingHeight: Double = 84
+    /// The gap the last row keeps above the collapsed floating control-centre
+    /// card, whose height the card itself defines (`ControlCenterCardStop`).
     public static let controlCenterCardGap: Double = 8
 
     /// The bottom inset a page's scroll content needs while the card floats
     /// over the tab; none when the card is not there.
-    public static func bottomInset(cardIsFloating: Bool) -> Double {
-        cardIsFloating ? controlCenterCardRestingHeight + controlCenterCardGap : 0
+    public static func bottomInset(cardIsFloating: Bool, cardHeight: Double) -> Double {
+        cardIsFloating ? cardHeight + controlCenterCardGap : 0
     }
 }
