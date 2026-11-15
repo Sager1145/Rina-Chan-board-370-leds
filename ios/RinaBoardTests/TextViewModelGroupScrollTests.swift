@@ -169,7 +169,7 @@ private final class MinimalStatusPushTransport: @MainActor RinaTransport {
         model.timeline = try ScrollRasterizer.makeTimeline(text: "RINA", font: font, fps: 20)
         model.boundTimelineId = "t1"
         XCTAssertGreaterThan(model.frameCount, 0)
-        model.clearPlaybackState()
+        model.forgetScrollPlayback()
         XCTAssertEqual(model.frameCount, 0)
         XCTAssertNil(model.boundTimelineId)
     }
