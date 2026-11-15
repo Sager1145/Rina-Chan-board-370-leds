@@ -541,9 +541,11 @@ struct BoardNoticeOverlay: View {
         let topPadding: Double = minimal ? 2 : 6
         return HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 1) {
-                Label { Text(verbatim: presentation.headline).lineLimit(1) } icon: { Image(systemName: icon) }
+                // Dark text on the light strip; only the icon carries the tint
+                // (orange text on the tinted strip was hard to read).
+                Label { Text(verbatim: presentation.headline).lineLimit(1).foregroundStyle(.primary) }
+                    icon: { Image(systemName: icon).foregroundStyle(tint) }
                     .font(minimal ? .caption.weight(.semibold) : .subheadline.weight(.semibold))
-                    .foregroundStyle(tint)
                 if showsReason {
                     Text(verbatim: shortReason(banner: banner, hasAction: hasAction))
                         .font(.caption)
@@ -563,6 +565,7 @@ struct BoardNoticeOverlay: View {
         .padding(.horizontal, 10)
         .padding(.vertical, minimal ? 1 : 6)
         .background(tint.opacity(0.18), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(Color.white.opacity(0.72), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(tint.opacity(0.5), lineWidth: 1))
         // A light strip in either appearance (owner: never a black block):
