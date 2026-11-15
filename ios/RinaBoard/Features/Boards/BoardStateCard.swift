@@ -106,6 +106,8 @@ struct BoardStateCard: View {
 
     @Environment(PageScope.self) private var scope: PageScope?
     @Environment(\.boardStatusOwner) private var statusOwner
+    @Environment(BoardSelectionStore.self) private var groupSelection
+    @Environment(BoardGroupPlayback.self) private var groupPlayback
     @Environment(\.controlCenterSharesPageList) private var sharesPageList
     @Environment(\.boardNoticeOnPreview) private var noticeOnPreview
 
@@ -128,7 +130,11 @@ struct BoardStateCard: View {
             // inside the page's group, away, reading) are the control
             // centre's, so each is shown once per window.
             let ownsOnlyTheNotice = statusOwner == .controlCenter
-            if ownsOnlyTheNotice, !banner.showsNotice || noticeIsOnPreview {
+            // J13: beside the control centre the page still says what a group
+            // can do here (its note and warning); the label is the centre's.
+            let groupMode = GroupRunModeLine.mode(selection: groupSelection, playback: groupPlayback, page: page)
+            let groupExplains = groupMode?.note != nil || groupMode?.warning != nil
+            if ownsOnlyTheNotice, !banner.showsNotice || noticeIsOnPreview, !groupExplains {
                 EmptyView()
             } else {
             Section {
@@ -137,6 +143,8 @@ struct BoardStateCard: View {
                 if statusOwner == .page, !listsBoards {
                     BoardModeLine(page: page)
                 }
+                // J13: how the targeted group runs on this page.
+                GroupRunModeLine(page: page, showsLabel: statusOwner == .page)
                 // The notice itself is on the preview; the boards' own lines
                 // and their join / rejoin actions stay reachable here.
                 if noticeIsOnPreview, listsBoards {
@@ -150,7 +158,7 @@ struct BoardStateCard: View {
                 // A neutral banner only says what the mode line above it says.
                 let modeLineStatesIt = banner.tone == .neutral && statusOwner == .page && !listsBoards
                     && scope.modeStatus(for: page).summary != .empty
-                if !modeLineStatesIt, !noticeIsOnPreview,
+                if !modeLineStatesIt, !noticeIsOnPreview, !(ownsOnlyTheNotice && !banner.showsNotice),
                    !(sharesPageList && !banner.showsNotice && banner.tone != .notConnected) {
                     BoardModeBanner(page: page, banner: banner, scope: scope, listsBoards: listsBoards,
                                     isEnabled: isEnabled, disabledReason: disabledReason, action: action)

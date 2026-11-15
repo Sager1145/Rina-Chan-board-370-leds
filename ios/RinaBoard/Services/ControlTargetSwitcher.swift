@@ -19,6 +19,8 @@ struct ControlTargetEntry: Identifiable, Equatable {
     /// 1...5 for the first five entries, boards before groups; ⌘ plus this
     /// digit picks the entry from the keyboard.
     let shortcutNumber: Int?
+    /// A group's run mode (拼接 / 同步), shown after the title.
+    var detail: String? = nil
     var id: ControlTargetChoice { choice }
 }
 
@@ -135,17 +137,17 @@ final class ControlTargetSwitcher {
                                     checked: ControlTargetChoice,
                                     unsavedBoardName: String? = nil,
                                     labelGroups: [BoardGroup] = []) -> [ControlTargetEntry] {
-        let lines: [(ControlTargetChoice, String)] =
+        let lines: [(ControlTargetChoice, String, String?)] =
             rows.map { row in
                 let name = row.preferredBoard.name
                 let label = BoardGroupLabel.membership(ofRecords: row.records, target: nil, engaged: labelGroups)
-                return (.board(row.id), label?.text(boardName: name) ?? name)
+                return (.board(row.id), label?.text(boardName: name) ?? name, nil)
             }
-            + (unsavedBoardName.map { [(.currentSingle, $0)] } ?? [])
-            + groups.map { (.group($0.id), $0.name) }
+            + (unsavedBoardName.map { [(.currentSingle, $0, nil)] } ?? [])
+            + groups.map { (.group($0.id), $0.name, GroupRunMode.decide(for: $0, engaged: false, page: nil).labelText) }
         return lines.enumerated().map { index, line in
             ControlTargetEntry(choice: line.0, title: line.1, isChecked: line.0 == checked,
-                               shortcutNumber: index < shortcutLimit ? index + 1 : nil)
+                               shortcutNumber: index < shortcutLimit ? index + 1 : nil, detail: line.2)
         }
     }
 

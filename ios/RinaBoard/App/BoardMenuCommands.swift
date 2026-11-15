@@ -39,7 +39,7 @@ struct BoardMenuCommands: Commands {
         // A Toggle shows the menu's state checkmark. Its setter ignores the new
         // value: a click on a line drawn stale (unchecked, so it sends false)
         // must still select, as the shortcut does.
-        let toggle = Toggle(entry.title, isOn: Binding(
+        let toggle = Toggle(entry.detail.map { "\(entry.title) · \($0)" } ?? entry.title, isOn: Binding(
             get: { entry.isChecked },
             set: { _ in Self.activate(entry, switcher: switcher) }
         ))

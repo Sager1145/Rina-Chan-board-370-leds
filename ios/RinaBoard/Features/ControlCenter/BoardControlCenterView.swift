@@ -447,11 +447,9 @@ struct BoardControlCenterView: View {
                     ForEach(groupStore.groups) { group in
                         controlTargetToggle(
                             Text(verbatim: group.name),
-                            subtitle: (group.mode == .stitched
-                                ? Text("\(group.members.count) 块 · 拼接 · \(onlineMemberCount(group))/\(group.members.count) 在线")
-                                : Text("\(group.members.count) 块 · 镜像 · \(onlineMemberCount(group))/\(group.members.count) 在线"))
+                            subtitle: Text("\(group.members.count) 块 · \(runMode(group).labelText) · \(onlineMemberCount(group))/\(group.members.count) 在线")
                                 + Text(verbatim: groupModeSuffix(group)),
-                            systemImage: group.mode == .stitched ? "rectangle.split.3x1" : "rectangle.on.rectangle",
+                            systemImage: runMode(group).symbolName,
                             selection: .group(group.id)
                         )
                     }
@@ -527,7 +525,7 @@ struct BoardControlCenterView: View {
 
     private var controlTargetIcon: String {
         guard let group = targetedGroup else { return "rectangle" }
-        return group.mode == .stitched ? "rectangle.split.3x1" : "rectangle.on.rectangle"
+        return runMode(group).symbolName
     }
 
     /// " · 文字": the board's mode as the chip says it, for a menu subtitle.
@@ -549,6 +547,12 @@ struct BoardControlCenterView: View {
         return " · " + (Set(activities.map(\.kind)).count == 1 ? ModeSwitchText.chip(first) : String(localized: "混合"))
     }
 
+    /// J13: how the group runs on the page in front (the layout when none is).
+    private func runMode(_ group: BoardGroup) -> GroupRunMode {
+        GroupRunMode.decide(for: group, engaged: groupCoordinator.isEngaged(group.id),
+                          page: router.selectedTab.contentPage)
+    }
+
     private func onlineMemberCount(_ group: BoardGroup) -> Int {
         group.members.filter { groupCoordinator.status(for: $0, in: group.id) != .offline }.count
     }
@@ -564,12 +568,12 @@ struct BoardControlCenterView: View {
             Section {
                 // F5: the group and its kind in one row, under no heading.
                 LabeledContent {
-                    Text(group.mode == .stitched ? "拼接" : "镜像")
+                    Text(verbatim: runMode(group).labelText)
                 } label: {
                     Label {
                         Text(verbatim: group.name).lineLimit(1).truncationMode(.middle)
                     } icon: {
-                        Image(systemName: group.mode == .stitched ? "rectangle.split.3x1" : "rectangle.on.rectangle")
+                        Image(systemName: runMode(group).symbolName)
                     }
                 }
                 .statusProbe("groupStatusRow")
