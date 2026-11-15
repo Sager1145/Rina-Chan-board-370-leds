@@ -38,7 +38,7 @@ final class IPhoneAuditPolicyTests: XCTestCase {
     /// the cap applies to the board part, and the width stays above the
     /// minimum so the row scrolls instead.
     func testAGroupRowWithATallCaptionKeepsItsMinimumBoardWidth() {
-        let layout = BoardRowLayout(gapColumns: [], columnFraction: 0.02, minBoardWidth: 70, maxHeight: 100)
+        let layout = BoardRowLayout(columnFraction: 0.02, minBoardWidth: 70, maxHeight: 100)
         let row = layout {
             VStack(spacing: 0) { Color.red.aspectRatio(1, contentMode: .fit); Color.clear.frame(height: 120) }
             VStack(spacing: 0) { Color.blue.aspectRatio(1, contentMode: .fit); Color.clear.frame(height: 120) }
@@ -49,7 +49,7 @@ final class IPhoneAuditPolicyTests: XCTestCase {
 
     /// With a caption that fits, the board part is what the cap limits.
     func testAGroupRowCapsTheBoardPartNotTheCaption() {
-        let layout = BoardRowLayout(gapColumns: [], columnFraction: 0.02, minBoardWidth: 20, maxHeight: 130)
+        let layout = BoardRowLayout(columnFraction: 0.02, minBoardWidth: 20, maxHeight: 130)
         let row = layout {
             VStack(spacing: 0) { Color.red.aspectRatio(1, contentMode: .fit); Color.clear.frame(height: 30) }
             VStack(spacing: 0) { Color.blue.aspectRatio(1, contentMode: .fit); Color.clear.frame(height: 30) }
@@ -62,7 +62,7 @@ final class IPhoneAuditPolicyTests: XCTestCase {
     /// boards and staying centred, instead of taking its full-width height.
     func testAGroupRowNarrowsToTheHeightCap() {
         func fitted(maxHeight: CGFloat) -> CGSize {
-            let layout = BoardRowLayout(gapColumns: [], columnFraction: 0.02, minBoardWidth: 10, maxHeight: maxHeight)
+            let layout = BoardRowLayout(columnFraction: 0.02, minBoardWidth: 10, maxHeight: maxHeight)
             let row = layout {
                 Color.red.aspectRatio(1, contentMode: .fit)
                 Color.blue.aspectRatio(1, contentMode: .fit)
