@@ -10,8 +10,12 @@ final class SimulatorBoardGroupFixtureTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
         let store = BoardGroupStore(defaults: defaults)
         SimulatorBoardGroupFixtures.seed(in: store)
-        XCTAssertEqual(store.groups.map(\.members.count), [2, 3, 5, 3])
-        XCTAssertEqual(store.groups.map(\.mode), [.stitched, .stitched, .stitched, .mirror])
+        XCTAssertEqual(store.groups.map(\.members.count), [2, 3, 5, 3, 2])
+        XCTAssertEqual(store.groups.map(\.mode), [.stitched, .stitched, .stitched, .mirror, .stitched])
+        // Boards 1-3 and boards 4-5 share nothing: the two sets play at once.
+        let three = try XCTUnwrap(store.groups.first { $0.name == "Test · 3 boards" })
+        let two = try XCTUnwrap(store.groups.first { $0.name == "Test · 2 boards (4–5)" })
+        XCTAssertTrue(Set(three.members.map(\.physicalBoardID)).isDisjoint(with: two.members.map(\.physicalBoardID)))
         for group in store.groups {
             XCTAssertEqual(Set(group.members.map(\.physicalBoardID)).count, group.members.count)
             XCTAssertTrue(group.members.allSatisfy { $0.physicalBoardID == "EMU-\($0.knownBoardIDs[0])" })

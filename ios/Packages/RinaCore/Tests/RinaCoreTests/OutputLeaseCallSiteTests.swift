@@ -52,9 +52,8 @@ final class OutputLeaseCallSiteTests: XCTestCase {
             ".video by initiator",                                 // play, restore, resume board output
         ],
         "Services/BoardGroupCoordinator.swift": [
-            ".group by playbackInitiator continuing in playbackActivity", // play
+            ".group by initiator continuing: previous == nil in playbackActivity", // play and rejoin (the person's own 加入拼接 takes the board); a board another set plays gets a fresh lease
             ".group by .user continuing",                          // stop boards the new play left out
-            ".group by takingOver ? .user : playbackInitiator continuing in playbackActivity", // rejoin; the person's own 加入拼接 takes the board
             ".group by .user continuing",                          // stop a group that is not the active one
             ".group by .user continuing",                          // stop the active group
         ],
