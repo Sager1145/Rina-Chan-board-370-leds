@@ -210,7 +210,8 @@ public final class BoardSessionStore {
     }
 
     private func slotKey(_ session: BoardSession) -> String {
-        (session.connection.boardIdentity ?? session.connection.lastKnownBoardIdentity)?.uppercased()
+        (session.connection.boardIdentity ?? session.connection.reconnectCandidateIdentity
+            ?? session.connection.lastKnownBoardIdentity)?.uppercased()
             ?? session.id.uuidString
     }
 
@@ -218,6 +219,11 @@ public final class BoardSessionStore {
     /// One board reached over two links counts once.
     public var liveBoardCount: Int {
         Set(sessions.filter(isLive).map(slotKey)).count
+    }
+
+    /// Whether one more board could start a link, reservations included.
+    public var hasFreeSlot: Bool {
+        admits(ids: [], identity: nil, excluding: nil, counting: Array(pendingAdmissions.values))
     }
 
     /// Slots promised to a dial that has been admitted but has no live link yet
@@ -246,7 +252,7 @@ public final class BoardSessionStore {
         if let ssid = board.hotspotSSID { ids.insert(KnownBoard.hotspotStorageID(ssid: ssid)) }
         let physical = board.physicalBoardID
             ?? board.hotspotSSID.flatMap { BoardIdentity.boardID(fromAPSSID: $0) }
-        return admits(ids: ids, identity: physical, excluding: nil, counting: pendingAdmissions.values.map(\.key))
+        return admits(ids: ids, identity: physical, excluding: nil, counting: Array(pendingAdmissions.values))
     }
 
     /// The gate `BoardConnection` consults before dialling: nil to proceed.
@@ -257,13 +263,13 @@ public final class BoardSessionStore {
         let others = pendingAdmissions.values.filter { reservation in
             reservation.key != identity?.uppercased()
                 && !(session.map { s in reservation.ids.contains { s.matches($0) } } ?? false)
-        }.map(\.key)
+        }
         guard !admits(ids: [], identity: identity, excluding: connection, counting: others) else { return nil }
         return Self.tooManyBoardsMessage(name: session?.name ?? "")
     }
 
     private func admits(ids: Set<String>, identity: String?, excluding: BoardConnection?,
-                        counting pending: [String]) -> Bool {
+                        counting pending: [(key: String, ids: Set<String>)]) -> Bool {
         let live = sessions.filter { isLive($0) && $0.connection !== excluding }
         let wanted = identity?.uppercased()
         if live.contains(where: { session in
@@ -271,7 +277,13 @@ public final class BoardSessionStore {
         }) { return true }
         var keys = Set(live.map(slotKey))
         let ownKeys = Set(ids.map { $0.uppercased() })
-        for key in pending where key != wanted && !ownKeys.contains(key) { keys.insert(key) }
+        for reservation in pending where reservation.key != wanted && !ownKeys.contains(reservation.key) {
+            // A reservation whose board already has a live session is that one slot, not a second.
+            let isLive = live.contains { session in
+                reservation.ids.contains { session.matches($0) } || slotKey(session) == reservation.key
+            }
+            if !isLive { keys.insert(reservation.key) }
+        }
         return keys.count < Self.maxLiveBoards
     }
 

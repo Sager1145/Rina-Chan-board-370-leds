@@ -129,6 +129,7 @@ public final class GroupAutoConnector {
     func setTarget(_ newTarget: ControlTarget, isExplicit: Bool) {
         let changed = newTarget != target
         target = newTarget
+        if changed { refusedAtLimit.removeAll() }
         if changed || isExplicit { invalidateQueued() }
         if let group = targetedGroup() {
             memberSnapshot = group.members.map(\.physicalBoardID)
@@ -214,6 +215,7 @@ public final class GroupAutoConnector {
         guard let group = targetedGroup() else {
             invalidateQueued()
             memberSnapshot = []
+            refusedAtLimit.removeAll()
             return
         }
         let memberIDs = group.members.map(\.physicalBoardID)
@@ -252,6 +254,12 @@ public final class GroupAutoConnector {
                     }
                 }
                 continue
+            }
+            // A refusal only stands while a slot is still missing. Every early exit below
+            // would otherwise leave "limit reached" on a row that failed for another reason.
+            if refusedAtLimit.contains(id),
+               dialPlan(for: member).map({ sessions.canAdmit(board: $0.known) }) ?? true {
+                refusedAtLimit.remove(id)
             }
             if isHotspotOnlyMember(member) || matching.contains(where: { $0.connection.wasUserDisconnected }) {
                 cancelQueued(id)

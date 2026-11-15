@@ -779,6 +779,18 @@ private final class SessionTransport: RinaTransport {
     }
 }
 
+/// A carrier whose handshake never completes, so its session stays `.connecting`.
+private final class HoldingTransport: RinaTransport {
+    let kind: TransportKind = .wifi(host: "10.0.0.77", port: RinaLinkConstants.tcpPort)
+    let preferredChunkBytes = 512
+    private var stateContinuation: AsyncStream<TransportState>.Continuation?
+    func stateStream() -> AsyncStream<TransportState> { AsyncStream { stateContinuation = $0 } }
+    func incomingStream() -> AsyncStream<Data> { AsyncStream { _ in } }
+    func connect() async throws { try await Task.sleep(nanoseconds: 60_000_000_000) }
+    func disconnect() { stateContinuation?.yield(.disconnected) }
+    func send(_ data: Data) async throws {}
+}
+
 /// A scanner that never touches CoreBluetooth, used to prove `BoardSessionStore`
 /// routes discovery through the injected instance rather than its own default.
 @MainActor
@@ -995,5 +1007,136 @@ extension BoardSessionStoreTests {
         let eOK = await eSession.connection.connect(using: eWire, expectedBoardIdentity: "80B54EF40010")
         XCTAssertTrue(eOK, "the reserving board is admitted into its own slot")
         store.releaseSlot(token)
+    }
+
+    // MARK: A dial in progress holds one slot, not two
+
+    private func connectLive(_ store: BoardSessionStore, count: Int) async -> [BoardSession] {
+        var out: [BoardSession] = []
+        for i in 1...count {
+            let s = store.session(for: UUID().uuidString, name: "B\(i)")
+            let wire = SessionTransport(kind: .wifi(host: "10.0.0.\(i)", port: RinaLinkConstants.tcpPort))
+            wire.hotspotBoardID = String(format: "80B54EF4%04X", i)
+            _ = await s.connection.connect(using: wire)
+            out.append(s)
+        }
+        return out
+    }
+
+    /// D is dialling (no identity yet) and holds a reservation under its saved row.
+    private func dialD(_ store: BoardSessionStore) async -> (KnownBoard, UUID, Task<Bool, Never>) {
+        let d = KnownBoard(id: "d-board", name: "D", physicalBoardID: "80B54EF4000D")
+        let token = store.reserveSlot(for: d)
+        let session = store.session(for: d.id, name: "D")
+        let task = Task { await session.connection.connect(using: HoldingTransport()) }
+        var spins = 0
+        while session.connection.connectionState != .connecting, spins < 200 { await Task.yield(); spins += 1 }
+        return (d, token, task)
+    }
+
+    func testThreeLivePlusADialInProgressStillAdmitsTheFifthBoard() async throws {
+        let store = BoardSessionStore(scanner: StubScanner(), makeBLETransport: { StubBLECarrier() })
+        _ = await connectLive(store, count: 3)
+        let (_, token, task) = await dialD(store)
+        defer { store.releaseSlot(token); task.cancel(); store.sessions.forEach { $0.connection.disconnect() } }
+        XCTAssertEqual(store.liveBoardCount, 4)
+        let e = KnownBoard(id: "e-board", name: "E", physicalBoardID: "80B54EF4000E")
+        XCTAssertTrue(store.canAdmit(board: e), "D counts once, so a fifth board fits")
+        let eSession = store.session(for: e.id, name: "E")
+        XCTAssertNil(store.admissionRefusal(for: eSession.connection, expectedIdentity: "80B54EF4000E"))
+    }
+
+    func testFourLivePlusADialInProgressRefusesTheSixth() async throws {
+        let store = BoardSessionStore(scanner: StubScanner(), makeBLETransport: { StubBLECarrier() })
+        _ = await connectLive(store, count: 4)
+        let (_, token, task) = await dialD(store)
+        defer { store.releaseSlot(token); task.cancel(); store.sessions.forEach { $0.connection.disconnect() } }
+        XCTAssertFalse(store.canAdmit(board: KnownBoard(id: "e-board", name: "E", physicalBoardID: "80B54EF4000E")))
+    }
+
+    func testHasFreeSlotCountsReservations() async throws {
+        let store = BoardSessionStore(scanner: StubScanner(), makeBLETransport: { StubBLECarrier() })
+        _ = await connectLive(store, count: 4)
+        XCTAssertTrue(store.hasFreeSlot)
+        let token = store.reserveSlot(for: KnownBoard(id: "x", name: "X"))
+        XCTAssertFalse(store.hasFreeSlot)
+        store.releaseSlot(token)
+        XCTAssertTrue(store.hasFreeSlot)
+        store.sessions.forEach { $0.connection.disconnect() }
+    }
+
+    // MARK: The phone joins no hotspot before the limit gate
+
+    private func hotspotBoard(_ id: String, identity: String) -> KnownBoard {
+        KnownBoard(id: id, name: "F", preferredTransport: "hotspot", hotspotSSID: "RinaChanBoard-\(identity)",
+                   hotspotIP: "10.20.30.40", physicalBoardID: identity)
+    }
+
+    func testSelectingHotspotForASixthBoardAtFiveJoinsNothing() async throws {
+        let (store, five, boards, vm, cleanup) = try await refusedAddBoardRig()
+        defer { cleanup() }
+        five[4].connection.disconnect()
+        let sixth = store.session(for: "f-board", name: "F")
+        let wire = SessionTransport(kind: .wifi(host: "10.0.0.50", port: RinaLinkConstants.tcpPort))
+        wire.hotspotBoardID = "80B54EF40050"
+        _ = await store.session(for: "g-board", name: "G").connection.connect(using: wire)
+        boards.upsert(hotspotBoard("f-board", identity: "80B54EF4000F"))
+        var joined = false
+        await vm.selectTransport(.hotspot, session: sixth, sessions: store, boardStore: boards,
+            joinBoardHotspot: { _ in joined = true; return "RinaChanBoard-80B54EF4000F" },
+            connectTransport: { _, _, _ in XCTFail("no dial"); return false })
+        XCTAssertFalse(joined, "joining the SoftAP drops the home Wi-Fi boards, so the gate comes first")
+        XCTAssertEqual(vm.lastErrorMessage, BoardSessionStore.tooManyBoardsMessage(name: "F"))
+        XCTAssertEqual(five.prefix(4).filter { $0.connection.connectionState == .connected }.count, 4)
+    }
+
+    func testSwitchingALiveBoardsOwnCarrierToHotspotAtFiveStillJoins() async throws {
+        let (store, five, boards, vm, cleanup) = try await refusedAddBoardRig()
+        defer { cleanup() }
+        let identity = try XCTUnwrap(five[0].connection.boardIdentity)
+        boards.upsert(hotspotBoard(five[0].boardID!, identity: identity))
+        var joined = false
+        await vm.selectTransport(.hotspot, session: five[0], sessions: store, boardStore: boards,
+            joinBoardHotspot: { _ in joined = true; return "RinaChanBoard-\(identity)" },
+            connectTransport: { _, _, _ in true })
+        XCTAssertTrue(joined)
+    }
+
+    func testSavedHotspotBoardAtFiveJoinsNothingThroughTheBLEEntryPoint() async throws {
+        let (store, five, boards, vm, cleanup) = try await refusedAddBoardRig()
+        defer { cleanup() }
+        five[4].connection.disconnect()
+        let wire = SessionTransport(kind: .wifi(host: "10.0.0.50", port: RinaLinkConstants.tcpPort))
+        wire.hotspotBoardID = "80B54EF40050"
+        _ = await store.session(for: "g-board", name: "G").connection.connect(using: wire)
+        let f = store.session(for: "f-board", name: "F")
+        let record = hotspotBoard("f-board", identity: "80B54EF4000F")
+        boards.upsert(record)
+        var joined = false
+        var others = false
+        await vm.connectSavedBoard(record, ble: f.bleTransport, connection: f.connection, boardStore: boards,
+            joinBoardHotspot: { _ in joined = true; return "RinaChanBoard-80B54EF4000F" },
+            connectTransport: { _ in XCTFail("no dial"); return false },
+            disconnectOtherHotspotSessions: { others = true })
+        XCTAssertFalse(joined)
+        XCTAssertFalse(others, "other hotspot sessions stay connected")
+        XCTAssertEqual(vm.lastErrorMessage, BoardSessionStore.tooManyBoardsMessage(name: "F"))
+    }
+
+    func testAddBoardHotspotWithAReservedSlotAtFourDoesNotJoin() async throws {
+        let store = BoardSessionStore(scanner: StubScanner(), makeBLETransport: { StubBLECarrier() })
+        _ = await connectLive(store, count: 4)
+        defer { store.sessions.forEach { $0.connection.disconnect() } }
+        let token = store.reserveSlot(for: KnownBoard(id: "pending", name: "P"))
+        defer { store.releaseSlot(token) }
+        let suite = "BoardSessionStoreTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var joined = false
+        await ConnectionViewModel(startBonjourBrowsing: false).connectHotspot(
+            sessions: store, boardStore: BoardStore(defaults: defaults), selects: false,
+            joinBoardHotspot: { joined = true; return "RINA-AAAAAA" },
+            connectTransport: { _, _ in true })
+        XCTAssertFalse(joined)
     }
 }

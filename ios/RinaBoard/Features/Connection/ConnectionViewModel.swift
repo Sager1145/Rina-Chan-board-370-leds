@@ -509,7 +509,7 @@ public final class ConnectionViewModel {
         }
         // Joining moves the phone's Wi-Fi onto the new board's network and
         // drops every board on home Wi-Fi, so a sixth board is refused first.
-        guard sessions.liveBoardCount < BoardSessionStore.maxLiveBoards else {
+        guard sessions.hasFreeSlot else {
             lastErrorMessage = BoardSessionStore.tooManyBoardsMessage(name: String(localized: "璃奈板"))
             return
         }
@@ -650,6 +650,12 @@ public final class ConnectionViewModel {
         case .hotspot:
             guard let ssid = selectedAPSSID(for: target, boardStore: boardStore) else {
                 lastErrorMessage = NSLocalizedString("请先通过蓝牙连接这块板，读取热点设置", comment: "selected board missing AP address")
+                return
+            }
+            // Joining moves the phone's Wi-Fi and drops every home-Wi-Fi board, so the
+            // limit is asked first. A board that is already live passes its own gate.
+            if let refusal = target.connection.admissionGate?(target.connection, expectedIdentity) {
+                lastErrorMessage = refusal
                 return
             }
             do {
@@ -915,6 +921,14 @@ public final class ConnectionViewModel {
                 host: host, kind: .wifi(host: host, port: RinaLinkConstants.tcpPort)
             ))
         case .boardHotspot(_, let ssid):
+            // The join moves the phone's Wi-Fi: ask the limit gate before it, and before
+            // disconnecting the other hotspot sessions.
+            if let refusal = connection.admissionGate?(
+                connection, board.physicalBoardID ?? board.hotspotSSID.flatMap(BoardIdentity.boardID(fromAPSSID:))
+            ) {
+                lastErrorMessage = refusal
+                return
+            }
             disconnectOtherHotspotSessions()
             let joinedSSID: String
             do {

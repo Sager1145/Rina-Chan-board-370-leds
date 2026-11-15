@@ -296,6 +296,40 @@ final class GroupAutoConnectorTests: XCTestCase {
         sessions.sessions.forEach { $0.connection.disconnect() }
     }
 
+    func testRetargetingClearsAStaleLimitRefusal() async throws {
+        let sessions = BoardSessionStore()
+        let boardStore = freshBoardStore()
+        let groupStore = freshGroupStore()
+        let ids = ["AAAA", "BBBB", "CCCC", "DDDD", "EEEE"]
+        var members: [BoardGroup.Member] = []
+        let group = groupStore.create(name: "五块")
+        for id in ids {
+            boardStore.upsert(KnownBoard(id: "known-\(id)", name: id, preferredTransport: "bluetooth"))
+            let m = BoardGroup.Member(physicalBoardID: id, displayName: id, knownBoardIDs: ["known-\(id)"])
+            try groupStore.addMember(groupID: group.id, member: m)
+            members.append(m)
+        }
+        let outside = sessions.session(for: "outside", name: "Outside")
+        let outsideWire = GroupAutoConnectorFakeTransport()
+        outsideWire.wifiBoardId = "XXXX"
+        _ = await outside.connection.connect(using: outsideWire)
+        let connector = GroupAutoConnector(
+            sessions: sessions, groupStore: groupStore, boardStore: boardStore, backoffSchedule: [0.05]
+        ) { known, session in
+            let transport = GroupAutoConnectorFakeTransport()
+            transport.wifiBoardId = String(known.id.dropFirst("known-".count))
+            _ = await session.connection.connect(using: transport)
+        }
+        connector.setTarget(.group(group.id), isExplicit: true)
+        await waitUntil { members.contains { connector.isRefusedAtLimit($0) } }
+        XCTAssertEqual(members.filter { connector.isRefusedAtLimit($0) }.count, 1)
+
+        connector.setTarget(.single, isExplicit: true)
+        XCTAssertTrue(members.allSatisfy { !connector.isRefusedAtLimit($0) },
+                      "a board no longer targeted must not keep saying the limit refused it")
+        sessions.sessions.forEach { $0.connection.disconnect() }
+    }
+
     // MARK: 12. Switching to `.single` stops dialing but keeps existing links
 
     func testSingleTargetStopsDialingButKeepsLinks() async throws {
