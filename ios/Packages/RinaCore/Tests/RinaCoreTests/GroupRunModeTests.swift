@@ -26,6 +26,8 @@ final class GroupRunModeTests: XCTestCase {
     func testEngagedStitchWarnsOnOtherPages() {
         let mode = GroupRunMode.decide(savedAsStitch: true, stitchEngaged: true, page: .lipSync)
         XCTAssertEqual(mode.warning, .leavesStitch)
+        XCTAssertEqual(mode.label, .stitched, "the label says how the boards run now, not after the page acts")
+        XCTAssertEqual(mode.note, .syncedOnly)
         XCTAssertNil(GroupRunMode.decide(savedAsStitch: false, stitchEngaged: true, page: .video).warning)
     }
 

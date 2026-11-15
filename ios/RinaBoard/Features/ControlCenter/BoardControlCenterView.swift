@@ -547,9 +547,10 @@ struct BoardControlCenterView: View {
         return " · " + (Set(activities.map(\.kind)).count == 1 ? ModeSwitchText.chip(first) : String(localized: "混合"))
     }
 
-    /// J13: how the group runs, for a row that is not about one page.
+    /// J13: how the group runs on the page in front (the layout when none is).
     private func runMode(_ group: BoardGroup) -> GroupRunMode {
-        GroupRunMode.decide(for: group, engaged: groupCoordinator.isEngaged(group.id), page: nil)
+        GroupRunMode.decide(for: group, engaged: groupCoordinator.isEngaged(group.id),
+                          page: router.selectedTab.contentPage)
     }
 
     private func onlineMemberCount(_ group: BoardGroup) -> Int {

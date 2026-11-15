@@ -11,7 +11,7 @@ extension GroupRunMode {
     var labelText: String {
         switch label {
         case .stitched: String(localized: "拼接")
-        case .synced: String(localized: "同步")
+        case .synced: String(localized: "同步运行", comment: "Group mode label: every board shows the same content (not the faces page button)")
         }
     }
 
@@ -28,26 +28,44 @@ extension GroupRunMode {
     }
 }
 
-/// One short status line while a board group is the target: its name and how
-/// it runs here, with the page's explanation and warning under it. Nothing
-/// when a single board is the target.
+extension AppTab {
+    /// The content page this tab shows, for the group's run mode; nil for Settings.
+    var contentPage: ContentPage? {
+        switch self {
+        case .control: .control
+        case .text: .text
+        case .lipSync: .lipSync
+        case .presetLive: .performance
+        case .settings: nil
+        }
+    }
+}
+
+/// How the targeted group runs on `page`, or nil when a single board is the target.
 struct GroupRunModeLine: View {
     let page: ContentPage
+    /// False where the control centre already shows the group's label; the
+    /// page then adds only its explanation and warning.
+    var showsLabel = true
 
     @Environment(BoardSelectionStore.self) private var selection
     @Environment(BoardGroupPlayback.self) private var playback
 
+    static func mode(selection: BoardSelectionStore, playback: BoardGroupPlayback, page: ContentPage) -> GroupRunMode? {
+        selection.targetedGroup.map {
+            GroupRunMode.decide(for: $0, engaged: playback.isEngaged($0.id), page: page)
+        }
+    }
+
     var body: some View {
-        if let group = selection.targetedGroup {
-            let mode = GroupRunMode.decide(for: group, engaged: playback.isEngaged(group.id), page: page)
+        if let mode = Self.mode(selection: selection, playback: playback, page: page) {
             VStack(alignment: .leading, spacing: 2) {
-                Label {
-                    Text(verbatim: "\(group.name) · \(mode.labelText)")
-                        .fontWeight(.semibold)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                } icon: {
-                    Image(systemName: mode.symbolName)
+                if showsLabel {
+                    Label {
+                        Text(verbatim: mode.labelText).fontWeight(.semibold)
+                    } icon: {
+                        Image(systemName: mode.symbolName)
+                    }
                 }
                 if let note = mode.noteText {
                     Text(note).font(.caption).foregroundStyle(.secondary)

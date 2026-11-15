@@ -12085,6 +12085,14 @@
         }
       }
     },
+    "同步运行" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Synced" } },
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "同期" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "同步" } }
+      }
+    },
     "拼接" : {
       "localizations" : {
         "en" : {
