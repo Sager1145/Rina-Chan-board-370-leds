@@ -17,7 +17,7 @@ final class PreviewPauseTests: XCTestCase {
             [B(id: "A", name: "A", mode: .offline)],
             [B(id: "A", name: "A", mode: .textScroll), B(id: "B", name: "B", mode: .video)]
         ]
-        for page in ContentPage.allCases where page != .control {
+        for page in ContentPage.allCases {
             for set in boards {
                 let b = banner(page, set)
                 XCTAssertEqual(PreviewPause.isPaused(page: page, banner: b), b.showsNotice, "\(page) \(set.map(\.mode))")
@@ -31,8 +31,20 @@ final class PreviewPauseTests: XCTestCase {
         XCTAssertTrue(PreviewPause.isPaused(page: .lipSync, banner: banner(.lipSync, [B(id: "A", name: "A", mode: .observedTimeline)])))
     }
 
-    func testControlDraftNeverPauses() {
-        XCTAssertFalse(PreviewPause.isPaused(page: .control, banner: banner(.control, [B(id: "A", name: "A", mode: .video)])))
+    func testControlDraftNeverPausesButOnBoardPreviewDoes() {
+        let b = banner(.control, [B(id: "A", name: "A", mode: .video)])
+        XCTAssertTrue(b.showsNotice)
+        XCTAssertFalse(PreviewPause.isDraftPaused(page: .control, banner: b))
+        XCTAssertTrue(PreviewPause.isPaused(page: .control, banner: b))
+        let v = banner(.video, [B(id: "A", name: "A", mode: .textScroll)])
+        XCTAssertTrue(PreviewPause.isDraftPaused(page: .video, banner: v))
+    }
+
+    func testOtherDeviceRunPausesEveryMember() {
+        let b = banner(.text, [B(id: "A", name: "A", mode: .observedTimeline), B(id: "B", name: "B", mode: .observedTimeline)])
+        XCTAssertEqual(b.tone, .lockedByOtherDevice)
+        XCTAssertTrue(PreviewPause.isMemberPaused(banner: b, boardID: "A"))
+        XCTAssertTrue(PreviewPause.isMemberPaused(banner: b, boardID: "B"))
     }
 
     func testOnlyTheMemberNotInTheRightModeIsPaused() {
@@ -59,5 +71,6 @@ final class PreviewPauseTests: XCTestCase {
         XCTAssertEqual(hold.resolve(live: 5, paused: false), 5)
         var fresh = PausedHold<Int>()
         XCTAssertEqual(fresh.resolve(live: 9, paused: true), 9)
+        XCTAssertEqual(fresh.resolve(live: 10, paused: true), 9)
     }
 }

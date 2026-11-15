@@ -16,31 +16,41 @@ extension ModeBanner {
 /// over it. Decided from the same banner as the notice (`showsNotice`), so
 /// the two can never disagree; resumes by itself when the notice goes away.
 public enum PreviewPause {
-    /// Whether the page's whole preview is paused: no animation, no live
-    /// frames. The control page's draft is an editor, not an animation, so
-    /// it keeps drawing what is edited.
+    /// Whether the page's on-board picture is paused: no animation, no
+    /// live frames. Every page, the first one included.
     public static func isPaused(page: ContentPage, banner: ModeBanner) -> Bool {
-        page != .control && banner.showsNotice
+        banner.showsNotice
+    }
+
+    /// Whether the page's draft preview is paused. The control page's draft
+    /// is an editor, not an animation, so it keeps drawing what is edited.
+    public static func isDraftPaused(page: ContentPage, banner: ModeBanner) -> Bool {
+        page != .control && isPaused(page: page, banner: banner)
     }
 
     /// Whether one board's tile of a group preview is paused: only a board
     /// that is not in the page's mode (left the stitch, in another mode);
-    /// the others keep scrolling.
+    /// the others keep scrolling. Another device's run holds every board, so
+    /// then every member is paused (the notice is drawn over the whole preview).
     public static func isMemberPaused(banner: ModeBanner, boardID: String) -> Bool {
-        banner.lines.contains { $0.id == boardID && $0.relation == .other }
+        if banner.tone == .lockedByOtherDevice { return true }
+        return banner.lines.contains { $0.id == boardID && $0.relation == .other }
     }
 }
 
 /// Holds the last live value while paused, so a frozen preview keeps the
 /// picture it had instead of blanking. Not paused: passes the value through
-/// and remembers it. Paused with nothing remembered: the live value.
+/// and remembers it. Paused with nothing remembered: the first live value, kept from then on.
 public struct PausedHold<Value> {
     private var held: Value?
 
     public init() {}
 
     public mutating func resolve(live: Value, paused: Bool) -> Value {
-        if paused { return held ?? live }
+        if paused {
+            if held == nil { held = live }
+            return held!
+        }
         held = live
         return live
     }

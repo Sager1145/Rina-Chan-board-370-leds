@@ -616,6 +616,10 @@ struct BoardPagePreview<Draft: View>: View {
     private var isPaused: Bool {
         noticeOnPreview && (scope.map { PreviewPause.isPaused(page: page, banner: $0.banner(for: page)) } ?? false)
     }
+    /// The draft is exempt on the control page (an editor).
+    private var isDraftPaused: Bool {
+        noticeOnPreview && (scope.map { PreviewPause.isDraftPaused(page: page, banner: $0.banner(for: page)) } ?? false)
+    }
 
     var body: some View {
         if PagePreviewChoice.offersBoardView(page: page, scope: scope) {
@@ -635,7 +639,7 @@ struct BoardPagePreview<Draft: View>: View {
                             .statusProbe("previewBoard")
                     }
                 }
-                .environment(\.previewIsPaused, isPaused)
+                .environment(\.previewIsPaused, showsDraft ? isDraftPaused : isPaused)
                 .overlay {
                     if noticeOnPreview {
                         BoardNoticeOverlay(page: page, overDraft: showsDraft, isEnabled: isEnabled,
@@ -661,7 +665,7 @@ struct BoardPagePreview<Draft: View>: View {
             // its own mode): the notice (taking over another device's run)
             // still sits over the draft.
             draft.statusProbe("previewDraft")
-                .environment(\.previewIsPaused, isPaused)
+                .environment(\.previewIsPaused, isDraftPaused)
                 .overlay {
                     if noticeOnPreview {
                         BoardNoticeOverlay(page: page, overDraft: true, isEnabled: isEnabled,
