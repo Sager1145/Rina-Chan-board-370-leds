@@ -105,6 +105,7 @@ private struct SettingsSplitLayout: View {
     @Environment(SettingsWorkspace.self) private var workspace
     @Environment(\.duoWorkspace) private var duoWorkspace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     var body: some View {
         let shown = workspace.selection ?? workspace.lastVisited
         NavigationStack {
@@ -112,7 +113,7 @@ private struct SettingsSplitLayout: View {
                 let activeDivision = division(in: proxy)
                 let columns = SettingsColumnLayout.resolve(
                     width: proxy.size.width,
-                    pageHasSubSubMenu: SettingsColumnLayout.hasSubSubMenu(shown),
+                    dynamicTypeSize: dynamicTypeSize,
                     isDuo: duoWorkspace)
                 let threeColumns = columns.count == 3 && activeDivision == nil
                 let placement = SettingsColumnPlacement(size: proxy.size, division: activeDivision,
@@ -157,8 +158,8 @@ private struct SettingsSplitLayout: View {
                     .statusProbe("settingsDetailColumn")
 
                     // The sub-sub page, in a column of its own: always the same
-                    // third column while the page has a sub-sub menu, empty
-                    // until one is opened.
+                    // third column at this width, empty until a page with a
+                    // sub-sub menu opens one.
                     if threeColumns {
                         NavigationStack {
                             SettingsDetail(category: shown, isPassive: workspace.selection == nil,
@@ -401,7 +402,7 @@ private struct SettingsDetail: View {
     @Environment(\.duoWorkspace) private var duoWorkspace
     @Environment(\.foldedDuo) private var foldedDuo
     private var hidesDetailBar: Bool {
-        hidesBar && SettingsColumnMetrics.hidesDetailBar(category: category, isDuo: duoWorkspace || foldedDuo,
+        subSub == .editorOnly || hidesBar && SettingsColumnMetrics.hidesDetailBar(category: category, isDuo: duoWorkspace || foldedDuo,
                                                          isMac: SettingsColumnMetrics.isMac)
     }
 
@@ -415,13 +416,14 @@ private struct SettingsDetail: View {
                 // beside the category list. A pushed destination is promoted to
                 // the outer stack and would cover the sidebar as well.
                 if subSub == .editorOnly {
-                    if let id = workspace.editingGroupID {
+                    if category == .groups, let id = workspace.editingGroupID {
                         BoardGroupEditorView(groupID: id, onReturn: { workspace.editingGroupID = nil })
                     } else {
                         Color.clear
                     }
                 } else if subSub == .listOnly {
-                    BoardGroupListView(editing: Bindable(workspace).editingGroupID, workspace: workspace)
+                    BoardGroupListView(editing: Bindable(workspace).editingGroupID, workspace: workspace,
+                                       pushesEditor: false)
                 } else if let id = workspace.editingGroupID, hidesBar || workspace.usesDuoMenuRouting || duoWorkspace || foldedDuo {
                     BoardGroupEditorView(groupID: id, onReturn: { workspace.editingGroupID = nil })
                 } else {
@@ -458,7 +460,8 @@ private struct SettingsDetail: View {
             }
         }
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("settings.detail.\(category.rawValue)")
+        .accessibilityIdentifier(subSub == .editorOnly
+                                 ? "settings.subsub" : "settings.detail.\(category.rawValue)")
     }
 }
 

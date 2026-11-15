@@ -15,27 +15,26 @@ final class ColumnLayoutTests: XCTestCase {
         XCTAssertTrue(EqualColumns.widths(total: 100, count: 0, gap: 0).isEmpty)
     }
 
-    func testThreeColumnsNeedSubSubMenuAndRoom() {
+    func testThreeColumnsNeedRoom() {
         let minimum = SettingsColumnLayout.minimumColumnWidth
-        XCTAssertEqual(SettingsColumnLayout.resolve(width: minimum * 3, pageHasSubSubMenu: true).count, 3)
-        XCTAssertEqual(SettingsColumnLayout.resolve(width: minimum * 3 - 1, pageHasSubSubMenu: true).count, 2)
-        XCTAssertEqual(SettingsColumnLayout.resolve(width: 3000, pageHasSubSubMenu: false).count, 2)
-        XCTAssertEqual(SettingsColumnLayout.resolve(width: 3000, pageHasSubSubMenu: true, isDuo: true).count, 2)
+        XCTAssertEqual(SettingsColumnLayout.resolve(width: minimum * 3).count, 3)
+        XCTAssertEqual(SettingsColumnLayout.resolve(width: minimum * 3 - 1).count, 2)
+        XCTAssertEqual(SettingsColumnLayout.resolve(width: 3000, isDuo: true).count, 2)
+    }
+
+    func testAccessibilityTextNeedsWiderColumns() {
+        let large = SettingsColumnLayout.minimumColumnWidth * 3
+        XCTAssertEqual(SettingsColumnLayout.resolve(width: large, dynamicTypeSize: .accessibility3).count, 2)
+        XCTAssertEqual(SettingsColumnLayout.resolve(
+            width: SettingsColumnLayout.accessibilityMinimumColumnWidth * 3,
+            dynamicTypeSize: .accessibility3).count, 3)
     }
 
     func testSettingsColumnsAreEqualWidth() {
         for width: CGFloat in [1024, 1079, 1080, 1194, 1366] {
-            for sub in [false, true] {
-                let layout = SettingsColumnLayout.resolve(width: width, pageHasSubSubMenu: sub)
-                let widths = layout.widths(total: width)
-                XCTAssertEqual(Set(widths).count, 1)
-                XCTAssertEqual(widths.reduce(0, +), width, accuracy: 0.001)
-            }
+            let widths = SettingsColumnLayout.resolve(width: width).widths(total: width)
+            XCTAssertEqual(Set(widths).count, 1)
+            XCTAssertEqual(widths.reduce(0, +), width, accuracy: 0.001)
         }
-    }
-
-    func testOnlyGroupsHasASubSubMenu() {
-        XCTAssertTrue(SettingsColumnLayout.hasSubSubMenu(.groups))
-        XCTAssertFalse(SettingsColumnLayout.hasSubSubMenu(.about))
     }
 }

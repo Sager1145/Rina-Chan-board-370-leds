@@ -17,7 +17,13 @@ struct EqualColumnsLayout: Layout {
     var gap: CGFloat = 0
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        CGSize(width: proposal.width ?? 0, height: proposal.height ?? 0)
+        // A nil dimension is an ideal-size query: report the content's size
+        // (equal columns as wide as the widest subview) instead of collapsing.
+        let ideals = subviews.map { $0.sizeThatFits(.unspecified) }
+        let idealWidth = (ideals.map(\.width).max() ?? 0) * CGFloat(subviews.count)
+            + gap * CGFloat(max(0, subviews.count - 1))
+        return CGSize(width: proposal.width ?? idealWidth,
+                      height: proposal.height ?? (ideals.map(\.height).max() ?? 0))
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {

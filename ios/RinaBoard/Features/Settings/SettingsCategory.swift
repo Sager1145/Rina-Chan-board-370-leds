@@ -177,28 +177,32 @@ enum SettingsLayoutPolicy {
 }
 
 /// How many equal columns Settings shows beside each other, as a pure
-/// function of the width and of whether the selected page has a sub-sub menu
-/// (a third level under the page, today the board-group editor).
+/// function of the width alone.
 ///
-/// Three columns (categories | page | sub-sub page) only when the page has a
-/// sub-sub menu and the width gives each column its usable minimum; otherwise
-/// two equal columns, with the sub-sub page pushing inside the second. The
-/// choice depends on the page, never on whether the sub-sub page is open right
-/// now, so pushing and popping never changes a column width.
+/// Three columns (categories | page | sub-sub page) whenever the width gives
+/// each column its usable minimum; otherwise two equal columns, with a sub-sub
+/// page pushing inside the second. The choice never depends on the selected
+/// page or on whether a sub-sub page is open, so switching category, pushing
+/// and popping never change a column width. Pages without a sub-sub menu leave
+/// the third column empty.
 struct SettingsColumnLayout: Equatable {
     /// The narrowest a column may be and still read as a settings page.
     static let minimumColumnWidth: CGFloat = 360
+    /// Accessibility text sizes need wider columns before names stop wrapping.
+    static let accessibilityMinimumColumnWidth: CGFloat = 480
 
     let count: Int
 
-    static func resolve(width: CGFloat, pageHasSubSubMenu: Bool, isDuo: Bool = false) -> SettingsColumnLayout {
-        guard pageHasSubSubMenu, !isDuo,
-              width >= minimumColumnWidth * 3 else { return SettingsColumnLayout(count: 2) }
-        return SettingsColumnLayout(count: 3)
+    static func minimumColumnWidth(dynamicTypeSize: DynamicTypeSize) -> CGFloat {
+        dynamicTypeSize.isAccessibilitySize ? accessibilityMinimumColumnWidth : minimumColumnWidth
     }
 
-    /// Categories with a sub-sub menu.
-    static func hasSubSubMenu(_ category: SettingsCategory) -> Bool { category == .groups }
+    static func resolve(width: CGFloat, dynamicTypeSize: DynamicTypeSize = .large,
+                        isDuo: Bool = false) -> SettingsColumnLayout {
+        guard !isDuo, width >= minimumColumnWidth(dynamicTypeSize: dynamicTypeSize) * 3
+        else { return SettingsColumnLayout(count: 2) }
+        return SettingsColumnLayout(count: 3)
+    }
 
     func widths(total: CGFloat) -> [CGFloat] { EqualColumns.widths(total: total, count: count, gap: 0) }
 }
