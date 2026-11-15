@@ -132,6 +132,71 @@ final class FiveBoardTests: XCTestCase {
         XCTAssertEqual(five.rig.connection("BBBB").output.source, .group)
     }
 
+    /// While the second set holds B, the first set must not offer B a rejoin:
+    /// one tap would pull B out of the stitch it plays in.
+    func testOverlappingSetsOfferNoJoinForABoardTheNewerSetHolds() async throws {
+        let five = await FiveBoards()
+        let first = try five.group(["AAAA", "BBBB"])
+        let second = try five.group(["BBBB", "CCCC"])
+        try await five.play(first)
+        try await five.play(second)
+
+        XCTAssertNil(five.rig.coordinator.joinOffer(boardID: "BBBB"), "B plays in the second set")
+        let bBefore = five.commands("BBBB")
+        await five.rig.coordinator.join(boardID: "BBBB")
+        XCTAssertEqual(five.commands("BBBB"), bBefore, "a join tap for B reaches nothing")
+        XCTAssertEqual(five.mode("BBBB"), .stitched(slot: 0, phase: .playing))
+    }
+
+    /// A mirror set and a stitched set play side by side, each on its own boards.
+    func testAMirrorSetAndAStitchedSetPlayAtOnce() async throws {
+        let five = await FiveBoards()
+        let stitch = try five.group(["AAAA", "BBBB"])
+        let mirror = try five.group(["CCCC", "DDDD", "EEEE"], mode: .mirror)
+        try await five.play(stitch)
+        let stitchBefore = ["AAAA", "BBBB"].map { five.commands($0) }
+        try await five.play(mirror)
+
+        for (index, id) in ["AAAA", "BBBB"].enumerated() {
+            XCTAssertEqual(five.commands(id), stitchBefore[index], "\(id) got nothing from the mirror set's start")
+            XCTAssertEqual(five.mode(id), .stitched(slot: index, phase: .playing))
+        }
+        XCTAssertEqual(Set(five.rig.coordinator.activeGroupIDs), [stitch.id, mirror.id])
+        for id in ["CCCC", "DDDD", "EEEE"] {
+            XCTAssertEqual(five.rig.connection(id).output.source, .group, id)
+            XCTAssertGreaterThan(five.rig.transport(id).blobBeginCount, 0, "\(id) got the mirror text")
+        }
+        await five.rig.coordinator.stop(group: mirror)
+        XCTAssertTrue(five.rig.coordinator.isActive(stitch.id))
+        XCTAssertEqual(five.stops("AAAA"), 0)
+        XCTAssertEqual(five.stops("BBBB"), 0)
+    }
+
+    /// Frames to a mirror of five are paced by the quick boards, not the one
+    /// slow board, and the slow board still ends on the latest frame.
+    func testAFaceToFiveBoardsDoesNotWaitForOneSlowBoard() async throws {
+        let five = await FiveBoards()
+        five.rig.transport("EEEE").frameReplyDelay = 2.0
+        try five.rig.target(Self.ids, mode: .mirror)
+        let a = five.rig.connection("AAAA")
+        let output = a.arbiter.begin(.video, by: .user, around: a)
+
+        let start = Date()
+        var last = PackedFrame()
+        for led in 0..<30 {
+            last = ledFrame(led)
+            try await output.send(last, playback: .idle, reason: "t")
+        }
+        XCTAssertLessThan(Date().timeIntervalSince(start), 5)
+        for id in ["AAAA", "BBBB", "CCCC", "DDDD"] {
+            for _ in 0..<100 where five.rig.frames(id).last != last.bytes { try await Task.sleep(for: .milliseconds(50)) }
+            XCTAssertEqual(five.rig.frames(id).last, last.bytes, id)
+        }
+        for _ in 0..<200 where five.rig.frames("EEEE").last != last.bytes { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertEqual(five.rig.frames("EEEE").last, last.bytes, "the slow board ends on the latest frame")
+        XCTAssertLessThan(five.rig.frames("EEEE").count, 30, "frames the slow board had no time for are skipped")
+    }
+
     // MARK: Combinations
 
     private func frames(_ five: FiveBoards, _ id: String) -> Int { five.rig.transport(id).receivedFrameBytes.count }

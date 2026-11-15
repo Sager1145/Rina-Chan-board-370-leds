@@ -1514,7 +1514,8 @@ public final class BoardGroupCoordinator {
         guard activeGroupID == group.id, isPlaying, !isPaused, !isStarting, currentAnchor != nil,
               !isLiveParticipant(member), !rejoinInFlight.contains(id),
               let playState, playState.memberOrder.contains(where: { $0.physicalBoardID == id }),
-              let session = session(for: member), session.connection.connectionState == .connected
+              let session = session(for: member), session.connection.connectionState == .connected,
+              !isOwnedElsewhere(session.connection)
         else { return false }
         return hasAllCaps(session.connection)
     }
