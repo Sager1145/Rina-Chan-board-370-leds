@@ -106,7 +106,7 @@ struct ScrollTextView: View {
             } status: {
                 previewStatus
             } controls: {
-                BoardStateCard(page: .text, isEnabled: canSend, action: requestSend)
+                BoardStateCard(page: .text)
                 playbackSection
                 editorSection
                 speedSection
@@ -172,6 +172,7 @@ struct ScrollTextView: View {
                         }
                     }
                 )
+                .overlay { BoardNoticeOverlay(page: .text, isEnabled: canSend, action: requestSend) }
                 // Not driven by this app's coordinator (a face, another device's
                 // run, a scroll started before): the dark row says what the
                 // boards do instead of staying blank (A4). One line under the
@@ -181,7 +182,7 @@ struct ScrollTextView: View {
         } else {
             // `.inert` by default: the scroll preview mirrors the board's
             // own animation and is not editable (§22.1).
-            BoardPagePreview(page: .text) { TextPreviewBoard(model: model) }
+            BoardPagePreview(page: .text, isEnabled: canSend, action: requestSend) { TextPreviewBoard(model: model) }
         }
     }
 

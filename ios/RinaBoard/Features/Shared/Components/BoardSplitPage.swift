@@ -100,7 +100,7 @@ struct BoardSplitPage<Board: View, Status: View, Controls: View>: View {
     // Display handoff already has a system transition. Animating the
     // replacement List/two-pane tree also interpolates obsolete sizes.
     var body: some View {
-        page
+        page.environment(\.boardNoticeOnPreview, true)
     }
 
     @ViewBuilder
