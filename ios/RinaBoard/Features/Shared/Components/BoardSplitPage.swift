@@ -122,6 +122,7 @@ struct BoardSplitPage<Board: View, Status: View, Controls: View>: View {
                         .rinaTranslucentRows()
                     }
                     .modifier(SharedControlCenterScroll())
+                    .modifier(ScrollerGutter())
                 }
                 // Equal halves, measured against the page rather than laid
                 // out by the stack, so rotating keeps them equal.
@@ -134,6 +135,7 @@ struct BoardSplitPage<Board: View, Status: View, Controls: View>: View {
                     .rinaTranslucentRows()
                 }
                 .environment(\.boardStatusOwner, .controlCenter)
+                .modifier(ScrollerGutter())
             }
         } else {
             singleColumn
@@ -420,5 +422,19 @@ struct BoardPageTopMargin: ViewModifier {
 
     func body(content: Content) -> some View {
         content.contentMargins(.top, horizontalSizeClass == .compact ? 8 : 0, for: .scrollContent)
+    }
+}
+
+/// Reserves the Mac scroll bar's gutter at the trailing edge of a split
+/// column. iPad lists keep their own inset: the overlay indicator already
+/// sits inside it, and the Control Center cards must keep lining up with the
+/// pinned preview. The margin is fixed, so column widths never change.
+private struct ScrollerGutter: ViewModifier {
+    func body(content: Content) -> some View {
+        if let margin = SettingsColumnMetrics.splitColumnTrailingMargin(isMac: SettingsColumnMetrics.isMac) {
+            content.contentMargins(.trailing, margin, for: .scrollContent)
+        } else {
+            content
+        }
     }
 }

@@ -28,6 +28,25 @@ final class SettingsColumnStabilityTests: XCTestCase {
         XCTAssertEqual(panes(500, 360)[0].width, 250, "never more than half")
     }
 
+    func testMacMarginsClearTheLegacyScroller() {
+        let legacyScroller: CGFloat = 15
+        XCTAssertGreaterThan(SettingsColumnMetrics.scrollerGutter, legacyScroller)
+        XCTAssertGreaterThan(SettingsColumnMetrics.macMinimumMargin, legacyScroller)
+        for width: CGFloat in [724, 1000, 2000] {
+            for caps in [true, false] {
+                XCTAssertGreaterThan(SettingsColumnMetrics.detailMargin(detailWidth: width, isMac: true, capsContent: caps),
+                                     legacyScroller)
+            }
+        }
+    }
+
+    func testSplitColumnGutterIsMacOnly() {
+        XCTAssertEqual(SettingsColumnMetrics.splitColumnTrailingMargin(isMac: true), SettingsColumnMetrics.scrollerGutter)
+        XCTAssertGreaterThan(SettingsColumnMetrics.splitColumnTrailingMargin(isMac: true) ?? 0, 15)
+        XCTAssertNil(SettingsColumnMetrics.splitColumnTrailingMargin(isMac: false),
+                     "iPad lists keep their own symmetric inset")
+    }
+
     func testMacDetailContentIsCentredAndCapped() {
         var previous: CGFloat = 0
         for width: CGFloat in [724, 800, 900, 1000, 1200, 1500, 2000] {

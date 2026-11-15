@@ -200,6 +200,15 @@ enum SettingsColumnMetrics {
     static let macContentMaxWidth: CGFloat = 680
     static let macMinimumMargin: CGFloat = 20
     static let phoneMargin: CGFloat = 12
+    /// Trailing space a scrolling Mac column keeps free for its vertical
+    /// scroll bar: wider than the legacy always-visible scroller (about 15 pt).
+    static let scrollerGutter: CGFloat = 20
+
+    /// Trailing content margin of a split column's list: the scroller gutter
+    /// on a Mac, nil on iPad where the list keeps its own (symmetric) inset.
+    static func splitColumnTrailingMargin(isMac: Bool) -> CGFloat? {
+        isMac ? scrollerGutter : nil
+    }
 
     /// Opening a board from the 连接 list pushes in one column and swaps the
     /// detail page without motion beside the list.

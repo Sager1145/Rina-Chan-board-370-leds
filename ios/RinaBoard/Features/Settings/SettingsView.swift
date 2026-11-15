@@ -129,7 +129,9 @@ private struct SettingsSplitLayout: View {
                     .listSectionSpacing(.compact)
                     .rinaScrollBackground()
                     .contentMargins(.top, 0, for: .scrollContent)
-                    .contentMargins(.horizontal, 12, for: .scrollContent)
+                    .contentMargins(.leading, 12, for: .scrollContent)
+                    .contentMargins(.trailing, SettingsColumnMetrics.isMac
+                                    ? SettingsColumnMetrics.scrollerGutter : 12, for: .scrollContent)
                     .accessibilityIdentifier("settings.sidebar")
                     .statusProbe("settingsSidebarColumn")
 
