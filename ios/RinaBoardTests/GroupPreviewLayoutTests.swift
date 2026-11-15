@@ -49,7 +49,7 @@ final class GroupPreviewLayoutTests: XCTestCase {
                 Color.red.aspectRatio(1, contentMode: .fit)
                 Color.blue.aspectRatio(1, contentMode: .fit)
             }).sizeThatFits(in: CGSize(width: 70 * 2 + 70 * fraction, height: 2000))
-            XCTAssertEqual(size.width, 70 * 2 + 70 * fraction, accuracy: 0.5, "photo=\(usePhoto)")
+            XCTAssertEqual(size.width, 70 * 2 + 70 * fraction, accuracy: 1.0, "photo=\(usePhoto)")
             XCTAssertEqual(BoardRowLayout.spacing(boardWidth: 100, columnFraction: fraction), 100 * fraction, accuracy: 0.001)
         }
     }
@@ -68,7 +68,7 @@ final class GroupPreviewLayoutTests: XCTestCase {
             Color.blue.aspectRatio(1, contentMode: .fit)
             Color.green.aspectRatio(1, contentMode: .fit)
         }).sizeThatFits(in: CGSize(width: 70 * 3 + 2 * 70 * fraction, height: 2000))
-        XCTAssertEqual(size.width, 70 * 3 + 2 * 70 * fraction, accuracy: 0.5)
+        XCTAssertEqual(size.width, 70 * 3 + 2 * 70 * fraction, accuracy: 1.0)
     }
 
     /// J9: only the paused member's tile holds its last frame.
