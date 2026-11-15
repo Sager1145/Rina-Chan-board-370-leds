@@ -147,4 +147,226 @@ final class GroupPreviewDragTests: XCTestCase {
         XCTAssertEqual(order(group), ["AAAA", "BBBB"])
         XCTAssertEqual(BoardStatusProbe.count("groupLockedNote"), 1)
     }
+
+    // MARK: - Real input on the real Text page
+
+    /// The Text page with the two boards targeted as a stitched set, in the
+    /// one-list layout (phone, narrow Mac window) or the pinned preview
+    /// column (iPad, wide Mac window).
+    private func mountTextPage(split: Bool) async throws -> BoardGroup {
+        let rig = PageRig(defaults: makeIsolatedDefaults())
+        self.rig = rig
+        for id in ["AAAA", "BBBB"] { await rig.boards.connect(id) }
+        rig.look(at: "AAAA")
+        let group = try rig.boards.target(["AAAA", "BBBB"], mode: .stitched)
+        rig.scope.refresh()
+        let page = ScrollTextView()
+        #if targetEnvironment(macCatalyst)
+        try rig.mount(page.environment(\.macWindowWidth, split ? 1280 : 800))
+        #else
+        try rig.mount(page.environment(\.duoWorkspace, split))
+        #endif
+        await rig.settle()
+        return group
+    }
+
+    private func window() throws -> UIWindow {
+        try XCTUnwrap(rig.hostController?.view.window)
+    }
+
+    private func center(of view: UIView) -> CGPoint {
+        view.convert(CGPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil)
+    }
+
+    /// A press lands on the board's own handle: nothing in the List row or
+    /// the pinned column sits in front of it or swallows it.
+    func testAPressOnEachBoardHitsItsOwnHandleInBothLayouts() async throws {
+        for split in [false, true] {
+            _ = try await mountTextPage(split: split)
+            let handles = try handles()
+            XCTAssertEqual(handles.count, 2, "split: \(split)")
+            // The page's own view: the fake boards cannot answer the saved
+            // faces read the embedded Control Center makes, and the alert
+            // that raises sits over the window, not over the page.
+            let page = try XCTUnwrap(rig.hostController?.view)
+            for handle in handles {
+                let point = page.convert(center(of: handle), from: nil)
+                XCTAssertTrue(page.hitTest(point, with: nil) === handle,
+                              "split: \(split): the press must reach the board's drag handle")
+                XCTAssertTrue(handle.reorderRecognizer.isEnabled, "split: \(split)")
+            }
+            rig.unmount()
+            rig = nil
+        }
+    }
+
+    /// The whole path a mouse or finger takes on the Text page: touches into
+    /// the recognizer, its states, the target action, the window-to-board
+    /// conversion, the lift, the neighbour making room, and the commit.
+    func testRealTouchesThroughTheRecognizerLiftFollowAndCommit() async throws {
+        for split in [false, true] {
+            GroupDragTrace.shared.reset()
+            let group = try await mountTextPage(split: split)
+            let writes = rig.writes("AAAA") + rig.writes("BBBB")
+            let handles = try handles()
+            let window = try window()
+            let start = center(of: handles[0])
+            let distance = center(of: handles[1]).x - start.x
+            XCTAssertGreaterThan(distance, 50, "split: \(split)")
+            let recognizer = handles[0].reorderRecognizer
+            var states: [UIGestureRecognizer.State] = []
+            let observer = RecognizerStates { states.append($0) }
+            recognizer.addTarget(observer, action: #selector(RecognizerStates.fire(_:)))
+
+            let touch = FakeTouch(at: start, in: window, type: pressType)
+            recognizer.touchesBegan([touch], with: UIEvent())
+            try await lift(touch, recognizer)
+            XCTAssertEqual(GroupDragTrace.shared.lifts, 1, "split: \(split): the board lifts")
+
+            touch.move(to: CGPoint(x: start.x + distance * 0.75, y: start.y + 4))
+            recognizer.touchesMoved([touch], with: UIEvent())
+            await delivered { GroupDragTrace.shared.slotChanges > 0 }
+            XCTAssertEqual(GroupDragTrace.shared.slotChanges, 1, "split: \(split): the neighbour makes room")
+            XCTAssertEqual(GroupDragTrace.shared.maxFollow, distance * 0.75, accuracy: 1,
+                           "split: \(split): the board follows the pointer one to one")
+
+            touch.move(to: CGPoint(x: start.x + distance, y: start.y + 4))
+            recognizer.touchesEnded([touch], with: UIEvent())
+            await rig.settle()
+
+            XCTAssertEqual(Array(states.prefix(2)), [.began, .changed], "split: \(split)")
+            XCTAssertEqual(states.last, .ended, "split: \(split)")
+            XCTAssertEqual(GroupDragTrace.shared.outcome, "commit", "split: \(split)")
+            XCTAssertEqual(order(group), ["BBBB", "AAAA"], "split: \(split)")
+            XCTAssertEqual(rig.writes("AAAA") + rig.writes("BBBB"), writes, "split: \(split): the drag sends nothing")
+            recognizer.removeTarget(observer, action: nil)
+            rig.unmount()
+            rig = nil
+        }
+    }
+
+    /// What Escape does mid-drag (`pressesBegan` calls `cancel()`): the
+    /// recognizer ends as cancelled, the neighbour goes back, nothing commits,
+    /// and the next press drags again.
+    func testCancellingAnActiveRecognizerSettlesBackAndAllowsTheNextDrag() async throws {
+        let group = try await mountTextPage(split: false)
+        let handles = try handles()
+        let window = try window()
+        let recognizer = handles[0].reorderRecognizer
+        let start = center(of: handles[0])
+        let distance = center(of: handles[1]).x - start.x
+        let touch = FakeTouch(at: start, in: window, type: pressType)
+        recognizer.touchesBegan([touch], with: UIEvent())
+        try await lift(touch, recognizer)
+        touch.move(to: CGPoint(x: start.x + distance, y: start.y))
+        recognizer.touchesMoved([touch], with: UIEvent())
+        await delivered { GroupDragTrace.shared.slotChanges > 0 }
+        XCTAssertEqual(GroupDragTrace.shared.slotChanges, 1)
+
+        recognizer.cancel()
+        await rig.settle()
+        XCTAssertEqual(GroupDragTrace.shared.outcome, "cancelled")
+        XCTAssertEqual(order(group), ["AAAA", "BBBB"])
+        XCTAssertEqual(moves, [])
+        XCTAssertFalse(recognizer.isActive)
+
+        let next = FakeTouch(at: start, in: window, type: pressType)
+        recognizer.touchesBegan([next], with: UIEvent())
+        try await lift(next, recognizer)
+        XCTAssertEqual(GroupDragTrace.shared.lifts, 1, "a new drag starts after a cancelled one")
+        recognizer.touchesCancelled([next], with: UIEvent())
+        await rig.settle()
+        XCTAssertEqual(order(group), ["AAAA", "BBBB"])
+    }
+
+    /// Mac: every press is the mouse or trackpad. iPhone and iPad: a finger.
+    private var pressType: UITouch.TouchType {
+        #if targetEnvironment(macCatalyst)
+        .indirectPointer
+        #else
+        .direct
+        #endif
+    }
+
+    /// Mac: a small move lifts at once, with no hold. Touch: holding still
+    /// for the long press lifts.
+    private func lift(_ touch: FakeTouch, _ recognizer: BoardReorderGestureRecognizer) async throws {
+        if BoardReorderPress.policy(for: touch.type) == .pointer {
+            touch.move(to: CGPoint(x: touch.point.x + BoardReorderPress.pointerSlop, y: touch.point.y))
+            recognizer.touchesMoved([touch], with: UIEvent())
+        } else {
+            XCTAssertEqual(recognizer.state, .possible, "no lift before the hold")
+            try await Task.sleep(for: .seconds(BoardReorderPress.touchHold + 0.15))
+        }
+        XCTAssertEqual(recognizer.state, .began)
+        await delivered { GroupDragTrace.shared.lifts > 0 }
+    }
+
+    /// The recognizer's action follows its state on a later run-loop turn
+    /// (on the Mac at least) when the state is set outside UIKit's own event
+    /// dispatch, as here: wait for what the action does, never longer than 2 s.
+    private func delivered(_ condition: () -> Bool) async {
+        let deadline = Date().addingTimeInterval(2)
+        while !condition(), Date() < deadline {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+    }
+
+    /// Touch only: a swipe that moves away before the hold is left to the
+    /// scroll view and never lifts a board.
+    func testAQuickTouchSwipeNeverLifts() async throws {
+        #if targetEnvironment(macCatalyst)
+        throw XCTSkip("every Mac press is the pointer")
+        #else
+        let group = try await mountTextPage(split: false)
+        let handles = try handles()
+        let window = try window()
+        let recognizer = handles[0].reorderRecognizer
+        let start = center(of: handles[0])
+        let touch = FakeTouch(at: start, in: window, type: .direct)
+        recognizer.touchesBegan([touch], with: UIEvent())
+        touch.move(to: CGPoint(x: start.x + 40, y: start.y))
+        recognizer.touchesMoved([touch], with: UIEvent())
+        XCTAssertFalse(recognizer.isActive, "moving away before the hold is a swipe")
+        try await Task.sleep(for: .seconds(BoardReorderPress.touchHold + 0.15))
+        XCTAssertEqual(GroupDragTrace.shared.lifts, 0)
+        XCTAssertEqual(order(group), ["AAAA", "BBBB"])
+        #endif
+    }
+}
+
+/// Collects a recognizer's states as its target action sees them.
+private final class RecognizerStates: NSObject {
+    let record: (UIGestureRecognizer.State) -> Void
+    init(_ record: @escaping (UIGestureRecognizer.State) -> Void) { self.record = record }
+    @objc func fire(_ recognizer: UIGestureRecognizer) { record(recognizer.state) }
+}
+
+/// A touch at a window point, as UIKit hands one to a recognizer.
+private final class FakeTouch: UITouch {
+    private(set) var point: CGPoint
+    private var time: TimeInterval
+    private weak var hostWindow: UIWindow?
+    private let kind: UITouch.TouchType
+
+    init(at point: CGPoint, in window: UIWindow, type: UITouch.TouchType) {
+        self.point = point
+        time = ProcessInfo.processInfo.systemUptime
+        hostWindow = window
+        kind = type
+        super.init()
+    }
+
+    func move(to point: CGPoint) {
+        self.point = point
+        time = ProcessInfo.processInfo.systemUptime
+    }
+
+    override var type: UITouch.TouchType { kind }
+    override var timestamp: TimeInterval { time }
+    override var window: UIWindow? { hostWindow }
+    override func location(in view: UIView?) -> CGPoint {
+        guard let view else { return point }
+        return view.convert(point, from: nil)
+    }
 }
