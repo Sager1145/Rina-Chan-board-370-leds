@@ -224,7 +224,9 @@ struct ScrollTextView: View {
     /// section with ordinary rows left it sitting on top of a broken card.
     @ViewBuilder
     private var playbackSection: some View {
-        if let group = targetedGroup {
+        // A stitch member viewed alone is driven by its stitch: the board's own
+        // single-board state would read idle (play) and stop nothing.
+        if let group = previewGroup {
             groupPlaybackSection(group)
         } else {
             singleBoardPlaybackSection
@@ -449,7 +451,7 @@ struct ScrollTextView: View {
     /// Stop: stops the targeted group when one is set, otherwise the
     /// single-board `model.stop(connection:)`.
     private func stopOrStopGroup() async {
-        guard let group = targetedGroup else {
+        guard let group = previewGroup else {
             await model.stop(connection: connection)
             return
         }
@@ -762,10 +764,13 @@ private struct TextPreviewStatusFooter: View {
 
     private var isConnected: Bool { connection.connectionState == .connected }
 
-    /// `nil` unless the coordinator actually has a frame/count to show.
+    /// `nil` unless the coordinator actually has a frame/count to show. A
+    /// group never falls back to this page's own (unbound) frame counter,
+    /// which would keep a stale "Frame 42 of 347" after a stop.
     private var groupFrameCounter: Text? {
-        guard let groupFrameCount, groupFrameCount > 0, let groupFrame else { return nil }
-        return Text("帧 \(groupFrame + 1) / \(groupFrameCount)")
+        guard let position = TextViewModel.groupFramePosition(frame: groupFrame, count: groupFrameCount)
+        else { return nil }
+        return Text("帧 \(position.shown) / \(position.count)")
     }
 
     var body: some View {
@@ -779,7 +784,7 @@ private struct TextPreviewStatusFooter: View {
             : Text("\(model.byteCount) / \(ScrollText.maxTextBytes)")
                 .foregroundStyle(model.exceedsByteLimit ? .red : .secondary)
         if let groupPhase {
-            let counter = groupFrameCounter ?? frameCounter
+            let counter = groupFrameCounter
             switch groupPhase {
             case .playing:
                 BoardPreviewStatus("多板组播放中", systemImage: "play.circle", tone: .live) {
@@ -799,8 +804,10 @@ private struct TextPreviewStatusFooter: View {
                 frameCounter
             }
         } else if groupRowStatesStatus {
+            // An idle group: this page's own frames are not the boards'.
             BoardPreviewDetailOnly {
-                frameCounter
+                Text("\(model.byteCount) / \(ScrollText.maxTextBytes)")
+                    .foregroundStyle(model.exceedsByteLimit ? .red : .secondary)
             }
         } else if isConnected, let source = connection.output.source, source != .text, source != .group {
             // Some other feature owns board output right now: show the

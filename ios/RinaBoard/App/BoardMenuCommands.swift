@@ -30,10 +30,18 @@ struct BoardMenuCommands: Commands {
 
     @ViewBuilder
     private func line(_ entry: ControlTargetEntry) -> some View {
-        let toggle = Toggle(entry.title, isOn: Binding(
-            get: { entry.isChecked },
-            set: { isOn in if isOn { switcher.select(entry.choice) } }
-        ))
+        // A Button, not a Toggle: a Catalyst menu Toggle only ran its setter
+        // for the keyboard shortcut, never for a mouse click. The check is
+        // drawn by hand.
+        let toggle = Button {
+            switcher.select(entry.choice)
+        } label: {
+            if entry.isChecked {
+                Label(entry.title, systemImage: "checkmark")
+            } else {
+                Text(entry.title)
+            }
+        }
         .disabled(switcher.isSwitching)
         if let number = entry.shortcutNumber {
             toggle.keyboardShortcut(KeyEquivalent(Character("\(number)")), modifiers: .command)

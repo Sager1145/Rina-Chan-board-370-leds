@@ -1074,6 +1074,13 @@ final class TextViewModel {
         return (renderer?.firmwareScrollActive ?? connection.preview?.firmwareScrollActive) == true
     }
 
+    /// The 1-based frame and count a group's caption shows; `nil` without a
+    /// real frame/count from the coordinator (never this page's own).
+    nonisolated static func groupFramePosition(frame: Int?, count: Int?) -> (shown: Int, count: Int)? {
+        guard let count, count > 0, let frame, frame >= 0 else { return nil }
+        return (min(frame, count - 1) + 1, count)
+    }
+
     func phaseKey(connection: BoardConnection) -> String {
         if let localPhase { return localPhase }
         if isStepping { return "STEPPING" }

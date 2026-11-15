@@ -98,4 +98,19 @@ final class ControlTargetSwitcherTests: XCTestCase {
         XCTAssertEqual(rig.boards.selection.target, .group(group.id))
         XCTAssertFalse(rig.targetSwitcher.isSwitching)
     }
+
+    /// The menu-bar lines select through the entry's own choice, as a mouse
+    /// click does (a Button, not a Toggle setter that only the shortcut ran).
+    func testSelectingEachMenuEntryByItsChoiceChecksIt() async throws {
+        let rig = try await makeRig()
+        let group = rig.boards.groups.create(name: "pair")
+        let switcher = rig.targetSwitcher
+        let groupEntry = try XCTUnwrap(switcher.entries.first { $0.choice == .group(group.id) })
+        XCTAssertFalse(groupEntry.isChecked)
+        switcher.select(groupEntry.choice)
+        XCTAssertEqual(switcher.entries.filter(\.isChecked).map(\.choice), [.group(group.id)])
+        let single = try XCTUnwrap(switcher.entries.first { $0.choice == .currentSingle })
+        switcher.select(single.choice)
+        XCTAssertEqual(switcher.entries.filter(\.isChecked).map(\.choice), [.currentSingle])
+    }
 }
