@@ -92,6 +92,11 @@ final class BootStageView: UIView {
     /// the dynamic scrim above follows the appearance.
     private let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterial))
     private let holeMask = RadialMaskView()
+    /// Zero-size group at the stage's centre holding the halo, avatar and
+    /// label, laid out around its origin. Only this view's centre depends on
+    /// the stage's size, so a resize moves one thing, and it moves *inside*
+    /// whatever animation is resizing the stage (see `layoutSubviews`).
+    private let centreGroup = UIView()
     private let halo = CALayer()
     private let avatar = UIView()
     private let icons = UIView()
@@ -116,7 +121,12 @@ final class BootStageView: UIView {
         scrim.backgroundColor = Self.scrim
         scrim.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         blur.contentView.addSubview(scrim)
+        blur.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         addSubview(blur)
+
+        centreGroup.bounds = .zero
+        centreGroup.isUserInteractionEnabled = false
+        addSubview(centreGroup)
 
         // Halo: a texture, transformed only. Rendering the blur and the drop
         // shadow live every frame is exactly the work that makes a launch
@@ -132,7 +142,8 @@ final class BootStageView: UIView {
             halo?.contents = image.cgImage
         }
         halo.setAffineTransform(CGAffineTransform(scaleX: 0.965, y: 0.965))
-        layer.addSublayer(halo)
+        halo.position = .zero
+        centreGroup.layer.addSublayer(halo)
 
         // Avatar: `.avatar-circle { overflow: hidden; border-radius: 50% }`
         // with both 106 pt images inside. The artwork fills its canvas to the
@@ -164,7 +175,8 @@ final class BootStageView: UIView {
         // instead, so every scale from 1 to 2.35 samples the full image.
         avatar.layer.shouldRasterize = true
         avatar.layer.rasterizationScale = BootAssets.iconScale
-        addSubview(avatar)
+        avatar.center = .zero
+        centreGroup.addSubview(avatar)
 
         // `.loading-text`: 15 px / .12em in the page font, GNU Unifont (the
         // CSS asks for 700 but `font-synthesis: none` leaves the pixel font
@@ -182,7 +194,8 @@ final class BootStageView: UIView {
             ]
         )
         label.sizeToFit()
-        addSubview(label)
+        label.center = CGPoint(x: 0, y: BootTimeline.textOffset)
+        centreGroup.addSubview(label)
 
         // UIKit strips every CA animation when the app is backgrounded, and
         // a call or an app-switcher peek can land inside the ~3 s loader.
@@ -237,26 +250,28 @@ final class BootStageView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        // UIKit rotation transactions also animate UIView geometry; keep all
-        // stage geometry atomic, including the blur and radial end point.
-        UIView.performWithoutAnimation {
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            let centre = CGPoint(x: bounds.midX, y: bounds.midY)
-            blur.frame = bounds
-            holeMask.frame = bounds
-            holeMask.configure(for: bounds.size)
-            halo.position = centre
-            avatar.center = centre
-            label.center = CGPoint(x: centre.x, y: centre.y + BootTimeline.textOffset)
-            if maskSize != bounds.size {
-                maskSize = bounds.size
-                // Stops are normalized against the current radius. Rebuild
-                // only this geometry-dependent track, on its original clock.
-                if let outroBeginTime { animateReveal(begin: outroBeginTime) }
-            }
-            CATransaction.commit()
-        }
+        // A rotation, a fold or a window resize changes the stage's size
+        // inside a UIKit animation: the host animates this view's bounds and
+        // position from the old size to the new one. Geometry is set *within*
+        // that animation on purpose, so the blur and the centre group travel
+        // with the stage on the same curve and the loader stays centred in
+        // every frame. Setting it without animation (as this used to) put the
+        // halo and avatar at the *final* centre while the stage was still the
+        // old size, so on every rotation the loader appeared off-centre and
+        // slid back once the host's animation caught up.
+        blur.frame = bounds
+        holeMask.frame = blur.bounds
+        centreGroup.center = CGPoint(x: bounds.midX, y: bounds.midY)
+        guard maskSize != bounds.size else { return }
+        maskSize = bounds.size
+        // The mask's radii and stops are fractions of its size: recompute them
+        // for the new size without implicit tweening, and rebuild only the
+        // geometry-dependent reveal track, on its original clock.
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        holeMask.configure(for: bounds.size)
+        if let outroBeginTime { animateReveal(begin: outroBeginTime) }
+        CATransaction.commit()
     }
 
     // MARK: P0 — breathe
