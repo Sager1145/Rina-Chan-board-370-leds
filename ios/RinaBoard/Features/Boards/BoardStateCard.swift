@@ -124,6 +124,8 @@ struct BoardStateCard: View {
                 if statusOwner == .page, !listsBoards {
                     BoardModeLine(page: page)
                 }
+                // J13: how the targeted group runs on this page.
+                if statusOwner == .page { GroupRunModeLine(page: page) }
                 // The notice itself is on the preview; the boards' own lines
                 // and their join / rejoin actions stay reachable here.
                 if noticeIsOnPreview, listsBoards {

@@ -445,50 +445,6 @@
         }
       }
     },
-    "%lld 块 · 拼接 · %lld/%lld 在线" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld boards · Stitch · %lld/%lld online"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld 台 · 連結 · %lld/%lld 台オンライン"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld 塊 · 拼接 · %lld/%lld 在線"
-          }
-        }
-      }
-    },
-    "%lld 块 · 镜像 · %lld/%lld 在线" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld boards · Mirror · %lld/%lld online"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld 台 · ミラー · %lld/%lld 台オンライン"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld 塊 · 鏡像 · %lld/%lld 在線"
-          }
-        }
-      }
-    },
     "%lld 块面板 · %@" : {
       "localizations" : {
         "en" : {
@@ -35762,6 +35718,72 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "還原縮放"
+          }
+        }
+      }
+    },
+    "%lld 块 · %@ · %lld/%lld 在线" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld boards · %@ · %lld/%lld online"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 台 · %@ · %lld/%lld 台オンライン"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 塊 · %@ · %lld/%lld 在線"
+          }
+        }
+      }
+    },
+    "此页面多板组以同步方式运行：每块板子显示相同内容" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On this page a board group runs synced: every board shows the same content."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このページではボードグループは同期で動作し、すべてのボードに同じ内容が表示されます。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此頁面多板組以同步方式執行：每塊板子顯示相同內容"
+          }
+        }
+      }
+    },
+    "多板组正在拼接。使用此页面会让它退出拼接，改为同步。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The group is stitched now. Using this page takes it out of the stitch and runs it synced."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "グループは現在連結中です。このページを使うと連結が解除され、同期で動作します。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "多板組正在拼接。使用此頁面會讓它退出拼接，改為同步。"
           }
         }
       }

@@ -146,7 +146,7 @@ struct BoardGroupListView: View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text(group.name)
-                let mode = group.mode == .stitched ? String(localized: "拼接") : String(localized: "镜像")
+                let mode = GroupRunMode.decide(for: group, engaged: false, page: nil).labelText
                 Text("\(group.members.count) 块面板 · \(mode)")
                     .font(.caption)
                     .foregroundStyle(.secondary)
