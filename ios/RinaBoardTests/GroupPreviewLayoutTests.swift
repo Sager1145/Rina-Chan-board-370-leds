@@ -1,6 +1,7 @@
 import XCTest
 import SwiftUI
 import UIKit
+import RinaCore
 @testable import RinaBoard
 
 @MainActor
