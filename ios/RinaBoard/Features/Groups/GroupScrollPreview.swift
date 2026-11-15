@@ -3,8 +3,9 @@ import RinaCore
 
 /// Multi-board scroll preview for a targeted `BoardGroup` (BOARD_GROUP_SPEC.md
 /// §3): every member is drawn side by side with a visible gap and a label
-/// (number + name + status) underneath, and can be reordered by long-press
-/// dragging one board to a new position. Cells only light up for content the boards
+/// (number + name + status) underneath, and can be reordered by dragging
+/// one board to a new position (a click-and-drag on the Mac, a long press on
+/// iPhone and iPad; `BoardReorderHandle`). Cells only light up for content the boards
 /// are confirmed to be running; nothing uploaded or synced means a dark row.
 struct GroupScrollPreview: View {
     let group: BoardGroup
@@ -41,28 +42,23 @@ struct GroupScrollPreview: View {
     /// The page's cap for a preview row (30% of a phone's screen); the
     /// group's row obeys it like a single board's row does.
     @Environment(\.boardPreviewMaximumHeight) private var paneMaximumHeight
-    @GestureState private var isSwiftUIDragging = false
-    @State private var isNativeDragging = false
-    private var isDragging: Bool {
-        #if targetEnvironment(macCatalyst)
-        isSwiftUIDragging
-        #else
-        isNativeDragging
-        #endif
-    }
     @State private var drag: MemberDrag?
+    /// The dragged board's offset from its slot, kept apart from `drag` so it
+    /// tracks the pointer with no animation while neighbours spring.
     @State private var dragTranslation: CGSize = .zero
     @State private var memberFrames: [String: CGRect] = [:]
-    /// A drag was refused because the text scrolls; the note under the row
-    /// says why until the layout unlocks.
+    /// A drag while the text scrolls: the note under the row says why the
+    /// order cannot change until the layout unlocks.
     @State private var showsLockedNote = false
 
     private struct MemberDrag {
-        let sourceID: String
-        let originalIDs: [String]
-        let slotCenters: [CGFloat]
-        var previewIDs: [String]
+        var reorder: BoardReorderDrag
+        /// Dropped on a new slot; the row keeps the new order until the
+        /// store has it.
         var released = false
+        var sourceID: String { reorder.sourceID }
+        var previewIDs: [String] { reorder.previewIDs }
+        var originalIDs: [String] { reorder.originalIDs }
     }
 
     /// Neighbours make room like icons on the Home Screen: a lively spring.
@@ -113,15 +109,31 @@ struct GroupScrollPreview: View {
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityIdentifier("group.preview.lockedNote")
+                    .statusProbe("groupLockedNote")
                     .transition(.opacity)
             }
         }
+        #if DEBUG
+        .overlay(alignment: .topLeading) {
+            if GroupDragTrace.isExposed {
+                // UI tests cannot look while a press runs; this says what
+                // the last drag did.
+                Color.clear.frame(width: 1, height: 1)
+                    .accessibilityElement()
+                    .accessibilityLabel(Text(verbatim: "drag trace"))
+                    .accessibilityValue(GroupDragTrace.shared.summary)
+                    .accessibilityIdentifier("group.preview.dragTrace")
+            }
+        }
+        #endif
         .onChange(of: isLocked) { _, locked in
             if !locked { showsLockedNote = false }
-        }
-        .onChange(of: isDragging) { _, active in
-            // GestureState also resets when the system cancels a drag.
-            if !active, drag?.released == false { cancelDrag() }
+            // Play or Stop during a drag: the neighbours go back to their
+            // slots or make room again; the drop decides with the new lock.
+            guard var current = drag, !current.released else { return }
+            current.reorder.setLocked(locked)
+            if locked { showsLockedNote = true }
+            withAnimation(reorderAnimation) { drag = current }
         }
         .onChange(of: engine.isStarting) { _, starting in
             if starting, drag?.released == false { cancelDrag() }
@@ -217,37 +229,38 @@ struct GroupScrollPreview: View {
                 .offset(tracksPointer ? dragTranslation : .zero)
                 .zIndex(drag?.sourceID == member.physicalBoardID ? 1 : 0)
                 .sensoryFeedback(.impact(weight: .medium), trigger: tracksPointer) { _, lifted in lifted }
-                // A short swipe remains available to the horizontal scroll
-                // view; only a completed long press activates board movement.
-                #if targetEnvironment(macCatalyst)
-                .gesture(memberDrag(memberID: member.physicalBoardID, ids: ids))
-                #else
+                // Mac: a click-and-drag; iPhone and iPad: a long press, so a
+                // quick swipe still scrolls the row.
                 .overlay {
-                    NativeMemberDragHandle(
-                        isEnabled: !engine.isStarting,
-                        onBegan: {
-                            beginMemberDrag(memberID: member.physicalBoardID, ids: ids)
-                            isNativeDragging = drag != nil
-                        },
-                        onChanged: { updateDrag(translation: $0) },
-                        onEnded: {
-                            updateDrag(translation: $0)
+                    BoardReorderHandle(isEnabled: !engine.isStarting) { phase in
+                        switch phase {
+                        case .began: beginMemberDrag(memberID: member.physicalBoardID, ids: ids)
+                        case .changed(let translation): updateDrag(translation: translation)
+                        case .ended(let translation):
+                            updateDrag(translation: translation)
                             finishDrag()
-                            isNativeDragging = false
-                        },
-                        onCancelled: {
-                            isNativeDragging = false
-                            cancelDrag()
+                        case .cancelled: cancelDrag(outcome: "cancelled")
                         }
-                    )
+                    }
+                    .accessibilityHidden(true)
                 }
-                #endif
                 .accessibilityActions {
                     if index > 0 {
                         Button("向左移动") { moveAccessibly(member.physicalBoardID, to: ids[index - 1]) }
                     }
                     if index + 1 < ids.count {
                         Button("向右移动") { moveAccessibly(member.physicalBoardID, to: ids[index + 1]) }
+                    }
+                }
+                // VoiceOver: swipe up or down moves the board right or left.
+                .accessibilityAdjustableAction { direction in
+                    switch direction {
+                    case .increment where index + 1 < ids.count:
+                        moveAccessibly(member.physicalBoardID, to: ids[index + 1])
+                    case .decrement where index > 0:
+                        moveAccessibly(member.physicalBoardID, to: ids[index - 1])
+                    default:
+                        break
                     }
                 }
         }
@@ -295,67 +308,40 @@ struct GroupScrollPreview: View {
         .disabled(engine.isStarting)
     }
 
-    private func memberDrag(memberID: String, ids: [String]) -> some Gesture {
-        LongPressGesture(minimumDuration: 0.25)
-            .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .named(group.id)))
-            .updating($isSwiftUIDragging) { value, active, _ in
-                if case .second(true, _) = value { active = true }
-            }
-            .onChanged { value in
-                guard !engine.isStarting, case .second(true, let movement) = value else { return }
-                beginMemberDrag(memberID: memberID, ids: ids)
-                guard let movement else { return }
-                updateDrag(translation: movement.translation)
-            }
-            .onEnded { value in
-                guard drag?.released != true else { return }
-                guard case .second(true, let movement) = value, let movement else {
-                    cancelDrag()
-                    return
-                }
-                updateDrag(translation: movement.translation)
-                finishDrag()
-            }
-    }
-
     private func beginMemberDrag(memberID: String, ids: [String]) {
-        guard !engine.isStarting, drag == nil || drag?.released == true else { return }
-        let centers = ids.compactMap { memberFrames[$0]?.midX }
-        guard centers.count == ids.count else { return }
-        drag = MemberDrag(sourceID: memberID, originalIDs: ids,
-                          slotCenters: centers, previewIDs: ids)
+        guard !engine.isStarting, drag == nil || drag?.released == true,
+              let reorder = BoardReorderDrag(sourceID: memberID, ids: ids, frames: memberFrames, locked: isLocked)
+        else { return }
+        withTransaction(Transaction(animation: nil)) { dragTranslation = .zero }
+        drag = MemberDrag(reorder: reorder)
+        // B6: the drag may start while the text scrolls; the note says at
+        // once that the order will not change.
+        if isLocked { withAnimation { showsLockedNote = true } }
+        #if DEBUG
+        GroupDragTrace.shared.began(locked: isLocked)
+        #endif
     }
 
     private func updateDrag(translation: CGSize) {
-        guard var current = drag, !current.released,
-              let source = current.originalIDs.firstIndex(of: current.sourceID) else { return }
-        // Tracking is direct; only discrete neighbour displacement gets a spring.
-        var transaction = Transaction()
-        transaction.disablesAnimations = true
-        // While the text scrolls the board resists like a rubber band and
-        // its neighbours stay where they are.
-        let tracked = isLocked
-            ? CGSize(width: Self.rubberBand(translation.width), height: Self.rubberBand(translation.height))
-            : translation
-        withTransaction(transaction) { dragTranslation = tracked }
-        guard !isLocked else { return }
-        let center = current.slotCenters[source] + translation.width
-        let target = current.slotCenters.indices.min {
-            abs(current.slotCenters[$0] - center) < abs(current.slotCenters[$1] - center)
-        } ?? source
-        var order = current.originalIDs
-        order.remove(at: source)
-        order.insert(current.sourceID, at: target)
-        guard order != current.previewIDs else { return }
-        current.previewIDs = order
+        guard var current = drag, !current.released else { return }
+        let before = current.previewIDs
+        current.reorder.move(to: translation)
+        // The board follows the pointer directly, locked or not.
+        var direct = Transaction()
+        direct.disablesAnimations = true
+        withTransaction(direct) { dragTranslation = current.reorder.translation }
+        #if DEBUG
+        GroupDragTrace.shared.followed(current.reorder.translation)
+        #endif
+        guard current.previewIDs != before else {
+            withTransaction(direct) { drag = current }
+            return
+        }
+        // Neighbours make room with a spring.
         withAnimation(reorderAnimation) { drag = current }
-    }
-
-    /// Resistance of a refused drag: grows with the pull but saturates.
-    private static func rubberBand(_ distance: CGFloat, limit: CGFloat = 70) -> CGFloat {
-        let pull = abs(distance)
-        let resisted = (1 - 1 / (pull * 0.55 / limit + 1)) * limit
-        return distance < 0 ? -resisted : resisted
+        #if DEBUG
+        GroupDragTrace.shared.slotChanged()
+        #endif
     }
 
     private func announceLocked() {
@@ -364,37 +350,34 @@ struct GroupScrollPreview: View {
     }
 
     private func finishDrag() {
-        if drag?.released == false, isLocked {
+        guard var current = drag, !current.released else { return }
+        switch current.reorder.end() {
+        case .springBack(.locked):
             // Refused: the board springs back, nothing is sent (B6).
             announceLocked()
-            cancelDrag()
-            return
-        }
-        guard var current = drag, !current.released,
-              let source = current.originalIDs.firstIndex(of: current.sourceID),
-              let destination = current.previewIDs.firstIndex(of: current.sourceID) else {
-            cancelDrag()
-            return
-        }
-        guard source != destination else {
-            cancelDrag()
-            return
-        }
-        // The target is the original occupant of the destination slot. The
-        // coordinator commits the same remove/insert operation once, on release.
-        let targetID = current.originalIDs[destination]
-        current.released = true
-        withAnimation(dropAnimation) {
-            drag = current
-            dragTranslation = .zero
-        }
-        Task { @MainActor in
-            do { try await onMove(current.sourceID, targetID) }
-            catch { /* The caller presents the existing reorder error. */ }
-            // Retain the local order until the commit/replay completes, avoiding
-            // a flash back to the old playback snapshot while it restarts.
-            if drag?.sourceID == current.sourceID, drag?.released == true {
-                cancelDrag()
+            cancelDrag(outcome: "locked")
+        case .springBack(.noMove):
+            cancelDrag(outcome: "noMove")
+        case .commit(let sourceID, let targetID):
+            // The board settles into its new slot; the coordinator commits
+            // the same remove/insert once.
+            current.released = true
+            withAnimation(dropAnimation) {
+                drag = current
+                dragTranslation = .zero
+            }
+            #if DEBUG
+            GroupDragTrace.shared.ended("commit")
+            #endif
+            Task { @MainActor in
+                do { try await onMove(sourceID, targetID) }
+                catch BoardGroupCoordinator.GroupPlayError.layoutLocked { announceLocked() }
+                catch { /* The caller presents the existing reorder error. */ }
+                // Retain the local order until the commit/replay completes, avoiding
+                // a flash back to the old playback snapshot while it restarts.
+                if drag?.sourceID == sourceID, drag?.released == true {
+                    cancelDrag()
+                }
             }
         }
     }
@@ -411,8 +394,12 @@ struct GroupScrollPreview: View {
         }
     }
 
-    private func cancelDrag() {
-        isNativeDragging = false
+    /// Settles the board back into its slot (or ends a committed drop);
+    /// `outcome` records why a drag under way ended.
+    private func cancelDrag(outcome: String? = nil) {
+        #if DEBUG
+        if let outcome, drag?.released == false { GroupDragTrace.shared.ended(outcome) }
+        #endif
         withAnimation(dropAnimation) {
             drag = nil
             dragTranslation = .zero
@@ -549,91 +536,41 @@ private struct MemberFrameKey: PreferenceKey {
     }
 }
 
-#if !targetEnvironment(macCatalyst)
-/// One native recognizer covers the hold and the movement. A scroll pan waits
-/// for this recognizer to fail: short swipes exceed its movement tolerance and
-/// scroll normally, while a completed long press owns the subsequent drag.
-@MainActor
-private struct NativeMemberDragHandle: UIViewRepresentable {
-    var isEnabled: Bool
-    var onBegan: () -> Void
-    var onChanged: (CGSize) -> Void
-    var onEnded: (CGSize) -> Void
-    var onCancelled: () -> Void
+#if DEBUG
+/// What the last preview drag did, for tests: hosted tests read it, and with
+/// the launch argument `-groupDragTrace YES` a hidden element carries it for
+/// UI tests, which cannot look while a press runs. Compiled out of Release.
+@MainActor @Observable final class GroupDragTrace {
+    static let shared = GroupDragTrace()
+    static var isExposed: Bool { UserDefaults.standard.bool(forKey: "groupDragTrace") }
 
-    func makeCoordinator() -> Coordinator { Coordinator(self) }
+    private(set) var lifts = 0
+    private(set) var locked = false
+    /// The furthest the board followed the pointer sideways.
+    private(set) var maxFollow: CGFloat = 0
+    private(set) var slotChanges = 0
+    private(set) var outcome = ""
 
-    func makeUIView(context: Context) -> HandleView {
-        let view = HandleView()
-        let recognizer = UILongPressGestureRecognizer(target: context.coordinator,
-                                                       action: #selector(Coordinator.handle(_:)))
-        recognizer.minimumPressDuration = 0.25
-        recognizer.allowableMovement = 10
-        recognizer.cancelsTouchesInView = false
-        view.addGestureRecognizer(recognizer)
-        view.recognizer = recognizer
-        return view
+    var summary: String {
+        "lifts=\(lifts) locked=\(locked ? 1 : 0) follow=\(Int(maxFollow.rounded())) slots=\(slotChanges) outcome=\(outcome)"
     }
 
-    func updateUIView(_ view: HandleView, context: Context) {
-        context.coordinator.parent = self
-        view.recognizer?.isEnabled = isEnabled
-        view.bindScrollPans()
+    func reset() {
+        lifts = 0
+        locked = false
+        maxFollow = 0
+        slotChanges = 0
+        outcome = ""
     }
 
-    final class HandleView: UIView {
-        weak var recognizer: UILongPressGestureRecognizer?
-        override func didMoveToWindow() {
-            super.didMoveToWindow()
-            bindScrollPans()
-        }
-        func bindScrollPans() {
-            guard let recognizer else { return }
-            var ancestor = superview
-            while let current = ancestor {
-                if let scroll = current as? UIScrollView {
-                    scroll.panGestureRecognizer.require(toFail: recognizer)
-                }
-                ancestor = current.superview
-            }
-        }
+    func began(locked: Bool) {
+        reset()
+        lifts = 1
+        self.locked = locked
     }
 
-    @MainActor
-    final class Coordinator: NSObject {
-        var parent: NativeMemberDragHandle
-        private var origin: CGPoint?
-        init(_ parent: NativeMemberDragHandle) { self.parent = parent }
-
-        @objc func handle(_ recognizer: UILongPressGestureRecognizer) {
-            guard let view = recognizer.view, let window = view.window else { return }
-            let location = view.convert(recognizer.location(in: view), to: window)
-            // Keep the origin in window space so moving the cell cannot feed
-            // back into tracking. Convert both points using the current view:
-            // their difference follows its rotated axes and cancels its offset.
-            let translation: CGSize
-            if let origin {
-                let start = view.convert(origin, from: window)
-                let current = view.convert(location, from: window)
-                translation = CGSize(width: current.x - start.x, height: current.y - start.y)
-            } else {
-                translation = .zero
-            }
-            switch recognizer.state {
-            case .began:
-                origin = location
-                parent.onBegan()
-            case .changed:
-                parent.onChanged(translation)
-            case .ended:
-                parent.onEnded(translation)
-                origin = nil
-            case .cancelled, .failed:
-                if origin != nil { parent.onCancelled() }
-                origin = nil
-            default: break
-            }
-        }
-    }
+    func followed(_ translation: CGSize) { maxFollow = max(maxFollow, abs(translation.width)) }
+    func slotChanged() { slotChanges += 1 }
+    func ended(_ outcome: String) { self.outcome = outcome }
 }
 #endif

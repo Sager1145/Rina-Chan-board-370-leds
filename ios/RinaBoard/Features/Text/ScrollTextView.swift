@@ -163,6 +163,9 @@ struct ScrollTextView: View {
                     onMove: { sourceID, targetID in
                         do {
                             try groupCoordinator.moveMember(group: group, from: sourceID, to: targetID)
+                        } catch BoardGroupCoordinator.GroupPlayError.layoutLocked {
+                            // The preview's own note says why (B6): no alert.
+                            throw BoardGroupCoordinator.GroupPlayError.layoutLocked
                         } catch {
                             model.errorMessage = String(localized: "调整顺序失败：\(error.rinaUserMessage)")
                             throw error
