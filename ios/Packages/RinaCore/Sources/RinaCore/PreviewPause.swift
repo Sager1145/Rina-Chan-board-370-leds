@@ -48,9 +48,12 @@ public enum GroupPreviewNotice: Equatable, Sendable {
     case wholePreview
     case perTile
 
-    public static func resolve(banner: ModeBanner) -> GroupPreviewNotice {
+    /// `drawsOneTile`: the preview draws a single board's tile (a mirror
+    /// group shows one board of it), so a per-tile notice could land on a
+    /// tile that is not drawn; the notice then sits on the whole preview.
+    public static func resolve(banner: ModeBanner, drawsOneTile: Bool = false) -> GroupPreviewNotice {
         guard banner.showsNotice else { return .none }
-        if banner.tone == .lockedByOtherDevice { return .wholePreview }
+        if banner.tone == .lockedByOtherDevice || drawsOneTile { return .wholePreview }
         let connected = banner.lines.filter { $0.relation != .offline }
         return connected.allSatisfy { $0.relation == .other } ? .wholePreview : .perTile
     }
@@ -58,8 +61,8 @@ public enum GroupPreviewNotice: Equatable, Sendable {
     /// Whether `boardID`'s tile carries its own notice: only a paused member
     /// while the notice is per tile (under the whole-preview notice the tiles
     /// say nothing more).
-    public static func showsTileNotice(banner: ModeBanner, boardID: String) -> Bool {
-        resolve(banner: banner) == .perTile && PreviewPause.isMemberPaused(banner: banner, boardID: boardID)
+    public static func showsTileNotice(banner: ModeBanner, boardID: String, drawsOneTile: Bool = false) -> Bool {
+        resolve(banner: banner, drawsOneTile: drawsOneTile) == .perTile && PreviewPause.isMemberPaused(banner: banner, boardID: boardID)
     }
 }
 

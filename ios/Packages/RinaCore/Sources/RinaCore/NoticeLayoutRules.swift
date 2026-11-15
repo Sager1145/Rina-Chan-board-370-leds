@@ -10,16 +10,28 @@ public enum NoticeLayoutRules {
     /// short reason under the headline, padding included.
     public static let oneLineStripHeight: Double = 46
     public static let twoLineStripHeight: Double = 60
+    /// The minimal strip for a preview too short for a quarter to hold one
+    /// line: headline and a mini button on one row with next to no padding.
+    /// It is the only case taller than a quarter; the group preview's lift
+    /// margin above the tiles absorbs most of it.
+    public static let minimalStripHeight: Double = 26
 
-    /// The strip's line count: the reason line only while two lines still fit
-    /// in a quarter of the preview; one line otherwise.
-    public static func stripLineCount(previewHeight: Double) -> Int {
-        previewHeight * maxStripFraction >= twoLineStripHeight ? 2 : 1
+    public enum StripLayout: Equatable, Sendable {
+        case twoLine, oneLine, minimal
+    }
+
+    /// The strip's form: the reason line only while two lines still fit in a
+    /// quarter of the preview, one line while one does, else the minimal row.
+    public static func stripLayout(previewHeight: Double) -> StripLayout {
+        let quarter = previewHeight * maxStripFraction
+        if quarter >= twoLineStripHeight { return .twoLine }
+        if quarter >= oneLineStripHeight { return .oneLine }
+        return .minimal
     }
 
     /// The tallest the strip may be over a preview of this height.
     public static func maxStripHeight(previewHeight: Double) -> Double {
-        max(oneLineStripHeight, previewHeight * maxStripFraction)
+        stripLayout(previewHeight: previewHeight) == .minimal ? minimalStripHeight : previewHeight * maxStripFraction
     }
 
     /// What pressing the notice's button does, which decides its short title.

@@ -72,6 +72,18 @@ final class PreviewPauseTests: XCTestCase {
         XCTAssertFalse(GroupPreviewNotice.showsTileNotice(banner: b, boardID: "C"))
     }
 
+    func testAPreviewThatDrawsOneTileNeverUsesAPerTileNotice() {
+        // Mirror group A+B: A in text mode, B in video; only A's tile is drawn.
+        let b = banner(.text, [B(id: "A", name: "A", mode: .textScroll), B(id: "B", name: "B", mode: .video)])
+        XCTAssertEqual(GroupPreviewNotice.resolve(banner: b), .perTile)
+        XCTAssertEqual(GroupPreviewNotice.resolve(banner: b, drawsOneTile: true), .wholePreview)
+        for id in ["A", "B"] {
+            XCTAssertFalse(GroupPreviewNotice.showsTileNotice(banner: b, boardID: id, drawsOneTile: true))
+        }
+        let own = banner(.text, [B(id: "A", name: "A", mode: .textScroll), B(id: "B", name: "B", mode: .textScroll)])
+        XCTAssertEqual(GroupPreviewNotice.resolve(banner: own, drawsOneTile: true), GroupPreviewNotice.none)
+    }
+
     func testEveryConnectedMemberOutOfModeIsAWholePreviewNotice() {
         let same = banner(.text, [B(id: "A", name: "A", mode: .video), B(id: "B", name: "B", mode: .video),
                                   B(id: "C", name: "C", mode: .offline)])

@@ -12,15 +12,19 @@ extension PageScope {
     /// Whether `member`'s tile carries its own one-line notice: only while
     /// some members, not all, are out of the page's mode (`GroupPreviewNotice`).
     func showsGroupTileNotice(_ member: BoardGroup.Member) -> Bool {
-        GroupPreviewNotice.showsTileNotice(banner: banner(for: .text), boardID: member.physicalBoardID)
+        GroupPreviewNotice.showsTileNotice(banner: banner(for: .text), boardID: member.physicalBoardID,
+                                           drawsOneTile: groupPreviewDrawsOneTile)
     }
 
     /// Whether the text page's group preview carries the whole-preview notice:
     /// only for what concerns the whole group (every member out of mode, or
     /// another device's run).
     var showsGroupPreviewNotice: Bool {
-        GroupPreviewNotice.resolve(banner: banner(for: .text)) == .wholePreview
+        GroupPreviewNotice.resolve(banner: banner(for: .text), drawsOneTile: groupPreviewDrawsOneTile) == .wholePreview
     }
+
+    /// A mirror or single target draws one tile, not every member.
+    private var groupPreviewDrawsOneTile: Bool { previewKind(for: .text) != .sideBySide }
 }
 
 extension PageScope {
@@ -531,14 +535,17 @@ struct BoardNoticeOverlay: View {
         let icon = banner.tone == .lockedByOtherDevice ? "lock.fill" : "exclamationmark.triangle.fill"
         let hasAction = action != nil && presentation.switchTitle != nil
         let height = Double(previewHeight)
-        let showsReason = NoticeLayoutRules.stripLineCount(previewHeight: height) == 2
+        let layout = NoticeLayoutRules.stripLayout(previewHeight: height)
+        let showsReason = layout == .twoLine
+        let minimal = layout == .minimal
+        let topPadding: Double = minimal ? 2 : 6
         return HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 1) {
                 Label { Text(verbatim: presentation.headline).lineLimit(1) } icon: { Image(systemName: icon) }
-                    .font(.subheadline.weight(.semibold))
+                    .font(minimal ? .caption.weight(.semibold) : .subheadline.weight(.semibold))
                     .foregroundStyle(tint)
                 if showsReason {
-                    Text(verbatim: Self.shortReason(banner: banner, page: page))
+                    Text(verbatim: shortReason(banner: banner, hasAction: hasAction))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -547,23 +554,23 @@ struct BoardNoticeOverlay: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             BoardNoticeButtons(page: page, banner: banner, scope: scope, isEnabled: isEnabled, action: action,
                                compact: true)
-                .controlSize(.regular)
+                .controlSize(minimal ? .mini : .regular)
             Button { showsDetails = true } label: { Image(systemName: "info.circle") }
                 .buttonStyle(.borderless)
                 .accessibilityLabel(Text("详情"))
                 .accessibilityIdentifier("board.notice.details")
         }
         .padding(.horizontal, 10)
-        .padding(.vertical, 6)
+        .padding(.vertical, minimal ? 1 : 6)
         .background(tint.opacity(0.18), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(tint.opacity(0.5), lineWidth: 1))
         // A light strip in either appearance (owner: never a black block):
         // the material and the text are drawn light.
         .environment(\.colorScheme, .light)
-        .frame(maxHeight: NoticeLayoutRules.maxStripHeight(previewHeight: height), alignment: .top)
+        .frame(maxHeight: max(0, NoticeLayoutRules.maxStripHeight(previewHeight: height) - topPadding), alignment: .top)
         .padding(.horizontal, 8)
-        .padding(.top, 6)
+        .padding(.top, topPadding)
         // Text on the picture, not a row of the page: the page's own lines
         // carry the large text sizes.
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
@@ -577,8 +584,10 @@ struct BoardNoticeOverlay: View {
         }
     }
 
-    /// The strip's one short reason: what the page's action would do.
-    private static func shortReason(banner: ModeBanner, page: ContentPage) -> String {
+    /// The strip's one short reason: why the action is off while it is, else
+    /// what the page's action would do.
+    private func shortReason(banner: ModeBanner, hasAction: Bool) -> String {
+        if hasAction, !isEnabled, let disabledReason { return disabledReason }
         if banner.tone == .lockedByOtherDevice || banner.takesOver {
             return String(localized: "需要先接管才能在本页操作")
         }

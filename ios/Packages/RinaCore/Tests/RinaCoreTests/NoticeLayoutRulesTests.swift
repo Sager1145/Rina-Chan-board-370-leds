@@ -2,22 +2,27 @@ import XCTest
 @testable import RinaCore
 
 final class NoticeLayoutRulesTests: XCTestCase {
-    func testStripShowsTheReasonLineOnlyWhenItFitsInAQuarter() {
-        XCTAssertEqual(NoticeLayoutRules.stripLineCount(previewHeight: 500), 2)
-        XCTAssertEqual(NoticeLayoutRules.stripLineCount(previewHeight: NoticeLayoutRules.twoLineStripHeight * 4), 2)
-        XCTAssertEqual(NoticeLayoutRules.stripLineCount(previewHeight: NoticeLayoutRules.twoLineStripHeight * 4 - 1), 1)
-        XCTAssertEqual(NoticeLayoutRules.stripLineCount(previewHeight: 150), 1)
+    func testStripFormFollowsWhatAQuarterOfThePreviewHolds() {
+        XCTAssertEqual(NoticeLayoutRules.stripLayout(previewHeight: 500), .twoLine)
+        XCTAssertEqual(NoticeLayoutRules.stripLayout(previewHeight: NoticeLayoutRules.twoLineStripHeight * 4), .twoLine)
+        XCTAssertEqual(NoticeLayoutRules.stripLayout(previewHeight: NoticeLayoutRules.twoLineStripHeight * 4 - 1), .oneLine)
+        XCTAssertEqual(NoticeLayoutRules.stripLayout(previewHeight: NoticeLayoutRules.oneLineStripHeight * 4), .oneLine)
+        XCTAssertEqual(NoticeLayoutRules.stripLayout(previewHeight: NoticeLayoutRules.oneLineStripHeight * 4 - 1), .minimal)
+        XCTAssertEqual(NoticeLayoutRules.stripLayout(previewHeight: 100), .minimal)
     }
 
     func testStripNeverTakesMoreThanAQuarterOfAPreviewThatHasRoom() {
-        for height in [200.0, 255, 400, 700] {
-            let lines = NoticeLayoutRules.stripLineCount(previewHeight: height)
-            let strip = lines == 2 ? NoticeLayoutRules.twoLineStripHeight : NoticeLayoutRules.oneLineStripHeight
-            XCTAssertLessThanOrEqual(strip, NoticeLayoutRules.maxStripHeight(previewHeight: height), "\(height)")
-            XCTAssertLessThanOrEqual(strip, height * NoticeLayoutRules.maxStripFraction, "\(height)")
+        for height in [184.0, 200, 255, 400, 700] {
+            XCTAssertLessThanOrEqual(NoticeLayoutRules.maxStripHeight(previewHeight: height),
+                                     height * NoticeLayoutRules.maxStripFraction, "\(height)")
         }
-        XCTAssertEqual(NoticeLayoutRules.maxStripHeight(previewHeight: 100), NoticeLayoutRules.oneLineStripHeight,
-                       "a tiny preview still gets its one line")
+    }
+
+    func testAShortPreviewGetsTheMinimalRowNotAFullStrip() {
+        for height in [60.0, 100, 150, 183] {
+            XCTAssertEqual(NoticeLayoutRules.maxStripHeight(previewHeight: height), NoticeLayoutRules.minimalStripHeight, "\(height)")
+        }
+        XCTAssertLessThan(NoticeLayoutRules.minimalStripHeight, NoticeLayoutRules.oneLineStripHeight)
     }
 
     func testButtonTitleIsShortOnlyInCompact() {
