@@ -112,7 +112,7 @@ struct BoardSplitPage<Board: View, Status: View, Controls: View>: View {
             duoPage
             #endif
         } else if isSplit {
-            HStack(spacing: Self.columnGap) {
+            EqualColumnsLayout(gap: Self.columnGap) {
                 VStack(spacing: 0) {
                     pinnedPreview
                     List {
@@ -124,9 +124,8 @@ struct BoardSplitPage<Board: View, Status: View, Controls: View>: View {
                     .modifier(SharedControlCenterScroll())
                     .modifier(ScrollerGutter())
                 }
-                // Equal halves, measured against the page rather than laid
-                // out by the stack, so rotating keeps them equal.
-                .containerRelativeFrame(.horizontal, count: 2, span: 1, spacing: Self.columnGap)
+                // Equal halves, placed by `EqualColumnsLayout` from the
+                // page's own width, so neither content nor rotation skews them.
 
                 List {
                     Group {

@@ -190,29 +190,14 @@ final class SettingsNavigationTests: XCTestCase {
         XCTAssertNil(workspace.editingGroupID)
     }
 
-    // Beside the page the category list is a narrow column, never half the
-    // window; a Duo workspace keeps the halves its fold decides.
-    func testSplitLayoutGivesTheCategoryListANarrowColumn() throws {
-        let width = try XCTUnwrap(SettingsLayoutPolicy.sidebarWidth(dynamicTypeSize: .large, duoWorkspace: false))
-        XCTAssertTrue((260...300).contains(width))
-        let large = try XCTUnwrap(SettingsLayoutPolicy.sidebarWidth(dynamicTypeSize: .accessibility3,
-                                                                    duoWorkspace: false))
-        XCTAssertGreaterThan(large, width)
-        XCTAssertNil(SettingsLayoutPolicy.sidebarWidth(dynamicTypeSize: .large, duoWorkspace: true))
-
+    // Every Settings column is the same width; a Duo fold decides its own halves.
+    func testSplitLayoutColumnsAreEqual() {
         let size = CGSize(width: 1200, height: 800)
-        let narrow = SettingsColumnPlacement(size: size, division: nil, sidebarWidth: width).panes
-        XCTAssertEqual(narrow, [CGRect(x: 0, y: 0, width: width, height: 800),
-                                CGRect(x: width, y: 0, width: 1200 - width, height: 800)])
-        // Too little room: the list takes at most half.
-        let tight = SettingsColumnPlacement(size: CGSize(width: 400, height: 800), division: nil,
-                                            sidebarWidth: width).panes
-        XCTAssertEqual(tight.map(\.width), [200, 200])
-        // No fixed width is the equal halves of the other tabs.
         XCTAssertEqual(SettingsColumnPlacement(size: size, division: nil).panes.map(\.width), [600, 600])
-        // An active fold places the columns, whatever width was asked for.
+        XCTAssertEqual(SettingsColumnPlacement(size: size, division: nil, columnCount: 3).panes.map(\.width),
+                       [400, 400, 400])
         let fold = CGRect(x: 590, y: 0, width: 20, height: 800)
-        XCTAssertEqual(SettingsColumnPlacement(size: size, division: fold, sidebarWidth: width).panes,
+        XCTAssertEqual(SettingsColumnPlacement(size: size, division: fold, columnCount: 3).panes,
                        SettingsColumnPlacement(size: size, division: fold).panes)
     }
 

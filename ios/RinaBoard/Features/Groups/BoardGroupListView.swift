@@ -18,6 +18,9 @@ struct BoardGroupListView: View {
     var workspace: SettingsWorkspace?
     /// Passed to the editor; see `BoardGroupEditorView.onPlayed`.
     var onPlayed: (() -> Void)?
+    /// False when the host shows the editor itself (Settings' third column),
+    /// so choosing a group must not also push one over this list.
+    var pushesEditor = true
     @State private var localEditingGroupID: UUID?
 
     private var editingGroupID: Binding<UUID?> { editing ?? $localEditingGroupID }
@@ -88,6 +91,10 @@ struct BoardGroupListView: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .listRowBackground(
+                            Color(.secondarySystemGroupedBackground).opacity(0.75)
+                                .overlay(editingGroupID.wrappedValue == group.id
+                                         ? Color.accentColor.opacity(0.18) : Color.clear))
                     }
                     .onDelete(perform: deleteGroups)
                 }
@@ -101,7 +108,7 @@ struct BoardGroupListView: View {
         // Duo Settings owns this route in its detail pane. Native pushing
         // promotes nested destinations to the whole Duo window.
         .modifier(GroupEditorNavigation(editing: editingGroupID,
-                                        enabled: !keepsActionsInMenu || workspace == nil,
+                                        enabled: pushesEditor && (!keepsActionsInMenu || workspace == nil),
                                         onPlayed: onPlayed))
         .onChange(of: store.groups.map(\.id)) { _, ids in
             if let id = editingGroupID.wrappedValue, !ids.contains(id) { editingGroupID.wrappedValue = nil }

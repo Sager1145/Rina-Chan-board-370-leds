@@ -12,20 +12,16 @@ final class SettingsColumnStabilityTests: XCTestCase {
     // MARK: Pure width function
 
     func testColumnWidthsDependOnWindowWidthOnly() {
-        func panes(_ width: CGFloat, _ sidebar: CGFloat) -> [CGRect] {
-            SettingsColumnPlacement(size: CGSize(width: width, height: 800), division: nil,
-                                    sidebarWidth: sidebar).panes
-        }
         for width: CGFloat in [1004, 1024, 1100, 1280, 1440, 1728, 2560] {
-            let p = panes(width, 280)
-            XCTAssertEqual(p[0].width, 280, "sidebar at \(width)")
-            XCTAssertEqual(p[1].minX, p[0].maxX)
-            XCTAssertEqual(p[0].width + p[1].width, width)
-            XCTAssertEqual(p, panes(width, 280))
+            for count in [2, 3] {
+                let p = SettingsColumnPlacement(size: CGSize(width: width, height: 800), division: nil,
+                                                columnCount: count).panes
+                XCTAssertEqual(p.count, count)
+                XCTAssertEqual(Set(p.map(\.width)).count, 1, "equal at \(width)")
+                XCTAssertEqual(p[0].width * CGFloat(count), width, accuracy: 0.001)
+                XCTAssertEqual(p[1].minX, p[0].maxX)
+            }
         }
-        XCTAssertEqual(panes(1280, SettingsLayoutPolicy.sidebarWidth(dynamicTypeSize: .accessibility3,
-                                                                     duoWorkspace: false) ?? 280)[0].width, 360)
-        XCTAssertEqual(panes(500, 360)[0].width, 250, "never more than half")
     }
 
     func testMacMarginsClearTheLegacyScroller() {

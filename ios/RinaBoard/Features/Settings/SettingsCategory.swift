@@ -157,15 +157,6 @@ enum SettingsLayoutPolicy {
     static let accessibilityEnterSplitWidth: CGFloat = 1024
     static let accessibilityLeaveSplitWidth: CGFloat = 960
 
-    /// How wide the category column is beside the page, or `nil` for the
-    /// equal columns of the other tabs. A list of short names does not need
-    /// half a window; a Duo workspace keeps its halves, because there the
-    /// fold decides where the columns meet.
-    static func sidebarWidth(dynamicTypeSize: DynamicTypeSize, duoWorkspace: Bool) -> CGFloat? {
-        guard !duoWorkspace else { return nil }
-        return dynamicTypeSize.isAccessibilitySize ? 360 : 280
-    }
-
     static func resolve(width: CGFloat,
                         horizontalSizeClass: UserInterfaceSizeClass?,
                         dynamicTypeSize: DynamicTypeSize,
@@ -183,6 +174,37 @@ enum SettingsLayoutPolicy {
         case .compact, nil: return width >= enter ? .split : .compact
         }
     }
+}
+
+/// How many equal columns Settings shows beside each other, as a pure
+/// function of the width alone.
+///
+/// Three columns (categories | page | sub-sub page) whenever the width gives
+/// each column its usable minimum; otherwise two equal columns, with a sub-sub
+/// page pushing inside the second. The choice never depends on the selected
+/// page or on whether a sub-sub page is open, so switching category, pushing
+/// and popping never change a column width. Pages without a sub-sub menu leave
+/// the third column empty.
+struct SettingsColumnLayout: Equatable {
+    /// The narrowest a column may be and still read as a settings page.
+    static let minimumColumnWidth: CGFloat = 360
+    /// Accessibility text sizes need wider columns before names stop wrapping.
+    static let accessibilityMinimumColumnWidth: CGFloat = 480
+
+    let count: Int
+
+    static func minimumColumnWidth(dynamicTypeSize: DynamicTypeSize) -> CGFloat {
+        dynamicTypeSize.isAccessibilitySize ? accessibilityMinimumColumnWidth : minimumColumnWidth
+    }
+
+    static func resolve(width: CGFloat, dynamicTypeSize: DynamicTypeSize = .large,
+                        isDuo: Bool = false) -> SettingsColumnLayout {
+        guard !isDuo, width >= minimumColumnWidth(dynamicTypeSize: dynamicTypeSize) * 3
+        else { return SettingsColumnLayout(count: 2) }
+        return SettingsColumnLayout(count: 3)
+    }
+
+    func widths(total: CGFloat) -> [CGFloat] { EqualColumns.widths(total: total, count: count, gap: 0) }
 }
 
 /// How the two Settings columns are laid out, as pure functions of the window
