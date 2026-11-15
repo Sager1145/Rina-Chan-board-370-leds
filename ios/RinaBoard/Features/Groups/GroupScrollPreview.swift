@@ -56,10 +56,16 @@ struct GroupScrollPreview: View {
     @State private var showsLockedNote = false
 
     private struct MemberDrag {
+        /// One drop; its commit and its fallback never touch a later drag.
+        let id = UUID()
         var reorder: BoardReorderDrag
         /// Dropped on a new slot; the row keeps the new order until the
         /// store has it.
         var released = false
+        /// `onMove` returned without an error.
+        var committed = false
+        /// The row draws the boards in `previewIDs` order (`drawnIDs`).
+        var orderDrawn = false
         var sourceID: String { reorder.sourceID }
         var previewIDs: [String] { reorder.previewIDs }
         var originalIDs: [String] { reorder.originalIDs }
@@ -97,22 +103,29 @@ struct GroupScrollPreview: View {
     /// Covers the lift: scale 1.08 of a board plus its shadow.
     private static let liftMargin: CGFloat = 16
 
+    /// The playback the row draws, or nil for the dark row: the launch
+    /// gate is pending, or nothing is uploaded or synced.
+    private var liveSnapshot: BoardGroupCoordinator.PlaybackSnapshot? {
+        guard router?.launchPreviewPending != true, let snapshot = engine.playbackSnapshot,
+              GroupPreviewPolicy.mode(snapshotGroupID: snapshot.groupID, groupID: group.id,
+                                      isPaused: engine.isPaused) != .dark
+        else { return nil }
+        return snapshot
+    }
+
+    /// The boards in the order the row draws them.
+    private var drawnIDs: [String] {
+        (liveSnapshot?.memberOrder ?? group.members).map(\.physicalBoardID)
+    }
+
     var body: some View {
         Group {
-            if router?.launchPreviewPending == true {
-                boardRow(members: group.members) { _ in PackedFrame() }
+            if let snapshot = liveSnapshot {
+                livePreview(snapshot: snapshot)
             } else {
-                let snapshot = engine.playbackSnapshot
-                let mode = GroupPreviewPolicy.mode(
-                    snapshotGroupID: snapshot?.groupID, groupID: group.id, isPaused: engine.isPaused
-                )
-                if let snapshot, mode != .dark {
-                    livePreview(snapshot: snapshot)
-                } else {
-                    // Nothing uploaded or synced: no preview. The dark row
-                    // stays so boards can still be drag-reordered.
-                    boardRow(members: group.members) { _ in PackedFrame() }
-                }
+                // No preview. The dark row stays so boards can still be
+                // drag-reordered.
+                boardRow(members: group.members) { _ in PackedFrame() }
             }
         }
         .statusProbe(showsOneBoard ? "previewGroupOneBoard" : "previewSideBySide")
@@ -157,6 +170,11 @@ struct GroupScrollPreview: View {
         }
         .onChange(of: group.members.map(\.physicalBoardID)) { _, ids in
             if let drag, !drag.released, ids != drag.originalIDs { cancelDrag() }
+        }
+        // The dropped order reached the row (often one update after the
+        // store has it): only now may the drag go (J14b).
+        .onChange(of: drawnIDs) { _, ids in
+            if let drag, drag.released, ids == drag.previewIDs { noteDrop(drag.id, orderDrawn: true) }
         }
         .onChange(of: group.id) { _, _ in
             cancelDrag()
@@ -343,7 +361,8 @@ struct GroupScrollPreview: View {
     }
 
     /// A new lift needs no drag under way and none still committing its drop
-    /// (`released`): a drag value exists until the commit has finished.
+    /// (`released`): a drag value exists until the commit has finished and
+    /// the row draws the new order.
     /// `dragReleased` is nil without a drag, else the drag's `released`.
     static func mayLift(isStarting: Bool, dragReleased: Bool?) -> Bool { !isStarting && dragReleased == nil }
 
@@ -411,17 +430,47 @@ struct GroupScrollPreview: View {
             #if DEBUG
             GroupDragTrace.shared.ended("commit")
             #endif
+            let dropID = current.id
             Task { @MainActor in
-                do { try await onMove(sourceID, targetID) }
-                catch BoardGroupCoordinator.GroupPlayError.layoutLocked { announceLocked() }
-                catch { /* The caller presents the existing reorder error. */ }
-                // Retain the local order until the commit/replay completes, avoiding
-                // a flash back to the old playback snapshot while it restarts.
-                if drag?.sourceID == sourceID, drag?.released == true {
-                    cancelDrag()
+                let committed: Bool
+                do {
+                    try await onMove(sourceID, targetID)
+                    committed = true
+                } catch BoardGroupCoordinator.GroupPlayError.layoutLocked {
+                    announceLocked()
+                    committed = false
+                } catch {
+                    // The caller presents the existing reorder error.
+                    committed = false
                 }
+                guard drag?.id == dropID else { return }
+                guard committed else {
+                    cancelDrag()
+                    return
+                }
+                noteDrop(dropID, committed: true)
+                guard drag?.id == dropID else { return }
+                // The new order never reached the row: spring back to the
+                // order it draws rather than keep the next lift blocked.
+                try? await Task.sleep(for: .seconds(1))
+                if drag?.id == dropID { cancelDrag() }
             }
         }
+    }
+
+    /// Records the commit or the drawn order of drop `id`. Once both are in,
+    /// the drag goes with no animation: every board already sits in the slot
+    /// it keeps, so nothing moves. Clearing it earlier, while the row still
+    /// had the old order, sent every board towards its old slot and the new
+    /// order then landed under that spring: the dropped board bounced out
+    /// and the neighbours were knocked a slot away (J14b).
+    private func noteDrop(_ id: UUID, committed: Bool = false, orderDrawn: Bool = false) {
+        guard var current = drag, current.id == id, current.released else { return }
+        current.committed = current.committed || committed
+        current.orderDrawn = current.orderDrawn || orderDrawn
+        var quiet = Transaction()
+        quiet.disablesAnimations = true
+        withTransaction(quiet) { drag = current.committed && current.orderDrawn ? nil : current }
     }
 
     private func moveAccessibly(_ memberID: String, to targetID: String) {
