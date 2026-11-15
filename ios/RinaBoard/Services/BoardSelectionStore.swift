@@ -173,6 +173,11 @@ final class BoardSelectionStore {
         persist()
     }
 
+    /// The name the board `physicalBoardID` was saved under, for a board that is offline.
+    func savedName(forBoard physicalBoardID: String) -> String? {
+        boards.boards.first { $0.physicalBoardID == physicalBoardID }?.name
+    }
+
     /// The identity saved with the board `session` was opened for, which is
     /// known before that board answers.
     private func savedIdentity(of session: BoardSession) -> String? {

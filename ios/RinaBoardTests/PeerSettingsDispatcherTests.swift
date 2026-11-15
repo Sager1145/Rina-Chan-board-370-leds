@@ -723,3 +723,94 @@ final class PeerSettingsDispatcherTests: XCTestCase {
                        [.init(reported: .brightness(30), desired: .brightness(77))])
     }
 }
+
+// MARK: - Five units
+
+extension PeerSettingsDispatcherTests {
+    private static let five = ["AAAA", "BBBB", "CCCC", "DDDD", "EEEE"]
+    private static let startBrightness = [20, 60, 100, 140, 180]
+
+    private func fiveMirrorRig() async throws -> Rig {
+        let r = rig()
+        for (id, value) in zip(Self.five, Self.startBrightness) { await r.connect(id, brightness: value) }
+        try r.target(Self.five, mode: .mirror)
+        return r
+    }
+
+    func testFiveMirroredBoardsAreFiveUnitsAndAFiveStitchIsOne() async throws {
+        let mirror = try await fiveMirrorRig()
+        XCTAssertEqual(mirror.settings.brightnessUnits.count, 5)
+        XCTAssertEqual(mirror.settings.brightnessUnits.map(\.value), Self.startBrightness)
+        let stitch = rig()
+        for id in Self.five { await stitch.connect(id, brightness: 50) }
+        try stitch.target(Self.five, mode: .stitched)
+        XCTAssertEqual(stitch.settings.brightnessUnits.count, 1)
+    }
+
+    func testTheMasterMovesFiveUnitsByOneStepClampsAndRestoresTheDifferences() async throws {
+        let r = try await fiveMirrorRig()
+        XCTAssertEqual(r.settings.brightnessMean, 100)
+        r.settings.beginBrightnessGesture()
+        r.settings.setBrightness(masterValue: 110)
+        await waitUntilTrue("every board moved by 10") {
+            Self.five.indices.allSatisfy { r.brightness(Self.five[$0]) == Self.startBrightness[$0] + 10 }
+        }
+        r.settings.setBrightness(masterValue: 100)
+        await waitUntilTrue("every board back") {
+            Self.five.indices.allSatisfy { r.brightness(Self.five[$0]) == Self.startBrightness[$0] }
+        }
+        // The brightest stops at its limit while the others go on.
+        r.settings.setBrightness(masterValue: 190)
+        let limit = r.settings.brightnessUnits[4].range.upperBound
+        await waitUntilTrue("E at its limit, A still moving") {
+            r.brightness("EEEE") == limit && r.brightness("AAAA") == 110
+        }
+    }
+
+    func testOneUnitsSliderWritesOnlyThatUnitAndMatchAllWritesAllFive() async throws {
+        let r = try await fiveMirrorRig()
+        r.settings.setBrightness(77, forUnit: "CCCC")
+        await waitUntilTrue("C moved") { r.brightness("CCCC") == 77 }
+        for id in Self.five where id != "CCCC" { XCTAssertNil(r.brightness(id), "\(id) was not written") }
+
+        r.settings.syncAllBrightness(to: 90)
+        await waitUntilTrue("all five equal") { Self.five.allSatisfy { r.brightness($0) == 90 } }
+    }
+
+    func testASlowBoardDoesNotDelayTheOtherFour() async throws {
+        let r = try await fiveMirrorRig()
+        r.transports["EEEE"]!.holdCmds = ["set_brightness"]
+        r.settings.syncAllBrightness(to: 120)
+        await waitUntilTrue("the four others got it") { Self.five.dropLast().allSatisfy { r.brightness($0) == 120 } }
+        XCTAssertNil(r.brightness("EEEE"), "E still waits for its reply")
+        r.transports["EEEE"]!.holdCmds = []
+        r.transports["EEEE"]!.releaseHeld("set_brightness")
+    }
+
+    func testAnOfflineBoardGetsTheValueWhenItReturns() async throws {
+        let r = try await fiveMirrorRig()
+        r.connection("DDDD").disconnect()
+        r.settings.syncAllBrightness(to: 111)
+        await waitUntilTrue("the four online got it") {
+            ["AAAA", "BBBB", "CCCC", "EEEE"].allSatisfy { r.brightness($0) == 111 }
+        }
+        let back = await r.reconnect("DDDD")
+        await waitUntilTrue("D got it on return") { back.lastCmdField("set_brightness", "raw") as? Int == 111 }
+    }
+
+    func testAMasterTickIsOneReconcileAndOnePersistForAllUnits() async throws {
+        let r = try await fiveMirrorRig()
+        r.settings.beginBrightnessGesture()
+        let before = r.settings.persistCount
+        r.settings.setBrightness(masterValue: 120)
+        XCTAssertEqual(r.settings.persistCount - before, 1, "five units are written in one batch")
+    }
+
+    func testAnOfflineUnitIsNamedByItsSavedBoardNotItsKey() async throws {
+        let r = try await fiveMirrorRig()
+        r.boards.upsert(KnownBoard(id: "saved-d", name: "客厅的板", physicalBoardID: "DDDD"))
+        r.connection("DDDD").disconnect()
+        let name = r.settings.brightnessUnits.first { $0.key == "DDDD" }?.name
+        XCTAssertEqual(name, "客厅的板")
+    }
+}

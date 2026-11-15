@@ -317,6 +317,30 @@ final class WatchLinkTests: XCTestCase {
         XCTAssertFalse(h.transports["B"]!.receivedCmdNames.contains("set_mode"), "no firmware auto is involved")
     }
 
+    /// Five boards in one group with the first one offline: the watch reads the
+    /// state, battery and counts from the boards that are connected.
+    func testAFiveBoardGroupWithTheFirstBoardOfflineReadsFromAConnectedBoard() async throws {
+        let ids = ["A", "B", "C", "D", "E"]
+        let h = await harness(ids, mirrored: true)
+        await h.service.handle(.selectTarget(id: "group:\(h.group.id.uuidString)"))
+        XCTAssertEqual(h.service.snapshot().board.connectedCount, 5)
+        XCTAssertEqual(h.service.snapshot().board.memberCount, 5)
+
+        h.session("A").connection.disconnect()
+
+        let board = h.service.snapshot().board
+        XCTAssertTrue(board.isConnected)
+        XCTAssertEqual(board.connectedCount, 4)
+        XCTAssertEqual(board.memberCount, 5)
+        XCTAssertEqual(board.batteryPercent, 80, "taken from a connected member, not from the offline first one")
+
+        for id in ids.dropFirst() { h.session(id).connection.disconnect() }
+        let none = h.service.snapshot().board
+        XCTAssertFalse(none.isConnected)
+        XCTAssertEqual(none.connectedCount, 0)
+        XCTAssertNil(none.batteryPercent)
+    }
+
     func testDirectGroupScrollSpeedUsesTheActiveCoordinatorPlayback() async throws {
         let h = await harness(["A", "B"])
         try await h.coordinator.play(group: h.group, text: "A", fps: 10, loop: true)

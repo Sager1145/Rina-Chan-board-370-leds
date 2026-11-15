@@ -177,18 +177,26 @@ final class PeerSettingsDispatcher {
     /// each selected board: now if it is connected, when it comes back
     /// otherwise.
     func set(_ value: PeerSettings.Value, onlyUnit unitKey: String? = nil) {
+        write([(unitKey, value)])
+    }
+
+    /// Every assignment in one pass: one reconcile and one save however many
+    /// units a drag of the master slider moves.
+    private func write(_ assignments: [(unitKey: String?, value: PeerSettings.Value)]) {
         reconcile()
         let members = self.members
         guard members.contains(where: isOnline) else { return }
-        for member in members where unitKey == nil || member.unitKey == unitKey {
-            intents[member.unitKey, default: .init()][value.field] = value
-            failures[member.boardID]?[value.field] = nil
-            let link = link(for: member)
-            if isOnline(member) {
-                link.wanted[value.field] = value
-                startWorker(for: member)
-            } else {
-                link.pending.insert(value.field)
+        for (unitKey, value) in assignments {
+            for member in members where unitKey == nil || member.unitKey == unitKey {
+                intents[member.unitKey, default: .init()][value.field] = value
+                failures[member.boardID]?[value.field] = nil
+                let link = link(for: member)
+                if isOnline(member) {
+                    link.wanted[value.field] = value
+                    startWorker(for: member)
+                } else {
+                    link.pending.insert(value.field)
+                }
             }
         }
         linkRevision += 1
@@ -220,7 +228,8 @@ final class PeerSettingsDispatcher {
             let low = renderer?.brightnessMin ?? RinaLinkConstants.brightnessMin
             let high = renderer?.brightnessMax ?? RinaLinkConstants.brightnessMax
             let name = groups.groups.first { $0.id.uuidString == key }?.name
-                ?? unit.first.flatMap { connection(for: $0)?.deviceName } ?? key
+                ?? unit.first.flatMap { connection(for: $0)?.deviceName }
+                ?? unit.first.flatMap { selection.savedName(forBoard: $0.boardID) } ?? key
             return BrightnessUnit(key: key, name: name, value: value, range: low...max(low, high))
         }
     }
@@ -289,10 +298,9 @@ final class PeerSettingsDispatcher {
         gesture.usedAt = Date()
         brightnessGesture = gesture
         let delta = masterValue - gesture.masterStart
-        for (key, start) in gesture.starts {
-            let value = RelativeBrightness.moved([start], by: delta)[0]
-            set(.brightness(value), onlyUnit: key)
-        }
+        write(gesture.starts.map { key, start in
+            (key, PeerSettings.Value.brightness(RelativeBrightness.moved([start], by: delta)[0]))
+        })
     }
 
     /// One unit's own slider: only that unit changes.
@@ -503,7 +511,10 @@ final class PeerSettingsDispatcher {
         }
     }
 
+    private(set) var persistCount = 0
+
     private func persist() {
+        persistCount += 1
         let kept = intents.filter { $0.key != Self.unidentifiedBoardID && !$0.value.isEmpty }
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
