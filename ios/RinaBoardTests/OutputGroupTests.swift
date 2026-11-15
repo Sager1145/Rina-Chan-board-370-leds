@@ -572,6 +572,8 @@ final class GroupControlFakeTransport: @MainActor RinaTransport {
     var rendererMode = "manual"
     /// Further `renderer` fields of the status reply, e.g. scroll state.
     var rendererFields: [String: Any] = [:]
+    /// Extra fields of the `get_preview_sync` reply (a reported scroll position).
+    var previewFields: [String: Any] = [:]
     var clockRxUs: Int64 = 1_000
     var clockTxUs: Int64 = 1_200
     var cmdReplyDelay: [String: TimeInterval] = [:]
@@ -697,7 +699,8 @@ final class GroupControlFakeTransport: @MainActor RinaTransport {
             object["renderer"] = renderer
             return (try? JSONSerialization.data(withJSONObject: object)) ?? Data()
         case .getPreviewSync:
-            return (try? JSONSerialization.data(withJSONObject: ["ok": true, "mode": "manual"])) ?? Data()
+            let object = previewFields.merging(["ok": true, "mode": "manual"]) { old, _ in old }
+            return (try? JSONSerialization.data(withJSONObject: object)) ?? Data()
         case .getFrame:
             getFrameCount += 1
             return PackedFrame().data

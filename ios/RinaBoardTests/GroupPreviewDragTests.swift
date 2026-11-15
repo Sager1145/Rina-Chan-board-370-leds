@@ -55,6 +55,12 @@ final class GroupPreviewDragTests: XCTestCase {
         handles[1].convert(handles[1].bounds, to: nil).midX - handles[0].convert(handles[0].bounds, to: nil).midX
     }
 
+    /// A committing drop hands its order on once the board has settled
+    /// (O5): the drop spring plus the commit's own update.
+    private func settleDrop() async {
+        try? await Task.sleep(for: .milliseconds(800))
+    }
+
     private func order(_ group: BoardGroup) -> [String] {
         rig.boards.groups.groups.first { $0.id == group.id }!.members.map(\.physicalBoardID)
     }
@@ -87,7 +93,7 @@ final class GroupPreviewDragTests: XCTestCase {
         XCTAssertEqual(GroupDragTrace.shared.slotChanges, 1, "the neighbour makes room while the pointer is down")
         XCTAssertEqual(GroupDragTrace.shared.maxFollow, distance * 0.75, accuracy: 0.5)
         handles[0].deliver(.ended(CGSize(width: distance, height: 4)))
-        await rig.settle()
+        await settleDrop()
 
         XCTAssertEqual(moves, [["AAAA", "BBBB"]])
         XCTAssertEqual(order(group), ["BBBB", "AAAA"])
@@ -148,6 +154,61 @@ final class GroupPreviewDragTests: XCTestCase {
         XCTAssertEqual(BoardStatusProbe.count("groupLockedNote"), 1)
     }
 
+    /// O4: after a refused drag the note goes by itself about 3 s after the
+    /// drag ended, and at once on Stop; it coming and going never changes
+    /// the preview's size or moves a board.
+    func testTheLockedNoteGoesByItselfAndNeverResizesThePreview() async throws {
+        _ = try await mountPreview()
+        // The hosting view sizes its SwiftUI content.
+        let root = try XCTUnwrap(rig.hostController?.view)
+        func size() -> CGSize {
+            root.sizeThatFits(CGSize(width: root.bounds.width, height: .greatestFiniteMagnitude))
+        }
+        func frames() throws -> [CGRect] { try handles().map { $0.convert($0.bounds, to: nil) } }
+        func lock(_ scrolling: Bool) async throws {
+            rig.boards.transport("AAAA").rendererFields = ["firmwareScrollActive": scrolling]
+            _ = try await rig.boards.connection("AAAA").getStatus()
+            await rig.settle()
+        }
+        func refusedDrag() async throws {
+            let handles = try handles()
+            handles[0].deliver(.began)
+            handles[0].deliver(.changed(CGSize(width: pitch(handles), height: 0)))
+            handles[0].deliver(.ended(CGSize(width: pitch(handles), height: 0)))
+            // The spring back, so the boards are home again.
+            try await Task.sleep(for: .milliseconds(700))
+        }
+        try await lock(true)
+        let sizeBefore = size(), framesBefore = try frames()
+
+        try await refusedDrag()
+        XCTAssertEqual(GroupDragTrace.shared.outcome, "locked")
+        XCTAssertEqual(BoardStatusProbe.count("groupLockedNote"), 1, "the note says why after the refused drop")
+        XCTAssertEqual(size(), sizeBefore, "the note never resizes the preview")
+        for (after, before) in zip(try frames(), framesBefore) {
+            XCTAssertEqual(after.minY, before.minY, accuracy: 0.5, "the note never moves a board")
+            XCTAssertEqual(after.height, before.height, accuracy: 0.5)
+        }
+        // About 3 s after the drag ended (0.7 s of it already waited above),
+        // never before 2.5 s; its fade-out is part of the wait.
+        let ended = Date().addingTimeInterval(-0.7)
+        let deadline = ended.addingTimeInterval(4.5)
+        while BoardStatusProbe.count("groupLockedNote") > 0, Date() < deadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        let shownFor = Date().timeIntervalSince(ended)
+        XCTAssertEqual(BoardStatusProbe.count("groupLockedNote"), 0, "the note goes by itself")
+        XCTAssertGreaterThan(shownFor, 2.5, "the note stays long enough to read")
+        XCTAssertEqual(size(), sizeBefore)
+
+        // Stop: the note goes at once, well before its countdown.
+        try await refusedDrag()
+        XCTAssertEqual(BoardStatusProbe.count("groupLockedNote"), 1)
+        try await lock(false)
+        XCTAssertEqual(BoardStatusProbe.count("groupLockedNote"), 0, "Stop takes the note away at once")
+        XCTAssertEqual(size(), sizeBefore)
+    }
+
     /// iPhone and iPad: while one board is lifted, a second finger on
     /// another board neither moves it nor drops it, and its own recognizer
     /// gives up instead of holding a drag nobody sees.
@@ -170,7 +231,7 @@ final class GroupPreviewDragTests: XCTestCase {
 
         handles[0].deliver(.changed(CGSize(width: distance * 0.75, height: 0)))
         handles[0].deliver(.ended(CGSize(width: distance, height: 0)))
-        await rig.settle()
+        await settleDrop()
         XCTAssertEqual(moves, [["AAAA", "BBBB"]], "the first finger's drop commits")
         XCTAssertEqual(order(group), ["BBBB", "AAAA"])
     }
@@ -330,7 +391,7 @@ final class GroupPreviewDragTests: XCTestCase {
 
             touch.move(to: CGPoint(x: start.x + distance, y: start.y + 4))
             recognizer.touchesEnded([touch], with: UIEvent())
-            await rig.settle()
+            await settleDrop()
 
             XCTAssertEqual(Array(states.prefix(2)), [.began, .changed], "split: \(split)")
             XCTAssertEqual(states.last, .ended, "split: \(split)")
@@ -476,6 +537,12 @@ final class GroupPreviewDragTests: XCTestCase {
             XCTAssertLessThanOrEqual(measured.worstStepExcess, 1, "\(item.name): a board jumps further than the spring steps")
             XCTAssertLessThanOrEqual(measured.neighbourMoveAfterRelease, 1, "\(item.name): a neighbour moves after the release")
             XCTAssertLessThanOrEqual(measured.trackingError, 1, "\(item.name): the board leaves the pointer")
+            // O6: a layer that left the window is a board the samples could
+            // not see, so its motion is unchecked; and the 1.4 s after the
+            // release must be sampled at a real frame rate (60 Hz gives about
+            // 84; 40 is under 30 fps), or a stall hides in the gaps.
+            XCTAssertEqual(measured.lostTicks, 0, "\(item.name): a board's picture layer left the window")
+            XCTAssertGreaterThanOrEqual(measured.postReleaseSamples, 40, "\(item.name): too few samples after the release")
             rig.unmount()
             rig = nil
         }
@@ -515,6 +582,14 @@ final class GroupPreviewDragTests: XCTestCase {
         var worstStepExcess: CGFloat = 0
         var neighbourMoveAfterRelease: CGFloat = 0
         var trackingError: CGFloat = 0
+        /// Ticks on which some board's picture layer had left the window.
+        var lostTicks = 0
+        /// Display ticks sampled in the 1.4 s after the release.
+        var postReleaseSamples = 0
+        var longestGapAfterRelease: Double = 0
+        /// The longest frame gap while the dropped board was still more than
+        /// 1 pt from its slot: a stall there is a visible freeze (O5).
+        var longestGapWhileMoving: Double = 0
     }
 
     private func mountStoreFollowing(_ ids: [String], commitDelay: Double?,
@@ -658,11 +733,18 @@ final class GroupPreviewDragTests: XCTestCase {
         let rt = ticks[releaseIndex].time
         let after = Array(ticks[releaseIndex...])
         let gaps = zip(after.dropFirst(), after).map { ($0.time - $1.time) * 1000 }
-        lines.append(String(format: "pitch %.1f; %d ticks after release; first frame after release +%.0f ms; longest frame gap after release %.0f ms",
-                            pitch, after.count - 1, gaps.first ?? .nan, gaps.max() ?? .nan))
+        // Where the main thread stalled: each gap over two frames, ending at +ms.
+        let stalls = zip(after.dropFirst(), gaps).filter { $0.1 > 34 }
+            .map { String(format: "%.0f ms ending +%.0f", $0.1, ($0.0.time - rt) * 1000) }
+        m.longestGapAfterRelease = gaps.max() ?? 0
+        m.postReleaseSamples = after.count - 1
+        lines.append(String(format: "pitch %.1f; %d ticks after release; first frame after release +%.0f ms; longest frame gap after release %.0f ms; stalls: %@",
+                            pitch, after.count - 1, gaps.first ?? .nan, m.longestGapAfterRelease,
+                            stalls.isEmpty ? "none" : stalls.joined(separator: ", ")))
         lines.append(events.joined(separator: "; "))
         lines.append("home centres " + homes.map { String(format: "(%.1f,%.1f)", $0.midX, $0.midY) }.joined(separator: " "))
         let lost = ticks.indices.filter { ticks[$0].pictures.contains { $0 == nil } }
+        m.lostTicks = lost.count
         let extras = after.map(\.pictureLikeCount).max() ?? 0
         lines.append("picture layers detached on \(lost.count) ticks; most picture-sized layers on one tick after release: \(extras) (boards: \(ids.count))")
 
@@ -699,7 +781,12 @@ final class GroupPreviewDragTests: XCTestCase {
             // is travel × ω / e.
             let peakSpeed = travel * (2 * .pi / 0.32) / CGFloat(M_E)
             var tickBefore = 0.0
+            var last: (Double, CGPoint)?
             for (t, c) in samples {
+                if index == 0, let last, hypot(last.1.x - final.x, last.1.y - final.y) > 1 {
+                    m.longestGapWhileMoving = max(m.longestGapWhileMoving, (t - last.0) * 1000)
+                }
+                last = (t, c)
                 let jump = hypot(c.x - previous.0.x, c.y - previous.0.y)
                 if jump > maxJump.0 { maxJump = (jump, t) }
                 if index == 0 {
@@ -720,6 +807,9 @@ final class GroupPreviewDragTests: XCTestCase {
             lines.append(String(format: "%@ %@: release (%.1f,%.1f) final (%.1f,%.1f) travel %.1f | overshoot past slot %.1f | moved further from slot than at release by %.1f | largest single-frame jump %.1f at +%.0f ms | furthest from release point %.1f at +%.0f ms | settled +%@",
                                 id, role, first.x, first.y, final.x, final.y, travel, overshoot, recoil, maxJump.0, maxJump.1 * 1000,
                                 maxAway.0, maxAway.1 * 1000, settled.map { String(format: "%.0f ms", $0 * 1000) } ?? "never"))
+            if index == 0 {
+                lines.append(String(format: "  longest frame gap while the dropped board still moved: %.0f ms", m.longestGapWhileMoving))
+            }
             lines.append("  picture ms:dx,dy from final " + samples.prefix(45).map {
                 String(format: "%.0f:%.1f,%.1f", $0.0 * 1000, $0.1.x - final.x, $0.1.y - final.y)
             }.joined(separator: " "))

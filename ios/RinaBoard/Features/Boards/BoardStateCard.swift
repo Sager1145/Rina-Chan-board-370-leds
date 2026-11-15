@@ -516,6 +516,8 @@ struct BoardNoticeOverlay: View {
 
     @Environment(PageScope.self) private var scope: PageScope?
     @State private var showsDetails = false
+    /// The app's appearance, read outside the strip (which forces light).
+    @Environment(\.colorScheme) private var appColorScheme
     /// The preview's measured height, which decides the line count; read
     /// from a background so nothing over the picture takes its presses.
     @State private var previewHeight: CGFloat = 0
@@ -561,6 +563,15 @@ struct BoardNoticeOverlay: View {
                 .buttonStyle(.borderless)
                 .accessibilityLabel(Text("详情"))
                 .accessibilityIdentifier("board.notice.details")
+                // Anchored at the button itself, its arrow on the strip's
+                // side (O2); attached to the whole strip it opened as a box
+                // over the middle of the preview.
+                .popover(isPresented: $showsDetails, arrowEdge: .top) {
+                    details(banner: banner, presentation: presentation, hasAction: hasAction)
+                        // The strip is drawn light; the popover follows the app.
+                        .environment(\.colorScheme, appColorScheme)
+                        .presentationCompactAdaptation(.popover)
+                }
         }
         .padding(.horizontal, 10)
         .padding(.vertical, minimal ? 1 : 6)
@@ -580,11 +591,6 @@ struct BoardNoticeOverlay: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("board.stateCard")
         .statusProbe("notice")
-        // Outside the light strip: the popover follows the app's appearance.
-        .popover(isPresented: $showsDetails) {
-            details(banner: banner, presentation: presentation, hasAction: hasAction)
-                .presentationCompactAdaptation(.popover)
-        }
     }
 
     /// The strip's one short reason: why the action is off while it is, else
@@ -758,12 +764,19 @@ struct GroupPreviewDarkNote: View {
                                    isPaused: coordinator.engine(for: group.id).isPaused) == .dark,
            let board = PagePreviewChoice.boardDescribedWhenDark(scope),
            let connection = scope?.connection(of: board.id) {
-            OnBoardPlaceholderText(board: board, connection: connection, compact: true)
+            OnBoardPlaceholderText(board: board, connection: connection, compact: true,
+                                   showsProgress: Self.showsFrameCount(groupTextRuns: coordinator.hasOrphanedScroll(group: group)))
                 .allowsHitTesting(false)
                 .accessibilityIdentifier("board.onBoardPlaceholder")
                 .statusProbe("groupDarkNote")
         }
     }
+
+    /// O1/J3: the note under the group row gives a frame count only while
+    /// this group's text plays or is paused on the boards. Once stopped the
+    /// boards' last scroll report still carries a position ("Frame 272 of
+    /// 347") that no longer describes anything they show.
+    static func showsFrameCount(groupTextRuns: Bool) -> Bool { groupTextRuns }
 }
 
 /// Asks the boards in scope what they show, read-only: nothing goes through
@@ -891,12 +904,16 @@ struct OnBoardPlaceholderText: View {
     /// One caption line for a spot beside the boards (the side-by-side row):
     /// text drawn across three small boards ran over their pictures.
     var compact = false
+    /// False where the board's reported position may be stale (the group
+    /// row once its text stopped, `GroupPreviewDarkNote.showsFrameCount`).
+    var showsProgress = true
 
     var body: some View {
         let activity = BoardActivity(mode: board.mode, isSyncedCycle: board.isSyncedCycle,
                                      stitchSize: board.stitchSize, autoIntervalMs: board.autoIntervalMs)
         if compact {
-            Text(verbatim: [ModeSwitchText.headline(activity), progress].compactMap { $0 }.joined(separator: " · "))
+            Text(verbatim: Self.compactCaption(headline: ModeSwitchText.headline(activity),
+                                               progress: showsProgress ? progress : nil))
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -906,7 +923,7 @@ struct OnBoardPlaceholderText: View {
                 Text(verbatim: ModeSwitchText.headline(activity))
                     .font(.headline)
                     .multilineTextAlignment(.center)
-                if let progress {
+                if showsProgress, let progress {
                     Text(verbatim: progress)
                         .font(.subheadline.monospacedDigit())
                         .foregroundStyle(.secondary)
@@ -921,6 +938,11 @@ struct OnBoardPlaceholderText: View {
     }
 
     private var progress: String? { Self.progress(of: connection) }
+
+    /// The one-line caption: what the board does, then how far along.
+    static func compactCaption(headline: String, progress: String?) -> String {
+        [headline, progress].compactMap { $0 }.joined(separator: " · ")
+    }
 
     /// "第 12/340 帧", from what the board last reported.
     static func progress(of connection: BoardConnection?) -> String? {

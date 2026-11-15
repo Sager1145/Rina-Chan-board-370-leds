@@ -54,6 +54,9 @@ struct GroupScrollPreview: View {
     /// A drag while the text scrolls: the note under the row says why the
     /// order cannot change until the layout unlocks.
     @State private var showsLockedNote = false
+    /// Restarts the countdown that hides the note after a refused drag
+    /// (`lockedNoteDuration`); nil while no countdown runs.
+    @State private var lockedNoteCountdown: UUID?
 
     private struct MemberDrag {
         /// One drop; its commit and its fallback never touch a later drag.
@@ -88,6 +91,15 @@ struct GroupScrollPreview: View {
         reduceMotion ? nil : .smooth(duration: 0.32)
     }
 
+    /// When a drop is committed, after the release: `dropAnimation` is then
+    /// within 0.1% of the distance from its slot (under half a point), so the
+    /// redraw the commit causes lands after the motion. SwiftUI's own
+    /// `.removed` completion of the spring came only after about 0.85 s, and
+    /// a new lift waits for the commit; `.logicallyComplete` (0.35 s) still
+    /// left the board a few points out (O5, measured in
+    /// `GroupPreviewDragTests`).
+    static let dropSettle: Duration = .milliseconds(500)
+
     /// Identity of what the boards run; a held frame never outlives it.
     private var contentKey: String {
         guard let snapshot = engine.playbackSnapshot else { return "" }
@@ -98,6 +110,9 @@ struct GroupScrollPreview: View {
     private var isLocked: Bool { coordinator.isLayoutLocked(group: group) }
     /// This group's own playback; another set playing does not touch the preview.
     private var engine: BoardGroupCoordinator { coordinator.engine(for: group.id) }
+
+    /// How long the note stays after a refused drag ends (O4).
+    static let lockedNoteDuration: Duration = .seconds(3)
 
     private static let minCellSide: CGFloat = 70
     /// Covers the lift: scale 1.08 of a board plus its shadow.
@@ -132,16 +147,29 @@ struct GroupScrollPreview: View {
         // One tick when a neighbour makes room, not one per cell, and none on
         // the lift or the drop (those have their own feedback).
         .sensoryFeedback(.selection, trigger: drag?.previewIDs) { old, new in old != nil && new != nil }
-        .safeAreaInset(edge: .bottom, spacing: 4) {
+        // Over the row's bottom edge (the lift margin under the boards'
+        // labels), so the note coming and going never resizes the preview.
+        .overlay(alignment: .bottomLeading) {
             if showsLockedNote && isLocked {
                 Text("播放中不能修改布局，请先停止。")
-                    .font(.footnote)
+                    .font(.caption)
                     .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 2)
+                    .background(.thinMaterial, in: Capsule())
+                    .allowsHitTesting(false)
                     .accessibilityIdentifier("group.preview.lockedNote")
                     .statusProbe("groupLockedNote")
                     .transition(.opacity)
             }
+        }
+        .task(id: lockedNoteCountdown) {
+            guard lockedNoteCountdown != nil else { return }
+            try? await Task.sleep(for: Self.lockedNoteDuration)
+            guard !Task.isCancelled else { return }
+            withAnimation { showsLockedNote = false }
         }
         #if DEBUG
         .overlay(alignment: .topLeading) {
@@ -157,12 +185,18 @@ struct GroupScrollPreview: View {
         }
         #endif
         .onChange(of: isLocked) { _, locked in
-            if !locked { showsLockedNote = false }
+            if !locked {
+                showsLockedNote = false
+                lockedNoteCountdown = nil
+            }
             // Play or Stop during a drag: the neighbours go back to their
             // slots or make room again; the drop decides with the new lock.
             guard var current = drag, !current.released else { return }
             current.reorder.setLocked(locked)
-            if locked { showsLockedNote = true }
+            if locked {
+                lockedNoteCountdown = nil
+                showsLockedNote = true
+            }
             withAnimation(reorderAnimation) { drag = current }
         }
         .onChange(of: engine.isStarting) { _, starting in
@@ -376,7 +410,11 @@ struct GroupScrollPreview: View {
         drag = MemberDrag(reorder: reorder)
         // B6: the drag may start while the text scrolls; the note says at
         // once that the order will not change.
-        if isLocked { withAnimation { showsLockedNote = true } }
+        if isLocked {
+            // Stays for the whole drag; the countdown starts when it ends.
+            lockedNoteCountdown = nil
+            withAnimation { showsLockedNote = true }
+        }
         #if DEBUG
         GroupDragTrace.shared.began(locked: isLocked)
         #endif
@@ -405,8 +443,11 @@ struct GroupScrollPreview: View {
         #endif
     }
 
+    /// Shows the note and starts its countdown: the drag that was refused
+    /// has ended (or VoiceOver's move was refused).
     private func announceLocked() {
         showsLockedNote = true
+        lockedNoteCountdown = UUID()
         AccessibilityNotification.Announcement(String(localized: "播放中不能修改布局，请先停止。")).post()
     }
 
@@ -421,40 +462,50 @@ struct GroupScrollPreview: View {
             cancelDrag(outcome: "noMove")
         case .commit(let sourceID, let targetID):
             // The board settles into its new slot; the coordinator commits
-            // the same remove/insert once.
+            // the same remove/insert once, when the board has settled (O5):
+            // the store change redraws the whole page, which held the main
+            // thread for several frames and froze the board mid-flight when
+            // it ran at the release. Until then the row keeps the dropped
+            // order (`released`), so nothing on screen waits for the store.
             current.released = true
+            let dropID = current.id
             withAnimation(dropAnimation) {
                 drag = current
                 dragTranslation = .zero
             }
+            commitDrop(dropID, from: sourceID, to: targetID, after: dropAnimation == nil ? .zero : Self.dropSettle)
             #if DEBUG
             GroupDragTrace.shared.ended("commit")
             #endif
-            let dropID = current.id
-            Task { @MainActor in
-                let committed: Bool
-                do {
-                    try await onMove(sourceID, targetID)
-                    committed = true
-                } catch BoardGroupCoordinator.GroupPlayError.layoutLocked {
-                    announceLocked()
-                    committed = false
-                } catch {
-                    // The caller presents the existing reorder error.
-                    committed = false
-                }
-                guard drag?.id == dropID else { return }
-                guard committed else {
-                    cancelDrag()
-                    return
-                }
-                noteDrop(dropID, committed: true)
-                guard drag?.id == dropID else { return }
-                // The new order never reached the row: spring back to the
-                // order it draws rather than keep the next lift blocked.
-                try? await Task.sleep(for: .seconds(1))
-                if drag?.id == dropID { cancelDrag() }
+        }
+    }
+
+    /// Hands drop `dropID` to `onMove` `delay` after the release.
+    private func commitDrop(_ dropID: UUID, from sourceID: String, to targetID: String, after delay: Duration) {
+        Task { @MainActor in
+            if delay > .zero { try? await Task.sleep(for: delay) }
+            let committed: Bool
+            do {
+                try await onMove(sourceID, targetID)
+                committed = true
+            } catch BoardGroupCoordinator.GroupPlayError.layoutLocked {
+                announceLocked()
+                committed = false
+            } catch {
+                // The caller presents the existing reorder error.
+                committed = false
             }
+            guard drag?.id == dropID else { return }
+            guard committed else {
+                cancelDrag()
+                return
+            }
+            noteDrop(dropID, committed: true)
+            guard drag?.id == dropID else { return }
+            // The new order never reached the row: spring back to the
+            // order it draws rather than keep the next lift blocked.
+            try? await Task.sleep(for: .seconds(1))
+            if drag?.id == dropID { cancelDrag() }
         }
     }
 
@@ -491,6 +542,9 @@ struct GroupScrollPreview: View {
         #if DEBUG
         if let outcome, drag?.released == false { GroupDragTrace.shared.ended(outcome) }
         #endif
+        // A locked drag that was cancelled rather than dropped: its note
+        // goes the same way.
+        if showsLockedNote, lockedNoteCountdown == nil { lockedNoteCountdown = UUID() }
         withAnimation(dropAnimation) {
             drag = nil
             dragTranslation = .zero
