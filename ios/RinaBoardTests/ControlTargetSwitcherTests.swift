@@ -98,4 +98,25 @@ final class ControlTargetSwitcherTests: XCTestCase {
         XCTAssertEqual(rig.boards.selection.target, .group(group.id))
         XCTAssertFalse(rig.targetSwitcher.isSwitching)
     }
+
+    /// The menu-bar line action selects its entry, including when the entry is
+    /// already checked or was drawn stale.
+    func testMenuLineActivationSelectsEntryEvenWhenCheckedOrStale() async throws {
+        let rig = try await makeRig()
+        let group = rig.boards.groups.create(name: "pair")
+        let switcher = rig.targetSwitcher
+        let staleGroupEntry = try XCTUnwrap(switcher.entries.first { $0.choice == .group(group.id) })
+        XCTAssertFalse(staleGroupEntry.isChecked)
+        BoardMenuCommands.activate(staleGroupEntry, switcher: switcher)
+        XCTAssertEqual(switcher.entries.filter(\.isChecked).map(\.choice), [.group(group.id)])
+        let single = try XCTUnwrap(switcher.entries.first { $0.choice == .currentSingle })
+        BoardMenuCommands.activate(single, switcher: switcher)
+        XCTAssertEqual(switcher.entries.filter(\.isChecked).map(\.choice), [.currentSingle])
+        // The group line, drawn before the switch, is now stale and unchecked.
+        BoardMenuCommands.activate(staleGroupEntry, switcher: switcher)
+        XCTAssertEqual(switcher.entries.filter(\.isChecked).map(\.choice), [.group(group.id)])
+        // Activating the already-checked entry keeps it selected.
+        BoardMenuCommands.activate(staleGroupEntry, switcher: switcher)
+        XCTAssertEqual(switcher.entries.filter(\.isChecked).map(\.choice), [.group(group.id)])
+    }
 }

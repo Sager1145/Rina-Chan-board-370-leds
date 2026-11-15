@@ -650,11 +650,18 @@ final class TextViewModel {
         let restoreAuto = connection.status?.renderer?.restoreAutoAfterScroll
             ?? (connection.preview?.playback == "scroll")
         if await run(connection, { _ = try await $0.command(.stopScroll(restoreAuto: restoreAuto, clear: true)) }) {
-            pllTask?.cancel(); pllTask = nil
-            timeline = nil; boundTimelineId = nil; pll.reset()
-            syncPlayhead()
-            boardPaused = false
+            clearPlaybackState()
         }
+    }
+
+    /// Forgets the scroll this page was playing, so the footer's frame counter
+    /// falls back to the draft's byte count. Also used when a stitch the viewed
+    /// board played in stops: that stop never goes through `stop(connection:)`.
+    func clearPlaybackState() {
+        pllTask?.cancel(); pllTask = nil
+        timeline = nil; boundTimelineId = nil; pll.reset()
+        syncPlayhead()
+        boardPaused = false
     }
 
     /// Whether a scroll this page started or took over runs on the board:
@@ -1072,6 +1079,13 @@ final class TextViewModel {
         }
         if let count = renderer?.scrollFrameCount { return count > 0 }
         return (renderer?.firmwareScrollActive ?? connection.preview?.firmwareScrollActive) == true
+    }
+
+    /// The 1-based frame and count a group's caption shows; `nil` without a
+    /// real frame/count from the coordinator (never this page's own).
+    nonisolated static func groupFramePosition(frame: Int?, count: Int?) -> (shown: Int, count: Int)? {
+        guard let count, count > 0, let frame, frame >= 0 else { return nil }
+        return (min(frame, count - 1) + 1, count)
     }
 
     func phaseKey(connection: BoardConnection) -> String {

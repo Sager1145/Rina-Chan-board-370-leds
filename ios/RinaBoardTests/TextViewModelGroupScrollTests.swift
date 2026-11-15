@@ -150,4 +150,27 @@ private final class MinimalStatusPushTransport: @MainActor RinaTransport {
             RinaLinkFrame(type: RinaLinkMessageType.evStatus.rawValue, seq: 0, flags: 0, payload: Data(json.utf8))
         ))
     }
+
+    // MARK: - group caption never uses this page's own frame counter
+
+    func testGroupFramePositionNeedsARealFrameAndCount() {
+        XCTAssertNil(TextViewModel.groupFramePosition(frame: nil, count: 347))
+        XCTAssertNil(TextViewModel.groupFramePosition(frame: 41, count: nil))
+        XCTAssertNil(TextViewModel.groupFramePosition(frame: 41, count: 0))
+        XCTAssertEqual(TextViewModel.groupFramePosition(frame: 41, count: 347)?.shown, 42)
+        XCTAssertEqual(TextViewModel.groupFramePosition(frame: 999, count: 347)?.shown, 347)
+    }
+
+    /// After a stitch the viewed member played in stops, the page model must
+    /// not keep the played frames: the footer would keep counting them.
+    func testClearPlaybackStateDropsTheFrameCount() throws {
+        let model = TextViewModel()
+        let font = try BoardGroupCoordinator.loadDefaultFont()
+        model.timeline = try ScrollRasterizer.makeTimeline(text: "RINA", font: font, fps: 20)
+        model.boundTimelineId = "t1"
+        XCTAssertGreaterThan(model.frameCount, 0)
+        model.clearPlaybackState()
+        XCTAssertEqual(model.frameCount, 0)
+        XCTAssertNil(model.boundTimelineId)
+    }
 }

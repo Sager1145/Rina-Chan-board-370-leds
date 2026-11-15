@@ -225,7 +225,9 @@ struct ScrollTextView: View {
     /// section with ordinary rows left it sitting on top of a broken card.
     @ViewBuilder
     private var playbackSection: some View {
-        if let group = targetedGroup {
+        // A stitch member viewed alone is driven by its stitch: the board's own
+        // single-board state would read idle (play) and stop nothing.
+        if let group = previewGroup {
             groupPlaybackSection(group)
         } else {
             singleBoardPlaybackSection
@@ -427,11 +429,12 @@ struct ScrollTextView: View {
         }
     }
 
-    /// Send: plays to the targeted group when one is set, otherwise the
+    /// Send: plays to the group the transport shows (targeted, or the stitch a
+    /// viewed member plays in) when there is one, otherwise the
     /// single-board `model.send(connection:)` — byte-for-byte unchanged in
     /// that case.
     private func sendOrPlayGroup() async {
-        guard let group = targetedGroup else {
+        guard let group = previewGroup else {
             await model.send(connection: connection)
             return
         }
@@ -450,13 +453,17 @@ struct ScrollTextView: View {
     /// Stop: stops the targeted group when one is set, otherwise the
     /// single-board `model.stop(connection:)`.
     private func stopOrStopGroup() async {
-        guard let group = targetedGroup else {
+        guard let group = previewGroup else {
             await model.stop(connection: connection)
             return
         }
         groupPlaybackUpdateTask?.cancel()
         groupPlaybackUpdateTask = nil
+        // A stitch member viewed alone: its page model still holds the frames it
+        // last played, which the footer would keep counting after the stop.
+        let wasEngagedMember = targetedGroup == nil
         await groupCoordinator.stop(group: group)
+        if wasEngagedMember { model.clearPlaybackState() }
     }
 
     // MARK: §25 Text input, §26 restore conflict
@@ -557,7 +564,7 @@ struct ScrollTextView: View {
     /// legacy 50 fps (20 ms) — so a faster rate adopted from a single board
     /// shows as the rate the group will actually send.
     private var displayedFps: Double {
-        if let group = targetedGroup {
+        if let group = previewGroup {
             return min(model.requestedFps, Double(groupCoordinator.maxFps(for: group)))
         }
         return model.requestedFps
@@ -593,7 +600,7 @@ struct ScrollTextView: View {
                         }
                     ),
                     in: Double(RinaLinkConstants.scrollFpsMin)...(
-                        targetedGroup.map { Double(groupCoordinator.maxFps(for: $0)) }
+                        previewGroup.map { Double(groupCoordinator.maxFps(for: $0)) }
                             ?? Double(RinaLinkConstants.scrollFpsMax)
                     ),
                     step: 1,
@@ -606,14 +613,14 @@ struct ScrollTextView: View {
                         }
                     }
                 )
-                .disabled(targetedGroup == nil && !isConnected)
+                .disabled(previewGroup == nil && !isConnected)
                 .accessibilityLabel("请求速度")
                 .accessibilityValue(Text(String(format: "%.0f fps", shownFps)))
             }
 
             // Single-board rate uses presentation samples. Group rows show
             // the interval reported by each board, labeled as configuration.
-            if let group = targetedGroup {
+            if let group = previewGroup {
                 GroupMeasuredFpsRow(group: group)
             } else {
                 TextMeasuredFpsRow(model: model)
@@ -631,7 +638,7 @@ struct ScrollTextView: View {
             fpsDraft = nil
             fpsEditing = false
         }
-        .onChange(of: targetedGroup?.id) { _, _ in
+        .onChange(of: previewGroup?.id) { _, _ in
             // The commit target (group vs. single board, or which group)
             // just changed — a pending draft would otherwise commit against
             // the wrong target a moment later.
@@ -664,7 +671,7 @@ struct ScrollTextView: View {
             try? await Task.sleep(nanoseconds: 100_000_000)
             guard !Task.isCancelled, !fpsEditing, let value = fpsDraft else { return }
             fpsDraft = nil
-            if let group = targetedGroup {
+            if let group = previewGroup {
                 model.requestedFps = value
                 // N3: forward while paused too — B2 has `updatePlayback`
                 // just remember the new fps on the anchor (no live send) so
@@ -681,7 +688,7 @@ struct ScrollTextView: View {
 
     /// A scroll this page started or took over is on the boards in scope.
     private var controlsRunningScroll: Bool {
-        if let group = targetedGroup {
+        if let group = previewGroup {
             return groupCoordinator.isActive(group.id)
         }
         return model.controlsScroll(on: connection)
@@ -691,7 +698,7 @@ struct ScrollTextView: View {
 
     private var syncSection: some View {
         Section("同步状态") {
-            if let group = targetedGroup {
+            if let group = previewGroup {
                 GroupSyncDiagnosticsRows(group: group)
             } else {
                 TextSyncDiagnosticsRows(model: model, connection: connection)
@@ -763,10 +770,13 @@ private struct TextPreviewStatusFooter: View {
 
     private var isConnected: Bool { connection.connectionState == .connected }
 
-    /// `nil` unless the coordinator actually has a frame/count to show.
+    /// `nil` unless the coordinator actually has a frame/count to show. A
+    /// group never falls back to this page's own (unbound) frame counter,
+    /// which would keep a stale "Frame 42 of 347" after a stop.
     private var groupFrameCounter: Text? {
-        guard let groupFrameCount, groupFrameCount > 0, let groupFrame else { return nil }
-        return Text("帧 \(groupFrame + 1) / \(groupFrameCount)")
+        guard let position = TextViewModel.groupFramePosition(frame: groupFrame, count: groupFrameCount)
+        else { return nil }
+        return Text("帧 \(position.shown) / \(position.count)")
     }
 
     var body: some View {
@@ -780,7 +790,7 @@ private struct TextPreviewStatusFooter: View {
             : Text("\(model.byteCount) / \(ScrollText.maxTextBytes)")
                 .foregroundStyle(model.exceedsByteLimit ? .red : .secondary)
         if let groupPhase {
-            let counter = groupFrameCounter ?? frameCounter
+            let counter = groupFrameCounter
             switch groupPhase {
             case .playing:
                 BoardPreviewStatus("多板组播放中", systemImage: "play.circle", tone: .live) {
@@ -800,8 +810,10 @@ private struct TextPreviewStatusFooter: View {
                 frameCounter
             }
         } else if groupRowStatesStatus {
+            // An idle group: this page's own frames are not the boards'.
             BoardPreviewDetailOnly {
-                frameCounter
+                Text("\(model.byteCount) / \(ScrollText.maxTextBytes)")
+                    .foregroundStyle(model.exceedsByteLimit ? .red : .secondary)
             }
         } else if isConnected, let source = connection.output.source, source != .text, source != .group {
             // Some other feature owns board output right now: show the

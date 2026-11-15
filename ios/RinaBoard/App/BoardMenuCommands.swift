@@ -28,11 +28,20 @@ struct BoardMenuCommands: Commands {
         }
     }
 
+    /// What a click or shortcut on a menu line does: always select that entry,
+    /// whatever the line's checked state looked like when it was drawn.
+    static func activate(_ entry: ControlTargetEntry, switcher: ControlTargetSwitcher) {
+        switcher.select(entry.choice)
+    }
+
     @ViewBuilder
     private func line(_ entry: ControlTargetEntry) -> some View {
+        // A Toggle shows the menu's state checkmark. Its setter ignores the new
+        // value: a click on a line drawn stale (unchecked, so it sends false)
+        // must still select, as the shortcut does.
         let toggle = Toggle(entry.title, isOn: Binding(
             get: { entry.isChecked },
-            set: { isOn in if isOn { switcher.select(entry.choice) } }
+            set: { _ in Self.activate(entry, switcher: switcher) }
         ))
         .disabled(switcher.isSwitching)
         if let number = entry.shortcutNumber {
