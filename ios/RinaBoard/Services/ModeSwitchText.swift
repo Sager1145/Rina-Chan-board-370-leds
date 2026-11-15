@@ -62,6 +62,24 @@ enum ModeSwitchText {
         return asks ? title + "…" : title
     }
 
+    /// The notice's compact button: names the consequence in a word or two.
+    /// The ellipsis says a confirmation follows (it carries the sentence); a
+    /// button that is its own confirmation names the result instead.
+    static func shortSwitchTitle(_ page: ContentPage, kind: NoticeLayoutRules.SwitchKind) -> String {
+        switch kind {
+        case .takesOver: return String(localized: "接管…")
+        case .leavesStitch: return String(localized: "离开拼接…")
+        case .switchesMode(let asks):
+            if asks { return String(localized: "切换…") }
+            switch page {
+            case .control: return String(localized: "显示")
+            case .text: return String(localized: "发送")
+            case .lipSync: return String(localized: "开始")
+            case .performance, .video: return String(localized: "开始播放")
+            }
+        }
+    }
+
     /// The confirmation's button that goes ahead: for one board, or for
     /// all of several.
     static func confirmTitle(_ page: ContentPage, all: Bool) -> String {

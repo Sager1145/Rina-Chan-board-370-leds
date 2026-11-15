@@ -143,6 +143,19 @@ struct LipSyncView: View {
 
     @ViewBuilder
     private var transportSection: some View {
+        // While the notice on the preview offers the same switch, its button
+        // is the only one; this full-width copy returns with the notice gone.
+        if NoticeLayoutRules.showsPageOwnSwitchAction(
+            noticeOnPreview: scope?.banner(for: .lipSync).showsNotice == true,
+            switchPending: !model.isRunning
+                && scope?.presentation(for: .lipSync, hasAction: true).switchTitle != nil) {
+            transportButtonSection
+        }
+        transportReadoutSection
+    }
+
+    @ViewBuilder
+    private var transportButtonSection: some View {
         Section {
             Button {
                 if model.isRunning {
@@ -168,7 +181,10 @@ struct LipSyncView: View {
             .disabled(model.isRunning ? playsElsewhere : !canStart)
             .pillButtonRow()
         }
+    }
 
+    @ViewBuilder
+    private var transportReadoutSection: some View {
         // Separate section: the pill row clears its cell background, so
         // sharing a section with ordinary rows left a broken card under it.
         Section {

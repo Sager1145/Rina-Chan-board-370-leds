@@ -18,6 +18,20 @@ extension PageScope {
     /// which always ask. It names the consequence: leaving a stitch, or
     /// taking over another device's run.
     func switchTitle(for page: ContentPage) -> String? {
+        guard let kind = switchKind(for: page) else { return nil }
+        return ModeSwitchText.switchTitle(page, asks: kind.asks, leavesStitch: kind.leavesStitch,
+                                          takesOver: kind.takesOver, count: kind.count)
+    }
+
+    /// The short title of the same button, for the compact notice.
+    func shortSwitchTitle(for page: ContentPage) -> String? {
+        guard let kind = switchKind(for: page) else { return nil }
+        return ModeSwitchText.shortSwitchTitle(
+            page, kind: NoticeLayoutRules.switchKind(asks: kind.asks, leavesStitch: kind.leavesStitch,
+                                                     takesOver: kind.takesOver))
+    }
+
+    private func switchKind(for page: ContentPage) -> (asks: Bool, leavesStitch: Bool, takesOver: Bool, count: Int)? {
         let banner = banner(for: page)
         // Another device's run and a stitch member are protected: the page's
         // own button then takes over / leaves, with a question (B4, A5), also
@@ -28,9 +42,8 @@ extension PageScope {
         // The boards that leave are the stitch members in scope, not the ones
         // another mode would switch.
         let stitched = boards.filter { if case .stitched = $0.mode { true } else { false } }.count
-        return ModeSwitchText.switchTitle(page, asks: connectedBoardCount > 1 || takesOver || leavesStitch,
-                                          leavesStitch: leavesStitch, takesOver: takesOver,
-                                          count: max(1, leavesStitch ? stitched : banner.switching.count))
+        return (connectedBoardCount > 1 || takesOver || leavesStitch, leavesStitch, takesOver,
+                max(1, leavesStitch ? stitched : banner.switching.count))
     }
 }
 
@@ -320,6 +333,10 @@ struct BoardNoticeButtons: View {
     let scope: PageScope
     let isEnabled: Bool
     let action: (() -> Void)?
+    /// The one-line notice on a preview: the button shows a short verb and
+    /// stays on one line, at most a pill tall; the full sentence is in the
+    /// details and the confirmation.
+    var compact = false
 
     @Environment(ConfirmationPresenter.self) private var confirmations: ConfirmationPresenter?
     @Environment(TextViewModel.self) private var textModel: TextViewModel?
@@ -352,8 +369,15 @@ struct BoardNoticeButtons: View {
             .statusProbe("takeOverButton")
         }
         if let action, let title = presentation.switchTitle {
-            Button(title, action: action)
+            let short = scope.shortSwitchTitle(for: page) ?? title
+            Button(NoticeLayoutRules.buttonTitle(full: title, short: short, compact: compact),
+                   action: action)
                 .buttonStyle(.borderedProminent)
+                .lineLimit(compact ? 1 : nil)
+                .fixedSize(horizontal: compact, vertical: false)
+                .frame(maxHeight: compact ? PillMetrics.height : nil)
+                .accessibilityLabel(Text(verbatim: title))
+                .accessibilityInputLabels([short, title])
                 .disabled(!isEnabled || scope.isReading(for: page))
                 .accessibilityIdentifier("board.stateCard.switch")
         }
@@ -467,10 +491,6 @@ struct BoardNoticeOverlay: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var showsDetails = false
 
-    /// Below this measured preview height there is no room for more than one
-    /// line (headline and button, the details one tap away).
-    private static let compactHeight: CGFloat = 240
-
     var body: some View {
         if let scope {
             let banner = scope.banner(for: page)
@@ -479,7 +499,9 @@ struct BoardNoticeOverlay: View {
                 // cap: the picture is often shorter than the cap.
                 GeometryReader { proxy in
                     overlay(banner: banner, scope: scope,
-                            compact: overDraft || horizontalSizeClass == .compact || proxy.size.height < Self.compactHeight)
+                            compact: NoticeLayoutRules.usesCompactLayout(
+                                overDraft: overDraft, isCompactWidth: horizontalSizeClass == .compact,
+                                previewHeight: Double(proxy.size.height)))
                 }
             }
         }
@@ -489,10 +511,11 @@ struct BoardNoticeOverlay: View {
         let presentation = scope.presentation(for: page, hasAction: action != nil)
         let tint: Color = banner.tone == .lockedByOtherDevice ? .blue : .orange
         let icon = banner.tone == .lockedByOtherDevice ? "lock.fill" : "exclamationmark.triangle.fill"
-        let headline = Label { Text(verbatim: presentation.headline).lineLimit(2) } icon: { Image(systemName: icon) }
+        let headline = Label { Text(verbatim: presentation.headline).lineLimit(compact ? 1 : 2) } icon: { Image(systemName: icon) }
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(tint)
-        let buttons = BoardNoticeButtons(page: page, banner: banner, scope: scope, isEnabled: isEnabled, action: action)
+        let buttons = BoardNoticeButtons(page: page, banner: banner, scope: scope, isEnabled: isEnabled, action: action,
+                                         compact: compact)
             .controlSize(.small)
         let hasAction = action != nil && presentation.switchTitle != nil
         // Over the editable draft the strip is one line at the top, off the
@@ -524,11 +547,11 @@ struct BoardNoticeOverlay: View {
                     }
                 }
             }
-            .padding(overDraft ? 6 : 10)
+            .padding(compact ? 6 : 10)
             .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .background(tint.opacity(0.14), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(tint.opacity(0.45), lineWidth: 1))
-            .padding(overDraft ? 4 : 8)
+            .padding(compact ? 4 : 8)
             // Text on the picture, not a row of the page: the page's own lines
             // carry the large text sizes.
             .dynamicTypeSize(...DynamicTypeSize.xLarge)
@@ -554,6 +577,14 @@ struct BoardNoticeOverlay: View {
     private func details(banner: ModeBanner, presentation: ModeBannerPresentation, hasAction: Bool,
                          inline: Bool = false) -> some View {
         VStack(spacing: 6) {
+            // The compact line's button says only "Switch"; the whole title
+            // is here.
+            if !inline, hasAction, let title = presentation.switchTitle {
+                Text(verbatim: title)
+                    .font(.caption.weight(.semibold))
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             Text(verbatim: presentation.consequence)
                 .font(.caption)
                 .multilineTextAlignment(.center)
@@ -589,10 +620,6 @@ struct BoardPagePreview<Draft: View>: View {
     /// The page's own copy of the entry snapshot below, for a page whose
     /// status line has to describe the same picture (表情).
     var entrySnapshot: Binding<Bool?>?
-    /// The page draws the 板上/草稿 picker itself (`PreviewSourcePicker`), as
-    /// the 表情 page does in its status line: under the picture it would
-    /// sit between the grid and the controls the page lays out itself.
-    var drawsOwnPicker = false
     /// What the notice drawn over the picture offers: the page's main action,
     /// the same one its main button runs, and whether it can run now.
     var isEnabled = true
@@ -646,12 +673,10 @@ struct BoardPagePreview<Draft: View>: View {
                                            disabledReason: disabledReason, action: action)
                     }
                 }
-                if !drawsOwnPicker {
-                    PreviewSourcePicker(showsDraft: Binding(get: { showsDraft }, set: { selection.wrappedValue = $0 }))
-                        .frame(maxWidth: .infinity, alignment: .trailing)
-                        .padding(.horizontal, 20)
-                        .statusProbe("previewPickerUnderBoard")
-                }
+                PreviewSourcePicker(showsDraft: Binding(get: { showsDraft }, set: { selection.wrappedValue = $0 }))
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .padding(.horizontal, 20)
+                    .statusProbe("previewPickerUnderBoard")
             }
             // Offline boards drop out of `connectedBoards`, so the scope's
             // own list decides when the scope is a new one.
