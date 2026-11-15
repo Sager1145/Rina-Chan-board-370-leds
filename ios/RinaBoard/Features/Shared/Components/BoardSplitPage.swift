@@ -122,6 +122,7 @@ struct BoardSplitPage<Board: View, Status: View, Controls: View>: View {
                         .rinaTranslucentRows()
                     }
                     .modifier(SharedControlCenterScroll())
+                    .contentMargins(.trailing, Self.scrollerGutter, for: .scrollContent)
                 }
                 // Equal halves, measured against the page rather than laid
                 // out by the stack, so rotating keeps them equal.
@@ -134,6 +135,7 @@ struct BoardSplitPage<Board: View, Status: View, Controls: View>: View {
                     .rinaTranslucentRows()
                 }
                 .environment(\.boardStatusOwner, .controlCenter)
+                .contentMargins(.trailing, Self.scrollerGutter, for: .scrollContent)
             }
         } else {
             singleColumn
@@ -240,6 +242,19 @@ struct BoardSplitPage<Board: View, Status: View, Controls: View>: View {
         16
         #else
         0
+        #endif
+    }
+
+    /// Trailing content margin of each scrolling column. A Mac scroll bar
+    /// ("Show scroll bars: Always" is about 15 pt) sits at the list's edge, so
+    /// the content stops short of it and the bar has its own gutter. The
+    /// margin is fixed, so the column widths never change with the scroller.
+    /// iPad's overlay indicator keeps the list's own inset.
+    private static var scrollerGutter: CGFloat {
+        #if targetEnvironment(macCatalyst)
+        SettingsColumnMetrics.scrollerGutter
+        #else
+        SettingsColumnMetrics.phoneMargin
         #endif
     }
 
