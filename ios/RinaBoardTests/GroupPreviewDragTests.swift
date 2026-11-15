@@ -148,6 +148,55 @@ final class GroupPreviewDragTests: XCTestCase {
         XCTAssertEqual(BoardStatusProbe.count("groupLockedNote"), 1)
     }
 
+    /// iPhone and iPad: while one board is lifted, a second finger on
+    /// another board neither moves it nor drops it, and its own recognizer
+    /// gives up instead of holding a drag nobody sees.
+    func testASecondFingerOnAnotherBoardCannotTakeOverTheLiftedBoard() async throws {
+        let group = try await mountPreview()
+        let handles = try handles()
+        let distance = pitch(handles)
+        handles[0].deliver(.began)
+        handles[0].deliver(.changed(CGSize(width: distance * 0.3, height: 0)))
+
+        XCTAssertFalse(handles[1].deliver(.began), "the second board's lift is refused")
+        handles[1].deliver(.changed(CGSize(width: -distance * 2, height: 0)))
+        XCTAssertEqual(GroupDragTrace.shared.maxFollow, distance * 0.3, accuracy: 0.5,
+                       "the lifted board ignores the other finger")
+        handles[1].deliver(.ended(CGSize(width: -distance * 2, height: 0)))
+        handles[1].deliver(.cancelled)
+        await rig.settle()
+        XCTAssertEqual(GroupDragTrace.shared.outcome, "", "the first board is still lifted")
+        XCTAssertEqual(moves, [])
+
+        handles[0].deliver(.changed(CGSize(width: distance * 0.75, height: 0)))
+        handles[0].deliver(.ended(CGSize(width: distance, height: 0)))
+        await rig.settle()
+        XCTAssertEqual(moves, [["AAAA", "BBBB"]], "the first finger's drop commits")
+        XCTAssertEqual(order(group), ["BBBB", "AAAA"])
+    }
+
+    /// The refused lift through the second board's real recognizer: it
+    /// ends at once instead of staying active.
+    func testASecondBoardsRecognizerEndsWhenItsLiftIsRefused() async throws {
+        _ = try await mountTextPage(split: false)
+        let handles = try handles()
+        let window = try window()
+        handles[0].deliver(.began)
+        let recognizer = handles[1].reorderRecognizer
+        let touch = FakeTouch(at: center(of: handles[1]), in: window, type: pressType)
+        recognizer.touchesBegan([touch], with: UIEvent())
+        if BoardReorderPress.policy(for: touch.type) == .pointer {
+            touch.move(to: CGPoint(x: touch.point.x + BoardReorderPress.pointerSlop, y: touch.point.y))
+            recognizer.touchesMoved([touch], with: UIEvent())
+        } else {
+            try await Task.sleep(for: .seconds(BoardReorderPress.touchHold + 0.15))
+        }
+        await delivered { !recognizer.isActive }
+        XCTAssertFalse(recognizer.isActive, "the refused board's recognizer gives up")
+        XCTAssertFalse(handles[1].isFirstResponder, "the refused board never takes Escape from the lifted one")
+        handles[0].deliver(.cancelled)
+    }
+
     // MARK: - Real input on the real Text page
 
     /// The Text page with the two boards targeted as a stitched set, in the
