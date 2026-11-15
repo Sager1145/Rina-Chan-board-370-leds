@@ -228,10 +228,15 @@ final class GroupPreviewDragTests: XCTestCase {
     }
 
     /// A press lands on the board's own handle: nothing in the List row or
-    /// the pinned column sits in front of it or swallows it.
+    /// the pinned column sits in front of it or swallows it, the mode notice
+    /// included (both idle boards are out of the text mode, so the whole
+    /// preview carries it; it is a strip at the top edge, not a card over
+    /// the boards' middle).
     func testAPressOnEachBoardHitsItsOwnHandleInBothLayouts() async throws {
         for split in [false, true] {
+            BoardStatusProbe.reset()
             _ = try await mountTextPage(split: split)
+            XCTAssertEqual(BoardStatusProbe.count("notice"), 1, "split: \(split): the notice is on the preview")
             let handles = try handles()
             XCTAssertEqual(handles.count, 2, "split: \(split)")
             // The page's own view: the fake boards cannot answer the saved

@@ -2,11 +2,22 @@ import XCTest
 @testable import RinaCore
 
 final class NoticeLayoutRulesTests: XCTestCase {
-    func testCompactWhenDraftNarrowOrShort() {
-        XCTAssertTrue(NoticeLayoutRules.usesCompactLayout(overDraft: true, isCompactWidth: false, previewHeight: 500))
-        XCTAssertTrue(NoticeLayoutRules.usesCompactLayout(overDraft: false, isCompactWidth: true, previewHeight: 500))
-        XCTAssertTrue(NoticeLayoutRules.usesCompactLayout(overDraft: false, isCompactWidth: false, previewHeight: 239))
-        XCTAssertFalse(NoticeLayoutRules.usesCompactLayout(overDraft: false, isCompactWidth: false, previewHeight: 240))
+    func testStripShowsTheReasonLineOnlyWhenItFitsInAQuarter() {
+        XCTAssertEqual(NoticeLayoutRules.stripLineCount(previewHeight: 500), 2)
+        XCTAssertEqual(NoticeLayoutRules.stripLineCount(previewHeight: NoticeLayoutRules.twoLineStripHeight * 4), 2)
+        XCTAssertEqual(NoticeLayoutRules.stripLineCount(previewHeight: NoticeLayoutRules.twoLineStripHeight * 4 - 1), 1)
+        XCTAssertEqual(NoticeLayoutRules.stripLineCount(previewHeight: 150), 1)
+    }
+
+    func testStripNeverTakesMoreThanAQuarterOfAPreviewThatHasRoom() {
+        for height in [200.0, 255, 400, 700] {
+            let lines = NoticeLayoutRules.stripLineCount(previewHeight: height)
+            let strip = lines == 2 ? NoticeLayoutRules.twoLineStripHeight : NoticeLayoutRules.oneLineStripHeight
+            XCTAssertLessThanOrEqual(strip, NoticeLayoutRules.maxStripHeight(previewHeight: height), "\(height)")
+            XCTAssertLessThanOrEqual(strip, height * NoticeLayoutRules.maxStripFraction, "\(height)")
+        }
+        XCTAssertEqual(NoticeLayoutRules.maxStripHeight(previewHeight: 100), NoticeLayoutRules.oneLineStripHeight,
+                       "a tiny preview still gets its one line")
     }
 
     func testButtonTitleIsShortOnlyInCompact() {
