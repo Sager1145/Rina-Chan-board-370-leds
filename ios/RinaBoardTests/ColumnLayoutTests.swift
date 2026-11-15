@@ -37,4 +37,18 @@ final class ColumnLayoutTests: XCTestCase {
             XCTAssertEqual(widths.reduce(0, +), width, accuracy: 0.001)
         }
     }
+
+    /// M2: at every window width down to the Mac minimum, two columns are
+    /// exactly equal, start at the leading edge and end at the trailing edge.
+    func testTwoColumnFramesFillAnyWindowWidth() {
+        for width: CGFloat in [520, 1024, 1040, 1100, 1350, 1568, 2000] {
+            let frames = EqualColumns.frames(in: CGRect(x: 0, y: 0, width: width, height: 600), count: 2, gap: 16)
+            XCTAssertEqual(frames.count, 2)
+            XCTAssertEqual(frames[0].width, frames[1].width, accuracy: 0.001)
+            XCTAssertEqual(frames[0].width, (width - 16) / 2, accuracy: 0.001)
+            XCTAssertEqual(frames[0].x, 0, accuracy: 0.001)
+            XCTAssertEqual(frames[1].x + frames[1].width, width, accuracy: 0.001, "width \(width)")
+            XCTAssertEqual(frames[1].x - (frames[0].x + frames[0].width), 16, accuracy: 0.001)
+        }
+    }
 }

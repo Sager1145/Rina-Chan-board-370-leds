@@ -8,6 +8,19 @@ enum EqualColumns {
         let each = max(0, (total - gap * CGFloat(count - 1)) / CGFloat(count))
         return Array(repeating: each, count: count)
     }
+
+    /// The x origin and width of each column inside `bounds`: identical
+    /// widths, `gap` between them, the first starting at `bounds.minX` and
+    /// the last ending exactly at `bounds.maxX` (so the trailing margin is
+    /// whatever the container leaves, never negative and never past the edge).
+    static func frames(in bounds: CGRect, count: Int, gap: CGFloat) -> [(x: CGFloat, width: CGFloat)] {
+        let widths = widths(total: bounds.width, count: count, gap: gap)
+        var x = bounds.minX
+        return widths.map { width in
+            defer { x += width + gap }
+            return (x, width)
+        }
+    }
 }
 
 /// Places its subviews side by side at `EqualColumns` widths, measured from
@@ -27,12 +40,10 @@ struct EqualColumnsLayout: Layout {
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let widths = EqualColumns.widths(total: bounds.width, count: subviews.count, gap: gap)
-        var x = bounds.minX
-        for (subview, width) in zip(subviews, widths) {
-            subview.place(at: CGPoint(x: x, y: bounds.minY), anchor: .topLeading,
-                          proposal: ProposedViewSize(width: width, height: bounds.height))
-            x += width + gap
+        let frames = EqualColumns.frames(in: bounds, count: subviews.count, gap: gap)
+        for (subview, frame) in zip(subviews, frames) {
+            subview.place(at: CGPoint(x: frame.x, y: bounds.minY), anchor: .topLeading,
+                          proposal: ProposedViewSize(width: frame.width, height: bounds.height))
         }
     }
 }

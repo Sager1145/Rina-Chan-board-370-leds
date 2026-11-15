@@ -398,12 +398,35 @@ struct BoardControlCenterView: View {
         }
     }
 
-    /// The "控制对象" row. The whole row is the `Menu`'s label, so a tap on the
-    /// title or the empty space opens the menu, not only one on the value.
+    /// The "控制对象" row: the title is plain text and only the trailing value
+    /// (with its chevron) is the `Menu`'s label, so the pull-down is as wide
+    /// as its items and anchored to the value, not as wide as the whole
+    /// column (a full-width label gives a full-width menu on Mac Catalyst).
+    /// At accessibility sizes the title sits above the value.
+    @ViewBuilder
     private var controlTargetRow: some View {
-        controlTargetMenu
+        if dynamicTypeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 4) {
+                controlTargetTitle
+                controlTargetMenu
+            }
             // Otherwise the separator starts under the menu's value text.
             .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
+        } else {
+            HStack(spacing: 6) {
+                controlTargetTitle
+                Spacer(minLength: 8)
+                controlTargetMenu
+            }
+            .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
+        }
+    }
+
+    private var controlTargetTitle: some View {
+        Text("控制对象")
+            .font(dynamicTypeSize.isAccessibilitySize ? .subheadline : nil)
+            .foregroundStyle(dynamicTypeSize.isAccessibilitySize ? .secondary : .primary)
+            .accessibilityHidden(true)
     }
 
     /// The native `Menu` a tap opens, in two titled sections: "单板" (the
@@ -478,37 +501,30 @@ struct BoardControlCenterView: View {
         .accessibilityIdentifier("controlCenter.controlTargetSelector")
     }
 
-    /// The whole row the user taps to open the menu: the title, then the
-    /// value. At accessibility sizes the title sits above the value and the
-    /// value is free to wrap onto further lines; otherwise it is one line,
-    /// truncating in the middle so both a long board name's start and end
-    /// stay legible. The title stays primary; the value keeps the tint.
+    /// The menu's label: only the value, one line truncating in the middle
+    /// (wrapping at accessibility sizes), tinted, with the chevron.
     @ViewBuilder
     private var controlTargetMenuLabel: some View {
         if dynamicTypeSize.isAccessibilitySize {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("控制对象")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+            HStack(spacing: 6) {
                 Label(controlTargetLabel, systemImage: controlTargetIcon)
                     .multilineTextAlignment(.leading)
                     .lineLimit(nil)
                     .fixedSize(horizontal: false, vertical: true)
+                Image(systemName: "chevron.down")
+                    .font(.caption.weight(.semibold))
             }
-            .frame(maxWidth: .infinity, minHeight: AppLayout.minimumTapTarget, alignment: .leading)
+            .frame(minHeight: AppLayout.minimumTapTarget, alignment: .leading)
             .contentShape(Rectangle())
         } else {
             HStack(spacing: 6) {
-                Text("控制对象")
-                    .foregroundStyle(.primary)
-                Spacer(minLength: 8)
                 Label(controlTargetLabel, systemImage: controlTargetIcon)
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Image(systemName: "chevron.down")
                     .font(.caption.weight(.semibold))
             }
-            .frame(maxWidth: .infinity, minHeight: AppLayout.minimumTapTarget)
+            .frame(minHeight: AppLayout.minimumTapTarget)
             .contentShape(Rectangle())
         }
     }
