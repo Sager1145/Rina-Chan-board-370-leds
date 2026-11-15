@@ -58,10 +58,21 @@ extension View {
 ///
 /// A custom style rather than the system one, because the system style grows
 /// on press and follows its label's height — a play icon swapping for a
-/// ProgressView made a whole row jump. This one has a minimum height every
-/// icon and one-line title fits inside, fills the height its row gives it,
-/// and only dims while pressed; a long title still wraps rather than
+/// ProgressView made a whole row jump. This one is always
+/// `PillMetrics.height` tall at least, matches the tallest pill beside it in a
+/// row, and only dims while pressed; a long title still wraps rather than
 /// truncating.
+/// The one height every pill button has, whatever its row holds (icons,
+/// `CommandChip`s, wrapped or not) and on every platform. It is also the
+/// 44-point tap target.
+enum PillMetrics {
+    static let height: CGFloat = 44
+    /// Vertical padding `PillButtonStyle` adds around its label.
+    static let verticalPadding: CGFloat = 6
+    /// Least height a label has, so label plus padding is `height`.
+    static var labelHeight: CGFloat { height - 2 * verticalPadding }
+}
+
 struct PillButtonStyle: ButtonStyle {
     /// Neutral grey fill, used for a toggle that is off.
     var isNeutral = false
@@ -70,15 +81,13 @@ struct PillButtonStyle: ButtonStyle {
     var onPressChanged: ((Bool) -> Void)?
 
     @Environment(\.isEnabled) private var isEnabled
-    @ScaledMetric(relativeTo: .footnote) private var minHeight: CGFloat = 31
-
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.footnote)
             .multilineTextAlignment(.center)
             .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .frame(minHeight: minHeight, maxHeight: .infinity)
+            .padding(.vertical, PillMetrics.verticalPadding)
+            .frame(minHeight: PillMetrics.height, maxHeight: .infinity)
             .foregroundStyle(labelStyle)
             .background(Capsule().fill(fill))
             .contentShape(Capsule())
@@ -123,7 +132,6 @@ struct PillToggleStyle: ToggleStyle {
 /// Horizontal icon + title label used by every command control (§18), kept flat
 /// so four chips share one row without clipping at larger Dynamic Type sizes.
 struct CommandChip: View {
-    static let minHeight: CGFloat = 22
     /// Set by `ChipRow` when it wraps its chips: each then has the room for a
     /// whole title on up to two lines, and a 44-point tap target.
     @Environment(\.commandChipsWrap) private var wraps
@@ -147,7 +155,7 @@ struct CommandChip: View {
                 .contentTransition(.opacity)
         }
         .font(.footnote)
-        .frame(maxWidth: .infinity, minHeight: wraps ? 32 : Self.minHeight)
+        .frame(maxWidth: .infinity, minHeight: PillMetrics.labelHeight)
         .contentShape(Capsule())
         .accessibilityLabel(Text(title))
         // Icon and title can each change on their own, so both are tracked.
@@ -181,8 +189,8 @@ struct RepeatSymbol: View {
 }
 
 /// Puts a row of pill buttons in place of its list cell: the cell's grouped
-/// background is cleared and the row has no insets, so the pills take the
-/// cell's full height and reach its left and right edges.
+/// background is cleared and the row has no insets, so the pills are
+/// `PillMetrics.height` tall and reach its left and right edges.
 ///
 /// The row follows Dynamic Type up to the largest standard size and no
 /// further. Five icon pills at an accessibility size are wider than a phone
@@ -195,11 +203,6 @@ private struct PillButtonRow: ViewModifier {
     func body(content: Content) -> some View {
         content
             .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-            // The pills fill the height their row proposes, so a row left to
-            // take the cell's whole height (an HStack of pills) drew taller
-            // than a `ChipRow`, which proposes its tallest chip. Every row is
-            // fixed at its own ideal height and centred in the cell instead.
-            .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, minHeight: rowHeight)
             .listRowInsets(EdgeInsets())
             .listRowBackground(Color.clear)
@@ -262,14 +265,13 @@ struct ChipRow<Content: View>: View {
         let columns = ChipRowPolicy.columns(chipCount: count, isCompactWidth: horizontalSizeClass == .compact,
                                             isLargeType: ChipRowPolicy.isLargeType(dynamicTypeSize,
                                                                    isCompactWidth: horizontalSizeClass == .compact))
-        ChipRowLayout(columns: columns, minRowHeight: columns < count ? 44 : 0) { content }
+        ChipRowLayout(columns: columns) { content }
             .environment(\.commandChipsWrap, columns < count)
     }
 }
 
 private struct ChipRowLayout: Layout {
     var columns: Int
-    var minRowHeight: CGFloat
     var spacing: CGFloat = 8
 
     private func rows(_ subviews: Subviews) -> [Range<Int>] {
@@ -290,7 +292,7 @@ private struct ChipRowLayout: Layout {
         let lines = rows(subviews)
         for line in lines {
             let tallest = line.map { subviews[$0].sizeThatFits(ProposedViewSize(width: cell, height: nil)).height }.max() ?? 0
-            height += max(tallest, minRowHeight)
+            height += tallest
         }
         height += spacing * CGFloat(max(0, lines.count - 1))
         return CGSize(width: width, height: height)
@@ -301,7 +303,7 @@ private struct ChipRowLayout: Layout {
         var y = bounds.minY
         for line in rows(subviews) {
             let tallest = line.map { subviews[$0].sizeThatFits(ProposedViewSize(width: cell, height: nil)).height }.max() ?? 0
-            let height = max(tallest, minRowHeight)
+            let height = tallest
             for (offset, index) in line.enumerated() {
                 subviews[index].place(at: CGPoint(x: bounds.minX + CGFloat(offset) * (cell + spacing), y: y),
                                       anchor: .topLeading,
