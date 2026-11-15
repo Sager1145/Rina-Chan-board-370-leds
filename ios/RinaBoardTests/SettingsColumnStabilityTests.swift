@@ -15,7 +15,7 @@ final class SettingsColumnStabilityTests: XCTestCase {
         for width: CGFloat in [1004, 1024, 1100, 1280, 1440, 1728, 2560] {
             for count in [2, 3] {
                 let p = SettingsColumnPlacement(size: CGSize(width: width, height: 800), division: nil,
-                                                columnCount: count).panes
+                                                thirdReveal: count == 3 ? 1 : 0).panes
                 XCTAssertEqual(p.count, count)
                 XCTAssertEqual(Set(p.map(\.width)).count, 1, "equal at \(width)")
                 XCTAssertEqual(p[0].width * CGFloat(count), width, accuracy: 0.001)
@@ -24,50 +24,27 @@ final class SettingsColumnStabilityTests: XCTestCase {
         }
     }
 
-    func testMacMarginsClearTheLegacyScroller() {
-        let legacyScroller: CGFloat = 15
-        XCTAssertGreaterThan(SettingsColumnMetrics.scrollerGutter, legacyScroller)
-        XCTAssertGreaterThan(SettingsColumnMetrics.macMinimumMargin, legacyScroller)
-        for width: CGFloat in [724, 1000, 2000] {
-            for caps in [true, false] {
-                XCTAssertGreaterThan(SettingsColumnMetrics.detailMargin(detailWidth: width, isMac: true, capsContent: caps),
-                                     legacyScroller)
-            }
-        }
-    }
-
     func testSplitColumnGutterIsMacOnly() {
         XCTAssertEqual(SettingsColumnMetrics.splitColumnTrailingMargin(isMac: true), SettingsColumnMetrics.scrollerGutter)
-        XCTAssertGreaterThan(SettingsColumnMetrics.splitColumnTrailingMargin(isMac: true) ?? 0, 15)
-        XCTAssertNil(SettingsColumnMetrics.splitColumnTrailingMargin(isMac: false),
-                     "iPad lists keep their own symmetric inset")
+        XCTAssertNil(SettingsColumnMetrics.splitColumnTrailingMargin(isMac: false))
     }
 
-    func testMacDetailContentIsCentredAndCapped() {
-        var previous: CGFloat = 0
-        for width: CGFloat in [724, 800, 900, 1000, 1200, 1500, 2000] {
-            let margin = SettingsColumnMetrics.detailMargin(detailWidth: width, isMac: true, capsContent: true)
-            XCTAssertGreaterThanOrEqual(margin, SettingsColumnMetrics.macMinimumMargin)
-            XCTAssertEqual(margin, margin.rounded(), "whole points")
-            let content = width - 2 * margin
-            XCTAssertLessThanOrEqual(content, SettingsColumnMetrics.macContentMaxWidth + 1)
-            // The content never shrinks as the window grows.
-            XCTAssertGreaterThanOrEqual(content, previous)
-            previous = content
+    // Between closed and open the first two columns stay equal, so the page
+    // never shifts sideways relative to the list while the third grows.
+    func testThirdColumnGrowsWithoutUnbalancingTheFirstTwo() {
+        for reveal: CGFloat in [0, 0.25, 0.5, 0.75, 1] {
+            let p = SettingsColumnPlacement(size: CGSize(width: 1200, height: 800), division: nil,
+                                            thirdReveal: reveal).panes
+            XCTAssertEqual(p[0].width, p[1].width, accuracy: 0.001)
+            XCTAssertEqual(p.map(\.width).reduce(0, +), 1200, accuracy: 0.001)
         }
-        XCTAssertEqual(SettingsColumnMetrics.detailMargin(detailWidth: 1500, isMac: false, capsContent: true), 12)
     }
 
-    // The log's one-line rows use the whole column, whatever its width.
-    func testLogPageIsNotCappedToTheReadableWidth() {
-        for width: CGFloat in [724, 1000, 1448, 2000] {
-            XCTAssertEqual(SettingsColumnMetrics.detailMargin(detailWidth: width, isMac: true, capsContent: false),
-                           SettingsColumnMetrics.macMinimumMargin, "\(width)")
-        }
-        XCTAssertFalse(SettingsColumnMetrics.capsContent(.log))
-        for category in SettingsCategory.allCases where category != .log {
-            XCTAssertTrue(SettingsColumnMetrics.capsContent(category), "\(category)")
-        }
+    func testEveryColumnSharesOneInsetThatClearsTheLegacyScroller() {
+        let legacyScroller: CGFloat = 15
+        XCTAssertGreaterThan(SettingsColumnMetrics.scrollerGutter, legacyScroller)
+        XCTAssertGreaterThan(SettingsColumnMetrics.columnMargin(isMac: true), legacyScroller)
+        XCTAssertEqual(SettingsColumnMetrics.columnMargin(isMac: false), 12)
     }
 
     func testMacSplitHasHysteresisAroundItsThreshold() {
@@ -185,18 +162,34 @@ final class SettingsColumnStabilityTests: XCTestCase {
             assertStable("\(category)")
         }
 
-        // F3: a group's own page opens in the detail column; the sidebar
-        // beside it neither moves nor goes away.
+        // A group's own page is a sub-sub page: it opens a third column only
+        // where three columns fit, and then all three are equal; the two
+        // columns of a narrower window stay exactly as they were. Closing it
+        // restores the original two frames.
         let group = groups.create(name: "舞台组")
         workspace.selection = .groups
         try await Task.sleep(for: .milliseconds(350))
         BoardStatusProbe.reset()
         workspace.editingGroupID = group.id
-        try await Task.sleep(for: .milliseconds(500))
-        assertStable("an open group page")
+        try await Task.sleep(for: .milliseconds(600))
+        if SettingsColumnLayout.fitsThreeColumns(width: width) {
+            let third = width / 3
+            let columns = Self.columnFrames(in: window)
+            XCTAssertEqual(columns.count, 3, "three columns at \(width): \(columns)")
+            for (index, frame) in columns.prefix(3).enumerated() {
+                XCTAssertEqual(frame.minX, third * CGFloat(index), accuracy: 1, "column \(index) at \(width)")
+                XCTAssertEqual(frame.width, third, accuracy: 1, "column \(index) width at \(width)")
+            }
+            try assertColumnsShareOneInset(in: window, width: width)
+        } else {
+            assertStable("an open group page")
+        }
         workspace.editingGroupID = nil
-        try await Task.sleep(for: .milliseconds(500))
-        assertStable("a closed group page")
+        try await Task.sleep(for: .milliseconds(600))
+        XCTAssertEqual(Self.columnFrames(in: window).count, 2, "back to two columns at \(width)")
+        XCTAssertEqual(sidebar.convert(sidebar.bounds, to: window), sidebarFrame, "sidebar after closing at \(width)")
+        XCTAssertEqual(Self.detail(in: window, rightOf: sidebarFrame.maxX), detailFrame,
+                       "detail after closing at \(width)")
 
         // Config board and link-state changes never rebuild or move a column.
         workspace.selection = .connection
@@ -324,6 +317,48 @@ final class SettingsColumnStabilityTests: XCTestCase {
         }
         walk(window)
         return frames.min { $0.minX < $1.minX || ($0.minX == $1.minX && $0.width > $1.width) }
+    }
+
+    /// The distinct column scroll views, left to right.
+    private static func columnFrames(in window: UIWindow) -> [CGRect] {
+        var frames: [CGRect] = []
+        func walk(_ view: UIView) {
+            if let scroll = view as? UIScrollView, scroll.bounds.width > 100 {
+                let frame = scroll.convert(scroll.bounds, to: window)
+                if frame.height > 200,
+                   !frames.contains(where: { abs($0.minX - frame.minX) < 1 && abs($0.width - frame.width) < 1 }) {
+                    frames.append(frame)
+                }
+            }
+            view.subviews.forEach(walk)
+        }
+        walk(window)
+        return frames.sorted { $0.minX < $1.minX }
+    }
+
+    /// The first row's left edge (relative to its column) and width in every
+    /// column that has rows: all columns inset their content the same.
+    private func assertColumnsShareOneInset(in window: UIWindow, width: CGFloat) throws {
+        let columns = Self.columnFrames(in: window)
+        var rows: [(inset: CGFloat, width: CGFloat)] = []
+        for column in columns {
+            var first: CGRect?
+            func walk(_ view: UIView) {
+                if view is UICollectionViewCell || view is UITableViewCell {
+                    let frame = view.convert(view.bounds, to: window)
+                    if frame.width > 100, column.contains(CGPoint(x: frame.midX, y: frame.midY)),
+                       first == nil || frame.minY < first!.minY { first = frame }
+                }
+                view.subviews.forEach(walk)
+            }
+            walk(window)
+            if let first { rows.append((first.minX - column.minX, first.width)) }
+        }
+        XCTAssertGreaterThanOrEqual(rows.count, 2, "rows found in columns at \(width)")
+        for row in rows.dropFirst() {
+            XCTAssertEqual(row.inset, rows[0].inset, accuracy: 1, "content inset differs between columns at \(width): \(rows)")
+            XCTAssertEqual(row.width, rows[0].width, accuracy: 1, "content width differs between columns at \(width): \(rows)")
+        }
     }
 
     /// The category list: the left-most scroll view, which is the only one

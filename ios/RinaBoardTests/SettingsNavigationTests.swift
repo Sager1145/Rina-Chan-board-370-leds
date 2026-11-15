@@ -194,10 +194,10 @@ final class SettingsNavigationTests: XCTestCase {
     func testSplitLayoutColumnsAreEqual() {
         let size = CGSize(width: 1200, height: 800)
         XCTAssertEqual(SettingsColumnPlacement(size: size, division: nil).panes.map(\.width), [600, 600])
-        XCTAssertEqual(SettingsColumnPlacement(size: size, division: nil, columnCount: 3).panes.map(\.width),
+        XCTAssertEqual(SettingsColumnPlacement(size: size, division: nil, thirdReveal: 1).panes.map(\.width),
                        [400, 400, 400])
         let fold = CGRect(x: 590, y: 0, width: 20, height: 800)
-        XCTAssertEqual(SettingsColumnPlacement(size: size, division: fold, columnCount: 3).panes,
+        XCTAssertEqual(SettingsColumnPlacement(size: size, division: fold, thirdReveal: 1).panes,
                        SettingsColumnPlacement(size: size, division: fold).panes)
     }
 

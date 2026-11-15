@@ -93,12 +93,29 @@ struct SettingsView: View {
     }
 }
 
+/// The page column's trailing content margin. Only the last column reaches the
+/// native trailing bar, so with no third column the page reserves its inset;
+/// the reservation shrinks to nothing in step with the third column's reveal,
+/// so the content edge moves with the column instead of jumping.
+private struct RevealedTrailingMargin: ViewModifier, Animatable {
+    let margin: CGFloat
+    let barInset: CGFloat
+    var reveal: CGFloat
+    var animatableData: CGFloat {
+        get { reveal }
+        set { reveal = newValue }
+    }
+    func body(content: Content) -> some View {
+        content.contentMargins(.trailing, margin + barInset * (1 - reveal), for: .scrollContent)
+    }
+}
+
 // MARK: - Layouts
 
 /// The categories beside the selected page, on one backdrop with no
 /// navigation bars. There is no board preview here, so the left column is
 /// only the category list. All columns are equal width (`SettingsColumnLayout`):
-/// two, or three when the page has a sub-sub menu and the width fits. The
+/// two, or three while a sub-sub page is open and the width fits. The
 /// category list is a native selection list, so the arrow keys move between
 /// categories and step over the group headings.
 private struct SettingsSplitLayout: View {
@@ -106,79 +123,92 @@ private struct SettingsSplitLayout: View {
     @Environment(\.duoWorkspace) private var duoWorkspace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    /// The group the third column last showed, kept while it slides closed so
+    /// the editor leaves with the column instead of vanishing from it.
+    @State private var retainedEditorID: UUID?
     var body: some View {
         let shown = workspace.selection ?? workspace.lastVisited
         NavigationStack {
             GeometryReader { proxy in
                 let activeDivision = division(in: proxy)
-                let columns = SettingsColumnLayout.resolve(
-                    width: proxy.size.width,
-                    dynamicTypeSize: dynamicTypeSize,
-                    isDuo: duoWorkspace)
-                let threeColumns = columns.count == 3 && activeDivision == nil
-                let placement = SettingsColumnPlacement(size: proxy.size, division: activeDivision,
-                                                        columnCount: threeColumns ? 3 : 2)
-                let detailWidth = placement.panes[1].width
-                let margin = SettingsColumnMetrics.detailMargin(detailWidth: detailWidth,
-                                                                isMac: SettingsColumnMetrics.isMac,
-                                                                capsContent: SettingsColumnMetrics.capsContent(shown))
-                SettingsColumnPlacement(
-                    size: proxy.size, division: activeDivision,
-                    columnCount: threeColumns ? 3 : 2
-                ) {
+                // Where a sub-sub page lives depends on the width alone; the
+                // third column opens only while one is open.
+                let canSplitThree = activeDivision == nil && SettingsColumnLayout.fitsThreeColumns(
+                    width: proxy.size.width, dynamicTypeSize: dynamicTypeSize, isDuo: duoWorkspace)
+                let subSubOpen = shown == .groups && workspace.editingGroupID != nil
+                let thirdOpen = canSplitThree && SettingsColumnLayout.resolve(
+                    width: proxy.size.width, dynamicTypeSize: dynamicTypeSize, isDuo: duoWorkspace,
+                    subSubOpen: subSubOpen).count == 3
+                // One inset, on both sides of every column, so each fills its
+                // column the same.
+                let margin = SettingsColumnMetrics.columnMargin(isMac: SettingsColumnMetrics.isMac)
+                let barInset = proxy.safeAreaInsets.trailing
+                SettingsColumnPlacement(size: proxy.size, division: activeDivision,
+                                        thirdReveal: thirdOpen ? 1 : 0) {
                     List(selection: shownCategory) {
                         SettingsCategoryRows(presentation: .selection)
                     }
-                    .listStyle(.sidebar)
+                    .listStyle(.insetGrouped)
                     .listSectionSpacing(.compact)
                     .rinaScrollBackground()
                     .contentMargins(.top, 0, for: .scrollContent)
-                    .contentMargins(.leading, 12, for: .scrollContent)
-                    .contentMargins(.trailing, SettingsColumnMetrics.isMac
-                                    ? SettingsColumnMetrics.scrollerGutter : 12, for: .scrollContent)
+                    .contentMargins(.horizontal, margin, for: .scrollContent)
                     .accessibilityIdentifier("settings.sidebar")
                     .statusProbe("settingsSidebarColumn")
 
                     // Keep pushed editors in the detail column. Only the
                     // outer stack owns the window's control toolbar, so its
-                    // safe content width is divided once, above both lists.
+                    // safe content width is divided once, above all columns.
                     NavigationStack {
                         SettingsDetail(category: shown, isPassive: workspace.selection == nil,
-                                       hidesBar: true, subSub: threeColumns ? .listOnly : .inline)
+                                       hidesBar: true, subSub: canSplitThree ? .listOnly : .inline)
                     }
                     .contentMargins(.leading, margin, for: .scrollContent)
                     // Scroll views extend beneath the native trailing bar; only
                     // the last column reaches it. Preserve its measured
                     // exclusion when setting margins.
-                    .contentMargins(.trailing, margin + (threeColumns ? 0 : proxy.safeAreaInsets.trailing),
-                                    for: .scrollContent)
+                    .modifier(RevealedTrailingMargin(margin: margin, barInset: barInset,
+                                                     reveal: thirdOpen ? 1 : 0))
                     .environment(\.boardControlCenterLauncher, nil)
                     .environment(\.settingsSidebarIsVisible, true)
                     .environment(\.settingsDetailMargin, margin)
                     .statusProbe("settingsDetailColumn")
 
-                    // The sub-sub page, in a column of its own: always the same
-                    // third column at this width, empty until a page with a
-                    // sub-sub menu opens one.
-                    if threeColumns {
-                        NavigationStack {
-                            SettingsDetail(category: shown, isPassive: workspace.selection == nil,
-                                           hidesBar: true, subSub: .editorOnly)
-                        }
-                        .contentMargins(.leading, margin, for: .scrollContent)
-                        .contentMargins(.trailing, margin + proxy.safeAreaInsets.trailing, for: .scrollContent)
-                        .environment(\.boardControlCenterLauncher, nil)
-                        .environment(\.settingsSidebarIsVisible, true)
-                        .environment(\.settingsDetailMargin, margin)
-                        .statusProbe("settingsSubSubColumn")
+                    // The sub-sub page, in a column that exists only while a
+                    // page is open there. Always a child so it can grow in and
+                    // out; closed it has no width and takes no touches.
+                    NavigationStack {
+                        SettingsDetail(category: shown, isPassive: workspace.selection == nil,
+                                       hidesBar: true, subSub: .editorOnly,
+                                       editorID: workspace.editingGroupID ?? retainedEditorID)
                     }
+                    .contentMargins(.leading, margin, for: .scrollContent)
+                    .contentMargins(.trailing, margin + barInset, for: .scrollContent)
+                    .environment(\.boardControlCenterLauncher, nil)
+                    .environment(\.settingsSidebarIsVisible, true)
+                    .environment(\.settingsDetailMargin, margin)
+                    .statusProbe("settingsSubSubColumn")
+                    .clipped()
+                    .opacity(thirdOpen ? 1 : 0)
+                    .allowsHitTesting(thirdOpen)
+                    .accessibilityHidden(!thirdOpen)
                 }
                 .transaction(value: proxy.size) { $0.animation = nil }
+                .animation(reduceMotion ? nil : .smooth(duration: 0.35), value: thirdOpen)
                 .animation(reduceMotion ? nil : .smooth(duration: 0.35), value: activeDivision != nil)
             }
             .modifier(FoldedControlCenterToolbar())
             .background { RinaAppBackdrop() }
             .environment(\.rinaBackdropIsShared, true)
+        }
+        .onChange(of: workspace.editingGroupID) { _, id in
+            if let id { retainedEditorID = id }
+        }
+        .task(id: workspace.editingGroupID == nil) {
+            // Closed: drop the retained editor once the column has slid shut.
+            guard workspace.editingGroupID == nil else { return }
+            try? await Task.sleep(for: .milliseconds(450))
+            if !Task.isCancelled { retainedEditorID = nil }
         }
     }
 
@@ -295,15 +325,19 @@ private struct SettingsCategoryRows: View {
                 Section {
                     // The row surface goes on the rows, never on the section:
                     // a heading must not be able to pick up a row's ground.
-                    // Selectable rows keep the list's own, which is what
-                    // shows the selection.
+                    // The selected row of the selection list gets its own
+                    // highlight as the row ground: a row ground is clipped to
+                    // the rounded card, a native full-width bar is not.
                     Group {
                         // A row of its own, not the heading: it opens the
                         // list of boards these pages can be about.
-                        if section == .thisBoard { SettingsBoardPickerRow(inCategoryList: true) }
-                        ForEach(rows) { row($0) }
+                        if section == .thisBoard {
+                            SettingsBoardPickerRow(inCategoryList: true).rinaTranslucentRows()
+                        }
+                        ForEach(rows) { category in
+                            row(category).listRowBackground(rowGround(category))
+                        }
                     }
-                    .rinaTranslucentRows(!isSelectionList)
                 } header: {
                     if let title = section.title { Text(title).smallSectionHeading() }
                 }
@@ -311,8 +345,13 @@ private struct SettingsCategoryRows: View {
         }
     }
 
-    private var isSelectionList: Bool {
-        if case .selection = presentation { true } else { false }
+    @ViewBuilder
+    private func rowGround(_ category: SettingsCategory) -> some View {
+        if case .selection = presentation, category == (workspace.selection ?? workspace.lastVisited) {
+            Color.accentColor.opacity(0.28)
+        } else {
+            Color(.secondarySystemGroupedBackground).opacity(0.75)
+        }
     }
 
     @ViewBuilder
@@ -397,6 +436,9 @@ private struct SettingsDetail: View {
     /// Where a page's sub-sub page shows: pushed or swapped inside this
     /// column, or split into the three-column layout's own columns.
     var subSub: SubSubPlacement = .inline
+    /// The group the editor-only column shows: the open one, or the last one
+    /// while the column slides closed.
+    var editorID: UUID?
     enum SubSubPlacement { case inline, listOnly, editorOnly }
     @Environment(SettingsWorkspace.self) private var workspace
     @Environment(\.duoWorkspace) private var duoWorkspace
@@ -411,7 +453,7 @@ private struct SettingsDetail: View {
             // The third column shows only a page's sub-sub page. A page
             // without one leaves it empty: the same page is never drawn in
             // two columns (owner, J10b).
-            if subSub == .editorOnly && !(category == .groups && workspace.editingGroupID != nil) {
+            if subSub == .editorOnly && !(category == .groups && editorID != nil) {
                 Color.clear
             } else {
             switch category {
@@ -422,7 +464,7 @@ private struct SettingsDetail: View {
                 // beside the category list. A pushed destination is promoted to
                 // the outer stack and would cover the sidebar as well.
                 if subSub == .editorOnly {
-                    if category == .groups, let id = workspace.editingGroupID {
+                    if category == .groups, let id = editorID {
                         BoardGroupEditorView(groupID: id, onReturn: { workspace.editingGroupID = nil })
                     } else {
                         Color.clear
