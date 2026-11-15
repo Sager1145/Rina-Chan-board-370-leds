@@ -2,6 +2,15 @@ import SwiftUI
 import RinaCore
 
 extension PageScope {
+    /// Whether `member`'s tile of the text page's group preview is paused:
+    /// only a member not in the page's mode (`PreviewPause.isMemberPaused`),
+    /// from the same banner as the notice. The others keep scrolling.
+    func pausesGroupMember(_ member: BoardGroup.Member) -> Bool {
+        PreviewPause.isMemberPaused(banner: banner(for: .text), boardID: member.physicalBoardID)
+    }
+}
+
+extension PageScope {
     /// The title of the page's main button while it would take a board in
     /// scope out of another mode; nil while it acts on the page's own mode.
     /// With one connected board the button is its own confirmation, so it
@@ -37,7 +46,19 @@ private struct BoardNoticeOnPreviewKey: EnvironmentKey {
     static let defaultValue = false
 }
 
+private struct PreviewIsPausedKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
 extension EnvironmentValues {
+    /// True while the notice is drawn over the preview this view is in
+    /// (`PreviewPause`): board rows hold their last frame and the on-board
+    /// preview reads no live frames. Set by `BoardPagePreview`.
+    var previewIsPaused: Bool {
+        get { self[PreviewIsPausedKey.self] }
+        set { self[PreviewIsPausedKey.self] = newValue }
+    }
+
     /// True under `BoardSplitPage`: the page's preview draws the notice about
     /// a board in another mode as an overlay (`BoardNoticeOverlay`), so
     /// `BoardStateCard` leaves it out of the page's controls. Without a
@@ -79,7 +100,7 @@ struct BoardStateCard: View {
         if let scope {
             let banner = scope.banner(for: page)
             // Drawn on the preview instead (`BoardNoticeOverlay`).
-            let noticeIsOnPreview = noticeOnPreview && BoardStateCard.isNotice(banner)
+            let noticeIsOnPreview = noticeOnPreview && banner.showsNotice
             // One line per board when the boards differ (mixed, or one is away
             // or in a stitch) is the banner's own content, so the name-and-mode
             // row would say the same again (A3).
@@ -94,7 +115,7 @@ struct BoardStateCard: View {
             // inside the page's group, away, reading) are the control
             // centre's, so each is shown once per window.
             let ownsOnlyTheNotice = statusOwner == .controlCenter
-            if ownsOnlyTheNotice, !BoardStateCard.isNotice(banner) || noticeIsOnPreview {
+            if ownsOnlyTheNotice, !banner.showsNotice || noticeIsOnPreview {
                 EmptyView()
             } else {
             Section {
@@ -117,21 +138,12 @@ struct BoardStateCard: View {
                 let modeLineStatesIt = banner.tone == .neutral && statusOwner == .page && !listsBoards
                     && scope.modeStatus(for: page).summary != .empty
                 if !modeLineStatesIt, !noticeIsOnPreview,
-                   !(sharesPageList && !BoardStateCard.isNotice(banner) && banner.tone != .notConnected) {
+                   !(sharesPageList && !banner.showsNotice && banner.tone != .notConnected) {
                     BoardModeBanner(page: page, banner: banner, scope: scope, listsBoards: listsBoards,
                                     isEnabled: isEnabled, disabledReason: disabledReason, action: action)
                 }
             }
             }
-        }
-    }
-
-    /// A banner that is about the page's own action: a board in another
-    /// mode, or another device's run.
-    static func isNotice(_ banner: ModeBanner) -> Bool {
-        switch banner.tone {
-        case .switchNeeded, .mixed, .lockedByOtherDevice: return true
-        case .neutral, .notConnected, .reading: return false
         }
     }
 }
@@ -462,7 +474,7 @@ struct BoardNoticeOverlay: View {
     var body: some View {
         if let scope {
             let banner = scope.banner(for: page)
-            if BoardStateCard.isNotice(banner) {
+            if banner.showsNotice {
                 // The preview's own measured size decides, not the phone's
                 // cap: the picture is often shorter than the cap.
                 GeometryReader { proxy in
@@ -598,7 +610,12 @@ struct BoardPagePreview<Draft: View>: View {
 
     private var openedOnEmptyDraft: Binding<Bool?> { entrySnapshot ?? $ownOpenedOnEmptyDraft }
     private var selection: Binding<Bool?> { choice ?? $ownChoice }
-    private var hasNotice: Bool { scope.map { BoardStateCard.isNotice($0.banner(for: page)) } ?? false }
+    private var hasNotice: Bool { scope.map { $0.banner(for: page).showsNotice } ?? false }
+    /// Paused while the notice is drawn on this preview, decided from the
+    /// same banner (`PreviewPause`).
+    private var isPaused: Bool {
+        noticeOnPreview && (scope.map { PreviewPause.isPaused(page: page, banner: $0.banner(for: page)) } ?? false)
+    }
 
     var body: some View {
         if PagePreviewChoice.offersBoardView(page: page, scope: scope) {
@@ -613,10 +630,12 @@ struct BoardPagePreview<Draft: View>: View {
                         draft.statusProbe("previewDraft")
                     } else {
                         OnBoardPreview(boards: PagePreviewChoice.connectedBoards(scope),
-                                       placeholderText: !noticeOnPreview || !hasNotice)
+                                       placeholderText: !noticeOnPreview || !hasNotice,
+                                       isPaused: isPaused)
                             .statusProbe("previewBoard")
                     }
                 }
+                .environment(\.previewIsPaused, isPaused)
                 .overlay {
                     if noticeOnPreview {
                         BoardNoticeOverlay(page: page, overDraft: showsDraft, isEnabled: isEnabled,
@@ -642,6 +661,7 @@ struct BoardPagePreview<Draft: View>: View {
             // its own mode): the notice (taking over another device's run)
             // still sits over the draft.
             draft.statusProbe("previewDraft")
+                .environment(\.previewIsPaused, isPaused)
                 .overlay {
                     if noticeOnPreview {
                         BoardNoticeOverlay(page: page, overDraft: true, isEnabled: isEnabled,
@@ -765,6 +785,10 @@ private struct OnBoardPreview: View {
     /// False while the notice overlay says what the board is doing: the
     /// placeholder's own text would be a second overlay.
     var placeholderText = true
+    /// The notice is on this preview: no live frames are read until it goes.
+    var isPaused = false
+
+    private struct SyncKey: Equatable { var ids: [String]; var isPaused: Bool }
 
     @Environment(PageScope.self) private var scope: PageScope?
 
@@ -783,8 +807,8 @@ private struct OnBoardPreview: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            .task(id: boards.map(\.id)) {
-                if let scope { await OnBoardFrameSync.run(scope: scope, drawn: boards.first?.id) }
+            .task(id: SyncKey(ids: boards.map(\.id), isPaused: isPaused)) {
+                if !isPaused, let scope { await OnBoardFrameSync.run(scope: scope, drawn: boards.first?.id) }
             }
         }
     }
