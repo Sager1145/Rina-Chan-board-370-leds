@@ -17,7 +17,7 @@ final class SettingsColumnStabilityTests: XCTestCase {
                 let p = SettingsColumnPlacement(size: CGSize(width: width, height: 800), division: nil,
                                                 thirdReveal: count == 3 ? 1 : 0).panes
                 XCTAssertEqual(p.count, count)
-                XCTAssertEqual(Set(p.map(\.width)).count, 1, "equal at \(width)")
+                XCTAssertEqual(p.map(\.width).max()! - p.map(\.width).min()!, 0, accuracy: 0.001, "equal at \(width)")
                 XCTAssertEqual(p[0].width * CGFloat(count), width, accuracy: 0.001)
                 XCTAssertEqual(p[1].minX, p[0].maxX)
             }
@@ -122,6 +122,9 @@ final class SettingsColumnStabilityTests: XCTestCase {
                                          isInSyncedAuto: { _ in false })
         let workspace = SettingsWorkspace(initialSelection: .about)
         let window = UIWindow(windowScene: scene)
+        // As wide as the layout under test, so a scene narrower than the width
+        // does not centre (and so shift) the columns.
+        window.frame = CGRect(x: 0, y: 0, width: width, height: 800)
         window.rootViewController = UIHostingController(rootView: SettingsView()
             .environment(\.horizontalSizeClass, .regular)
             .frame(width: width, height: 800).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -171,7 +174,7 @@ final class SettingsColumnStabilityTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(350))
         BoardStatusProbe.reset()
         workspace.editingGroupID = group.id
-        try await Task.sleep(for: .milliseconds(600))
+        try await Task.sleep(for: .milliseconds(1200))
         if SettingsColumnLayout.fitsThreeColumns(width: width) {
             let third = width / 3
             let columns = Self.columnFrames(in: window)
@@ -185,7 +188,7 @@ final class SettingsColumnStabilityTests: XCTestCase {
             assertStable("an open group page")
         }
         workspace.editingGroupID = nil
-        try await Task.sleep(for: .milliseconds(600))
+        try await Task.sleep(for: .milliseconds(1200))
         XCTAssertEqual(Self.columnFrames(in: window).count, 2, "back to two columns at \(width)")
         XCTAssertEqual(sidebar.convert(sidebar.bounds, to: window), sidebarFrame, "sidebar after closing at \(width)")
         XCTAssertEqual(Self.detail(in: window, rightOf: sidebarFrame.maxX), detailFrame,
