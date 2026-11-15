@@ -103,6 +103,13 @@ struct BoardStateCard: View {
                 if statusOwner == .page, !listsBoards {
                     BoardModeLine(page: page)
                 }
+                // The notice itself is on the preview; the boards' own lines
+                // and their join / rejoin actions stay reachable here.
+                if noticeIsOnPreview, listsBoards {
+                    ForEach(banner.lines) { line in
+                        BoardModeBannerLine(line: line) { JoinStitchButton(boardID: line.id) }
+                    }
+                }
                 // The narrow Mac's list keeps only the mode line for what is not a notice.
                 // An offline board is stated here too: the control centre's
                 // connection row is at the bottom of that list.
@@ -445,24 +452,29 @@ struct BoardNoticeOverlay: View {
     var action: (() -> Void)?
 
     @Environment(PageScope.self) private var scope: PageScope?
-    @Environment(\.boardPreviewMaximumHeight) private var maximumHeight
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var showsDetails = false
 
-    /// Below this a preview has no room for more than one line.
-    private static let compactHeight: CGFloat = 220
+    /// Below this measured preview height there is no room for more than one
+    /// line (headline and button, the details one tap away).
+    private static let compactHeight: CGFloat = 240
 
     var body: some View {
         if let scope {
             let banner = scope.banner(for: page)
             if BoardStateCard.isNotice(banner) {
-                overlay(banner: banner, scope: scope)
+                // The preview's own measured size decides, not the phone's
+                // cap: the picture is often shorter than the cap.
+                GeometryReader { proxy in
+                    overlay(banner: banner, scope: scope,
+                            compact: overDraft || horizontalSizeClass == .compact || proxy.size.height < Self.compactHeight)
+                }
             }
         }
     }
 
-    private func overlay(banner: ModeBanner, scope: PageScope) -> some View {
+    private func overlay(banner: ModeBanner, scope: PageScope, compact: Bool) -> some View {
         let presentation = scope.presentation(for: page, hasAction: action != nil)
-        let compact = maximumHeight < Self.compactHeight
         let tint: Color = banner.tone == .lockedByOtherDevice ? .blue : .orange
         let icon = banner.tone == .lockedByOtherDevice ? "lock.fill" : "exclamationmark.triangle.fill"
         let headline = Label { Text(verbatim: presentation.headline).lineLimit(2) } icon: { Image(systemName: icon) }
@@ -471,7 +483,9 @@ struct BoardNoticeOverlay: View {
         let buttons = BoardNoticeButtons(page: page, banner: banner, scope: scope, isEnabled: isEnabled, action: action)
             .controlSize(.small)
         let hasAction = action != nil && presentation.switchTitle != nil
-        return ZStack(alignment: overDraft ? .bottom : .center) {
+        // Over the editable draft the strip is one line at the top, off the
+        // mouth rows, with no dimming, so the grid stays usable.
+        return ZStack(alignment: overDraft ? .top : .center) {
             if !overDraft {
                 Color.black.opacity(0.55).allowsHitTesting(false)
             }
@@ -491,15 +505,18 @@ struct BoardNoticeOverlay: View {
                 } else {
                     VStack(spacing: 6) {
                         headline.multilineTextAlignment(.center)
-                        details(banner: banner, presentation: presentation, hasAction: hasAction, includesReason: false)
+                        details(banner: banner, presentation: presentation, hasAction: hasAction, inline: true)
                         buttons
-                        if hasAction { BoardNoticeGoToLink(banner: banner) }
+                        if hasAction {
+                            reasonLine(hasAction: hasAction)
+                            BoardNoticeGoToLink(banner: banner)
+                        }
                     }
                 }
             }
-            .padding(10)
+            .padding(overDraft ? 6 : 10)
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .padding(8)
+            .padding(overDraft ? 4 : 8)
             // Text on the picture, not a row of the page: the page's own lines
             // carry the large text sizes.
             .dynamicTypeSize(...DynamicTypeSize.xLarge)
@@ -510,23 +527,38 @@ struct BoardNoticeOverlay: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
+    /// Why the action is off (a draft with nothing on it is never sent, A6).
+    @ViewBuilder
+    private func reasonLine(hasAction: Bool) -> some View {
+        if let disabledReason, !isEnabled, hasAction {
+            Text(verbatim: disabledReason)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .accessibilityIdentifier("board.stateCard.reason")
+        }
+    }
+
     private func details(banner: ModeBanner, presentation: ModeBannerPresentation, hasAction: Bool,
-                         includesReason: Bool = true) -> some View {
+                         inline: Bool = false) -> some View {
         VStack(spacing: 6) {
             Text(verbatim: presentation.consequence)
                 .font(.caption)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
-            if includesReason, let disabledReason, !isEnabled, hasAction {
-                Text(verbatim: disabledReason)
-                    .font(.caption2)
+            // What the dark placeholder said: how far along the board is.
+            if let progress = OnBoardPlaceholderText.progress(of: PagePreviewChoice.connectedBoards(scope).first.flatMap { scope?.connection(of: $0.id) }) {
+                Text(verbatim: progress)
+                    .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
-                    .accessibilityIdentifier("board.stateCard.reason")
             }
-            if includesReason, hasAction { BoardNoticeGoToLink(banner: banner) }
+            if !inline {
+                reasonLine(hasAction: hasAction)
+                if hasAction { BoardNoticeGoToLink(banner: banner) }
+            }
         }
-        .padding(includesReason ? 12 : 0)
-        .frame(maxWidth: includesReason ? 280 : nil)
+        .padding(inline ? 0 : 12)
+        .frame(maxWidth: inline ? nil : 280)
     }
 }
 
@@ -606,7 +638,16 @@ struct BoardPagePreview<Draft: View>: View {
                 openedOnEmptyDraft.wrappedValue = draftIsEmpty
             }
         } else {
+            // No board picture to offer (the text page, whose run counts as
+            // its own mode): the notice (taking over another device's run)
+            // still sits over the draft.
             draft.statusProbe("previewDraft")
+                .overlay {
+                    if noticeOnPreview {
+                        BoardNoticeOverlay(page: page, overDraft: true, isEnabled: isEnabled,
+                                           disabledReason: disabledReason, action: action)
+                    }
+                }
         }
     }
 }
@@ -799,9 +840,11 @@ struct OnBoardPlaceholderText: View {
         }
     }
 
+    private var progress: String? { Self.progress(of: connection) }
+
     /// "第 12/340 帧", from what the board last reported.
-    private var progress: String? {
-        guard let preview = connection.preview,
+    static func progress(of connection: BoardConnection?) -> String? {
+        guard let preview = connection?.preview,
               let index = preview.presentedFrameIndex ?? preview.frameIndex,
               let count = preview.presentedFrameCount ?? preview.frameCount, count > 0 else { return nil }
         return String(localized: "第 \(index + 1)/\(count) 帧")

@@ -233,6 +233,7 @@ struct BoardPreviewZoom: ViewModifier {
             // recognizer's end reaches it; left set, these would keep
             // painting suspended and the page unscrollable on return.
             isTransforming = false
+            isScrolling = false
             paintSuspension.isSuspended = false
             isTouching = false
         }
@@ -432,7 +433,7 @@ struct BoardPreviewZoom: ViewModifier {
 /// keeps trackpad and Mac pinches zooming, and a touch-less pan recognizer
 /// (all scroll types) turns trackpad scrolling and the mouse wheel into pan,
 /// or zoom with command or option held.
-private struct TwoFingerTransformTracker: UIViewRepresentable {
+struct TwoFingerTransformTracker: UIViewRepresentable {
     var suspension: LEDBoardPaintSuspension
     /// Whether a scroll should pan the board (it is magnified); read when a
     /// scroll starts, so at 1x the page keeps its own scrolling.
@@ -546,7 +547,8 @@ private struct TwoFingerTransformTracker: UIViewRepresentable {
 
         func detach() {
             pendingDetach = false
-            let wasLive = Self.isLive(fingers) || Self.isLive(indirectPinch) || Self.isLive(scrollPan)
+            let scrollWasLive = Self.isLive(scrollPan)
+            let wasLive = Self.isLive(fingers) || Self.isLive(indirectPinch) || scrollWasLive
             fingers.view?.removeGestureRecognizer(fingers)
             indirectPinch.view?.removeGestureRecognizer(indirectPinch)
             scrollPan.view?.removeGestureRecognizer(scrollPan)
@@ -556,7 +558,11 @@ private struct TwoFingerTransformTracker: UIViewRepresentable {
             // Off the current turn: dismantling runs inside a view update.
             suspension?.isSuspended = false
             let onEnd = onEnd
-            DispatchQueue.main.async { onEnd?() }
+            let onScrollEnd = scrollWasLive ? onScrollEnd : nil
+            DispatchQueue.main.async {
+                onEnd?()
+                onScrollEnd?()
+            }
         }
 
         private static func isLive(_ recognizer: UIGestureRecognizer) -> Bool {
@@ -650,9 +656,22 @@ private struct TwoFingerTransformTracker: UIViewRepresentable {
             return true
         }
 
+        /// A scroll view's own pan (the page's list) is not allowed to take
+        /// the trackpad scroll that pans a zoomed board: it waits for this
+        /// recognizer to fail, which it does at once whenever the scroll is
+        /// the page's (1x, no zoom modifier).
+        private func isScrollViewPan(_ recognizer: UIGestureRecognizer) -> Bool {
+            recognizer is UIPanGestureRecognizer && recognizer.view is UIScrollView
+        }
+
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                                shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
-            true
+            !(gestureRecognizer === scrollPan && isScrollViewPan(other))
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+            gestureRecognizer === scrollPan && isScrollViewPan(other)
         }
 
         private func accepts(hit: UIView?, at point: CGPoint) -> Bool {

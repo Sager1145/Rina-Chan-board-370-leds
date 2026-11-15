@@ -172,6 +172,7 @@ struct ScrollTextView: View {
                         }
                     }
                 )
+                .overlay { BoardNoticeOverlay(page: .text, isEnabled: canSend, action: requestSend) }
                 // Not driven by this app's coordinator (a face, another device's
                 // run, a scroll started before): the dark row says what the
                 // boards do instead of staying blank (A4). One line under the
