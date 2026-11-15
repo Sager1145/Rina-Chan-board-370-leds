@@ -50,6 +50,8 @@ final class RinaErrorTextTests: XCTestCase {
     func testPrefixMatchExtractsLimits() {
         let name = RinaErrorText.boardMessage("name too long (max 24 bytes)", code: 400)
         XCTAssertEqual(name, String(format: localized("面板名称过长，最多 %@ 字节"), "24"))
+        let chars = RinaErrorText.boardMessage("name too long (max 16 characters)", code: 400)
+        XCTAssertEqual(chars, String(format: localized("面板名称过长，最多 %@ 个字符"), "16"))
 
         let full = RinaErrorText.boardMessage("too many faces; firmware max is 64", code: 413)
         XCTAssertEqual(full, String(format: localized("面板表情库已满，最多保存 %@ 个表情"), "64"))
@@ -318,6 +320,7 @@ final class RinaErrorTextTests: XCTestCase {
             "document.faces must be an array",                           // storage.cpp
             "packed frame is null",                                      // led_renderer.cpp
             "name too long (max 7 bytes)",                               // transport_ble.cpp
+            "name too long (max 7 characters)",                          // transport_ble.cpp
         ] {
             XCTAssertTrue(samples.contains(expected), "firmware scan no longer finds: \(expected)")
         }

@@ -488,13 +488,19 @@ public final class GroupAutoConnector {
     }
 
     /// Every `KnownBoard` this member could resolve to: the durable
-    /// `knownBoardIDs` mapping if it has any matches, else a fallback match
-    /// on the BLE default name, "RinaBoard-<id>".
+    /// `knownBoardIDs` mapping if it has any matches, else the saved board's
+    /// verified `physicalBoardID`, else older firmware's BLE default name
+    /// "RinaBoard-<id>" (current firmware's "Rina-XXXX" carries no full id).
     private func knownBoardCandidates(for member: BoardGroup.Member) -> [KnownBoard] {
         let byMapping = boardStore.boards.filter { member.knownBoardIDs.contains($0.id) }
         if !byMapping.isEmpty { return byMapping }
-        let expectedName = "RinaBoard-\(member.physicalBoardID)"
-        return boardStore.boards.filter { $0.name.caseInsensitiveCompare(expectedName) == .orderedSame }
+        let byIdentity = boardStore.boards.filter {
+            $0.physicalBoardID?.caseInsensitiveCompare(member.physicalBoardID) == .orderedSame
+        }
+        if !byIdentity.isEmpty { return byIdentity }
+        return boardStore.boards.filter {
+            BoardAdvertisement.boardID(fromLegacyName: $0.name)?.caseInsensitiveCompare(member.physicalBoardID) == .orderedSame
+        }
     }
 
     /// Never a hotspot-only record; prefers BLE over TCP/Bonjour.

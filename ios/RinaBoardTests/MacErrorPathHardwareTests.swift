@@ -711,7 +711,7 @@ final class MacErrorPathHardwareTests: XCTestCase {
             return scanner.isScanning
         }
         try await wait("Exact two physical advertisements", timeout: 35) {
-            rigs.allSatisfy { rig in scanner.discoveredPeripherals.contains { $0.advertisedName == "RinaBoard-\(rig.id)" } }
+            rigs.allSatisfy { rig in scanner.discoveredPeripherals.contains { $0.boardID == rig.id.uppercased() } }
         }
         scanner.stopScan()
         for rig in rigs {
@@ -719,7 +719,7 @@ final class MacErrorPathHardwareTests: XCTestCase {
             // hard-coded ones are not stable: resolve by the advertised name
             // (as MacExtraStressHardwareTests does); the handshake below still
             // proves the physical board id.
-            rig.ble.peripheralIdentifier = try XCTUnwrap(scanner.discoveredPeripherals.first { $0.advertisedName == "RinaBoard-\(rig.id)" }?.id)
+            rig.ble.peripheralIdentifier = try XCTUnwrap(scanner.discoveredPeripherals.first { $0.boardID == rig.id.uppercased() }?.id)
             try require(await rig.connection.connect(using: rig.ble), "\(rig.id): production BLE handshake: \(rig.connection.lastError ?? "failed")")
             try require(rig.connection.boardIdentity == rig.id && rig.connection.transportKind == .bluetooth, "\(rig.id): physical identity/carrier mismatch")
         }

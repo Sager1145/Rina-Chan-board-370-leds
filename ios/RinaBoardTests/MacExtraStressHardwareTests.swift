@@ -1526,10 +1526,10 @@ final class MacExtraStressHardwareTests: XCTestCase {
             return scanner.isScanning
         }
         try await wait("Exact two physical advertisements", timeout: 35) {
-            rigs.allSatisfy { rig in scanner.discoveredPeripherals.contains { $0.advertisedName == "RinaBoard-\(rig.id)" } }
+            rigs.allSatisfy { rig in scanner.discoveredPeripherals.contains { $0.boardID == rig.id.uppercased() } }
         }
         for rig in rigs {
-            rig.ble.peripheralIdentifier = try XCTUnwrap(scanner.discoveredPeripherals.first { $0.advertisedName == "RinaBoard-\(rig.id)" }?.id)
+            rig.ble.peripheralIdentifier = try XCTUnwrap(scanner.discoveredPeripherals.first { $0.boardID == rig.id.uppercased() }?.id)
         }
         scanner.stopScan()
         for rig in rigs {

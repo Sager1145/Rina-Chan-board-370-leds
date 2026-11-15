@@ -92,6 +92,8 @@ public final class BoardConnection {
     /// doesn't momentarily look like a different board.
     public private(set) var lastKnownBoardIdentity: String?
     private var setupDefaultName: String?
+    /// Setup `get_info.boardId` (absent on firmware that predates it).
+    private var setupInfoBoardID: String?
     /// Setup `get_info` fields, kept only when that reply decoded. `generation`
     /// is the connection generation of the handshake that produced them.
     private(set) var handshakeDeviceInfo: HandshakeDeviceInfo?
@@ -424,7 +426,8 @@ public final class BoardConnection {
             // saved-face/draft identity to a different board that happens to
             // share the address.
             let reuseEligibleKey = fallbackKey?.hasPrefix("ble:") == true ? fallbackKey : nil
-            let freshIdentity = Self.normalizedBoardIdentity(wifiBoardID: wifi?.boardId,
+            let freshIdentity = Self.normalizedBoardIdentity(infoBoardID: setupInfoBoardID,
+                                                             wifiBoardID: wifi?.boardId,
                                                              defaultName: setupDefaultName)
             let candidateIdentity = freshIdentity
                 ?? (setupStatusReadFailed && setupGetInfoReadFailed
@@ -848,6 +851,7 @@ public final class BoardConnection {
         protocolVersion = nil
         boardIdentity = nil
         setupDefaultName = nil
+        setupInfoBoardID = nil
         handshakeDeviceInfo = nil
         bootId = nil
         deviceInfoCaps = []
@@ -1227,7 +1231,9 @@ public final class BoardConnection {
         case .getInfo, .setDeviceName:
             guard self.transport === transport,
                   connectionGeneration == generation else { return }
-            deviceName = reply.name
+            // Clamped for display; older firmware's "RinaBoard-<id>" default
+            // shows as the current short default.
+            deviceName = reply.name.map(BoardName.display)
             // A rename or a later get_info supersedes the setup snapshot.
             if !isEstablishing { handshakeDeviceInfo = nil }
             if case .getInfo = command {
@@ -1236,6 +1242,7 @@ public final class BoardConnection {
                 deviceInfoCaps = reply.caps ?? []
                 if isEstablishing {
                     setupDefaultName = reply.defaultName
+                    setupInfoBoardID = reply.boardId
                     handshakeDeviceInfo = HandshakeDeviceInfo(
                         generation: generation,
                         name: reply.name,
@@ -1270,14 +1277,17 @@ public final class BoardConnection {
         }
     }
 
-    /// `wifi.boardId` is the bare id; `defaultName` is "RinaBoard-<id>".
-    nonisolated static func normalizedBoardIdentity(wifiBoardID: String?, defaultName: String?) -> String? {
-        if let id = wifiBoardID?.trimmingCharacters(in: .whitespaces), !id.isEmpty {
-            return id.uppercased()
+    /// `get_info.boardId` and `wifi.boardId` are the bare id. `defaultName`
+    /// carries it only on older firmware ("RinaBoard-<12 hex>"); the current
+    /// default "Rina-XXXX" holds just 4 hex and is never read as an id.
+    nonisolated static func normalizedBoardIdentity(infoBoardID: String?, wifiBoardID: String?,
+                                                    defaultName: String?) -> String? {
+        for candidate in [infoBoardID, wifiBoardID] {
+            if let id = candidate?.trimmingCharacters(in: .whitespaces), !id.isEmpty {
+                return id.uppercased()
+            }
         }
-        guard let name = defaultName, let dash = name.lastIndex(of: "-") else { return nil }
-        let id = name[name.index(after: dash)...].trimmingCharacters(in: .whitespaces)
-        return id.isEmpty ? nil : id.uppercased()
+        return BoardAdvertisement.boardID(fromLegacyName: defaultName?.trimmingCharacters(in: .whitespaces))
     }
 
     public func getStatus(lite: Bool = false) async throws -> DeviceStatus {

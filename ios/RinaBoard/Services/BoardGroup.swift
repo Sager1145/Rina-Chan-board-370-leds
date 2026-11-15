@@ -7,7 +7,8 @@ import RinaCore
 /// survives a board reconnecting over a different transport.
 public struct BoardGroup: Codable, Equatable, Identifiable, Sendable {
     /// One member's saved slot. `displayName` is a snapshot for display while
-    /// the board is offline; a connected board's live name always wins.
+    /// the board is offline; a connected board's live name always wins. It is
+    /// kept within the board-name limit (`BoardName.display`).
     public struct Member: Codable, Equatable, Sendable {
         public var physicalBoardID: String
         public var displayName: String
@@ -23,7 +24,7 @@ public struct BoardGroup: Codable, Equatable, Identifiable, Sendable {
 
         public init(physicalBoardID: String, displayName: String, knownBoardIDs: [String] = []) {
             self.physicalBoardID = physicalBoardID
-            self.displayName = displayName
+            self.displayName = BoardName.display(displayName)
             self.knownBoardIDs = knownBoardIDs
         }
 
@@ -34,7 +35,7 @@ public struct BoardGroup: Codable, Equatable, Identifiable, Sendable {
         public init(from decoder: Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
             physicalBoardID = try container.decode(String.self, forKey: .physicalBoardID)
-            displayName = try container.decode(String.self, forKey: .displayName)
+            displayName = BoardName.display(try container.decode(String.self, forKey: .displayName))
             knownBoardIDs = try container.decodeIfPresent([String].self, forKey: .knownBoardIDs) ?? []
         }
     }
@@ -111,6 +112,19 @@ public final class BoardGroupStore {
             .folding(options: [.caseInsensitive, .widthInsensitive], locale: nil)
     }
 
+    /// A group name within `RinaLinkConstants.maxGroupNameChars` characters.
+    nonisolated static func limitedName(_ name: String) -> String {
+        BoardName.clamp(name, maxCharacters: RinaLinkConstants.maxGroupNameChars, maxBytes: .max)
+    }
+
+    /// `base` + " n", with `base` cut first so the result stays within the limit.
+    nonisolated static func suffixedName(_ base: String, _ number: Int) -> String {
+        let suffix = " \(number)"
+        let room = RinaLinkConstants.maxGroupNameChars - suffix.unicodeScalars.count
+        let cut = BoardName.clamp(base, maxCharacters: max(room, 0), maxBytes: .max)
+        return cut.isEmpty ? String(number) : cut + suffix
+    }
+
     nonisolated static func defaultName(_ number: Int) -> String {
         String(format: NSLocalizedString("面板组 %lld", comment: "default name of a new board group; argument is its number"), Int64(number))
     }
@@ -135,13 +149,13 @@ public final class BoardGroupStore {
         var changed = false
         var used = Set<String>()
         for index in groups.indices {
-            let trimmed = groups[index].name.trimmingCharacters(in: .whitespacesAndNewlines)
+            let trimmed = Self.limitedName(groups[index].name)
             if trimmed.isEmpty { continue }
             used.insert(Self.nameKey(trimmed))
         }
         var seen = Set<String>()
         for index in groups.indices {
-            let trimmed = groups[index].name.trimmingCharacters(in: .whitespacesAndNewlines)
+            let trimmed = Self.limitedName(groups[index].name)
             var name = trimmed
             if trimmed.isEmpty {
                 var n = 1
@@ -150,8 +164,8 @@ public final class BoardGroupStore {
                 used.insert(Self.nameKey(name))
             } else if seen.contains(Self.nameKey(trimmed)) {
                 var n = 2
-                while used.contains(Self.nameKey("\(trimmed) \(n)")) { n += 1 }
-                name = "\(trimmed) \(n)"
+                while used.contains(Self.nameKey(Self.suffixedName(trimmed, n))) { n += 1 }
+                name = Self.suffixedName(trimmed, n)
                 used.insert(Self.nameKey(name))
             }
             seen.insert(Self.nameKey(name))
@@ -245,14 +259,15 @@ public final class BoardGroupStore {
     }
 
     /// A blank or missing `name` gets the next numbered default name. A name
-    /// another group already has gets a numeric suffix.
+    /// another group already has gets a numeric suffix. Names are cut to
+    /// `RinaLinkConstants.maxGroupNameChars` characters, suffix included.
     @discardableResult
     public func create(name: String? = nil) -> BoardGroup {
-        let trimmed = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let trimmed = Self.limitedName(name ?? "")
         var uniqueName = trimmed.isEmpty ? nextDefaultName() : trimmed
         var suffix = 2
         while isNameTaken(uniqueName) {
-            uniqueName = "\(trimmed) \(suffix)"
+            uniqueName = Self.suffixedName(trimmed, suffix)
             suffix += 1
         }
         let group = BoardGroup(name: uniqueName)
@@ -268,7 +283,7 @@ public final class BoardGroupStore {
 
     public func rename(id: UUID, to name: String) throws {
         guard let index = groups.firstIndex(where: { $0.id == id }) else { return }
-        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = Self.limitedName(name)
         if isNameTaken(trimmed, excluding: id) { throw GroupError.duplicateName }
         groups[index].name = trimmed
         persist()
@@ -343,6 +358,7 @@ public final class BoardGroupStore {
     /// Refreshes the offline snapshot name everywhere this physical board is
     /// a member. A name-only change does not alter the layout revision.
     public func updateMemberName(physicalBoardID: String, name: String) {
+        let name = BoardName.display(name)
         var changed = false
         for groupIndex in groups.indices {
             for memberIndex in groups[groupIndex].members.indices
@@ -415,7 +431,7 @@ public final class BoardGroupStore {
                     groups[groupIndex].members[memberIndex].knownBoardIDs.append(knownBoardID)
                     changed = true
                 }
-                if let name, !name.isEmpty,
+                if let name = name.map(BoardName.display), !name.isEmpty,
                    groups[groupIndex].members[memberIndex].displayName != name {
                     groups[groupIndex].members[memberIndex].displayName = name
                     changed = true

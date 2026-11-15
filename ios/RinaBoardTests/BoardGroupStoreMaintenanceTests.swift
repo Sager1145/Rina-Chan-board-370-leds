@@ -41,6 +41,35 @@ final class BoardGroupStoreMaintenanceTests: XCTestCase {
         XCTAssertEqual(store.create(name: "多板组").name, "多板组 3")
     }
 
+    func testGroupNamesAreCutToSixteenCharactersSuffixIncluded() throws {
+        let (store, defaults, suiteName) = freshStore()
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let long = "Stage-Left-Board-Group"
+
+        let first = store.create(name: long)
+        XCTAssertEqual(first.name, "Stage-Left-Board")
+        // The duplicate's base is cut before " 2" so the name stays at 16.
+        XCTAssertEqual(store.create(name: long).name, "Stage-Left-Boa 2")
+        XCTAssertEqual(store.create(name: String(repeating: "客", count: 20)).name, String(repeating: "客", count: 16))
+
+        let other = store.create(name: "卧室")
+        try store.rename(id: other.id, to: "  " + String(repeating: "x", count: 20))
+        XCTAssertEqual(store.groups.first { $0.id == other.id }?.name, String(repeating: "x", count: 16))
+        // The unique-name rule still applies after the cut.
+        XCTAssertThrowsError(try store.rename(id: other.id, to: long))
+    }
+
+    func testMemberNamesAreClampedAndLegacyDefaultShortened() throws {
+        let (store, defaults, suiteName) = freshStore()
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let group = store.create(name: "组")
+        try store.addMember(groupID: group.id,
+                            member: .init(physicalBoardID: "80B54EF74801", displayName: "RinaBoard-80B54EF74801"))
+        XCTAssertEqual(store.groups.first?.members.first?.displayName, "Rina-4801")
+        store.updateMemberName(physicalBoardID: "80B54EF74801", name: "Stage-Left-Board-2")
+        XCTAssertEqual(store.groups.first?.members.first?.displayName, "Stage-Left-Board")
+    }
+
     func testCreateWithoutNameUsesLowestFreeNumberedDefault() {
         let (store, defaults, suiteName) = freshStore()
         defer { defaults.removePersistentDomain(forName: suiteName) }

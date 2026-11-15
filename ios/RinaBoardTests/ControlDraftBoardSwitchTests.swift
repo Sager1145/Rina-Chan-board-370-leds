@@ -152,11 +152,18 @@ final class ControlDraftBoardSwitchTests: XCTestCase {
     }
 
     func testBoardKeyUsesTheBoardsOwnIdOverEveryTransport() {
-        let viaWifiStatus = BoardConnection.normalizedBoardIdentity(wifiBoardID: "80b54ef48e09", defaultName: nil)
-        let viaInfo = BoardConnection.normalizedBoardIdentity(wifiBoardID: nil, defaultName: "RinaBoard-80B54EF48E09")
+        let viaWifiStatus = BoardConnection.normalizedBoardIdentity(infoBoardID: nil, wifiBoardID: "80b54ef48e09",
+                                                                    defaultName: nil)
+        let viaInfo = BoardConnection.normalizedBoardIdentity(infoBoardID: nil, wifiBoardID: nil,
+                                                              defaultName: "RinaBoard-80B54EF48E09")
         XCTAssertEqual(viaWifiStatus, "80B54EF48E09")
         XCTAssertEqual(viaInfo, "80B54EF48E09")
-        XCTAssertNil(BoardConnection.normalizedBoardIdentity(wifiBoardID: " ", defaultName: "RinaBoard-"))
+        XCTAssertNil(BoardConnection.normalizedBoardIdentity(infoBoardID: nil, wifiBoardID: " ", defaultName: "RinaBoard-"))
+        // Current firmware: the short default "Rina-XXXX" is never an id;
+        // get_info.boardId carries it and wins.
+        XCTAssertNil(BoardConnection.normalizedBoardIdentity(infoBoardID: nil, wifiBoardID: nil, defaultName: "Rina-8E09"))
+        XCTAssertEqual(BoardConnection.normalizedBoardIdentity(infoBoardID: "80b54ef48e09", wifiBoardID: nil,
+                                                               defaultName: "Rina-8E09"), "80B54EF48E09")
 
         let peripheral = UUID()
         XCTAssertEqual(BoardConnection.boardKey(identity: viaInfo, transportKind: .bluetooth, peripheralID: peripheral),

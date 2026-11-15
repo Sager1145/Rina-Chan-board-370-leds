@@ -116,12 +116,37 @@ private struct BoardNameSection: View {
     /// Asks first: the custom name is gone once the board takes the default.
     let restoreDefault: () -> Void
 
+    private var trimmedName: String {
+        viewModel.boardNameInput.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var nameCount: Int { BoardName.characterCount(trimmedName) }
+
+    /// Empty is valid: saving it restores the default name.
+    private var nameIsValid: Bool {
+        switch DeviceNameValidator.validateDeviceName(trimmedName) {
+        case .valid, .empty: return true
+        case .tooManyCharacters, .tooLong: return false
+        }
+    }
+
     var body: some View {
         Section {
-            TextField("璃奈板名称", text: $viewModel.boardNameInput)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .disabled(!isConnected || viewModel.isRenamingBoard)
+            HStack(spacing: 8) {
+                TextField("璃奈板名称", text: $viewModel.boardNameInput)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .disabled(!isConnected || viewModel.isRenamingBoard)
+                // Not cut while typing (that would break pinyin and other
+                // marked-text input); over the limit, the count turns red and
+                // Save is disabled, so no name over the limit is ever sent.
+                Text(verbatim: "\(nameCount)/\(RinaLinkConstants.maxDeviceNameChars)")
+                    .font(.footnote.monospacedDigit())
+                    .foregroundStyle(nameIsValid ? Color.secondary : Color.red)
+                    .accessibilityLabel(Text(String(
+                        format: NSLocalizedString("已输入 %1$lld 个字符，上限 %2$lld 个", comment: "board name length counter, spoken"),
+                        Int64(nameCount), Int64(RinaLinkConstants.maxDeviceNameChars))))
+            }
 
             Button {
                 save()
@@ -132,7 +157,7 @@ private struct BoardNameSection: View {
                     Text("保存名称")
                 }
             }
-            .disabled(!isConnected || viewModel.isRenamingBoard)
+            .disabled(!isConnected || viewModel.isRenamingBoard || !nameIsValid)
 
             if viewModel.boardHasCustomName {
                 Button("恢复默认名称", role: .destructive, action: restoreDefault)

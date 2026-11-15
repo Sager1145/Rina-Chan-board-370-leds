@@ -31,9 +31,24 @@ public enum RinaLinkConstants {
     public static let maxScrollTextBytes = 4096
     public static let maxFaces = 128
 
-    /// Mirrors `MAX_DEVICE_NAME_BYTES` in `esp32s3_firmware/src/config.h`.
-    /// This is a UTF-8 *byte* budget, not a character count.
-    public static let maxDeviceNameBytes = 24
+    /// Mirrors `MAX_DEVICE_NAME_CHARS` in `esp32s3_firmware/src/config.h`.
+    /// Counted in Unicode scalars, the unit the firmware counts (code points),
+    /// so a name the app accepts is never rejected by the board.
+    public static let maxDeviceNameChars = 16
+    /// Mirrors `MAX_DEVICE_NAME_BYTES` in `esp32s3_firmware/src/config.h`:
+    /// the UTF-8 *byte* budget that applies on top of the character limit.
+    public static let maxDeviceNameBytes = 32
+    /// Board group names share the board-name character limit.
+    public static let maxGroupNameChars = 16
+    /// Default BLE name of current firmware: "Rina-" + last 4 hex of the id.
+    public static let bleDefaultNamePrefix = "Rina-"
+    /// Default BLE name of older firmware ("RinaBoard-" + 12 hex) and the
+    /// Bonjour instance-name prefix of every firmware.
+    public static let legacyBoardNamePrefix = "RinaBoard-"
+    /// Company id of the manufacturer data that carries the 6-byte board id
+    /// in the advertisement (0xFFFF, the SIG value reserved for testing; only
+    /// read from devices that also carry the RinaLink service UUID).
+    public static let boardIdCompanyID: UInt16 = 0xFFFF
 
     public static let brightnessMin = 10
     public static let brightnessMax = 200

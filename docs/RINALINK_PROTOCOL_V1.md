@@ -19,11 +19,13 @@ independent and always advertising when no BLE central is connected.
 
 **Board identity.** `<ID>` is 12 uppercase hex characters of the board's
 Bluetooth MAC address (e.g. `80B54EF48E09`), computed once at boot and used
-identically everywhere a board must be uniquely identified: the default BLE
-name (`RinaBoard-<ID>`), `INFO.boardId` and `wifi_status.boardId` (§1.1, §4),
-the SoftAP SSID (`RinaChanBoard-<ID>`), the mDNS hostname (lowercased,
-`rinaboard-<id>.local`), and the Bonjour instance name (`RinaBoard-<ID>`).
-This guarantees two boards can never be confused by the app. A previously
+identically everywhere a board must be uniquely identified: the BLE
+manufacturer data (§1.1), `INFO.boardId`, `get_info.boardId` and
+`wifi_status.boardId` (§1.1, §3.4, §4), the SoftAP SSID (`RinaChanBoard-<ID>`),
+the mDNS hostname (lowercased, `rinaboard-<id>.local`), and the Bonjour
+instance name (`RinaBoard-<ID>`). This guarantees two boards can never be
+confused by the app. The default BLE *name* is only `Rina-` + the last 4 hex
+(`Rina-8E09`); it is a label, never the identity. A previously
 stored SoftAP SSID equal to the retired shared default `RinaChanBoard-V2`
 migrates automatically to the board's unique default on the next boot.
 
@@ -33,22 +35,39 @@ migrates automatically to the board's unique default on the next boot.
 - `RX`  (`…0002`): write / write-without-response. Central → board. Carries framed messages, split into ≤ (ATT_MTU−3) byte slices; slices are concatenated in order.
 - `TX`  (`…0003`): notify. Board → central. Same framing + slicing.
 - `INFO`(`…0004`): read. UTF-8 JSON `{ "proto":1, "device":"RinaChanBoard", "name":"<advertised name>", "fw":"<ver>", "mtu":<n>, "tcpPort":5370, "boardId":"<12 hex>" }`. No `wifi` object here — use `CMD wifi_status` (§4) for Wi-Fi state.
-- **Advertised local name.** Default `RinaBoard-AABBCCDDEEFF`, using all six
-  bytes of the factory BT MAC in uppercase hex, giving each ESP32 a stable
-  identity without collisions from a shortened MAC suffix. Overridable at runtime with
-  `CMD set_device_name` (§3.4); max **24 UTF-8 bytes** (`MAX_DEVICE_NAME_BYTES`),
-  persisted in `runtime_settings.json`.
-- **Advertising payload split (load-bearing).** The name is carried in the
-  **scan response**, not the primary advertisement. A legacy advertisement is
-  capped at 31 bytes, and flags (3) + the 128-bit service UUID (2 + 16 = 18)
-  already costs 21; a 14-byte name needs another 16, for 37. NimBLE's
-  `NimBLEAdvertisementData::addData()` rejects the overflowing field and returns
-  false *without* failing `start()`, so the board would advertise the UUID and
-  **no name at all** — every board then shows up unnamed and identical in the
-  app. Keep the UUID in the advertisement (centrals scan by it) and the name in
-  the scan response; iOS merges the two into
-  `CBAdvertisementDataLocalNameKey`. Verified on hardware: with both in the
-  primary payload the firmware logs `nameSet=0`.
+- **Advertised local name.** Default `Rina-XXXX`, where `XXXX` is the last 4
+  hex of `<ID>` (e.g. `Rina-4801`). Firmware before this change advertised
+  `RinaBoard-<ID>`; the app accepts both. Overridable at runtime with
+  `CMD set_device_name` (§3.4); hard limit **16 characters (Unicode code points)
+  and 32 UTF-8 bytes** (`MAX_DEVICE_NAME_CHARS`, `MAX_DEVICE_NAME_BYTES`,
+  `src/device_name_policy.h`), persisted in `runtime_settings.json`. A stored
+  name over the limit (e.g. 17-24 bytes written by older firmware) is cut at a
+  character boundary when loaded; one that is not valid UTF-8 is cleared.
+- **Advertising payload (load-bearing).** A legacy advertising packet is capped
+  at 31 bytes and NimBLE's `NimBLEAdvertisementData::addData()` rejects an
+  overflowing field and returns false *without* failing `start()`, so a field
+  that does not fit silently disappears. The layout is:
+
+  | Packet | Field | Bytes |
+  |---|---|---|
+  | Advertisement | Flags | 3 |
+  | | Complete 128-bit service UUID | 18 |
+  | | Manufacturer data: company `0xFFFF` (little-endian `FF FF`) + the 6 id bytes in MAC order, e.g. `09 FF FF FF 80 B5 4E F7 48 01` | 10 |
+  | | **Total** | **31 of 31** |
+  | Scan response | Local name, `2 + N` | ≤ 31 (`Rina-4801`: 11) |
+
+  The main advertisement is exactly full; any new field must go elsewhere.
+  A name of up to 29 bytes is sent whole as the *complete* local name; a 30-32
+  byte name is sent cut at a character boundary to at most 29 bytes as a
+  *shortened* local name (the GAP device-name characteristic, capped at 31
+  bytes, gets the same form). `INFO.name` and `get_info.name` always carry the
+  full name. Company id `0xFFFF` is the SIG value reserved for testing; the app
+  reads it only from devices that also advertise the RinaLink service UUID.
+  Centrals find the id from the manufacturer data, or, for older firmware, from
+  a local name that is exactly `RinaBoard-` + 12 hex; `Rina-XXXX` is never
+  treated as an id. Each field's result is logged
+  (`event=advertise_data ... mfgSet= nameSet= advSet= scanRspSet=`); with every
+  field in one packet the firmware logs `nameSet=0`.
 - Requests MTU 247+ (NimBLE default 255).
 - One central at a time. TCP and BLE may be connected simultaneously; the firmware is the single source of truth and pushes events to every connected client.
 - A new BLE link must send a complete framed request within 15 seconds;
@@ -329,18 +348,24 @@ Actual presented FPS remains limited by rendering and scheduling;
 `scrollAdvanceSeq` counts successful presentations, not skipped logical steps.
 
 **`set_device_name{name}`** — sets the BLE advertised local name (§1.1). An
-empty or omitted `name` clears the override and restores the MAC-derived
-default. Limit is **24 UTF-8 bytes**, not characters (≈8 CJK characters); the
-board rejects anything longer, or not valid UTF-8, with `ERR 400`. Takes effect
-immediately — the firmware re-advertises without a reboot — and is persisted to
-`runtime_settings.json`.
+empty or omitted `name` clears the override and restores the default
+`Rina-XXXX`. The name is trimmed, then limited to **16 characters (Unicode code
+points) and 32 UTF-8 bytes** (16 ASCII characters, or 10 CJK characters). The
+board rejects a longer name with `ERR 400` and stores nothing:
+`name too long (max 16 characters)` or `name too long (max 32 bytes)`
+(characters are checked first); `name is not valid UTF-8` for bad UTF-8 or a
+control character. Takes effect immediately — the firmware re-advertises
+without a reboot — and is persisted to `runtime_settings.json`.
 
 Reply: `{ "ok":true, "name":"<effective>", "customName":<bool>, "persisted":<bool> }`.
 `persisted:false` means the name is live over BLE but the flash write failed, so
 it will not survive a reboot — surface that rather than reporting plain success.
 
-`get_info` additionally reports `name` (current advertised name), `defaultName`
-(the MAC-derived fallback) and `customName` (whether an override is set).
+`get_info` additionally reports `name` (current name), `defaultName`
+(`Rina-XXXX`, what clearing the name restores), `customName` (whether an
+override is set) and `boardId` (the 12-hex identity; absent on older firmware,
+where `get_status` `wifi.boardId` carries it). Clients must take the identity
+from `boardId`, never from the text of `defaultName`.
 
 ### 3.5 Events (board → client, `seq`=0, unsolicited)
 

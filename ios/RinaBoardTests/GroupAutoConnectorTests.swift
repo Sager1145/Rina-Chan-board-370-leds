@@ -164,16 +164,16 @@ final class GroupAutoConnectorTests: XCTestCase {
         XCTAssertEqual(connectedKnownIDs.first, "known-A")
     }
 
-    // MARK: 6. Falls back to the "RinaBoard-<id>" BLE default name
+    // MARK: 6. Falls back to the older firmware's "RinaBoard-<id>" BLE default name
 
     func testResolvesKnownBoardViaDefaultNameFallback() async throws {
         let sessions = BoardSessionStore()
         let boardStore = freshBoardStore()
         let groupStore = freshGroupStore()
-        boardStore.upsert(KnownBoard(id: "ble-xyz", name: "RinaBoard-CCCC", preferredTransport: "bluetooth"))
+        boardStore.upsert(KnownBoard(id: "ble-xyz", name: "RinaBoard-80B54EF4CCCC", preferredTransport: "bluetooth"))
         let group = groupStore.create(name: "测试组")
         // No `knownBoardIDs` at all — only the name fallback can resolve it.
-        try groupStore.addMember(groupID: group.id, member: .init(physicalBoardID: "CCCC", displayName: "C"))
+        try groupStore.addMember(groupID: group.id, member: .init(physicalBoardID: "80b54ef4cccc", displayName: "C"))
 
         var connectedKnownIDs: [String] = []
         let connector = GroupAutoConnector(
@@ -185,6 +185,33 @@ final class GroupAutoConnectorTests: XCTestCase {
         await waitUntil { !connectedKnownIDs.isEmpty }
 
         XCTAssertEqual(connectedKnownIDs.first, "ble-xyz")
+    }
+
+    // MARK: 6b. Resolves by the saved board's verified id, whatever its name
+
+    func testResolvesKnownBoardViaPhysicalBoardIDFallback() async throws {
+        let sessions = BoardSessionStore()
+        let boardStore = freshBoardStore()
+        let groupStore = freshGroupStore()
+        // Current firmware's short default carries no full id; the saved
+        // record's verified id does.
+        boardStore.upsert(KnownBoard(id: "ble-short", name: "Rina-CCCC", preferredTransport: "bluetooth",
+                                     physicalBoardID: "80B54EF4CCCC"))
+        boardStore.upsert(KnownBoard(id: "ble-other", name: "Rina-CCCC", preferredTransport: "bluetooth",
+                                     physicalBoardID: "80B54EF5CCCC"))
+        let group = groupStore.create(name: "测试组")
+        try groupStore.addMember(groupID: group.id, member: .init(physicalBoardID: "80b54ef4cccc", displayName: "C"))
+
+        var connectedKnownIDs: [String] = []
+        let connector = GroupAutoConnector(
+            sessions: sessions, groupStore: groupStore, boardStore: boardStore,
+            backoffSchedule: [0.05, 0.05, 0.05]
+        ) { known, _ in connectedKnownIDs.append(known.id) }
+
+        connector.setTarget(.group(group.id), isExplicit: true)
+        await waitUntil { !connectedKnownIDs.isEmpty }
+
+        XCTAssertEqual(connectedKnownIDs.first, "ble-short")
     }
 
     // MARK: 8. Hotspot-only members are never auto-dialed

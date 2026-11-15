@@ -11,8 +11,10 @@ import ApplicationServices
 /// fixture arguments, changes defaults, creates groups, or handles system alerts.
 @MainActor
 final class GroupDragHardwareUITests: XCTestCase {
-    private let leftName = "RinaBoard-80B54EF74801"
-    private let rightName = "RinaBoard-80B54EF48E09"
+    // Default names as the app shows them (older firmware's
+    // "RinaBoard-<id>" is displayed in this short form too).
+    private let leftName = "Rina-4801"
+    private let rightName = "Rina-8E09"
     private var app: XCUIApplication!
 
     /// B7 on the Mac: a plain click-and-drag (no hold) lifts the board, the
@@ -98,7 +100,7 @@ final class GroupDragHardwareUITests: XCTestCase {
 
     private var previewCells: XCUIElementQuery {
         app.descendants(matching: .any).matching(NSPredicate(
-            format: "label MATCHES %@", "^(Board|板)\\s*[12][,，].*RinaBoard-.*"))
+            format: "label MATCHES %@", "^(Board|板)\\s*[12][,，].*Rina-.*"))
     }
 
     private func cell(named name: String) throws -> XCUIElement {

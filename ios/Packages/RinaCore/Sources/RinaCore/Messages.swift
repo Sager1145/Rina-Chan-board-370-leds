@@ -725,6 +725,9 @@ public struct CommandReply: Codable, Equatable, Sendable {
     public var defaultName: String?
     public var customName: Bool?
     public var persisted: Bool?
+    /// `get_info` only: the board's 12-hex identity. `nil` on firmware that
+    /// predates it (identity then comes from `get_status` `wifi.boardId`).
+    public var boardId: String?
     /// RinaLink protocol version returned by `get_info`.
     public var proto: Int?
     /// `get_info` only: firmware version and build stamp.
@@ -751,8 +754,10 @@ public struct CommandReply: Codable, Equatable, Sendable {
                 scrollTimelineId: String? = nil, scrollUploadComplete: Bool? = nil,
                 scrollHasSourceText: Bool? = nil, name: String? = nil, defaultName: String? = nil,
                 customName: Bool? = nil, persisted: Bool? = nil, proto: Int? = nil,
-                bootId: String? = nil, caps: [String]? = nil, fw: String? = nil, build: String? = nil) {
+                bootId: String? = nil, caps: [String]? = nil, fw: String? = nil, build: String? = nil,
+                boardId: String? = nil) {
         self.ok = ok
+        self.boardId = boardId
         self.fw = fw
         self.build = build
         self.error = error

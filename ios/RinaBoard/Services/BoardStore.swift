@@ -144,7 +144,21 @@ public final class BoardStore {
         // Keep the existing in-memory list (and the persisted key) untouched
         // on decode failure instead of silently wiping known boards.
         guard let decoded = try? JSONDecoder().decode([KnownBoard].self, from: data) else { return }
-        boards = decoded
+        boards = decoded.map(Self.withDisplayName)
+    }
+
+    /// A saved name within the board-name limit. Older firmware's default
+    /// "RinaBoard-<12 hex>" shows as "Rina-XXXX"; its id is kept as
+    /// `physicalBoardID` (when none was verified yet) so group members still
+    /// resolve to this record. In memory only: the next connect stores the
+    /// board's current name.
+    nonisolated static func withDisplayName(_ board: KnownBoard) -> KnownBoard {
+        var board = board
+        if board.physicalBoardID == nil, let id = BoardAdvertisement.boardID(fromLegacyName: board.name) {
+            board.physicalBoardID = id
+        }
+        board.name = BoardName.display(board.name)
+        return board
     }
 
     private func persist() {

@@ -1,6 +1,8 @@
 #pragma once
 #include <Arduino.h>
 
+#include "device_name_policy.h"
+
 // Board identity (src/board_identity.h): every board's SoftAP SSID, mDNS
 // hostname and Bonjour instance name are derived from its unique BT MAC, not
 // a shared constant. AP_SSID_PREFIX is that default SSID's prefix.
@@ -9,9 +11,10 @@
 // existing boards migrate to their unique default on the next boot.
 constexpr char AP_SSID_PREFIX[] = "RinaChanBoard-";
 constexpr char LEGACY_AP_SSID[] = "RinaChanBoard-V2";
-// Shared prefix for the BLE local name and Bonjour instance name (both
-// "RinaBoard-<ID>"), kept as one constant so they cannot drift apart.
-constexpr char BOARD_NAME_PREFIX[] = "RinaBoard-";
+// Bonjour instance-name prefix ("RinaBoard-<ID>"). Only Bonjour uses it: the
+// app stores a Wi-Fi board under its Bonjour name, so it must not change. The
+// BLE default name is the shorter "Rina-XXXX" (src/device_name_policy.h).
+constexpr char BONJOUR_NAME_PREFIX[] = "RinaBoard-";
 constexpr char AP_PASSWORD[] = "rinachan";
 
 // Wi-Fi setup page (docs/RINALINK_PROTOCOL_V1.md §7.3): captive-portal domain
@@ -233,10 +236,11 @@ constexpr char SETTINGS_PATH[] = "/resources/runtime_settings.json";
 #error "ENABLE_SERIAL_UART0_MIRROR requires ARDUINO_USB_CDC_ON_BOOT=1"
 #endif
 
-// Max bytes of the user-settable board name. The BLE scan response carries a
-// 31-byte payload and the complete-local-name field costs 2 bytes of header,
-// so 24 leaves headroom for another field without crowding out the name.
-constexpr size_t MAX_DEVICE_NAME_BYTES = 24;
+// Hard limit of the user-settable board name: at most 16 characters (code
+// points) and 32 UTF-8 bytes, defined with the rest of the name policy in
+// src/device_name_policy.h and mirrored by the app (RinaLinkConstants).
+constexpr size_t MAX_DEVICE_NAME_CHARS = device_name::kMaxChars;
+constexpr size_t MAX_DEVICE_NAME_BYTES = device_name::kMaxBytes;
 
 constexpr char FIRMWARE_NAME[] = "RinaChanBoard-V2";
 constexpr char FIRMWARE_VERSION[] = "rinalink-2.0.0";

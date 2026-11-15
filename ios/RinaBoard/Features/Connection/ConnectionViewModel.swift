@@ -232,7 +232,7 @@ public final class ConnectionViewModel {
         boardFirmware = reply.fw
         boardBuild = reply.build
         boardHasCustomName = reply.customName ?? false
-        if boardNameInput.isEmpty, let name = reply.name, !name.isEmpty {
+        if boardNameInput.isEmpty, let name = reply.name.map(BoardName.display), !name.isEmpty {
             boardNameInput = name
         }
     }
@@ -254,7 +254,7 @@ public final class ConnectionViewModel {
             guard !Task.isCancelled else { return }
             boardDefaultName = info.defaultName
             boardHasCustomName = info.customName ?? false
-            if let name = info.name, !name.isEmpty {
+            if let name = info.name.map(BoardName.display), !name.isEmpty {
                 boardNameInput = name
             }
             return
@@ -262,7 +262,7 @@ public final class ConnectionViewModel {
         guard let reply = try? await connection.command(.getInfo), !Task.isCancelled else { return }
         boardDefaultName = reply.defaultName
         boardHasCustomName = reply.customName ?? false
-        if let name = reply.name, !name.isEmpty {
+        if let name = reply.name.map(BoardName.display), !name.isEmpty {
             boardNameInput = name
         }
     }
@@ -273,9 +273,19 @@ public final class ConnectionViewModel {
                             groupStore: BoardGroupStore, ble: any BLEConnecting) async {
         let requested = boardNameInput.trimmingCharacters(in: .whitespacesAndNewlines)
         switch DeviceNameValidator.validateDeviceName(requested) {
+        case .tooManyCharacters(let count):
+            lastErrorMessage = String(
+                format: NSLocalizedString(
+                    "名称过长（%1$lld 个字符，上限 %2$lld 个字符）",
+                    comment: "board name character limit"
+                ),
+                Int64(count),
+                Int64(RinaLinkConstants.maxDeviceNameChars)
+            )
+            return
         case .tooLong(let bytes):
-            // Byte count, not character count: CJK costs 3 bytes per character
-            // and the BLE scan response has a hard 31-byte payload.
+            // The byte limit applies on top of the character limit: CJK costs
+            // 3 bytes per character and emoji 4.
             lastErrorMessage = String(
                 format: NSLocalizedString(
                     "名称过长（%1$lld 字节，上限 %2$lld 字节）",
@@ -297,7 +307,7 @@ public final class ConnectionViewModel {
         do {
             // `command` throws on an `ok:false` reply; the catch below reports it.
             let reply = try await connection.command(.setDeviceName(name: requested))
-            let effective = reply.name ?? requested
+            let effective = BoardName.display(reply.name ?? requested)
             // The page shows the outcome only while it is still about this
             // board; the saved-board records below follow the rename anyway.
             if epoch == boardEpoch {

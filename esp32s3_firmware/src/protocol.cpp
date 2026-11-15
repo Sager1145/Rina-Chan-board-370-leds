@@ -859,8 +859,8 @@ static void handleGetInfo(ClientSlot& c, uint8_t seq) {
     out["ok"] = true;
     out["device"] = "RinaChanBoard";
     // Board identity: `name` is what the board advertises over BLE and what the
-    // app lists it under; `defaultName` is the MAC-derived fallback so the app
-    // can show what clearing the custom name would restore.
+    // app lists it under; `defaultName` ("Rina-XXXX") is what clearing the
+    // custom name would restore; `boardId` is the 12-hex identity.
     char nameBuf[MAX_DEVICE_NAME_BYTES + 1];
     char defaultNameBuf[MAX_DEVICE_NAME_BYTES + 1];
     bleTransportDeviceName(nameBuf, sizeof(nameBuf));
@@ -868,6 +868,7 @@ static void handleGetInfo(ClientSlot& c, uint8_t seq) {
     out["name"] = nameBuf;
     out["defaultName"] = defaultNameBuf;
     out["customName"] = runtimeState().deviceName.length() > 0;
+    out["boardId"] = boardId();
     out["fw"] = FIRMWARE_VERSION;
     out["build"] = String(__DATE__) + " " + String(__TIME__);
     out["ledBackend"] = leddrv::backendName();

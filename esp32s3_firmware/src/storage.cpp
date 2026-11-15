@@ -257,11 +257,26 @@ bool loadRuntimeSettings() {
         setMode(DEFAULT_MODE, false);
     if (doc["autoIntervalMs"].is<uint32_t>())
         setAutoInterval(doc["autoIntervalMs"].as<uint32_t>(), false);
-    // Empty/absent means "fall back to the MAC-derived default" — no validation
-    // needed here beyond the length cap the setter already enforced on write.
-    runtimeState().deviceName = doc["deviceName"] | "";
-    if (runtimeState().deviceName.length() > MAX_DEVICE_NAME_BYTES)
-        runtimeState().deviceName = "";
+    // Empty/absent means "fall back to the default". A name stored by older
+    // firmware (up to 24 bytes, no character limit) or edited by hand is cut
+    // to the current limit at a character boundary, not cleared; one that is
+    // not valid UTF-8 is cleared. Not written back here: the next settings
+    // save stores the cut form.
+    String storedName = doc["deviceName"] | "";
+    storedName.trim();
+    if (storedName.length() > 0 && !device_name::isValidUtf8(storedName.c_str())) {
+        RLOG_WARN("STORE", "event=device_name_clamped from_bytes=%u to_bytes=0 reason=invalid_utf8",
+                  static_cast<unsigned>(storedName.length()));
+        storedName = "";
+    } else if (storedName.length() > 0) {
+        const size_t keep = device_name::clampedLen(storedName.c_str());
+        if (keep < storedName.length()) {
+            RLOG_WARN("STORE", "event=device_name_clamped from_bytes=%u to_bytes=%u reason=over_limit",
+                      static_cast<unsigned>(storedName.length()), static_cast<unsigned>(keep));
+            storedName = String(storedName.c_str(), static_cast<unsigned int>(keep));
+        }
+    }
+    runtimeState().deviceName = storedName;
     RLOG_INFO("STORE", "event=settings_loaded mode=%s ivl=%lu custom_name=%d", runtimeState().mode.c_str(),
               static_cast<unsigned long>(runtimeState().autoIntervalMs),
               runtimeState().deviceName.length() ? 1 : 0);

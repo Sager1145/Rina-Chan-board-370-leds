@@ -33,7 +33,7 @@ String boardHostname() {
 }
 
 String boardServiceInstanceName() {
-    return String(BOARD_NAME_PREFIX) + boardId();
+    return String(BONJOUR_NAME_PREFIX) + boardId();
 }
 
 static char s_bootId[9] = {0};

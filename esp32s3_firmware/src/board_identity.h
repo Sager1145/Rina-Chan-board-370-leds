@@ -2,9 +2,9 @@
 #include <Arduino.h>
 
 // Stable per-board identity, derived once from the Bluetooth MAC address, and
-// reused across every wireless surface (BLE name, INFO JSON, SoftAP SSID,
-// mDNS hostname, Bonjour instance name) so two boards can never be confused
-// by the app. See docs/RINALINK_PROTOCOL_V1.md "Board identity".
+// reused across every wireless surface (BLE manufacturer data, INFO JSON,
+// SoftAP SSID, mDNS hostname, Bonjour instance name) so two boards can never
+// be confused by the app. The BLE default name carries only the last 4 hex. See docs/RINALINK_PROTOCOL_V1.md "Board identity".
 
 // 12 uppercase hex chars of the BT MAC, e.g. "80B54EF48E09". Computed once and
 // cached; safe to call repeatedly and from multiple translation units.
@@ -16,7 +16,7 @@ String boardDefaultApSsid();
 // "rinaboard-" + lowercase boardId(), e.g. "rinaboard-80b54ef48e09".
 String boardHostname();
 
-// "RinaBoard-" + boardId(), identical to the default BLE device name.
+// "RinaBoard-" + boardId(). Not the BLE default name ("Rina-" + last 4 hex).
 String boardServiceInstanceName();
 
 // 8 lowercase hex chars from esp_random(), computed once at boot (board group

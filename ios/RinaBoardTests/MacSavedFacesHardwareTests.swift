@@ -531,7 +531,7 @@ final class MacSavedFacesHardwareTests: XCTestCase {
         while found.count < boardIDs.count {
             try Task.checkCancellation()
             for id in boardIDs {
-                if let peripheral = scanner.discoveredPeripherals.first(where: { $0.advertisedName == "RinaBoard-\(id)" }) {
+                if let peripheral = scanner.discoveredPeripherals.first(where: { $0.boardID == id.uppercased() }) {
                     found[id] = peripheral.id
                 }
             }

@@ -299,11 +299,11 @@ final class MacFeatureHardwareTests: XCTestCase {
             return scanner.isScanning
         }
         try await wait("Exact two advertisements", timeout: 35) {
-            rigs.allSatisfy { rig in scanner.discoveredPeripherals.contains { $0.advertisedName == "RinaBoard-\(rig.id)" } }
+            rigs.allSatisfy { rig in scanner.discoveredPeripherals.contains { $0.boardID == rig.id.uppercased() } }
         }
         for rig in rigs {
             rig.transport.peripheralIdentifier = try XCTUnwrap(scanner.discoveredPeripherals.first {
-                $0.advertisedName == "RinaBoard-\(rig.id)"
+                $0.boardID == rig.id.uppercased()
             }?.id)
         }
         scanner.stopScan()

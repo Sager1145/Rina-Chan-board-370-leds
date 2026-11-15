@@ -177,13 +177,13 @@ final class MacBoardStressHardwareTests: XCTestCase {
             scanner.startScan()
             try await Task.sleep(for: .milliseconds(100))
         }
-        while !rigs.allSatisfy({ rig in scanner.discoveredPeripherals.contains { $0.advertisedName == "RinaBoard-\(rig.id)" } }) {
+        while !rigs.allSatisfy({ rig in scanner.discoveredPeripherals.contains { $0.boardID == rig.id.uppercased() } }) {
             try Task.checkCancellation()
             try require(Date() < deadline, "Exact two board advertisements missing")
             try await Task.sleep(for: .milliseconds(100))
         }
         for rig in rigs {
-            rig.ble.peripheralIdentifier = try XCTUnwrap(scanner.discoveredPeripherals.first { $0.advertisedName == "RinaBoard-\(rig.id)" }?.id)
+            rig.ble.peripheralIdentifier = try XCTUnwrap(scanner.discoveredPeripherals.first { $0.boardID == rig.id.uppercased() }?.id)
         }
         scanner.stopScan()
         for rig in rigs {

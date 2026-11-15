@@ -131,12 +131,14 @@ BUTTON, STORE, BLE, TCP, WIFI, ADC, CONSOLE.
     [18000 ms] [INFO] [STORE] event=write path=/resources/saved_faces.json bytes=48210 ok=1 dur_ms=85
     [18000 ms] [INFO] [FACE] event=library_write ok=1 faces=12 bytes=48210 gen=7
     [18010 ms] [DEBUG] [STORE] event=settings_saved mode=auto ivl=3000 custom_name=0
+    [18015 ms] [WARN] [STORE] event=device_name_clamped from_bytes=18 to_bytes=16 reason=over_limit  (stored name over 16 characters / 32 bytes cut at a character boundary on load; reason=invalid_utf8 clears it)
     [18020 ms] [ERROR] [STORE] event=write path=/resources/x.json ok=0 err=commit bytes=10
     [18030 ms] [INFO] [FACE] event=library_loaded idx=1/12 startup=1
     [18040 ms] [INFO] [ADC] event=calib_loaded v_min=6.200 v_max=8.400
 
 ### BLE / TCP / WIFI
 
+    [  900 ms] [INFO] [BLE] event=advertise_data name=Rina-4801 nameBytes=9 complete=1 uuidSet=1 mfgSet=1 nameSet=1 advSet=1 scanRspSet=1  (mfgSet: board id in manufacturer data; complete=0 when a 30-32 byte name is broadcast cut to 29 bytes)
     [19000 ms] [INFO] [BLE] event=tx_subscription handle=1 value=1 notify=1
     [19010 ms] [TRACE] [BLE] event=rx_write handle=1 slot=0 bytes=20 accepted=20 free_before=4096
     [19020 ms] [TRACE] [BLE] event=tx_frame handle=1 slot=0 type=0x81 seq=7 bytes=40 slices=1 mtu=247

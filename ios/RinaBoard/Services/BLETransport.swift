@@ -11,6 +11,11 @@ public final class DiscoveredPeripheral: Identifiable {
     /// defaulted so the UI can say "unnamed" instead of inventing a name that
     /// looks real and makes two boards indistinguishable.
     public var advertisedName: String?
+    /// The board's 12-hex id, from the manufacturer data (current firmware) or
+    /// the legacy "RinaBoard-<id>" name (older firmware); nil when neither
+    /// carries it. Saved boards are still matched by UUID, then by the id the
+    /// board reports after connecting; this lets a scan tell boards apart by id.
+    public var boardID: String?
     public var rssi: Int
     /// Refreshed on every advertisement so the list can drop boards that have
     /// gone away; BLE has no "disappeared" callback while scanning.
@@ -22,9 +27,10 @@ public final class DiscoveredPeripheral: Identifiable {
     /// that tells two anonymous boards apart in the list.
     public var shortID: String { String(id.uuidString.suffix(4)) }
 
-    init(id: UUID, advertisedName: String?, rssi: Int, lastSeen: Date = Date()) {
+    init(id: UUID, advertisedName: String?, boardID: String? = nil, rssi: Int, lastSeen: Date = Date()) {
         self.id = id
         self.advertisedName = advertisedName
+        self.boardID = boardID
         self.rssi = rssi
         self.lastSeen = lastSeen
     }
@@ -821,6 +827,19 @@ extension BLETransport: CBCentralManagerDelegate {
         }
     }
 
+    /// The display name (clamped; the legacy default shown as "Rina-XXXX") and
+    /// the board id of one advertisement. The id comes from the manufacturer
+    /// data first, then from a legacy "RinaBoard-<12 hex>" name; the short
+    /// "Rina-XXXX" default is never read as an id.
+    nonisolated static func advertisedIdentity(localName: String?, manufacturerData: Data?)
+        -> (name: String?, boardID: String?) {
+        let trimmed = localName?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let boardID = BoardAdvertisement.boardID(manufacturerData: manufacturerData, localName: trimmed)
+        guard let trimmed, !trimmed.isEmpty else { return (nil, boardID) }
+        let display = BoardName.display(trimmed)
+        return (display.isEmpty ? nil : display, boardID)
+    }
+
     public nonisolated func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral, advertisementData: [String: Any], rssi RSSI: NSNumber) {
         MainActor.assumeIsolated {
             // iOS merges the advertisement and the scan response, so the local
@@ -828,8 +847,9 @@ extension BLETransport: CBCentralManagerDelegate {
             // response. Deliberately NOT defaulted to a made-up "RinaBoard":
             // an unnamed board must look unnamed, not like a named one.
             let advertised = advertisementData[CBAdvertisementDataLocalNameKey] as? String ?? peripheral.name
-            let name = advertised?.trimmingCharacters(in: .whitespacesAndNewlines)
-            let resolved = (name?.isEmpty == false) ? name : nil
+            let (resolved, boardID) = Self.advertisedIdentity(
+                localName: advertised,
+                manufacturerData: advertisementData[CBAdvertisementDataManufacturerDataKey] as? Data)
             discoveredPeripheralObjects[peripheral.identifier] = peripheral
 
             // A packet without an RSSI sample keeps the row's last value; a
@@ -841,9 +861,10 @@ extension BLETransport: CBCentralManagerDelegate {
                 // Keep the last good name: some advertisement packets carry the
                 // service UUID only, and blanking the row would make it flicker.
                 if let resolved { existing.advertisedName = resolved }
+                if let boardID { existing.boardID = boardID }
             } else if let rssi {
                 discoveredPeripherals.append(
-                    DiscoveredPeripheral(id: peripheral.identifier, advertisedName: resolved, rssi: rssi))
+                    DiscoveredPeripheral(id: peripheral.identifier, advertisedName: resolved, boardID: boardID, rssi: rssi))
                 logger.info("Discovered Rina board \(peripheral.identifier.uuidString, privacy: .public) name=\(resolved ?? "unnamed", privacy: .public) RSSI=\(rssi)")
             }
             sortDiscovered()

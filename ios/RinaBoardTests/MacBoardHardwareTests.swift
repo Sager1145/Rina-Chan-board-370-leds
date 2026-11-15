@@ -53,7 +53,7 @@ final class MacBoardHardwareTests: XCTestCase {
                 try Task.checkCancellation()
                 for rig in rigs {
                     if let device = scanner.discoveredPeripherals.first(where: {
-                        $0.advertisedName == "RinaBoard-\(rig.id)"
+                        $0.boardID == rig.id.uppercased()
                     }) { found[rig.id] = device.id }
                 }
                 guard Date() < deadline else {
@@ -72,7 +72,7 @@ final class MacBoardHardwareTests: XCTestCase {
                     throw HardwareFailure("Hardware identity mismatch for \(rig.id)")
                 }
                 let info = try await rig.connection.command(.getInfo)
-                guard info.ok, info.defaultName == "RinaBoard-\(rig.id)" else {
+                guard info.ok, (info.boardId?.uppercased() ?? BoardAdvertisement.boardID(fromLegacyName: info.defaultName)) == rig.id.uppercased() else {
                     throw HardwareFailure("GET_INFO identity mismatch for \(rig.id)")
                 }
                 let status = try await rig.connection.getStatus()

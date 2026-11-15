@@ -85,7 +85,7 @@ final class DualBoardHostStressTests: XCTestCase {
                     joinBoardHotspot: { _ in "" },
                     connectTransport: { session, _ in
                         let transport = StressTransport(kind: .bluetooth)
-                        transport.defaultName = "RinaBoard-\(rig.id.prefix(12))"
+                        transport.defaultName = "RinaBoard-\(rig.id.replacingOccurrences(of: "-", with: "").prefix(12))"
                         transports[rig.id] = transport
                         return await session.connection.connect(using: transport)
                     }
