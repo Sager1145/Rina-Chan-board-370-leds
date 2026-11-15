@@ -77,6 +77,12 @@ struct GroupScrollPreview: View {
         reduceMotion ? nil : .spring(response: 0.4, dampingFraction: 0.65)
     }
 
+    /// Identity of what the boards run; a held frame never outlives it.
+    private var contentKey: String {
+        guard let snapshot = engine.playbackSnapshot else { return "" }
+        return "\(snapshot.groupID)|\(snapshot.sourceText)|\(snapshot.frameCount)|\(snapshot.viewportXs)"
+    }
+
     /// The text scrolls: the order waits for Stop (B6).
     private var isLocked: Bool { coordinator.isLayoutLocked(group: group) }
     /// This group's own playback; another set playing does not touch the preview.
@@ -84,7 +90,7 @@ struct GroupScrollPreview: View {
 
     private static let minCellSide: CGFloat = 70
     /// Covers the lift: scale 1.08 of a board plus its shadow.
-    private static let liftMargin: CGFloat = 12
+    private static let liftMargin: CGFloat = 16
 
     var body: some View {
         Group {
@@ -147,7 +153,11 @@ struct GroupScrollPreview: View {
         .onChange(of: group.members.map(\.physicalBoardID)) { _, ids in
             if let drag, !drag.released, ids != drag.originalIDs { cancelDrag() }
         }
-        .onChange(of: group.id) { _, _ in cancelDrag() }
+        .onChange(of: group.id) { _, _ in
+            cancelDrag()
+            holds.reset()
+        }
+        .onChange(of: contentKey) { _, _ in holds.reset() }
         .onDisappear { cancelDrag() }
     }
 
@@ -173,7 +183,8 @@ struct GroupScrollPreview: View {
                     : PackedFrame()
                 // A member outside the page's mode holds its last frame; the
                 // others keep scrolling.
-                return holds.frame(for: member.physicalBoardID, live: live, paused: scope?.pausesGroupMember(member) ?? false)
+                return holds.frame(for: member.physicalBoardID, live: live, isLive: isLive,
+                                   paused: scope?.pausesGroupMember(member) ?? false)
             }
         }
         if groupPaused {
@@ -197,21 +208,21 @@ struct GroupScrollPreview: View {
         let layout = BoardRowLayout(
             columnFraction: LEDBoardLayout.columnWidthFraction(usePhoto: usePhoto),
             minBoardWidth: Self.minCellSide,
-            maxHeight: paneMaximumHeight
+            // The lift margin above and below counts inside the page's cap, so
+            // the row is the same height whether it scrolls or not.
+            maxHeight: paneMaximumHeight.isFinite ? max(0, paneMaximumHeight - 2 * Self.liftMargin) : paneMaximumHeight
         )
         // Fit every board across the width; once they'd shrink below
         // `minCellSide`, keep that size and scroll sideways instead.
         ViewThatFits(in: .horizontal) {
             layout { boardCells(members: members, frame: frame) }
                 .frame(maxWidth: .infinity)
+                .padding(.vertical, Self.liftMargin)
             ScrollView(.horizontal, showsIndicators: false) {
                 layout { boardCells(members: members, frame: frame) }
-                    // Room for the lifted board (scale, shadow) at both ends.
-                    .padding(.horizontal, Self.liftMargin)
-                    .padding(.top, Self.liftMargin)
+                    // Room inside the clip for the lifted board (scale, shadow).
+                    .padding(Self.liftMargin)
             }
-            // The lift reaches past the scroll view's edges: do not clip it.
-            .scrollClipDisabled()
             .accessibilityIdentifier("group.preview.scroll")
         }
         .coordinateSpace(name: group.id)
@@ -318,7 +329,7 @@ struct GroupScrollPreview: View {
             GroupPreviewMemberStatus(status: status)
         }
         .overlay(alignment: .top) {
-            if isPaused { GroupTilePausedNotice() }
+            if isPaused && !(scope?.banner(for: .text).tone == .lockedByOtherDevice) { GroupTilePausedNotice() }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("板 \(index + 1)，\(name)，\(BoardGroupStatusFormatting.text(status))")
@@ -329,12 +340,13 @@ struct GroupScrollPreview: View {
 
     /// A new lift needs no drag under way and none still committing its drop
     /// (`released`): a drag value exists until the commit has finished.
-    static func mayLift(isStarting: Bool, hasDrag: Bool) -> Bool { !isStarting && !hasDrag }
+    /// `dragReleased` is nil without a drag, else the drag's `released`.
+    static func mayLift(isStarting: Bool, dragReleased: Bool?) -> Bool { !isStarting && dragReleased == nil }
 
     /// False while another board is lifted (a second finger) or the row
     /// cannot be dragged: that board's handle then ignores its press.
     private func beginMemberDrag(memberID: String, ids: [String]) -> Bool {
-        guard Self.mayLift(isStarting: engine.isStarting, hasDrag: drag != nil),
+        guard Self.mayLift(isStarting: engine.isStarting, dragReleased: drag?.released),
               let reorder = BoardReorderDrag(sourceID: memberID, ids: ids, frames: memberFrames, locked: isLocked)
         else { return false }
         withTransaction(Transaction(animation: nil)) { dragTranslation = .zero }
@@ -479,6 +491,11 @@ struct BoardRowLayout: Layout {
         boardWidth * columnFraction
     }
 
+    /// Left edge of each slot, one column of spacing apart.
+    static func slotXs(boardWidth: CGFloat, columnFraction: CGFloat, count: Int, startX: CGFloat) -> [CGFloat] {
+        (0..<count).map { startX + CGFloat($0) * (boardWidth + spacing(boardWidth: boardWidth, columnFraction: columnFraction)) }
+    }
+
     private func gap(boardWidth: CGFloat) -> CGFloat {
         Self.spacing(boardWidth: boardWidth, columnFraction: columnFraction)
     }
@@ -533,12 +550,8 @@ struct BoardRowLayout: Layout {
         let width = fittedWidth(available: bounds.width, subviews: subviews)
         // Centre the row when the boards hit their minimum width limit
         // exactly and leave slack.
-        var x = bounds.minX + max(0, (bounds.width - totalWidth(boardWidth: width, count: subviews.count)) / 2)
-        var slotXs: [CGFloat] = []
-        for index in subviews.indices {
-            slotXs.append(x)
-            x += width + gap(boardWidth: width)
-        }
+        let slotXs = Self.slotXs(boardWidth: width, columnFraction: columnFraction, count: subviews.count,
+                                 startX: bounds.minX + max(0, (bounds.width - totalWidth(boardWidth: width, count: subviews.count)) / 2))
         for subview in subviews {
             let slot = min(max(0, subview[BoardSlotKey.self]), max(0, slotXs.count - 1))
             subview.place(at: CGPoint(x: slotXs[slot], y: bounds.minY), anchor: .topLeading,
@@ -552,11 +565,21 @@ struct BoardRowLayout: Layout {
 /// the picture it had (`PausedHold`) while the other tiles keep scrolling.
 /// A reference type: the row's body calls it while drawing.
 final class GroupTileHolds {
-    private var holds: [String: PausedHold<PackedFrame>] = [:]
+    private var lastLive: [String: PackedFrame] = [:]
 
-    func frame(for boardID: String, live: PackedFrame, paused: Bool) -> PackedFrame {
-        holds[boardID, default: PausedHold()].resolve(live: live, paused: paused)
+    /// Only a frame that was really live (`isLive`) is remembered: the blank
+    /// of a member that just left the stitch must not become its held picture.
+    func frame(for boardID: String, live: PackedFrame, isLive: Bool, paused: Bool) -> PackedFrame {
+        if paused {
+            if let held = lastLive[boardID] { return held }
+            if isLive { lastLive[boardID] = live }
+            return live
+        }
+        if isLive { lastLive[boardID] = live }
+        return live
     }
+
+    func reset() { lastLive.removeAll() }
 }
 
 /// One small line on a paused tile: the picture stays visible, no black layer.

@@ -53,25 +53,56 @@ final class GroupPreviewLayoutTests: XCTestCase {
         }
     }
 
+    /// J1 placement: slots are one column apart for three boards.
+    func testSlotsAreOneColumnApart() {
+        let fraction = LEDBoardLayout.columnWidthFraction(usePhoto: false)
+        let xs = BoardRowLayout.slotXs(boardWidth: 100, columnFraction: fraction, count: 3, startX: 5)
+        XCTAssertEqual(xs.count, 3)
+        XCTAssertEqual(xs[0], 5, accuracy: 0.001)
+        XCTAssertEqual(xs[1] - xs[0], 100 * (1 + fraction), accuracy: 0.001)
+        XCTAssertEqual(xs[2] - xs[1], 100 * (1 + fraction), accuracy: 0.001)
+        let layout = BoardRowLayout(columnFraction: fraction, minBoardWidth: 70)
+        let size = UIHostingController(rootView: layout {
+            Color.red.aspectRatio(1, contentMode: .fit)
+            Color.blue.aspectRatio(1, contentMode: .fit)
+            Color.green.aspectRatio(1, contentMode: .fit)
+        }).sizeThatFits(in: CGSize(width: 70 * 3 + 2 * 70 * fraction, height: 2000))
+        XCTAssertEqual(size.width, 70 * 3 + 2 * 70 * fraction, accuracy: 0.5)
+    }
+
     /// J9: only the paused member's tile holds its last frame.
     func testOnlyAPausedTileHoldsItsLastFrame() {
         var lit = PackedFrame()
         lit.set(0)
         let dark = PackedFrame()
         let holds = GroupTileHolds()
-        XCTAssertEqual(holds.frame(for: "a", live: lit, paused: false), lit)
-        XCTAssertEqual(holds.frame(for: "b", live: lit, paused: false), lit)
+        XCTAssertEqual(holds.frame(for: "a", live: lit, isLive: true, paused: false), lit)
+        XCTAssertEqual(holds.frame(for: "b", live: lit, isLive: true, paused: false), lit)
         // a pauses: it keeps `lit`; b keeps following the live frames.
-        XCTAssertEqual(holds.frame(for: "a", live: dark, paused: true), lit)
-        XCTAssertEqual(holds.frame(for: "b", live: dark, paused: false), dark)
+        XCTAssertEqual(holds.frame(for: "a", live: dark, isLive: true, paused: true), lit)
+        XCTAssertEqual(holds.frame(for: "b", live: dark, isLive: true, paused: false), dark)
         // a resumes by itself.
-        XCTAssertEqual(holds.frame(for: "a", live: dark, paused: false), dark)
+        XCTAssertEqual(holds.frame(for: "a", live: dark, isLive: true, paused: false), dark)
+    }
+
+    /// A blank from a not-live member is never held: live, then not live,
+    /// then paused still shows the lit frame. A reset forgets it.
+    func testBlankOfANotLiveMemberIsNotHeld() {
+        var lit = PackedFrame()
+        lit.set(0)
+        let holds = GroupTileHolds()
+        _ = holds.frame(for: "a", live: lit, isLive: true, paused: false)
+        _ = holds.frame(for: "a", live: PackedFrame(), isLive: false, paused: false)
+        XCTAssertEqual(holds.frame(for: "a", live: PackedFrame(), isLive: false, paused: true), lit)
+        holds.reset()
+        XCTAssertEqual(holds.frame(for: "a", live: PackedFrame(), isLive: false, paused: true), PackedFrame())
     }
 
     /// A new lift waits for the previous drop (drag still held) to finish.
     func testNoNewLiftWhileThePreviousDropIsCommitting() {
-        XCTAssertFalse(GroupScrollPreview.mayLift(isStarting: false, hasDrag: true))
-        XCTAssertFalse(GroupScrollPreview.mayLift(isStarting: true, hasDrag: false))
-        XCTAssertTrue(GroupScrollPreview.mayLift(isStarting: false, hasDrag: false))
+        XCTAssertTrue(GroupScrollPreview.mayLift(isStarting: false, dragReleased: nil))
+        XCTAssertFalse(GroupScrollPreview.mayLift(isStarting: false, dragReleased: false))
+        XCTAssertFalse(GroupScrollPreview.mayLift(isStarting: false, dragReleased: true))
+        XCTAssertFalse(GroupScrollPreview.mayLift(isStarting: true, dragReleased: nil))
     }
 }
