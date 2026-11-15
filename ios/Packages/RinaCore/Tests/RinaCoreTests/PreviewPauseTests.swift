@@ -62,6 +62,48 @@ final class PreviewPauseTests: XCTestCase {
         XCTAssertFalse(PreviewPause.isMemberPaused(banner: b, boardID: "B"))
     }
 
+    func testSomeMembersOutOfModeGetOnlyTheirOwnTileNotice() {
+        let b = banner(.text, [B(id: "A", name: "A", mode: .textScroll),
+                               B(id: "B", name: "B", mode: .video),
+                               B(id: "C", name: "C", mode: .offline)])
+        XCTAssertEqual(GroupPreviewNotice.resolve(banner: b), .perTile)
+        XCTAssertFalse(GroupPreviewNotice.showsTileNotice(banner: b, boardID: "A"))
+        XCTAssertTrue(GroupPreviewNotice.showsTileNotice(banner: b, boardID: "B"))
+        XCTAssertFalse(GroupPreviewNotice.showsTileNotice(banner: b, boardID: "C"))
+    }
+
+    func testAPreviewThatDrawsOneTileNeverUsesAPerTileNotice() {
+        // Mirror group A+B: A in text mode, B in video; only A's tile is drawn.
+        let b = banner(.text, [B(id: "A", name: "A", mode: .textScroll), B(id: "B", name: "B", mode: .video)])
+        XCTAssertEqual(GroupPreviewNotice.resolve(banner: b), .perTile)
+        XCTAssertEqual(GroupPreviewNotice.resolve(banner: b, drawsOneTile: true), .wholePreview)
+        for id in ["A", "B"] {
+            XCTAssertFalse(GroupPreviewNotice.showsTileNotice(banner: b, boardID: id, drawsOneTile: true))
+        }
+        let own = banner(.text, [B(id: "A", name: "A", mode: .textScroll), B(id: "B", name: "B", mode: .textScroll)])
+        XCTAssertEqual(GroupPreviewNotice.resolve(banner: own, drawsOneTile: true), GroupPreviewNotice.none)
+    }
+
+    func testEveryConnectedMemberOutOfModeIsAWholePreviewNotice() {
+        let same = banner(.text, [B(id: "A", name: "A", mode: .video), B(id: "B", name: "B", mode: .video),
+                                  B(id: "C", name: "C", mode: .offline)])
+        XCTAssertEqual(GroupPreviewNotice.resolve(banner: same), .wholePreview)
+        let mixed = banner(.text, [B(id: "A", name: "A", mode: .video), B(id: "B", name: "B", mode: .lipSync)])
+        XCTAssertEqual(GroupPreviewNotice.resolve(banner: mixed), .wholePreview)
+        for id in ["A", "B"] {
+            XCTAssertTrue(PreviewPause.isMemberPaused(banner: mixed, boardID: id))
+            XCTAssertFalse(GroupPreviewNotice.showsTileNotice(banner: mixed, boardID: id), "the whole notice says it once")
+        }
+    }
+
+    func testAnotherDevicesRunIsAWholePreviewNoticeAndInModeIsNone() {
+        let locked = banner(.text, [B(id: "A", name: "A", mode: .observedTimeline), B(id: "B", name: "B", mode: .observedTimeline)])
+        XCTAssertEqual(GroupPreviewNotice.resolve(banner: locked), .wholePreview)
+        XCTAssertFalse(GroupPreviewNotice.showsTileNotice(banner: locked, boardID: "A"))
+        let own = banner(.text, [B(id: "A", name: "A", mode: .textScroll), B(id: "B", name: "B", mode: .textScroll)])
+        XCTAssertEqual(GroupPreviewNotice.resolve(banner: own), GroupPreviewNotice.none)
+    }
+
     func testHoldKeepsLastLiveValueWhilePaused() {
         var hold = PausedHold<Int>()
         XCTAssertEqual(hold.resolve(live: 1, paused: false), 1)

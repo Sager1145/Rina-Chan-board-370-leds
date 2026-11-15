@@ -38,6 +38,34 @@ public enum PreviewPause {
     }
 }
 
+/// Where the text page's group preview draws the mode notice (J9). A notice
+/// about the whole group (every connected member out of the page's mode, or
+/// another device's run) sits on the whole preview; when only some members
+/// are out of mode, only their own tiles carry the one-line tile notice and
+/// the others keep scrolling under no notice.
+public enum GroupPreviewNotice: Equatable, Sendable {
+    case none
+    case wholePreview
+    case perTile
+
+    /// `drawsOneTile`: the preview draws a single board's tile (a mirror
+    /// group shows one board of it), so a per-tile notice could land on a
+    /// tile that is not drawn; the notice then sits on the whole preview.
+    public static func resolve(banner: ModeBanner, drawsOneTile: Bool = false) -> GroupPreviewNotice {
+        guard banner.showsNotice else { return .none }
+        if banner.tone == .lockedByOtherDevice || drawsOneTile { return .wholePreview }
+        let connected = banner.lines.filter { $0.relation != .offline }
+        return connected.allSatisfy { $0.relation == .other } ? .wholePreview : .perTile
+    }
+
+    /// Whether `boardID`'s tile carries its own notice: only a paused member
+    /// while the notice is per tile (under the whole-preview notice the tiles
+    /// say nothing more).
+    public static func showsTileNotice(banner: ModeBanner, boardID: String, drawsOneTile: Bool = false) -> Bool {
+        resolve(banner: banner, drawsOneTile: drawsOneTile) == .perTile && PreviewPause.isMemberPaused(banner: banner, boardID: boardID)
+    }
+}
+
 /// Holds the last live value while paused, so a frozen preview keeps the
 /// picture it had instead of blanking. Not paused: passes the value through
 /// and remembers it. Paused with nothing remembered: the first live value, kept from then on.

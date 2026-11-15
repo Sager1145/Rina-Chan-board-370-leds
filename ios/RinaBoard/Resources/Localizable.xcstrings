@@ -35899,6 +35899,75 @@
           }
         }
       }
+    },
+    "需要先接管才能在本页操作" : {
+      "comment" : "preview notice strip: short reason, another device runs the boards",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Take over to use this page"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このページを使うには引き継ぎが必要です"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需要先接管才能在本頁操作"
+          }
+        }
+      }
+    },
+    "本页操作会离开拼接" : {
+      "comment" : "preview notice strip: short reason, the page's action leaves the stitch",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This page's action leaves the stitch"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このページの操作で連結から外れます"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本頁操作會離開拼接"
+          }
+        }
+      }
+    },
+    "本页操作会切换到%@" : {
+      "comment" : "preview notice strip: short reason; %@ is the mode name",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This page's action switches to %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このページの操作で%@に切り替わります"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本頁操作會切換到%@"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

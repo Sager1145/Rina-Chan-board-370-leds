@@ -2,11 +2,27 @@ import XCTest
 @testable import RinaCore
 
 final class NoticeLayoutRulesTests: XCTestCase {
-    func testCompactWhenDraftNarrowOrShort() {
-        XCTAssertTrue(NoticeLayoutRules.usesCompactLayout(overDraft: true, isCompactWidth: false, previewHeight: 500))
-        XCTAssertTrue(NoticeLayoutRules.usesCompactLayout(overDraft: false, isCompactWidth: true, previewHeight: 500))
-        XCTAssertTrue(NoticeLayoutRules.usesCompactLayout(overDraft: false, isCompactWidth: false, previewHeight: 239))
-        XCTAssertFalse(NoticeLayoutRules.usesCompactLayout(overDraft: false, isCompactWidth: false, previewHeight: 240))
+    func testStripFormFollowsWhatAQuarterOfThePreviewHolds() {
+        XCTAssertEqual(NoticeLayoutRules.stripLayout(previewHeight: 500), .twoLine)
+        XCTAssertEqual(NoticeLayoutRules.stripLayout(previewHeight: NoticeLayoutRules.twoLineStripHeight * 4), .twoLine)
+        XCTAssertEqual(NoticeLayoutRules.stripLayout(previewHeight: NoticeLayoutRules.twoLineStripHeight * 4 - 1), .oneLine)
+        XCTAssertEqual(NoticeLayoutRules.stripLayout(previewHeight: NoticeLayoutRules.oneLineStripHeight * 4), .oneLine)
+        XCTAssertEqual(NoticeLayoutRules.stripLayout(previewHeight: NoticeLayoutRules.oneLineStripHeight * 4 - 1), .minimal)
+        XCTAssertEqual(NoticeLayoutRules.stripLayout(previewHeight: 100), .minimal)
+    }
+
+    func testStripNeverTakesMoreThanAQuarterOfAPreviewThatHasRoom() {
+        for height in [184.0, 200, 255, 400, 700] {
+            XCTAssertLessThanOrEqual(NoticeLayoutRules.maxStripHeight(previewHeight: height),
+                                     height * NoticeLayoutRules.maxStripFraction, "\(height)")
+        }
+    }
+
+    func testAShortPreviewGetsTheMinimalRowNotAFullStrip() {
+        for height in [60.0, 100, 150, 183] {
+            XCTAssertEqual(NoticeLayoutRules.maxStripHeight(previewHeight: height), NoticeLayoutRules.minimalStripHeight, "\(height)")
+        }
+        XCTAssertLessThan(NoticeLayoutRules.minimalStripHeight, NoticeLayoutRules.oneLineStripHeight)
     }
 
     func testButtonTitleIsShortOnlyInCompact() {

@@ -202,13 +202,14 @@ final class GroupPreviewDragTests: XCTestCase {
     /// The Text page with the two boards targeted as a stitched set, in the
     /// one-list layout (phone, narrow Mac window) or the pinned preview
     /// column (iPad, wide Mac window).
-    private func mountTextPage(split: Bool) async throws -> BoardGroup {
+    private func mountTextPage(split: Bool, scrollingOn textBoard: String? = nil) async throws -> BoardGroup {
         let rig = PageRig(defaults: makeIsolatedDefaults())
         self.rig = rig
         for id in ["AAAA", "BBBB"] { await rig.boards.connect(id) }
         rig.look(at: "AAAA")
         let group = try rig.boards.target(["AAAA", "BBBB"], mode: .stitched)
         rig.scope.refresh()
+        if let textBoard { try await rig.scrollText(on: textBoard) }
         let page = ScrollTextView()
         #if targetEnvironment(macCatalyst)
         try rig.mount(page.environment(\.macWindowWidth, split ? 1280 : 800))
@@ -228,10 +229,15 @@ final class GroupPreviewDragTests: XCTestCase {
     }
 
     /// A press lands on the board's own handle: nothing in the List row or
-    /// the pinned column sits in front of it or swallows it.
+    /// the pinned column sits in front of it or swallows it, the mode notice
+    /// included (both idle boards are out of the text mode, so the whole
+    /// preview carries it; it is a strip at the top edge, not a card over
+    /// the boards' middle).
     func testAPressOnEachBoardHitsItsOwnHandleInBothLayouts() async throws {
         for split in [false, true] {
+            BoardStatusProbe.reset()
             _ = try await mountTextPage(split: split)
+            XCTAssertEqual(BoardStatusProbe.count("notice"), 1, "split: \(split): the notice is on the preview")
             let handles = try handles()
             XCTAssertEqual(handles.count, 2, "split: \(split)")
             // The page's own view: the fake boards cannot answer the saved
@@ -243,6 +249,48 @@ final class GroupPreviewDragTests: XCTestCase {
                 XCTAssertTrue(page.hitTest(point, with: nil) === handle,
                               "split: \(split): the press must reach the board's drag handle")
                 XCTAssertTrue(handle.reorderRecognizer.isEnabled, "split: \(split)")
+            }
+            rig.unmount()
+            rig = nil
+        }
+    }
+
+    /// J9: only some members out of the text mode: no whole-preview notice,
+    /// the affected tile carries its own one-line notice, and a press still
+    /// reaches every handle. All members out of mode: the whole-preview
+    /// notice only.
+    func testAPartialModeMixGivesOnlyTheAffectedTileANotice() async throws {
+        for split in [false, true] {
+            BoardStatusProbe.reset()
+            _ = try await mountTextPage(split: split, scrollingOn: "AAAA")
+            XCTAssertEqual(BoardStatusProbe.count("notice"), 0, "split: \(split): no notice over every tile")
+            XCTAssertEqual(BoardStatusProbe.count("groupTilePaused"), 1, "split: \(split): only the board out of mode")
+            let page = try XCTUnwrap(rig.hostController?.view)
+            // The first board only: without the whole-preview notice the
+            // pinned column's boards can be wider than the column and
+            // scroll sideways, which clips the second one's middle.
+            let handle = try XCTUnwrap(try handles().first)
+            let point = page.convert(center(of: handle), from: nil)
+            XCTAssertTrue(page.hitTest(point, with: nil) === handle, "split: \(split)")
+            rig.unmount()
+            rig = nil
+        }
+        BoardStatusProbe.reset()
+        _ = try await mountTextPage(split: false)
+        XCTAssertEqual(BoardStatusProbe.count("notice"), 1)
+        XCTAssertEqual(BoardStatusProbe.count("groupTilePaused"), 0)
+    }
+
+    /// The notice strip is at the top edge: a press on the lower half of a
+    /// board, below any strip, still reaches its handle.
+    func testAPressBelowTheNoticeStripReachesTheHandle() async throws {
+        for split in [false, true] {
+            _ = try await mountTextPage(split: split)
+            let page = try XCTUnwrap(rig.hostController?.view)
+            for handle in try handles() {
+                let frame = page.convert(handle.bounds, from: handle)
+                let point = CGPoint(x: frame.midX, y: frame.minY + frame.height * 0.75)
+                XCTAssertTrue(page.hitTest(point, with: nil) === handle, "split: \(split)")
             }
             rig.unmount()
             rig = nil

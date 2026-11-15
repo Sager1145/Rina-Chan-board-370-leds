@@ -294,7 +294,6 @@ struct GroupScrollPreview: View {
 
     @ViewBuilder
     private func boardCell(member: BoardGroup.Member, index: Int, frame: PackedFrame) -> some View {
-        let isPaused = scope?.pausesGroupMember(member) ?? false
         let status = coordinator.status(for: member, in: group.id)
         let name = coordinator.session(for: member)?.connection.deviceName ?? member.displayName
         let isTargeted = drag?.sourceID == member.physicalBoardID
@@ -329,7 +328,7 @@ struct GroupScrollPreview: View {
             GroupPreviewMemberStatus(status: status)
         }
         .overlay(alignment: .top) {
-            if isPaused && !(scope?.banner(for: .text).tone == .lockedByOtherDevice) { GroupTilePausedNotice() }
+            if scope?.showsGroupTileNotice(member) == true { GroupTilePausedNotice() }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("板 \(index + 1)，\(name)，\(BoardGroupStatusFormatting.text(status))")

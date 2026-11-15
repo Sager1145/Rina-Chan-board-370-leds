@@ -3,14 +3,35 @@ import Foundation
 /// The layout decisions of the notice drawn over a page's preview, and of the
 /// page controls that would repeat it. Pure so they can be tested.
 public enum NoticeLayoutRules {
-    /// Below this measured preview height there is no room for more than one
-    /// line (headline and button, the details one tap away).
-    public static let compactPreviewHeight: Double = 240
+    /// The notice over a preview is a strip at its top edge on every
+    /// platform, never taller than this share of the preview.
+    public static let maxStripFraction: Double = 0.25
+    /// The strip with one line (headline, button, details) and with the
+    /// short reason under the headline, padding included.
+    public static let oneLineStripHeight: Double = 46
+    public static let twoLineStripHeight: Double = 60
+    /// The minimal strip for a preview too short for a quarter to hold one
+    /// line: headline and a mini button on one row with next to no padding.
+    /// It is the only case taller than a quarter; the group preview's lift
+    /// margin above the tiles absorbs most of it.
+    public static let minimalStripHeight: Double = 26
 
-    /// One line (headline, short button, details) instead of the stacked card.
-    /// Always one line over the editable draft and in compact width.
-    public static func usesCompactLayout(overDraft: Bool, isCompactWidth: Bool, previewHeight: Double) -> Bool {
-        overDraft || isCompactWidth || previewHeight < compactPreviewHeight
+    public enum StripLayout: Equatable, Sendable {
+        case twoLine, oneLine, minimal
+    }
+
+    /// The strip's form: the reason line only while two lines still fit in a
+    /// quarter of the preview, one line while one does, else the minimal row.
+    public static func stripLayout(previewHeight: Double) -> StripLayout {
+        let quarter = previewHeight * maxStripFraction
+        if quarter >= twoLineStripHeight { return .twoLine }
+        if quarter >= oneLineStripHeight { return .oneLine }
+        return .minimal
+    }
+
+    /// The tallest the strip may be over a preview of this height.
+    public static func maxStripHeight(previewHeight: Double) -> Double {
+        stripLayout(previewHeight: previewHeight) == .minimal ? minimalStripHeight : previewHeight * maxStripFraction
     }
 
     /// What pressing the notice's button does, which decides its short title.

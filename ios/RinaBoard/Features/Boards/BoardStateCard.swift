@@ -8,6 +8,23 @@ extension PageScope {
     func pausesGroupMember(_ member: BoardGroup.Member) -> Bool {
         PreviewPause.isMemberPaused(banner: banner(for: .text), boardID: member.physicalBoardID)
     }
+
+    /// Whether `member`'s tile carries its own one-line notice: only while
+    /// some members, not all, are out of the page's mode (`GroupPreviewNotice`).
+    func showsGroupTileNotice(_ member: BoardGroup.Member) -> Bool {
+        GroupPreviewNotice.showsTileNotice(banner: banner(for: .text), boardID: member.physicalBoardID,
+                                           drawsOneTile: groupPreviewDrawsOneTile)
+    }
+
+    /// Whether the text page's group preview carries the whole-preview notice:
+    /// only for what concerns the whole group (every member out of mode, or
+    /// another device's run).
+    var showsGroupPreviewNotice: Bool {
+        GroupPreviewNotice.resolve(banner: banner(for: .text), drawsOneTile: groupPreviewDrawsOneTile) == .wholePreview
+    }
+
+    /// A mirror or single target draws one tile, not every member.
+    private var groupPreviewDrawsOneTile: Bool { previewKind(for: .text) != .sideBySide }
 }
 
 extension PageScope {
@@ -479,115 +496,109 @@ enum PagePreviewChoice {
 }
 
 /// The notice about a board in another mode (or another device's run), drawn
-/// over the page's preview instead of as a card above the controls: the
-/// picture stays visible (never dimmed) and the headline, the page's action and the link to the
-/// page the boards are controlled from sit on it. It is an overlay, so it
-/// never changes the preview's height. On a phone's capped preview it is one
-/// compact line (headline and button) with the details one tap away.
-/// Draws nothing for a neutral state. Looking at it sends nothing; only its
-/// button does, through the same confirmation as the in-list card.
+/// over the page's preview instead of as a card above the controls: a strip
+/// at the preview's top edge on every platform (M3, J5b), at most two lines
+/// (the headline, and one short reason while it fits) beside one button of
+/// standard height and the details button. The picture stays visible (never
+/// dimmed) and the strip never takes more than a quarter of the preview
+/// (`NoticeLayoutRules`). The long explanation and the link to the page the
+/// boards are controlled from are in the details popover. It is an overlay,
+/// so it never changes the preview's size, and only the strip itself takes
+/// presses: the picture under the rest of the preview keeps its own (the
+/// group preview's drag handles). Draws nothing for a neutral state. Looking
+/// at it sends nothing; only its button does, through the same confirmation
+/// as the in-list card.
 struct BoardNoticeOverlay: View {
     let page: ContentPage
-    /// The picture under it is the page's editable draft: the
-    /// card sits at the bottom so the board stays reachable.
-    var overDraft = false
     var isEnabled = true
     var disabledReason: String?
     var action: (() -> Void)?
 
     @Environment(PageScope.self) private var scope: PageScope?
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var showsDetails = false
+    /// The preview's measured height, which decides the line count; read
+    /// from a background so nothing over the picture takes its presses.
+    @State private var previewHeight: CGFloat = 0
 
     var body: some View {
-        if let scope {
-            let banner = scope.banner(for: page)
-            if banner.showsNotice {
-                // The preview's own measured size decides, not the phone's
-                // cap: the picture is often shorter than the cap.
-                GeometryReader { proxy in
-                    overlay(banner: banner, scope: scope,
-                            compact: NoticeLayoutRules.usesCompactLayout(
-                                overDraft: overDraft, isCompactWidth: horizontalSizeClass == .compact,
-                                previewHeight: Double(proxy.size.height)))
-                }
-            }
+        if let scope, scope.banner(for: page).showsNotice {
+            Color.clear
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { previewHeight = $0 }
+                .allowsHitTesting(false)
+                .overlay(alignment: .top) { strip(banner: scope.banner(for: page), scope: scope) }
         }
     }
 
-    private func overlay(banner: ModeBanner, scope: PageScope, compact: Bool) -> some View {
+    private func strip(banner: ModeBanner, scope: PageScope) -> some View {
         let presentation = scope.presentation(for: page, hasAction: action != nil)
         let tint: Color = banner.tone == .lockedByOtherDevice ? .blue : .orange
         let icon = banner.tone == .lockedByOtherDevice ? "lock.fill" : "exclamationmark.triangle.fill"
-        let headline = Label { Text(verbatim: presentation.headline).lineLimit(compact ? 1 : 2) } icon: { Image(systemName: icon) }
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(tint)
-        let buttons = BoardNoticeButtons(page: page, banner: banner, scope: scope, isEnabled: isEnabled, action: action,
-                                         compact: compact)
-            .controlSize(.small)
         let hasAction = action != nil && presentation.switchTitle != nil
-        // Over the editable draft the strip is one line at the top, off the
-        // mouth rows. The preview is never dimmed (owner: no black background);
-        // the notice is a translucent card edged in its own tint.
-        return ZStack(alignment: overDraft ? .top : .center) {
-            Group {
-                if compact {
-                    HStack(spacing: 8) {
-                        headline.frame(maxWidth: .infinity, alignment: .leading)
-                        buttons
-                        Button { showsDetails = true } label: { Image(systemName: "info.circle") }
-                            .accessibilityLabel(Text("详情"))
-                            .accessibilityIdentifier("board.notice.details")
-                            .popover(isPresented: $showsDetails) {
-                                details(banner: banner, presentation: presentation, hasAction: hasAction)
-                                    .presentationCompactAdaptation(.popover)
-                            }
-                    }
-                } else {
-                    VStack(spacing: 6) {
-                        headline.multilineTextAlignment(.center)
-                        details(banner: banner, presentation: presentation, hasAction: hasAction, inline: true)
-                        buttons
-                        if hasAction {
-                            reasonLine(hasAction: hasAction)
-                            BoardNoticeGoToLink(banner: banner)
-                        }
-                    }
+        let height = Double(previewHeight)
+        let layout = NoticeLayoutRules.stripLayout(previewHeight: height)
+        let showsReason = layout == .twoLine
+        let minimal = layout == .minimal
+        let topPadding: Double = minimal ? 2 : 6
+        return HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 1) {
+                Label { Text(verbatim: presentation.headline).lineLimit(1) } icon: { Image(systemName: icon) }
+                    .font(minimal ? .caption.weight(.semibold) : .subheadline.weight(.semibold))
+                    .foregroundStyle(tint)
+                if showsReason {
+                    Text(verbatim: shortReason(banner: banner, hasAction: hasAction))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
             }
-            .padding(compact ? 6 : 10)
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .background(tint.opacity(0.14), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(tint.opacity(0.45), lineWidth: 1))
-            .padding(compact ? 4 : 8)
-            // Text on the picture, not a row of the page: the page's own lines
-            // carry the large text sizes.
-            .dynamicTypeSize(...DynamicTypeSize.xLarge)
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("board.stateCard")
-            .statusProbe("notice")
+            .frame(maxWidth: .infinity, alignment: .leading)
+            BoardNoticeButtons(page: page, banner: banner, scope: scope, isEnabled: isEnabled, action: action,
+                               compact: true)
+                .controlSize(minimal ? .mini : .regular)
+            Button { showsDetails = true } label: { Image(systemName: "info.circle") }
+                .buttonStyle(.borderless)
+                .accessibilityLabel(Text("详情"))
+                .accessibilityIdentifier("board.notice.details")
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.horizontal, 10)
+        .padding(.vertical, minimal ? 1 : 6)
+        .background(tint.opacity(0.18), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(tint.opacity(0.5), lineWidth: 1))
+        // A light strip in either appearance (owner: never a black block):
+        // the material and the text are drawn light.
+        .environment(\.colorScheme, .light)
+        .frame(maxHeight: max(0, NoticeLayoutRules.maxStripHeight(previewHeight: height) - topPadding), alignment: .top)
+        .padding(.horizontal, 8)
+        .padding(.top, topPadding)
+        // Text on the picture, not a row of the page: the page's own lines
+        // carry the large text sizes.
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("board.stateCard")
+        .statusProbe("notice")
+        // Outside the light strip: the popover follows the app's appearance.
+        .popover(isPresented: $showsDetails) {
+            details(banner: banner, presentation: presentation, hasAction: hasAction)
+                .presentationCompactAdaptation(.popover)
+        }
     }
 
-    /// Why the action is off (a draft with nothing on it is never sent, A6).
-    @ViewBuilder
-    private func reasonLine(hasAction: Bool) -> some View {
-        if let disabledReason, !isEnabled, hasAction {
-            Text(verbatim: disabledReason)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .accessibilityIdentifier("board.stateCard.reason")
+    /// The strip's one short reason: why the action is off while it is, else
+    /// what the page's action would do.
+    private func shortReason(banner: ModeBanner, hasAction: Bool) -> String {
+        if hasAction, !isEnabled, let disabledReason { return disabledReason }
+        if banner.tone == .lockedByOtherDevice || banner.takesOver {
+            return String(localized: "需要先接管才能在本页操作")
         }
+        if banner.leavesStitch { return String(localized: "本页操作会离开拼接") }
+        return String(localized: "本页操作会切换到\(ModeSwitchText.modeName(page))")
     }
 
-    private func details(banner: ModeBanner, presentation: ModeBannerPresentation, hasAction: Bool,
-                         inline: Bool = false) -> some View {
+    private func details(banner: ModeBanner, presentation: ModeBannerPresentation, hasAction: Bool) -> some View {
         VStack(spacing: 6) {
-            // The compact line's button says only "Switch"; the whole title
-            // is here.
-            if !inline, hasAction, let title = presentation.switchTitle {
+            // The strip's button says only "Switch"; the whole title is here.
+            if hasAction, let title = presentation.switchTitle {
                 Text(verbatim: title)
                     .font(.caption.weight(.semibold))
                     .multilineTextAlignment(.center)
@@ -603,13 +614,18 @@ struct BoardNoticeOverlay: View {
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
             }
-            if !inline {
-                reasonLine(hasAction: hasAction)
-                if hasAction { BoardNoticeGoToLink(banner: banner) }
+            // Why the action is off (a draft with nothing on it is never sent, A6).
+            if let disabledReason, !isEnabled, hasAction {
+                Text(verbatim: disabledReason)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .accessibilityIdentifier("board.stateCard.reason")
             }
+            if hasAction { BoardNoticeGoToLink(banner: banner) }
         }
-        .padding(inline ? 0 : 12)
-        .frame(maxWidth: inline ? nil : 280)
+        .padding(12)
+        .frame(maxWidth: 280)
     }
 }
 
@@ -677,7 +693,7 @@ struct BoardPagePreview<Draft: View>: View {
                 .environment(\.previewIsPaused, showsDraft ? isDraftPaused : isPaused)
                 .overlay {
                     if noticeOnPreview {
-                        BoardNoticeOverlay(page: page, overDraft: showsDraft, isEnabled: isEnabled,
+                        BoardNoticeOverlay(page: page, isEnabled: isEnabled,
                                            disabledReason: disabledReason, action: action)
                     }
                 }
@@ -701,7 +717,7 @@ struct BoardPagePreview<Draft: View>: View {
                 .environment(\.previewIsPaused, isDraftPaused)
                 .overlay {
                     if noticeOnPreview {
-                        BoardNoticeOverlay(page: page, overDraft: true, isEnabled: isEnabled,
+                        BoardNoticeOverlay(page: page, isEnabled: isEnabled,
                                            disabledReason: disabledReason, action: action)
                     }
                 }
