@@ -436,7 +436,7 @@ enum PagePreviewChoice {
 
 /// The notice about a board in another mode (or another device's run), drawn
 /// over the page's preview instead of as a card above the controls: the
-/// picture is dimmed and the headline, the page's action and the link to the
+/// picture stays visible (never dimmed) and the headline, the page's action and the link to the
 /// page the boards are controlled from sit on it. It is an overlay, so it
 /// never changes the preview's height. On a phone's capped preview it is one
 /// compact line (headline and button) with the details one tap away.
@@ -444,7 +444,7 @@ enum PagePreviewChoice {
 /// button does, through the same confirmation as the in-list card.
 struct BoardNoticeOverlay: View {
     let page: ContentPage
-    /// The picture under it is the page's editable draft: no dimming, and the
+    /// The picture under it is the page's editable draft: the
     /// card sits at the bottom so the board stays reachable.
     var overDraft = false
     var isEnabled = true
