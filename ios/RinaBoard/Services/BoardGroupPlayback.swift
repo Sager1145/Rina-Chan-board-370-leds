@@ -18,8 +18,10 @@ public final class BoardGroupPlayback {
 
     /// The engines created so far, by group id.
     public private(set) var engines: [UUID: BoardGroupCoordinator] = [:]
-    /// Answers every read for a group that has no engine, and owns the identify overlay.
+    /// Answers every read for a group that has no engine.
     private let idle: BoardGroupCoordinator
+    /// "Show numbers" for every group.
+    let numbers: GroupNumberPresenter
 
     /// Called with the group and its rate once a scroll is taken over by itself.
     @ObservationIgnored var onScrollAdopted: ((UUID, Int) -> Void)?
@@ -43,7 +45,13 @@ public final class BoardGroupPlayback {
         self.nowUs = nowUs
         self.loadFont = loadFont
         idle = BoardGroupCoordinator(store: store, sessions: sessions, nowUs: nowUs, loadFont: loadFont)
+        numbers = GroupNumberPresenter(store: store, sessions: sessions)
         idle.peers = { [weak self] in self?.allEngines ?? [] }
+        numbers.isPlaybackLocked = { [weak self] in self?.isLayoutLocked(group: $0) ?? false }
+        numbers.isHeldByAnotherGroup = { [weak self] member, groupID in
+            guard let self, case .playingInOtherSet = self.status(for: member, in: groupID) else { return false }
+            return true
+        }
     }
 
     private var allEngines: [BoardGroupCoordinator] { Array(engines.values) + [idle] }
@@ -116,12 +124,24 @@ public final class BoardGroupPlayback {
         return engine(for: groupID).status(for: member)
     }
 
-    // MARK: Identify overlay
+    // MARK: Show numbers
 
-    public func identifyAll(_ group: BoardGroup, ttlMs: Int = 5000) async { await idle.identifyAll(group, ttlMs: ttlMs) }
-    public func startIdentifyLoop(for group: BoardGroup) { idle.startIdentifyLoop(for: group) }
-    public func stopIdentifyLoop(for group: BoardGroup) { idle.stopIdentifyLoop(for: group) }
-    public func stopIdentifyLoop() { idle.stopIdentifyLoop() }
+    /// The group's "Show numbers" switch. It turns itself off after
+    /// `GroupNumberRules.durationMs`, and whenever no board shows a number.
+    public func isShowingNumbers(_ groupID: UUID) -> Bool { numbers.isOn(groupID) }
+
+    /// Why the switch cannot be turned on now, if it cannot.
+    public func numbersRefusal(for group: BoardGroup) -> GroupNumberDirector.Refusal? { numbers.refusal(for: group) }
+
+    /// - Parameter whileTargeted: The numbers end when the group stops being
+    ///   the control target.
+    @discardableResult
+    public func showNumbers(for group: BoardGroup, whileTargeted: Bool = false) -> GroupNumberDirector.Refusal? {
+        numbers.show(group, whileTargeted: whileTargeted)
+    }
+
+    public func hideNumbers(for groupID: UUID) { numbers.hide(groupID) }
+    public func hideAllNumbers() { numbers.hideAll() }
 
     // MARK: Group actions
 

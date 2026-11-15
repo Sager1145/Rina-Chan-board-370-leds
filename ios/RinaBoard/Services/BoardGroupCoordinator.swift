@@ -2,9 +2,8 @@ import Foundation
 import RinaCore
 
 /// Drives a `BoardGroup`'s live behaviour (BOARD_GROUP_SPEC.md §3): resolves
-/// members to connected `BoardSession`s, runs the identify overlay loop, and
-/// runs `play`/`stop`/re-anchoring. Holds no UI; a separate session builds
-/// the screens on top of this.
+/// members to connected `BoardSession`s and runs `play`/`stop`/re-anchoring.
+/// Holds no UI; a separate session builds the screens on top of this.
 @Observable
 @MainActor
 public final class BoardGroupCoordinator {
@@ -123,7 +122,6 @@ public final class BoardGroupCoordinator {
     public var isAppActive = true
 
     private var estimators: [String: ClockOffsetEstimator] = [:]
-    private var identifyTask: Task<Void, Never>?
     private var reanchorTask: Task<Void, Never>?
     /// Groups whose `stop` is in flight, counted. Until its last board has
     /// stopped and been read again, boards still report the old "scrolling":
@@ -361,58 +359,6 @@ public final class BoardGroupCoordinator {
 
     private func hasAllCaps(_ connection: BoardConnection) -> Bool {
         Self.requiredCaps.allSatisfy(connection.supports)
-    }
-
-    // MARK: - Identify
-
-    /// Sends `identify{number: slot+1, ttlMs}` to every connected member of
-    /// `group`, in its current order.
-    public func identifyAll(_ group: BoardGroup, ttlMs: Int = 5000) async {
-        for (slot, member) in group.members.enumerated() {
-            guard let session = session(for: member), session.connection.connectionState == .connected,
-                  session.connection.supports(.identify) else { continue }
-            _ = try? await session.connection.requestReliable(.identify(number: slot + 1, ttlMs: ttlMs))
-        }
-    }
-
-    /// Re-sends `identifyAll` every 4s (BOARD_GROUP_SPEC §3), for as long as
-    /// the layout editor for `group` stays open. Call `stopIdentifyLoop()`
-    /// when it closes.
-    public func startIdentifyLoop(for group: BoardGroup) {
-        identifyTask?.cancel()
-        let groupID = group.id
-        identifyTask = Task { [weak self] in
-            while !Task.isCancelled {
-                guard let self else { return }
-                // Re-read from the store each pass rather than closing over
-                // the `group` snapshot: a reorder while the loop is running
-                // must be reflected in the next `identify{number:}` burst.
-                if let live = self.store.groups.first(where: { $0.id == groupID }) {
-                    await self.identifyAll(live)
-                }
-                try? await Task.sleep(nanoseconds: 4_000_000_000)
-            }
-        }
-    }
-
-    public func stopIdentifyLoop(for group: BoardGroup) {
-        stopIdentifyLoop()
-        Task { [weak self] in
-            guard let self else { return }
-            for member in group.members {
-                guard let session = self.session(for: member), session.connection.connectionState == .connected,
-                      session.connection.supports(.identify) else { continue }
-                _ = try? await session.connection.requestReliable(.identify(number: 1, ttlMs: 0))
-            }
-        }
-    }
-
-    /// Unconditional cancel of the polling task, with no group needed — safe
-    /// to call from a view's `onDisappear` even after the group itself was
-    /// deleted while the editor was open (N4).
-    public func stopIdentifyLoop() {
-        identifyTask?.cancel()
-        identifyTask = nil
     }
 
     // MARK: - Play

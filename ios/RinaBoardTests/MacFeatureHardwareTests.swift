@@ -234,7 +234,6 @@ final class MacFeatureHardwareTests: XCTestCase {
                 let current = groupStore.groups.first { $0.id == groupForCleanup.id } ?? groupForCleanup
                 await coordinator.stop(group: current)
             }
-            coordinator.stopIdentifyLoop()
             scanner.stopScan()
             var failures: [String] = []
             for rig in rigs {
