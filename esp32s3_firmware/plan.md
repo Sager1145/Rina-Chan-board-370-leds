@@ -145,7 +145,7 @@ defaults, and the WebUI↔firmware protocol in §6 must remain unchanged. Full c
 | `scripts/gzip_webui_assets.py` | script | LittleFS pre/post hook | §3.4 |
 | `scripts/patch_webserver_timeout.py` | script | Pre-build framework patch | §3.4 |
 | `tools/compile_ark_bdf.py` | script | Single BDF → bitmap JSON | §3.5 |
-| `tools/build_ark12_merged.py` | script | Merge zh_cn+ja+zh_tw Ark BDFs | §3.5 |
+| `../tools/build_ark12_merged.py` | script | Merge zh_cn+ja+zh_tw Ark BDFs | §3.5 |
 | `tools/merge_mona12_emoji.py` | script | Merge Mona12 emoji into ark12 assets | §3.5 |
 | `tools/build_unifont_webui_subset_from_png.py` | script | Build unifont.woff2 WebUI subset | §3.5 |
 | `tools/sync_ark12_css_glyphs.py` | script | Validate woff2 cmap ⇔ JSON glyph set | §3.5 |
@@ -246,7 +246,7 @@ pio device monitor                 # 115200 baud serial console/log
 | Script | Purpose | Key parameters / behavior |
 |---|---|---|
 | `tools/compile_ark_bdf.py` | Compile one Ark Pixel 12px monospaced BDF into the compact WebUI bitmap table | Output format `rina_ark_pixel_font_bitmap_v1`, `rows:12, lineHeight:12, ascent:10`; per-glyph rows stored as hex, decoded to bits |
-| `tools/build_ark12_merged.py` | Merge multiple Ark Pixel BDF languages into one JSON | Merge priority low→high: `zh_cn → ja → zh_tw` (traditional wins conflicts). Glyph entry: `glyphs[HEX_CP] = [advance, width, height, xOffset, yOffset, dstY, "HEX/ROWS"]`. Sanity constant `EXPECTED_OFFICIAL_ARK12_MONO_COUNT = 24408` |
+| `../tools/build_ark12_merged.py` | Merge multiple Ark Pixel BDF languages into one JSON | Merge priority low→high: `zh_cn → ja → zh_tw` (traditional wins conflicts). Glyph entry: `glyphs[HEX_CP] = [advance, width, height, xOffset, yOffset, dstY, "HEX/ROWS"]`. Sanity constant `EXPECTED_OFFICIAL_ARK12_MONO_COUNT = 24408` |
 | `tools/merge_mona12_emoji.py` | Merge Mona12 monochrome emoji into `ark12.json` + `ark12.woff2` (+ CSS unicode-range if present) | UPEM 1200 = 12 px grid (100 units/px); emoji treated as 12×12 full-width glyphs, `ASCENT_PX=10`, `EMOJI_BITMAP_Y_OFFSET=-1`; zero-width controls skipped (FE00–FE0F, 200D, 1F3FB–1F3FF, E0000–E007F); existing Ark glyphs are never overwritten; `CACHE_BUST "20260612-emoji-input-v3"` |
 | `tools/build_unifont_webui_subset_from_png.py` | Build the small offline GNU Unifont WOFF2 WebUI subset from an official BMP PNG glyph sheet | Charset collected from the current WebUI files, filtered to glyphs producible from the sheet, verified after build; standalone mode writes `data/resources/fonts/unifont.woff2` and rewrites the `@font-face` in `styles.css` (`--external-css`/`--external-href`); legacy `--embed-index` (base64 data URI) still supported. Non-BMP emoji intentionally excluded. Deps: pillow, fonttools, brotli |
 | `tools/sync_ark12_css_glyphs.py` | Pre-upload validation | Proves `ark12.woff2` cmap and `ark12.json` glyph table describe the same codepoint set; a CSS unicode-range, if present, is an extra constraint |
