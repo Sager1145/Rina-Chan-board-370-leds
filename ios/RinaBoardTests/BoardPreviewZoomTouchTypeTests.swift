@@ -26,11 +26,13 @@ final class BoardPreviewZoomTouchTypeTests: XCTestCase {
     /// pan and never recognizes alongside it; other recognizers are untouched.
     func testScrollPanKeepsTheListsPanFromRecognizingAlongside() {
         let view = TwoFingerTransformTracker.TrackerView(frame: .zero)
-        let listPan = UIScrollView().panGestureRecognizer
+        let list = UIScrollView()  // the pan's view is weak: keep the scroll view alive
+        let listPan = list.panGestureRecognizer
         XCTAssertTrue(view.gestureRecognizer(view.scrollPan, shouldBeRequiredToFailBy: listPan))
         XCTAssertFalse(view.gestureRecognizer(view.scrollPan, shouldRecognizeSimultaneouslyWith: listPan))
         let tap = UITapGestureRecognizer()
         XCTAssertFalse(view.gestureRecognizer(view.scrollPan, shouldBeRequiredToFailBy: tap))
         XCTAssertTrue(view.gestureRecognizer(view.scrollPan, shouldRecognizeSimultaneouslyWith: tap))
+        withExtendedLifetime(list) {}
     }
 }
