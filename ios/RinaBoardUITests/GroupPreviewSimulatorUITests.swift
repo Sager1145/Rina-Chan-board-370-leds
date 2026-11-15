@@ -18,6 +18,12 @@ final class GroupPreviewSimulatorUITests: XCTestCase {
                                       ("Test · 3 mirrors", 3, true)])
     }
 
+    /// Stopped: a long press lifts the board, the neighbours make room
+    /// while the finger is down, and the drop commits (B7).
+    func testIdleGroupDragsInBothDirections() throws {
+        try checkGroups([("Test · 3 boards", 3, false)], plays: false)
+    }
+
     func testFiveBoardPreviewCanScrollAndDragBack() throws {
         try checkGroups([("Test · 5 boards", 5, true)])
     }
@@ -69,7 +75,8 @@ final class GroupPreviewSimulatorUITests: XCTestCase {
             let app = XCUIApplication()
             app.launchArguments = ["-initialTab", "text", "-disableStarAnimation", "YES",
                 "-seedTestGroups", "YES", "-connectTestBoards", "YES", "-testBoardPort", "15370",
-                "-testGroupName", name, "-playTestGroup", plays ? "YES" : "NO", "-pauseTestGroup", paused ? "YES" : "NO"]
+                "-testGroupName", name, "-playTestGroup", plays ? "YES" : "NO", "-pauseTestGroup", paused ? "YES" : "NO",
+                "-groupDragTrace", "YES"]
             app.launch()
             defer { app.terminate() }
             if let pose {
@@ -136,17 +143,29 @@ final class GroupPreviewSimulatorUITests: XCTestCase {
             XCTAssertGreaterThan(destination, 0)
             var forwardOrder = Array(initialIDs.dropFirst())
             forwardOrder.insert(firstID, at: destination)
-            drag(app, source: firstID, target: forwardTargetID, immediateRelease: immediateRelease)
+            let distance = drag(app, source: firstID, target: forwardTargetID, immediateRelease: immediateRelease)
             if plays {
-                // While the text scrolls the board springs back, the order
-                // stays and an inline note says why (B6).
+                // While the text scrolls the board still lifts and follows
+                // the pointer, nobody makes room, it springs back, the order
+                // stays and an inline note (no alert) says why (B6).
                 waitForOrder(cells, expected: initialIDs)
+                let trace = dragTrace(app)
+                XCTAssertEqual(trace["lifts"], "1", "a locked drag still lifts the board: \(trace)")
+                XCTAssertEqual(trace["locked"], "1")
+                XCTAssertGreaterThan(Double(trace["follow"] ?? "") ?? 0, 0.8 * distance, "the board follows the pointer: \(trace)")
+                XCTAssertEqual(trace["slots"], "0", "the neighbours stay put")
+                XCTAssertEqual(trace["outcome"], "locked")
                 let note = app.descendants(matching: .any)["group.preview.lockedNote"].firstMatch
                 XCTAssertTrue(note.waitForExistence(timeout: 5), "an inline note explains why the order did not change")
+                XCTAssertEqual(app.alerts.count, 0, "no pop-up")
                 assertPreview(cells, playing: plays)
                 attach(app, "\(name)-refused")
             } else {
                 waitForOrder(cells, expected: forwardOrder)
+                let trace = dragTrace(app)
+                XCTAssertEqual(trace["lifts"], "1", "the board lifts: \(trace)")
+                XCTAssertGreaterThanOrEqual(Int(trace["slots"] ?? "") ?? 0, 1, "neighbours made room during the drag: \(trace)")
+                XCTAssertEqual(trace["outcome"], "commit")
                 assertPreview(cells, playing: plays)
                 attach(app, "\(name)-forward")
                 drag(app, source: firstID, target: initialIDs[1], immediateRelease: immediateRelease)
@@ -201,7 +220,19 @@ final class GroupPreviewSimulatorUITests: XCTestCase {
         XCTAssertTrue(source.isHittable, "Scroll must expose the board before dragging")
     }
 
-    private func drag(_ app: XCUIApplication, source: String, target: String, immediateRelease: Bool = false) {
+    /// What the last drag did, from the app's DEBUG trace element
+    /// (`-groupDragTrace YES`): "lifts=1 locked=0 follow=212 slots=2 outcome=commit".
+    private func dragTrace(_ app: XCUIApplication) -> [String: String] {
+        let element = app.descendants(matching: .any)["group.preview.dragTrace"].firstMatch
+        XCTAssertTrue(element.waitForExistence(timeout: 5), "the DEBUG drag trace is on screen")
+        let pairs = ((element.value as? String) ?? "").split(separator: " ").map { $0.split(separator: "=", maxSplits: 1) }
+        return Dictionary(pairs.filter { $0.count == 2 }.map { (String($0[0]), String($0[1])) }, uniquingKeysWith: { $1 })
+    }
+
+    /// Long-presses `source` and drags it onto `target`; returns the
+    /// sideways distance dragged, in points.
+    @discardableResult
+    private func drag(_ app: XCUIApplication, source: String, target: String, immediateRelease: Bool = false) -> Double {
         revealSource(app, identifier: source)
         let start = app.descendants(matching: .any)[source].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25))
         let targetCell = app.descendants(matching: .any)[target].firstMatch
@@ -231,6 +262,7 @@ final class GroupPreviewSimulatorUITests: XCTestCase {
                 }
             }
         }
+        return abs(Double(end.screenPoint.x - start.screenPoint.x))
     }
 
     private func waitForOrder(_ cells: XCUIElementQuery, expected: [String]) {
