@@ -1552,3 +1552,4 @@
 {"k": "“%@”已离开拼接。继续后整个拼接会停止，并带着所有面板重新开始。想只让它们回到拼接，请先在它们所在的行点“重新加入”。", "en": "%@ have left the stitch. Continuing stops the whole stitch and restarts it with every board. To bring just those boards back, tap Rejoin on their rows first.", "hant": "「%@」已離開拼接。繼續後整個拼接會停止，並帶著所有面板重新開始。想只讓它們回到拼接，請先在它們所在的行點「重新加入」。", "ja": "%@ が連結から外れました。続けると連結全体が停止し、すべてのボードで最初からやり直します。外れたボードだけを戻すには、先にそれぞれの行で「再参加」をタップしてください。"}
 {"k": "%1$@ · %2$@", "nt": true}
 {"k": "%1$@ · %2$@ %3$lld/%4$lld", "nt": true}
+{"k": "在“%@”中播放", "en": "Playing in “%@”", "hant": "正在「%@」中播放", "ja": "「%@」で再生中"}

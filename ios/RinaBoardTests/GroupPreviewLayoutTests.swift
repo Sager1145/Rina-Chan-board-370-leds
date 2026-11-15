@@ -8,7 +8,8 @@ final class GroupPreviewLayoutTests: XCTestCase {
     func testReorderStatusesDoNotChangePreviewRowHeight() {
         let statuses: [BoardGroupCoordinator.MemberStatus] = [
             .connected, .ready, .playing, .uploading(progress: 0), .uploading(progress: 1),
-            .error(String(repeating: "Board connection interrupted while reordering. ", count: 5))
+            .error(String(repeating: "Board connection interrupted while reordering. ", count: 5)),
+            .playingInOtherSet(String(repeating: "Stage set ", count: 8))
         ]
         for typeSize in [DynamicTypeSize.large, .accessibility3] {
             for width: CGFloat in [70, 110, 220] {
@@ -32,7 +33,7 @@ final class GroupPreviewLayoutTests: XCTestCase {
         for status: BoardGroupCoordinator.MemberStatus in [.connected, .ready, .playing] {
             XCTAssertTrue(GroupPreviewMemberStatus.isStatedByTheGroup(status), "\(status)")
         }
-        for status: BoardGroupCoordinator.MemberStatus in [.offline, .unsupported, .uploading(progress: 0.4), .error("x")] {
+        for status: BoardGroupCoordinator.MemberStatus in [.offline, .unsupported, .uploading(progress: 0.4), .playingInOtherSet("S"), .error("x")] {
             XCTAssertFalse(GroupPreviewMemberStatus.isStatedByTheGroup(status), "\(status)")
         }
     }

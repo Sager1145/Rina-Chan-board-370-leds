@@ -104,18 +104,16 @@ public final class BoardGroupPlayback {
 
     public func session(for member: BoardGroup.Member) -> BoardSession? { idle.session(for: member) }
 
-    public func status(for member: BoardGroup.Member) -> BoardGroupCoordinator.MemberStatus {
-        let key = member.physicalBoardID
-        if let connection = session(for: member)?.connection, connection.connectionState == .connected {
-            // The engine that holds the board's lease speaks for it.
-            for engine in engines.values where engine.holdsLease(on: connection) {
-                if let status = engine.memberStatus[key] { return status }
-            }
-            for engine in engines.values {
-                if let status = engine.memberStatus[key] { return status }
-            }
+    /// `member`'s status as `groupID` shows it. A board another set holds reads
+    /// as playing in that set, never as this set's own member; an engine's
+    /// leftover status of a board it no longer holds is not read at all.
+    public func status(for member: BoardGroup.Member, in groupID: UUID) -> BoardGroupCoordinator.MemberStatus {
+        if let connection = session(for: member)?.connection, connection.connectionState == .connected,
+           let holderID = engagedGroupID(holding: connection), holderID != groupID,
+           let holder = store.groups.first(where: { $0.id == holderID }) {
+            return .playingInOtherSet(holder.name)
         }
-        return idle.status(for: member)
+        return engine(for: groupID).status(for: member)
     }
 
     // MARK: Identify overlay
@@ -186,17 +184,25 @@ public final class BoardGroupPlayback {
         return candidates.first
     }
 
-    public func joinOffer(boardID: String) -> BoardGroupCoordinator.JoinOffer? {
-        engines.values.lazy.compactMap { $0.joinOffer(boardID: boardID) }.first
+    /// The engine whose join offer for `boardID` is asked about: the one of
+    /// `groupID`, or without a set, the first offering one in saved order.
+    private func offeringEngine(boardID: String, in groupID: UUID?) -> BoardGroupCoordinator? {
+        if let groupID {
+            return engines[groupID].flatMap { $0.joinOffer(boardID: boardID) != nil ? $0 : nil }
+        }
+        return ordered(Array(engines.keys)).lazy.compactMap { self.engines[$0] }
+            .first { $0.joinOffer(boardID: boardID) != nil }
     }
 
-    public func joinTakesOverAnotherDevice(boardID: String) -> Bool {
-        guard let engine = engines.values.first(where: { $0.joinOffer(boardID: boardID) != nil }) else { return false }
-        return engine.joinTakesOverAnotherDevice(boardID: boardID)
+    public func joinOffer(boardID: String, in groupID: UUID? = nil) -> BoardGroupCoordinator.JoinOffer? {
+        offeringEngine(boardID: boardID, in: groupID)?.joinOffer(boardID: boardID)
     }
 
-    public func join(boardID: String) async {
-        guard let engine = engines.values.first(where: { $0.joinOffer(boardID: boardID) != nil }) else { return }
-        await engine.join(boardID: boardID)
+    public func joinTakesOverAnotherDevice(boardID: String, in groupID: UUID? = nil) -> Bool {
+        offeringEngine(boardID: boardID, in: groupID)?.joinTakesOverAnotherDevice(boardID: boardID) ?? false
+    }
+
+    public func join(boardID: String, in groupID: UUID? = nil) async {
+        await offeringEngine(boardID: boardID, in: groupID)?.join(boardID: boardID)
     }
 }

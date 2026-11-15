@@ -77,6 +77,8 @@ struct BoardLinkSection: View {
                     Text(reason)
                         .font(.footnote)
                         .foregroundStyle(.red)
+                        // A long refusal wraps to every line it needs.
+                        .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("connection.failureReason")
                     // Only once the app has given up: while it is still
                     // retrying on its own, lastError is set too.

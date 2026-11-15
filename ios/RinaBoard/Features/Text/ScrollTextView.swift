@@ -241,7 +241,7 @@ struct ScrollTextView: View {
         let playing = engine.isPlaying && engine.activeGroupID == group.id
         let paused = engine.isPaused && engine.activeGroupID == group.id
         let allOnline = !group.members.isEmpty
-            && group.members.allSatisfy { groupCoordinator.status(for: $0) != .offline }
+            && group.members.allSatisfy { groupCoordinator.status(for: $0, in: group.id) != .offline }
         let starting = groupCoordinator.isStarting(group.id)
         // Boards still scrolling a group the app lost track of (relaunch,
         // reconnect): keep the transport live. Stop works as is; the other
@@ -975,7 +975,7 @@ private struct GroupScrollTelemetry {
         memberCount = group.members.count
         guard active else { return }
         for member in group.members {
-            switch coordinator.status(for: member) {
+            switch coordinator.status(for: member, in: group.id) {
             // A paused group sits every participant on the same frame
             // (`pauseCore` marks them `.ready`).
             case .playing: if !paused { inSyncCount += 1 }

@@ -594,7 +594,7 @@ struct BoardControlCenterAccessory: View {
     /// §3).
     private var accessibilityTitle: String {
         guard let group = targetedGroup else { return String(localized: "面板控制") }
-        let online = group.members.filter { groupCoordinator.status(for: $0) != .offline }.count
+        let online = group.members.filter { groupCoordinator.status(for: $0, in: group.id) != .offline }.count
         return String(
             format: NSLocalizedString("控制对象：多板组 %@，%lld/%lld 在线", comment: "control target accessibility label for a group"),
             group.name, online, group.members.count
@@ -629,7 +629,7 @@ struct BoardControlCenterAccessory: View {
             if engine.isPlaying { return String(localized: "播放中") }
             if engine.isPaused { return String(localized: "已暂停") }
         }
-        let online = group.members.filter { groupCoordinator.status(for: $0) != .offline }.count
+        let online = group.members.filter { groupCoordinator.status(for: $0, in: group.id) != .offline }.count
         return String(localized: "\(online)/\(group.members.count) 在线")
     }
 

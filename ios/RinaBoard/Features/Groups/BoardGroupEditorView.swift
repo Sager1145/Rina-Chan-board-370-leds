@@ -212,7 +212,7 @@ struct BoardGroupEditorView: View {
 
     @ViewBuilder
     private func memberRow(group: BoardGroup, member: BoardGroup.Member, slot: Int, locked: Bool) -> some View {
-        let status = coordinator.status(for: member)
+        let status = coordinator.status(for: member, in: group.id)
         let connection = coordinator.session(for: member)?.connection
         let nameAndStatus = VStack(alignment: .leading, spacing: 2) {
             Text("\(slot + 1). \(displayName(for: member))")

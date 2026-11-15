@@ -33,7 +33,7 @@ struct GroupMemberStatusList: View {
     @ViewBuilder
     private func row(index: Int, member: BoardGroup.Member) -> some View {
         let connection = coordinator.session(for: member)?.connection
-        let status = coordinator.status(for: member)
+        let status = coordinator.status(for: member, in: group.id)
         let name = connection?.deviceName ?? member.displayName
         let error = connection.flatMap { $0.arbiter.sendError(on: $0) }
 
@@ -41,7 +41,7 @@ struct GroupMemberStatusList: View {
             VStack(alignment: .leading, spacing: 6) {
                 header(index: index, name: name)
                 statusLine(status, connection: connection, member: member)
-                JoinStitchButton(boardID: member.physicalBoardID, showsProgress: false)
+                JoinStitchButton(boardID: member.physicalBoardID, groupID: group.id, showsProgress: false)
                 batteryLine(connection, member: member)
                 errorLine(error)
                 BoardSettingDifferences(boardID: member.physicalBoardID)
@@ -53,7 +53,7 @@ struct GroupMemberStatusList: View {
                     Spacer(minLength: 8)
                     statusLine(status, connection: connection, member: member)
                 }
-                JoinStitchButton(boardID: member.physicalBoardID, showsProgress: false)
+                JoinStitchButton(boardID: member.physicalBoardID, groupID: group.id, showsProgress: false)
                 batteryLine(connection, member: member)
                 errorLine(error)
                 BoardSettingDifferences(boardID: member.physicalBoardID)
@@ -82,6 +82,10 @@ struct GroupMemberStatusList: View {
             Text(connectionStateText(status: status, connection: connection, member: member))
                 .font(.caption)
                 .foregroundStyle(BoardGroupStatusFormatting.color(status))
+                // A long state ("limit reached, disconnect one first", a set's
+                // name) wraps and wins the width over the board name.
+                .fixedSize(horizontal: false, vertical: true)
+                .layoutPriority(1)
             switch connection?.connectionState {
             case .connected:
                 Button("断开", role: .destructive) {
@@ -146,6 +150,8 @@ struct GroupMemberStatusList: View {
 /// upload progress while it runs, and nothing when there is nothing to offer.
 struct JoinStitchButton: View {
     let boardID: String
+    /// The set whose list shows the button; nil on a line without a set.
+    var groupID: UUID?
     /// False where the line beside it already shows the upload progress.
     var showsProgress = true
 
@@ -153,7 +159,7 @@ struct JoinStitchButton: View {
     @Environment(ConfirmationPresenter.self) private var confirmations: ConfirmationPresenter?
 
     var body: some View {
-        switch coordinator.joinOffer(boardID: boardID) {
+        switch coordinator.joinOffer(boardID: boardID, in: groupID) {
         case .join?:
             button(String(localized: "加入拼接"))
         case .rejoin?:
@@ -172,8 +178,8 @@ struct JoinStitchButton: View {
     private func button(_ title: String) -> some View {
         Button(title) {
             // A board on another device's timeline is taken from it: ask first.
-            let join = { @MainActor in Task { await coordinator.join(boardID: boardID) } }
-            if coordinator.joinTakesOverAnotherDevice(boardID: boardID) {
+            let join = { @MainActor in Task { await coordinator.join(boardID: boardID, in: groupID) } }
+            if coordinator.joinTakesOverAnotherDevice(boardID: boardID, in: groupID) {
                 confirmations.requestJoinOverAnotherDevice(boardID: boardID) { _ = join() }
             } else {
                 _ = join()

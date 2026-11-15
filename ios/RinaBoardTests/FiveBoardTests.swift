@@ -141,11 +141,51 @@ final class FiveBoardTests: XCTestCase {
         try await five.play(first)
         try await five.play(second)
 
-        XCTAssertNil(five.rig.coordinator.joinOffer(boardID: "BBBB"), "B plays in the second set")
+        XCTAssertNil(five.rig.coordinator.joinOffer(boardID: "BBBB", in: first.id), "B plays in the second set")
         let bBefore = five.commands("BBBB")
         await five.rig.coordinator.join(boardID: "BBBB")
         XCTAssertEqual(five.commands("BBBB"), bBefore, "a join tap for B reaches nothing")
         XCTAssertEqual(five.mode("BBBB"), .stitched(slot: 0, phase: .playing))
+    }
+
+    /// B sits in two playing sets and left both by a face. Each set's own list
+    /// offers the rejoin, and a tap in one set's list lands in that set only.
+    func testARejoinFromOneSetsListLandsInThatSet() async throws {
+        for firstTapsFirst in [true, false] {
+            let five = await FiveBoards()
+            let first = try five.group(["AAAA", "BBBB"])
+            let second = try five.group(["BBBB", "CCCC"])
+            try await five.play(first)
+            try await five.play(second)
+            try await five.rig.connection("BBBB").sendManualFrame(ledFrame(7), reason: "test")
+            let pool = five.rig.coordinator
+            let b = BoardGroup.Member(physicalBoardID: "BBBB", displayName: "BBBB")
+            XCTAssertEqual(pool.joinOffer(boardID: "BBBB", in: first.id), .rejoin)
+            XCTAssertEqual(pool.joinOffer(boardID: "BBBB", in: second.id), .rejoin)
+
+            let target = firstTapsFirst ? first : second
+            let other = firstTapsFirst ? second : first
+            await pool.join(boardID: "BBBB", in: target.id)
+            XCTAssertTrue(pool.engine(for: target.id).isLiveParticipant(b), "the tapped set got the board")
+            XCTAssertFalse(pool.engine(for: other.id).isLiveParticipant(b), "the other set did not")
+        }
+    }
+
+    /// While the second set holds B, the first set's own member status names
+    /// that set instead of reading the second set's "playing".
+    func testASharedBoardReadsAsPlayingInTheOtherSetUnderTheOlderSet() async throws {
+        let five = await FiveBoards()
+        let first = try five.group(["AAAA", "BBBB"])
+        let second = try five.group(["BBBB", "CCCC"])
+        try await five.play(first)
+        try await five.play(second)
+        let pool = five.rig.coordinator
+        let b = BoardGroup.Member(physicalBoardID: "BBBB", displayName: "BBBB")
+        let a = BoardGroup.Member(physicalBoardID: "AAAA", displayName: "AAAA")
+
+        XCTAssertEqual(pool.status(for: b, in: second.id), .playing)
+        XCTAssertEqual(pool.status(for: b, in: first.id), .playingInOtherSet(second.name))
+        XCTAssertEqual(pool.status(for: a, in: first.id), .playing)
     }
 
     /// A mirror set and a stitched set play side by side, each on its own boards.

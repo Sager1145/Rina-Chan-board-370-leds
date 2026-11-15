@@ -12,13 +12,14 @@ enum BoardGroupStatusFormatting {
         case .uploading(let progress): return String(localized: "上传中 \(Int(progress * 100))%")
         case .ready: return String(localized: "就绪")
         case .playing: return String(localized: "播放中")
+        case .playingInOtherSet(let name): return String(localized: "在“\(name)”中播放")
         case .error(let message): return String(localized: "错误：\(message)")
         }
     }
 
     static func color(_ status: BoardGroupCoordinator.MemberStatus) -> Color {
         switch status {
-        case .offline, .connected, .ready: return .secondary
+        case .offline, .connected, .ready, .playingInOtherSet: return .secondary
         case .unsupported, .error: return .red
         case .uploading: return .orange
         case .playing: return .rinaPink

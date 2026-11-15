@@ -17,6 +17,8 @@ public final class BoardGroupCoordinator {
         case uploading(progress: Double)
         case ready
         case playing
+        /// The board plays in another set (named here) of this app.
+        case playingInOtherSet(String)
         case error(String)
     }
 

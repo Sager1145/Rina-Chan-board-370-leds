@@ -310,6 +310,7 @@ struct BoardControlCenterView: View {
                     Text(error)
                         .font(.footnote)
                         .foregroundStyle(.red)
+                        .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("connection.failureReason")
                     // Secondary encouragement directly under the concrete
                     // failure reason above — it never stands in for that
@@ -549,7 +550,7 @@ struct BoardControlCenterView: View {
     }
 
     private func onlineMemberCount(_ group: BoardGroup) -> Int {
-        group.members.filter { groupCoordinator.status(for: $0) != .offline }.count
+        group.members.filter { groupCoordinator.status(for: $0, in: group.id) != .offline }.count
     }
 
     // MARK: §7.2 Multi-board group panel

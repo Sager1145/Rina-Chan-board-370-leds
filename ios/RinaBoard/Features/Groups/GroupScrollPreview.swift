@@ -146,7 +146,7 @@ struct GroupScrollPreview: View {
             boardRow(members: snapshot.memberOrder) { index in
                 let member = snapshot.memberOrder[index]
                 let isLive = GroupPreviewPolicy.cellIsLive(
-                    coordinator.status(for: member),
+                    coordinator.status(for: member, in: group.id),
                     isLiveParticipant: engine.isLiveParticipant(member),
                     groupPaused: groupPaused
                 )
@@ -255,7 +255,7 @@ struct GroupScrollPreview: View {
 
     @ViewBuilder
     private func boardCell(member: BoardGroup.Member, index: Int, frame: PackedFrame) -> some View {
-        let status = coordinator.status(for: member)
+        let status = coordinator.status(for: member, in: group.id)
         let name = coordinator.session(for: member)?.connection.deviceName ?? member.displayName
         let isTargeted = drag?.sourceID == member.physicalBoardID
         VStack(spacing: 4) {
@@ -434,7 +434,7 @@ struct GroupPreviewMemberStatus: View {
     static func isStatedByTheGroup(_ status: BoardGroupCoordinator.MemberStatus) -> Bool {
         switch status {
         case .connected, .ready, .playing: true
-        case .offline, .unsupported, .uploading, .error: false
+        case .offline, .unsupported, .uploading, .playingInOtherSet, .error: false
         }
     }
 
