@@ -463,7 +463,7 @@ struct ScrollTextView: View {
         // last played, which the footer would keep counting after the stop.
         let wasEngagedMember = targetedGroup == nil
         await groupCoordinator.stop(group: group)
-        if wasEngagedMember { model.clearPlaybackState() }
+        if wasEngagedMember { model.forgetScrollPlayback() }
     }
 
     // MARK: §25 Text input, §26 restore conflict

@@ -657,7 +657,7 @@ final class TextViewModel {
     /// Forgets the scroll this page was playing, so the footer's frame counter
     /// falls back to the draft's byte count. Also used when a stitch the viewed
     /// board played in stops: that stop never goes through `stop(connection:)`.
-    func clearPlaybackState() {
+    func forgetScrollPlayback() {
         pllTask?.cancel(); pllTask = nil
         timeline = nil; boundTimelineId = nil; pll.reset()
         syncPlayhead()
