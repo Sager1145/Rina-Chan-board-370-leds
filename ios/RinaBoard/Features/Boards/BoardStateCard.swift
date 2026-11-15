@@ -172,7 +172,9 @@ private struct BoardModeBanner: View {
     /// A notice about boards that are all in one other mode, in a window where
     /// the page owns the status: the mode line or the board lines above it
     /// already name that mode.
-    private var repeatsStatusAbove: Bool { banner.tone == .switchNeeded && statusOwner == .page }
+    private var repeatsStatusAbove: Bool {
+        (banner.tone == .switchNeeded && statusOwner == .page) || (banner.tone == .lockedByOtherDevice && listsBoards && !banner.lines.isEmpty)
+    }
 
     private var tint: Color? {
         switch banner.tone {
@@ -391,8 +393,8 @@ struct BoardPagePreview<Draft: View>: View {
     /// status line has to describe the same picture (表情).
     var entrySnapshot: Binding<Bool?>?
     /// The page draws the 板上/草稿 picker itself (`PreviewSourcePicker`), as
-    /// the 表情 page does in its status line: an overlay would sit on the
-    /// editable grid.
+    /// the 表情 page does in its status line: under the picture it would
+    /// sit between the grid and the controls the page lays out itself.
     var drawsOwnPicker = false
     @ViewBuilder var draft: Draft
 
@@ -411,18 +413,19 @@ struct BoardPagePreview<Draft: View>: View {
             let showsDraft = PagePreviewChoice.showsDraft(choice: selection.wrappedValue, page: page,
                                                           scope: scope,
                                                           draftIsEmpty: openedOnEmptyDraft.wrappedValue ?? draftIsEmpty)
-            Group {
+            // The picker sits under the picture, not on it: over the board's
+            // corner it hid the frame and the stars.
+            VStack(spacing: 6) {
                 if showsDraft {
                     draft.statusProbe("previewDraft")
                 } else {
                     OnBoardPreview(boards: PagePreviewChoice.connectedBoards(scope)).statusProbe("previewBoard")
                 }
-            }
-            .overlay(alignment: .topTrailing) {
                 if !drawsOwnPicker {
                     PreviewSourcePicker(showsDraft: Binding(get: { showsDraft }, set: { selection.wrappedValue = $0 }))
-                        .padding(8)
-                        .statusProbe("previewPickerOverlay")
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                        .padding(.horizontal, 20)
+                        .statusProbe("previewPickerUnderBoard")
                 }
             }
             // Offline boards drop out of `connectedBoards`, so the scope's
@@ -468,7 +471,7 @@ struct GroupPreviewDarkNote: View {
                                    isPaused: coordinator.isPaused) == .dark,
            let board = PagePreviewChoice.boardDescribedWhenDark(scope),
            let connection = scope?.connection(of: board.id) {
-            OnBoardPlaceholderText(board: board, connection: connection)
+            OnBoardPlaceholderText(board: board, connection: connection, compact: true)
                 .allowsHitTesting(false)
                 .accessibilityIdentifier("board.onBoardPlaceholder")
                 .statusProbe("groupDarkNote")
@@ -590,21 +593,36 @@ struct OnBoardPlaceholder: View {
 struct OnBoardPlaceholderText: View {
     let board: PageScope.Board
     let connection: BoardConnection
+    /// One caption line for a spot beside the boards (the side-by-side row):
+    /// text drawn across three small boards ran over their pictures.
+    var compact = false
 
     var body: some View {
         let activity = BoardActivity(mode: board.mode, isSyncedCycle: board.isSyncedCycle,
                                      stitchSize: board.stitchSize, autoIntervalMs: board.autoIntervalMs)
-        VStack(spacing: 4) {
-            Text(verbatim: ModeSwitchText.headline(activity))
-                .font(.headline)
+        if compact {
+            Text(verbatim: [ModeSwitchText.headline(activity), progress].compactMap { $0 }.joined(separator: " · "))
+                .font(.caption)
+                .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
-            if let progress {
-                Text(verbatim: progress)
-                    .font(.subheadline.monospacedDigit())
-                    .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity)
+        } else {
+            VStack(spacing: 4) {
+                Text(verbatim: ModeSwitchText.headline(activity))
+                    .font(.headline)
+                    .multilineTextAlignment(.center)
+                if let progress {
+                    Text(verbatim: progress)
+                        .font(.subheadline.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
             }
+            .padding(12)
+            // Text in the picture, not a row of the page: at the accessibility
+            // sizes it outgrew the capped preview and cut itself to "The board is
+            // play…". The page's own lines carry the large text.
+            .dynamicTypeSize(...DynamicTypeSize.xLarge)
         }
-        .padding(12)
     }
 
     /// "第 12/340 帧", from what the board last reported.

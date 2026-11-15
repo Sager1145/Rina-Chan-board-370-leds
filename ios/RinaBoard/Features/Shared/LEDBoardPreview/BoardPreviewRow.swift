@@ -123,6 +123,7 @@ struct BoardPreviewRow: View {
             // clipped and faded against is the board's own box.
             .boardPreviewZoom(zoom)
             .boardPreviewRow(showBoardImage: showBoardPhoto, maxHeight: min(maxHeight, paneMaximumHeight))
+            .accessibilityIdentifier("board.preview")
             // Zero insets: the row must not bleed past the cell, or the cell
             // clips the board photo at the left and right edges.
             .listRowInsets(EdgeInsets())

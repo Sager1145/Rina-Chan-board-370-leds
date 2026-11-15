@@ -229,6 +229,14 @@ extension EnvironmentValues {
 /// a whole title each; four or five squeezed into one line shrank their
 /// titles until they were cut ("Board Expressions").
 enum ChipRowPolicy {
+    /// Large text wraps chips where the line is short: from one step above
+    /// the default on a phone's width, but on an iPad or Mac window (regular
+    /// width) only at the accessibility sizes, so a wide page at xLarge keeps
+    /// its single line instead of a needless second one.
+    static func isLargeType(_ size: DynamicTypeSize, isCompactWidth: Bool) -> Bool {
+        isCompactWidth ? size >= .xLarge : size.isAccessibilitySize
+    }
+
     static func columns(chipCount: Int, isCompactWidth: Bool, isLargeType: Bool) -> Int {
         guard chipCount > 0 else { return 1 }
         if isLargeType { return min(chipCount, 2) }
@@ -247,7 +255,8 @@ struct ChipRow<Content: View>: View {
 
     var body: some View {
         let columns = ChipRowPolicy.columns(chipCount: count, isCompactWidth: horizontalSizeClass == .compact,
-                                            isLargeType: dynamicTypeSize >= .xLarge)
+                                            isLargeType: ChipRowPolicy.isLargeType(dynamicTypeSize,
+                                                                   isCompactWidth: horizontalSizeClass == .compact))
         ChipRowLayout(columns: columns, minRowHeight: columns < count ? 44 : 0) { content }
             .environment(\.commandChipsWrap, columns < count)
     }

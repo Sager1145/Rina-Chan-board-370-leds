@@ -466,6 +466,13 @@ final class ControlViewModel {
     var saveName = "parts_face" { didSet { scheduleDraftSave() } }
 
     /// Why an empty draft is not sent (A6).
+    /// The reason sits under the page's switch button when the state card
+    /// has one (disabled by the same empty draft); the status line keeps it
+    /// only where no such button states it, so it is written once.
+    nonisolated static func statusShowsEmptyDraftReason(canSend: Bool, isConnected: Bool, stateCardHasSwitchButton: Bool) -> Bool {
+        !canSend && isConnected && !stateCardHasSwitchButton
+    }
+
     static let emptyDraftReason = String(localized: "草稿为空，不会发送：空白画面会让面板变暗。请先绘制表情或选择部件。")
 
     var errorMessage: String?

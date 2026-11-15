@@ -146,6 +146,27 @@ final class ModeBannerPageTests: XCTestCase {
         XCTAssertEqual(BoardStatusProbe.count("headline"), 0)
     }
 
+    /// G3: boards in another device's timeline are said so once, on the
+    /// board's own line; the notice opens with no headline saying it again.
+    func testALockedNoticeOverListedBoardsHasNoHeadline() async throws {
+        let rig = try await makeRig(["AAAA", "BBBB"])
+        try rig.boards.target(["AAAA", "BBBB"], mode: .stitched)
+        rig.boards.transport("AAAA").rendererFields = [
+            "firmwareScrollActive": true, "firmwareScrollPaused": false, "scrollLoop": true, "groupTimed": true,
+            "scrollTimelineId": "other-device"
+        ]
+        _ = try await rig.boards.connection("AAAA").getStatus()
+        _ = try await rig.boards.connection("AAAA").getPreviewSync()
+        rig.look(at: "AAAA")
+        rig.boards.connection("BBBB").disconnect()
+        rig.scope.refresh()
+        XCTAssertEqual(rig.scope.banner(for: .control).tone, .lockedByOtherDevice)
+        try rig.mount(List { BoardStateCard(page: .control, action: {}) })
+        await rig.settle()
+        XCTAssertEqual(BoardStatusProbe.count("boardLine"), 2)
+        XCTAssertEqual(BoardStatusProbe.count("headline"), 0)
+    }
+
     func testAMismatchIsTheBannerWithItsWarningNotASecondItem() async throws {
         let rig = try await makeRig()
         try await rig.boards.connection("AAAA").sendManualFrame(ledFrame(3), reason: "test")

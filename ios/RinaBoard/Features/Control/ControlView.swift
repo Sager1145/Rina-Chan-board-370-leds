@@ -253,7 +253,9 @@ struct ControlView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            if !model.canSend, isConnected {
+            if ControlViewModel.statusShowsEmptyDraftReason(
+                canSend: model.canSend, isConnected: isConnected,
+                stateCardHasSwitchButton: scope?.switchTitle(for: .control) != nil) {
                 Text(verbatim: ControlViewModel.emptyDraftReason)
                     .font(.caption)
                     .foregroundStyle(.secondary)

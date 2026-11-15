@@ -149,7 +149,7 @@ final class PreviewConsistencyTests: XCTestCase {
         try rig.mount(ControlView())
         await rig.settle()
         XCTAssertEqual(BoardStatusProbe.count("previewSourcePicker"), 1)
-        XCTAssertEqual(BoardStatusProbe.count("previewPickerOverlay"), 0)
+        XCTAssertEqual(BoardStatusProbe.count("previewPickerUnderBoard"), 0)
     }
 
     // MARK: A6: turning on 即时预览 never pushes a blank face
