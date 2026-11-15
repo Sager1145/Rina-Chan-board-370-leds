@@ -188,38 +188,3 @@ struct DuoWorkspacePlacement: Layout {
         }
     }
 }
-
-/// Stable Settings siblings, with active folds excluded from both panes.
-struct SettingsColumnPlacement: Layout {
-    let size: CGSize
-    let division: CGRect?
-    /// How many equal columns the page is divided into when no fold decides
-    /// them (`SettingsColumnLayout`); a fold wins and always gives two.
-    var columnCount = 2
-
-    var panes: [CGRect] {
-        if division.flatMap({ DuoWorkspaceFrames.validDivision($0, in: size) }) == nil {
-            let widths = EqualColumns.widths(total: size.width, count: columnCount, gap: 0)
-            var x: CGFloat = 0
-            return widths.map { width in
-                defer { x += width }
-                return CGRect(x: x, y: 0, width: width, height: size.height)
-            }
-        }
-        let frames = DuoWorkspaceFrames.resolve(size: size, division: division, stackLowerPanels: false)
-        if frames.tabControls.minY > 0 {
-            return [frames.preview,
-                    CGRect(x: 0, y: frames.tabControls.minY, width: size.width,
-                           height: frames.tabControls.height)]
-        }
-        return [CGRect(x: frames.preview.minX, y: 0, width: frames.preview.width, height: size.height),
-                frames.tabControls]
-    }
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { size }
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        for (subview, frame) in zip(subviews, panes) {
-            subview.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
-                          anchor: .topLeading, proposal: ProposedViewSize(frame.size))
-        }
-    }
-}

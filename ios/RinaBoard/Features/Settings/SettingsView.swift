@@ -98,7 +98,7 @@ struct SettingsView: View {
 /// The categories beside the selected page, on one backdrop with no
 /// navigation bars. There is no board preview here, so the left column is
 /// only the category list. All columns are equal width (`SettingsColumnLayout`):
-/// two, or three when the page has a sub-sub menu and the width fits. The
+/// two, or three while a sub-sub page is open and the width fits. The
 /// category list is a native selection list, so the arrow keys move between
 /// categories and step over the group headings.
 private struct SettingsSplitLayout: View {
@@ -111,69 +111,68 @@ private struct SettingsSplitLayout: View {
         NavigationStack {
             GeometryReader { proxy in
                 let activeDivision = division(in: proxy)
-                let columns = SettingsColumnLayout.resolve(
-                    width: proxy.size.width,
-                    dynamicTypeSize: dynamicTypeSize,
-                    isDuo: duoWorkspace)
-                let threeColumns = columns.count == 3 && activeDivision == nil
-                let placement = SettingsColumnPlacement(size: proxy.size, division: activeDivision,
-                                                        columnCount: threeColumns ? 3 : 2)
-                let detailWidth = placement.panes[1].width
-                let margin = SettingsColumnMetrics.detailMargin(detailWidth: detailWidth,
-                                                                isMac: SettingsColumnMetrics.isMac,
-                                                                capsContent: SettingsColumnMetrics.capsContent(shown))
-                SettingsColumnPlacement(
-                    size: proxy.size, division: activeDivision,
-                    columnCount: threeColumns ? 3 : 2
-                ) {
+                // Where a sub-sub page lives depends on the width alone; the
+                // third column opens only while one is open.
+                let canSplitThree = activeDivision == nil && SettingsColumnLayout.fitsThreeColumns(
+                    width: proxy.size.width, dynamicTypeSize: dynamicTypeSize, isDuo: duoWorkspace)
+                let subSubOpen = shown == .groups && workspace.editingGroupID != nil
+                let thirdOpen = canSplitThree && SettingsColumnLayout.resolve(
+                    width: proxy.size.width, dynamicTypeSize: dynamicTypeSize, isDuo: duoWorkspace,
+                    subSubOpen: subSubOpen).count == 3
+                // One inset, on both sides of every column, so each fills its
+                // column the same.
+                let margin = SettingsColumnMetrics.columnMargin(isMac: SettingsColumnMetrics.isMac)
+                let barInset = proxy.safeAreaInsets.trailing
+                SettingsColumnPlacement(size: proxy.size, division: activeDivision,
+                                        thirdReveal: thirdOpen ? 1 : 0) {
                     List(selection: shownCategory) {
                         SettingsCategoryRows(presentation: .selection)
                     }
-                    .listStyle(.sidebar)
+                    .listStyle(.insetGrouped)
                     .listSectionSpacing(.compact)
                     .rinaScrollBackground()
                     .contentMargins(.top, 0, for: .scrollContent)
-                    .contentMargins(.leading, 12, for: .scrollContent)
-                    .contentMargins(.trailing, SettingsColumnMetrics.isMac
-                                    ? SettingsColumnMetrics.scrollerGutter : 12, for: .scrollContent)
+                    .contentMargins(.horizontal, margin, for: .scrollContent)
                     .accessibilityIdentifier("settings.sidebar")
                     .statusProbe("settingsSidebarColumn")
 
                     // Keep pushed editors in the detail column. Only the
                     // outer stack owns the window's control toolbar, so its
-                    // safe content width is divided once, above both lists.
+                    // safe content width is divided once, above all columns.
                     NavigationStack {
                         SettingsDetail(category: shown, isPassive: workspace.selection == nil,
-                                       hidesBar: true, subSub: threeColumns ? .listOnly : .inline)
+                                       hidesBar: true, subSub: canSplitThree ? .listOnly : .inline)
                     }
                     .contentMargins(.leading, margin, for: .scrollContent)
                     // Scroll views extend beneath the native trailing bar; only
                     // the last column reaches it. Preserve its measured
                     // exclusion when setting margins.
-                    .contentMargins(.trailing, margin + (threeColumns ? 0 : proxy.safeAreaInsets.trailing),
-                                    for: .scrollContent)
+                    .contentMargins(.trailing, margin + (thirdOpen ? 0 : barInset), for: .scrollContent)
                     .environment(\.boardControlCenterLauncher, nil)
                     .environment(\.settingsSidebarIsVisible, true)
                     .environment(\.settingsDetailMargin, margin)
                     .statusProbe("settingsDetailColumn")
 
-                    // The sub-sub page, in a column of its own: always the same
-                    // third column at this width, empty until a page with a
-                    // sub-sub menu opens one.
-                    if threeColumns {
-                        NavigationStack {
-                            SettingsDetail(category: shown, isPassive: workspace.selection == nil,
-                                           hidesBar: true, subSub: .editorOnly)
-                        }
-                        .contentMargins(.leading, margin, for: .scrollContent)
-                        .contentMargins(.trailing, margin + proxy.safeAreaInsets.trailing, for: .scrollContent)
-                        .environment(\.boardControlCenterLauncher, nil)
-                        .environment(\.settingsSidebarIsVisible, true)
-                        .environment(\.settingsDetailMargin, margin)
-                        .statusProbe("settingsSubSubColumn")
+                    // The sub-sub page, in a column that exists only while a
+                    // page is open there. Always a child so it can grow in and
+                    // out; closed it has no width and takes no touches.
+                    NavigationStack {
+                        SettingsDetail(category: shown, isPassive: workspace.selection == nil,
+                                       hidesBar: true, subSub: .editorOnly)
                     }
+                    .contentMargins(.leading, margin, for: .scrollContent)
+                    .contentMargins(.trailing, margin + barInset, for: .scrollContent)
+                    .environment(\.boardControlCenterLauncher, nil)
+                    .environment(\.settingsSidebarIsVisible, true)
+                    .environment(\.settingsDetailMargin, margin)
+                    .statusProbe("settingsSubSubColumn")
+                    .clipped()
+                    .opacity(thirdOpen ? 1 : 0)
+                    .allowsHitTesting(thirdOpen)
+                    .accessibilityHidden(!thirdOpen)
                 }
                 .transaction(value: proxy.size) { $0.animation = nil }
+                .animation(reduceMotion ? nil : .smooth(duration: 0.35), value: thirdOpen)
                 .animation(reduceMotion ? nil : .smooth(duration: 0.35), value: activeDivision != nil)
             }
             .modifier(FoldedControlCenterToolbar())
@@ -295,15 +294,19 @@ private struct SettingsCategoryRows: View {
                 Section {
                     // The row surface goes on the rows, never on the section:
                     // a heading must not be able to pick up a row's ground.
-                    // Selectable rows keep the list's own, which is what
-                    // shows the selection.
+                    // The selected row of the selection list gets its own
+                    // highlight as the row ground: a row ground is clipped to
+                    // the rounded card, a native full-width bar is not.
                     Group {
                         // A row of its own, not the heading: it opens the
                         // list of boards these pages can be about.
-                        if section == .thisBoard { SettingsBoardPickerRow(inCategoryList: true) }
-                        ForEach(rows) { row($0) }
+                        if section == .thisBoard {
+                            SettingsBoardPickerRow(inCategoryList: true).rinaTranslucentRows()
+                        }
+                        ForEach(rows) { category in
+                            row(category).listRowBackground(rowGround(category))
+                        }
                     }
-                    .rinaTranslucentRows(!isSelectionList)
                 } header: {
                     if let title = section.title { Text(title).smallSectionHeading() }
                 }
@@ -311,8 +314,13 @@ private struct SettingsCategoryRows: View {
         }
     }
 
-    private var isSelectionList: Bool {
-        if case .selection = presentation { true } else { false }
+    @ViewBuilder
+    private func rowGround(_ category: SettingsCategory) -> some View {
+        if case .selection = presentation, category == (workspace.selection ?? workspace.lastVisited) {
+            Color.accentColor.opacity(0.28)
+        } else {
+            Color(.secondarySystemGroupedBackground).opacity(0.75)
+        }
     }
 
     @ViewBuilder

@@ -15,7 +15,7 @@ final class SettingsColumnStabilityTests: XCTestCase {
         for width: CGFloat in [1004, 1024, 1100, 1280, 1440, 1728, 2560] {
             for count in [2, 3] {
                 let p = SettingsColumnPlacement(size: CGSize(width: width, height: 800), division: nil,
-                                                columnCount: count).panes
+                                                thirdReveal: count == 3 ? 1 : 0).panes
                 XCTAssertEqual(p.count, count)
                 XCTAssertEqual(Set(p.map(\.width)).count, 1, "equal at \(width)")
                 XCTAssertEqual(p[0].width * CGFloat(count), width, accuracy: 0.001)
@@ -24,50 +24,27 @@ final class SettingsColumnStabilityTests: XCTestCase {
         }
     }
 
-    func testMacMarginsClearTheLegacyScroller() {
-        let legacyScroller: CGFloat = 15
-        XCTAssertGreaterThan(SettingsColumnMetrics.scrollerGutter, legacyScroller)
-        XCTAssertGreaterThan(SettingsColumnMetrics.macMinimumMargin, legacyScroller)
-        for width: CGFloat in [724, 1000, 2000] {
-            for caps in [true, false] {
-                XCTAssertGreaterThan(SettingsColumnMetrics.detailMargin(detailWidth: width, isMac: true, capsContent: caps),
-                                     legacyScroller)
-            }
-        }
-    }
-
     func testSplitColumnGutterIsMacOnly() {
         XCTAssertEqual(SettingsColumnMetrics.splitColumnTrailingMargin(isMac: true), SettingsColumnMetrics.scrollerGutter)
-        XCTAssertGreaterThan(SettingsColumnMetrics.splitColumnTrailingMargin(isMac: true) ?? 0, 15)
-        XCTAssertNil(SettingsColumnMetrics.splitColumnTrailingMargin(isMac: false),
-                     "iPad lists keep their own symmetric inset")
+        XCTAssertNil(SettingsColumnMetrics.splitColumnTrailingMargin(isMac: false))
     }
 
-    func testMacDetailContentIsCentredAndCapped() {
-        var previous: CGFloat = 0
-        for width: CGFloat in [724, 800, 900, 1000, 1200, 1500, 2000] {
-            let margin = SettingsColumnMetrics.detailMargin(detailWidth: width, isMac: true, capsContent: true)
-            XCTAssertGreaterThanOrEqual(margin, SettingsColumnMetrics.macMinimumMargin)
-            XCTAssertEqual(margin, margin.rounded(), "whole points")
-            let content = width - 2 * margin
-            XCTAssertLessThanOrEqual(content, SettingsColumnMetrics.macContentMaxWidth + 1)
-            // The content never shrinks as the window grows.
-            XCTAssertGreaterThanOrEqual(content, previous)
-            previous = content
+    // Between closed and open the first two columns stay equal, so the page
+    // never shifts sideways relative to the list while the third grows.
+    func testThirdColumnGrowsWithoutUnbalancingTheFirstTwo() {
+        for reveal: CGFloat in [0, 0.25, 0.5, 0.75, 1] {
+            let p = SettingsColumnPlacement(size: CGSize(width: 1200, height: 800), division: nil,
+                                            thirdReveal: reveal).panes
+            XCTAssertEqual(p[0].width, p[1].width, accuracy: 0.001)
+            XCTAssertEqual(p.map(\.width).reduce(0, +), 1200, accuracy: 0.001)
         }
-        XCTAssertEqual(SettingsColumnMetrics.detailMargin(detailWidth: 1500, isMac: false, capsContent: true), 12)
     }
 
-    // The log's one-line rows use the whole column, whatever its width.
-    func testLogPageIsNotCappedToTheReadableWidth() {
-        for width: CGFloat in [724, 1000, 1448, 2000] {
-            XCTAssertEqual(SettingsColumnMetrics.detailMargin(detailWidth: width, isMac: true, capsContent: false),
-                           SettingsColumnMetrics.macMinimumMargin, "\(width)")
-        }
-        XCTAssertFalse(SettingsColumnMetrics.capsContent(.log))
-        for category in SettingsCategory.allCases where category != .log {
-            XCTAssertTrue(SettingsColumnMetrics.capsContent(category), "\(category)")
-        }
+    func testEveryColumnSharesOneInsetThatClearsTheLegacyScroller() {
+        let legacyScroller: CGFloat = 15
+        XCTAssertGreaterThan(SettingsColumnMetrics.scrollerGutter, legacyScroller)
+        XCTAssertGreaterThan(SettingsColumnMetrics.columnMargin(isMac: true), legacyScroller)
+        XCTAssertEqual(SettingsColumnMetrics.columnMargin(isMac: false), 12)
     }
 
     func testMacSplitHasHysteresisAroundItsThreshold() {

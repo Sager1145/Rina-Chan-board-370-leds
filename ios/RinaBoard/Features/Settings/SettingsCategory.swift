@@ -177,14 +177,13 @@ enum SettingsLayoutPolicy {
 }
 
 /// How many equal columns Settings shows beside each other, as a pure
-/// function of the width alone.
+/// function of the width and of whether a sub-sub page is open.
 ///
-/// Three columns (categories | page | sub-sub page) whenever the width gives
-/// each column its usable minimum; otherwise two equal columns, with a sub-sub
-/// page pushing inside the second. The choice never depends on the selected
-/// page or on whether a sub-sub page is open, so switching category, pushing
-/// and popping never change a column width. Pages without a sub-sub menu leave
-/// the third column empty.
+/// Two equal columns (categories | page) fill the window. A third column
+/// exists only while a sub-sub page is open (today: the group editor) and the
+/// width gives each of three columns its usable minimum; narrower, the sub-sub
+/// page pushes inside the second column. Switching category never changes a
+/// width, and no column ever shows the page another one shows.
 struct SettingsColumnLayout: Equatable {
     /// The narrowest a column may be and still read as a settings page.
     static let minimumColumnWidth: CGFloat = 360
@@ -197,14 +196,70 @@ struct SettingsColumnLayout: Equatable {
         dynamicTypeSize.isAccessibilitySize ? accessibilityMinimumColumnWidth : minimumColumnWidth
     }
 
+    /// Whether the window is wide enough to give a sub-sub page a column of
+    /// its own. It decides where the sub-sub page lives, never whether one is open.
+    static func fitsThreeColumns(width: CGFloat, dynamicTypeSize: DynamicTypeSize = .large,
+                                 isDuo: Bool = false) -> Bool {
+        !isDuo && width >= minimumColumnWidth(dynamicTypeSize: dynamicTypeSize) * 3
+    }
+
     static func resolve(width: CGFloat, dynamicTypeSize: DynamicTypeSize = .large,
-                        isDuo: Bool = false) -> SettingsColumnLayout {
-        guard !isDuo, width >= minimumColumnWidth(dynamicTypeSize: dynamicTypeSize) * 3
-        else { return SettingsColumnLayout(count: 2) }
-        return SettingsColumnLayout(count: 3)
+                        isDuo: Bool = false, subSubOpen: Bool = false) -> SettingsColumnLayout {
+        SettingsColumnLayout(count: subSubOpen
+            && fitsThreeColumns(width: width, dynamicTypeSize: dynamicTypeSize, isDuo: isDuo) ? 3 : 2)
     }
 
     func widths(total: CGFloat) -> [CGFloat] { EqualColumns.widths(total: total, count: count, gap: 0) }
+}
+
+/// Stable Settings siblings, with active folds excluded from both panes.
+///
+/// The subviews are the category list, the page and the sub-sub page. The third
+/// is always a child so it can grow in and out smoothly: `thirdReveal` (0...1,
+/// animatable) is its share of a third. At 0 the first two split the width
+/// equally; at 1 all three do; between, the first two stay equal. A fold wins
+/// and always gives two panes.
+struct SettingsColumnPlacement: Layout {
+    let size: CGSize
+    let division: CGRect?
+    var thirdReveal: CGFloat = 0
+
+    var animatableData: CGFloat {
+        get { thirdReveal }
+        set { thirdReveal = newValue }
+    }
+
+    var panes: [CGRect] {
+        if division.flatMap({ DuoWorkspaceFrames.validDivision($0, in: size) }) == nil {
+            let reveal = min(max(thirdReveal, 0), 1)
+            let third = size.width * reveal / 3
+            let first = (size.width - third) / 2
+            var frames = [CGRect(x: 0, y: 0, width: first, height: size.height),
+                          CGRect(x: first, y: 0, width: first, height: size.height)]
+            if reveal > 0 {
+                frames.append(CGRect(x: first * 2, y: 0, width: third, height: size.height))
+            }
+            return frames
+        }
+        let frames = DuoWorkspaceFrames.resolve(size: size, division: division, stackLowerPanels: false)
+        if frames.tabControls.minY > 0 {
+            return [frames.preview,
+                    CGRect(x: 0, y: frames.tabControls.minY, width: size.width,
+                           height: frames.tabControls.height)]
+        }
+        return [CGRect(x: frames.preview.minX, y: 0, width: frames.preview.width, height: size.height),
+                frames.tabControls]
+    }
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { size }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let frames = panes
+        for (index, subview) in subviews.enumerated() {
+            let frame = index < frames.count ? frames[index]
+                : CGRect(x: size.width, y: 0, width: 0, height: size.height)
+            subview.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+                          anchor: .topLeading, proposal: ProposedViewSize(frame.size))
+        }
+    }
 }
 
 /// How the two Settings columns are laid out, as pure functions of the window
@@ -218,19 +273,11 @@ enum SettingsColumnMetrics {
     /// `MacWindowLayoutPolicy`'s single threshold.
     static let macEnterSplitWidth: CGFloat = 1024
     static let macLeaveSplitWidth: CGFloat = 1004
-    /// The page's readable width on a Mac; a wider detail column centres it.
-    static let macContentMaxWidth: CGFloat = 680
     static let macMinimumMargin: CGFloat = 20
     static let phoneMargin: CGFloat = 12
     /// Trailing space a scrolling Mac column keeps free for its vertical
     /// scroll bar: wider than the legacy always-visible scroller (about 15 pt).
     static let scrollerGutter: CGFloat = 20
-
-    /// Trailing content margin of a split column's list: the scroller gutter
-    /// on a Mac, nil on iPad where the list keeps its own (symmetric) inset.
-    static func splitColumnTrailingMargin(isMac: Bool) -> CGFloat? {
-        isMac ? scrollerGutter : nil
-    }
 
     /// Opening a board from the 连接 list pushes in one column and swaps the
     /// detail page without motion beside the list.
@@ -251,17 +298,16 @@ enum SettingsColumnMetrics {
             : (width >= macEnterSplitWidth ? .regular : .compact)
     }
 
-    /// The same margin on both sides of every page, so the content edge does
-    /// not move between a Form, a List and a ScrollView.
-    static func detailMargin(detailWidth: CGFloat, isMac: Bool, capsContent: Bool) -> CGFloat {
-        guard isMac else { return phoneMargin }
-        guard capsContent else { return macMinimumMargin }
-        return max(macMinimumMargin, ((detailWidth - macContentMaxWidth) / 2).rounded(.down))
+    /// Trailing content margin of a split column's list on another page
+    /// (`BoardSplitPage`): the scroller gutter on a Mac, nil on iPad.
+    static func splitColumnTrailingMargin(isMac: Bool) -> CGFloat? {
+        isMac ? scrollerGutter : nil
     }
 
-    /// Whether the page reads best at a capped width. The log's one-line rows
-    /// use the whole column; the margin reaches every scroll view under it.
-    static func capsContent(_ category: SettingsCategory) -> Bool { category != .log }
+    /// The one horizontal inset of every Settings column, on both sides: the
+    /// list and each page fill their column equally, whatever its width, and
+    /// it clears the Mac scroll bar.
+    static func columnMargin(isMac: Bool) -> CGFloat { isMac ? macMinimumMargin : phoneMargin }
 
     /// The detail column's own navigation bar is only a blank band beside the
     /// category list. A Mac hides it for every page, so the first section
