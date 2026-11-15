@@ -436,7 +436,7 @@ enum PagePreviewChoice {
 
 /// The notice about a board in another mode (or another device's run), drawn
 /// over the page's preview instead of as a card above the controls: the
-/// picture is dimmed and the headline, the page's action and the link to the
+/// picture stays visible (never dimmed) and the headline, the page's action and the link to the
 /// page the boards are controlled from sit on it. It is an overlay, so it
 /// never changes the preview's height. On a phone's capped preview it is one
 /// compact line (headline and button) with the details one tap away.
@@ -444,7 +444,7 @@ enum PagePreviewChoice {
 /// button does, through the same confirmation as the in-list card.
 struct BoardNoticeOverlay: View {
     let page: ContentPage
-    /// The picture under it is the page's editable draft: no dimming, and the
+    /// The picture under it is the page's editable draft: the
     /// card sits at the bottom so the board stays reachable.
     var overDraft = false
     var isEnabled = true
@@ -484,11 +484,9 @@ struct BoardNoticeOverlay: View {
             .controlSize(.small)
         let hasAction = action != nil && presentation.switchTitle != nil
         // Over the editable draft the strip is one line at the top, off the
-        // mouth rows, with no dimming, so the grid stays usable.
+        // mouth rows. The preview is never dimmed (owner: no black background);
+        // the notice is a translucent card edged in its own tint.
         return ZStack(alignment: overDraft ? .top : .center) {
-            if !overDraft {
-                Color.black.opacity(0.55).allowsHitTesting(false)
-            }
             Group {
                 if compact {
                     HStack(spacing: 8) {
@@ -515,7 +513,9 @@ struct BoardNoticeOverlay: View {
                 }
             }
             .padding(overDraft ? 6 : 10)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .background(tint.opacity(0.14), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(tint.opacity(0.45), lineWidth: 1))
             .padding(overDraft ? 4 : 8)
             // Text on the picture, not a row of the page: the page's own lines
             // carry the large text sizes.
