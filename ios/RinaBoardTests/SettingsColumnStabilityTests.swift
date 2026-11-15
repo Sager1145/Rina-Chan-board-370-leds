@@ -162,18 +162,34 @@ final class SettingsColumnStabilityTests: XCTestCase {
             assertStable("\(category)")
         }
 
-        // F3: a group's own page opens in the detail column; the sidebar
-        // beside it neither moves nor goes away.
+        // A group's own page is a sub-sub page: it opens a third column only
+        // where three columns fit, and then all three are equal; the two
+        // columns of a narrower window stay exactly as they were. Closing it
+        // restores the original two frames.
         let group = groups.create(name: "舞台组")
         workspace.selection = .groups
         try await Task.sleep(for: .milliseconds(350))
         BoardStatusProbe.reset()
         workspace.editingGroupID = group.id
-        try await Task.sleep(for: .milliseconds(500))
-        assertStable("an open group page")
+        try await Task.sleep(for: .milliseconds(600))
+        if SettingsColumnLayout.fitsThreeColumns(width: width) {
+            let third = width / 3
+            let columns = Self.columnFrames(in: window)
+            XCTAssertEqual(columns.count, 3, "three columns at \(width): \(columns)")
+            for (index, frame) in columns.prefix(3).enumerated() {
+                XCTAssertEqual(frame.minX, third * CGFloat(index), accuracy: 1, "column \(index) at \(width)")
+                XCTAssertEqual(frame.width, third, accuracy: 1, "column \(index) width at \(width)")
+            }
+            try assertColumnsShareOneInset(in: window, width: width)
+        } else {
+            assertStable("an open group page")
+        }
         workspace.editingGroupID = nil
-        try await Task.sleep(for: .milliseconds(500))
-        assertStable("a closed group page")
+        try await Task.sleep(for: .milliseconds(600))
+        XCTAssertEqual(Self.columnFrames(in: window).count, 2, "back to two columns at \(width)")
+        XCTAssertEqual(sidebar.convert(sidebar.bounds, to: window), sidebarFrame, "sidebar after closing at \(width)")
+        XCTAssertEqual(Self.detail(in: window, rightOf: sidebarFrame.maxX), detailFrame,
+                       "detail after closing at \(width)")
 
         // Config board and link-state changes never rebuild or move a column.
         workspace.selection = .connection
@@ -301,6 +317,48 @@ final class SettingsColumnStabilityTests: XCTestCase {
         }
         walk(window)
         return frames.min { $0.minX < $1.minX || ($0.minX == $1.minX && $0.width > $1.width) }
+    }
+
+    /// The distinct column scroll views, left to right.
+    private static func columnFrames(in window: UIWindow) -> [CGRect] {
+        var frames: [CGRect] = []
+        func walk(_ view: UIView) {
+            if let scroll = view as? UIScrollView, scroll.bounds.width > 100 {
+                let frame = scroll.convert(scroll.bounds, to: window)
+                if frame.height > 200,
+                   !frames.contains(where: { abs($0.minX - frame.minX) < 1 && abs($0.width - frame.width) < 1 }) {
+                    frames.append(frame)
+                }
+            }
+            view.subviews.forEach(walk)
+        }
+        walk(window)
+        return frames.sorted { $0.minX < $1.minX }
+    }
+
+    /// The first row's left edge (relative to its column) and width in every
+    /// column that has rows: all columns inset their content the same.
+    private func assertColumnsShareOneInset(in window: UIWindow, width: CGFloat) throws {
+        let columns = Self.columnFrames(in: window)
+        var rows: [(inset: CGFloat, width: CGFloat)] = []
+        for column in columns {
+            var first: CGRect?
+            func walk(_ view: UIView) {
+                if view is UICollectionViewCell || view is UITableViewCell {
+                    let frame = view.convert(view.bounds, to: window)
+                    if frame.width > 100, column.contains(CGPoint(x: frame.midX, y: frame.midY)),
+                       first == nil || frame.minY < first!.minY { first = frame }
+                }
+                view.subviews.forEach(walk)
+            }
+            walk(window)
+            if let first { rows.append((first.minX - column.minX, first.width)) }
+        }
+        XCTAssertGreaterThanOrEqual(rows.count, 2, "rows found in columns at \(width)")
+        for row in rows.dropFirst() {
+            XCTAssertEqual(row.inset, rows[0].inset, accuracy: 1, "content inset differs between columns at \(width): \(rows)")
+            XCTAssertEqual(row.width, rows[0].width, accuracy: 1, "content width differs between columns at \(width): \(rows)")
+        }
     }
 
     /// The category list: the left-most scroll view, which is the only one

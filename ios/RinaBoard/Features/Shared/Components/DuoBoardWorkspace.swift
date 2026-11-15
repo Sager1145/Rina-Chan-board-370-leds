@@ -188,3 +188,53 @@ struct DuoWorkspacePlacement: Layout {
         }
     }
 }
+
+/// Stable Settings siblings, with active folds excluded from both panes.
+///
+/// The subviews are the category list, the page and the sub-sub page. The third
+/// is always a child so it can grow in and out smoothly: `thirdReveal` (0...1,
+/// animatable) is its share of a third. At 0 the first two split the width
+/// equally; at 1 all three do; between, the first two stay equal. A fold wins
+/// and always gives two panes.
+struct SettingsColumnPlacement: Layout {
+    let size: CGSize
+    let division: CGRect?
+    var thirdReveal: CGFloat = 0
+
+    var animatableData: CGFloat {
+        get { thirdReveal }
+        set { thirdReveal = newValue }
+    }
+
+    var panes: [CGRect] {
+        if division.flatMap({ DuoWorkspaceFrames.validDivision($0, in: size) }) == nil {
+            let reveal = min(max(thirdReveal, 0), 1)
+            let third = size.width * reveal / 3
+            let first = (size.width - third) / 2
+            var frames = [CGRect(x: 0, y: 0, width: first, height: size.height),
+                          CGRect(x: first, y: 0, width: first, height: size.height)]
+            if reveal > 0 {
+                frames.append(CGRect(x: first * 2, y: 0, width: third, height: size.height))
+            }
+            return frames
+        }
+        let frames = DuoWorkspaceFrames.resolve(size: size, division: division, stackLowerPanels: false)
+        if frames.tabControls.minY > 0 {
+            return [frames.preview,
+                    CGRect(x: 0, y: frames.tabControls.minY, width: size.width,
+                           height: frames.tabControls.height)]
+        }
+        return [CGRect(x: frames.preview.minX, y: 0, width: frames.preview.width, height: size.height),
+                frames.tabControls]
+    }
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { size }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let frames = panes
+        for (index, subview) in subviews.enumerated() {
+            let frame = index < frames.count ? frames[index]
+                : CGRect(x: size.width, y: 0, width: 0, height: size.height)
+            subview.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+                          anchor: .topLeading, proposal: ProposedViewSize(frame.size))
+        }
+    }
+}
