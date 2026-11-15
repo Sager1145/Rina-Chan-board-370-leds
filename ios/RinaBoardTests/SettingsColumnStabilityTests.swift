@@ -40,6 +40,13 @@ final class SettingsColumnStabilityTests: XCTestCase {
         }
     }
 
+    func testSplitColumnGutterIsMacOnly() {
+        XCTAssertEqual(SettingsColumnMetrics.splitColumnTrailingMargin(isMac: true), SettingsColumnMetrics.scrollerGutter)
+        XCTAssertGreaterThan(SettingsColumnMetrics.splitColumnTrailingMargin(isMac: true) ?? 0, 15)
+        XCTAssertNil(SettingsColumnMetrics.splitColumnTrailingMargin(isMac: false),
+                     "iPad lists keep their own symmetric inset")
+    }
+
     func testMacDetailContentIsCentredAndCapped() {
         var previous: CGFloat = 0
         for width: CGFloat in [724, 800, 900, 1000, 1200, 1500, 2000] {

@@ -122,7 +122,7 @@ struct BoardSplitPage<Board: View, Status: View, Controls: View>: View {
                         .rinaTranslucentRows()
                     }
                     .modifier(SharedControlCenterScroll())
-                    .contentMargins(.trailing, Self.scrollerGutter, for: .scrollContent)
+                    .modifier(ScrollerGutter())
                 }
                 // Equal halves, measured against the page rather than laid
                 // out by the stack, so rotating keeps them equal.
@@ -135,7 +135,7 @@ struct BoardSplitPage<Board: View, Status: View, Controls: View>: View {
                     .rinaTranslucentRows()
                 }
                 .environment(\.boardStatusOwner, .controlCenter)
-                .contentMargins(.trailing, Self.scrollerGutter, for: .scrollContent)
+                .modifier(ScrollerGutter())
             }
         } else {
             singleColumn
@@ -242,19 +242,6 @@ struct BoardSplitPage<Board: View, Status: View, Controls: View>: View {
         16
         #else
         0
-        #endif
-    }
-
-    /// Trailing content margin of each scrolling column. A Mac scroll bar
-    /// ("Show scroll bars: Always" is about 15 pt) sits at the list's edge, so
-    /// the content stops short of it and the bar has its own gutter. The
-    /// margin is fixed, so the column widths never change with the scroller.
-    /// iPad's overlay indicator keeps the list's own inset.
-    private static var scrollerGutter: CGFloat {
-        #if targetEnvironment(macCatalyst)
-        SettingsColumnMetrics.scrollerGutter
-        #else
-        SettingsColumnMetrics.phoneMargin
         #endif
     }
 
@@ -435,5 +422,19 @@ struct BoardPageTopMargin: ViewModifier {
 
     func body(content: Content) -> some View {
         content.contentMargins(.top, horizontalSizeClass == .compact ? 8 : 0, for: .scrollContent)
+    }
+}
+
+/// Reserves the Mac scroll bar's gutter at the trailing edge of a split
+/// column. iPad lists keep their own inset: the overlay indicator already
+/// sits inside it, and the Control Center cards must keep lining up with the
+/// pinned preview. The margin is fixed, so column widths never change.
+private struct ScrollerGutter: ViewModifier {
+    func body(content: Content) -> some View {
+        if let margin = SettingsColumnMetrics.splitColumnTrailingMargin(isMac: SettingsColumnMetrics.isMac) {
+            content.contentMargins(.trailing, margin, for: .scrollContent)
+        } else {
+            content
+        }
     }
 }
