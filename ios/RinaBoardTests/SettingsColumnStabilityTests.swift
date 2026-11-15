@@ -147,7 +147,7 @@ final class SettingsColumnStabilityTests: XCTestCase {
         let window = UIWindow(windowScene: scene)
         window.rootViewController = UIHostingController(rootView: SettingsView()
             .environment(\.horizontalSizeClass, .regular)
-            .frame(width: width)
+            .frame(width: width, height: 800).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .environment(selection).environment(runtimes).environment(workspace)
             .environment(store).environment(sessions).environment(sessions.active.connection)
             .environment(boards).environment(groups).environment(coordinator)
