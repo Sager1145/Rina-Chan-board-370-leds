@@ -195,6 +195,11 @@ private struct PillButtonRow: ViewModifier {
     func body(content: Content) -> some View {
         content
             .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            // The pills fill the height their row proposes, so a row left to
+            // take the cell's whole height (an HStack of pills) drew taller
+            // than a `ChipRow`, which proposes its tallest chip. Every row is
+            // fixed at its own ideal height and centred in the cell instead.
+            .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, minHeight: rowHeight)
             .listRowInsets(EdgeInsets())
             .listRowBackground(Color.clear)
