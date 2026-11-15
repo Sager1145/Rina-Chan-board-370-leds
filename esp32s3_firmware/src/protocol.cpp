@@ -657,6 +657,7 @@ static void buildStatusJson(JsonDocument& d, bool lite) {
     d["facesGeneration"] = savedFacesGeneration();
     if (!lite) {
         d["device"] = "RinaChanBoard";
+        d["uuid"] = boardUuid();
         d["uptimeMs"] = millis() - runtimeState().bootMs;
         wifiManagerGetStatusJson(d.createNestedObject("wifi"));
     }
@@ -858,9 +859,9 @@ static void handleGetInfo(ClientSlot& c, uint8_t seq) {
     DynamicJsonDocument out(1024);
     out["ok"] = true;
     out["device"] = "RinaChanBoard";
-    // Board identity: `name` is what the board advertises over BLE and what the
-    // app lists it under; `defaultName` ("Rina-XXXX") is what clearing the
-    // custom name would restore; `boardId` is the 12-hex identity.
+    // `uuid` is the board's only identity. `name` is display only (what the
+    // board advertises and the app lists it under); `defaultName`
+    // ("Rina-XXXX") is what clearing the custom name would restore.
     char nameBuf[MAX_DEVICE_NAME_BYTES + 1];
     char defaultNameBuf[MAX_DEVICE_NAME_BYTES + 1];
     bleTransportDeviceName(nameBuf, sizeof(nameBuf));
@@ -868,7 +869,7 @@ static void handleGetInfo(ClientSlot& c, uint8_t seq) {
     out["name"] = nameBuf;
     out["defaultName"] = defaultNameBuf;
     out["customName"] = runtimeState().deviceName.length() > 0;
-    out["boardId"] = boardId();
+    out["uuid"] = boardUuid();
     out["fw"] = FIRMWARE_VERSION;
     out["build"] = String(__DATE__) + " " + String(__TIME__);
     out["ledBackend"] = leddrv::backendName();
@@ -1591,6 +1592,7 @@ static void handleCmd(ClientSlot& c, uint8_t seq, const uint8_t* payload, uint16
             return;
         }
         const bool persisted = saveRuntimeSettings();
+        wifiManagerRefreshServiceName();
         char effective[MAX_DEVICE_NAME_BYTES + 1];
         bleTransportDeviceName(effective, sizeof(effective));
         ++runtimeState().commandsAccepted;

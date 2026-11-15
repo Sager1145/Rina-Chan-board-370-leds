@@ -78,9 +78,9 @@ static void logBootSummary() {
     const int replay = sBootPrinted ? 1 : 0;
     sBootPrinted = true;
     rinaLogEmitForced(RINA_LOG_INFO, "SYS",
-        "event=boot fw=%s build=%.8s built=%s idf=%s reset=%s rst_code=%d board=%.12s boot_id=%s replay=%d",
+        "event=boot fw=%s build=%.8s built=%s idf=%s reset=%s rst_code=%d board=%.12s uuid=%s boot_id=%s replay=%d",
         FIRMWARE_VERSION, sha, built, ESP.getSdkVersion(), resetReasonName(rr), static_cast<int>(rr),
-        boardId(), boardBootIdPeek(), replay);
+        boardId(), boardUuid(), boardBootIdPeek(), replay);
     rinaLogEmitForced(RINA_LOG_INFO, "SYS",
         "event=boot_mem heap=%u heap_min=%u int_blk=%u psram=%u psram_free=%u flash=%u cpu_mhz=%u rev=%u",
         static_cast<unsigned>(ESP.getFreeHeap()), static_cast<unsigned>(ESP.getMinFreeHeap()),
@@ -92,7 +92,7 @@ static void logBootSummary() {
 
 #elif ENABLE_SERIAL_DIAGNOSTICS
 static void logBootSummary() {
-    rinaLogEmitForced(RINA_LOG_INFO, "SYS", "event=boot fw=%s board=%.12s", FIRMWARE_VERSION, boardId());
+    rinaLogEmitForced(RINA_LOG_INFO, "SYS", "event=boot fw=%s board=%.12s uuid=%s", FIRMWARE_VERSION, boardId(), boardUuid());
 }
 #endif
 

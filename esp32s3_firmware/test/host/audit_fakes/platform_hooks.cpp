@@ -18,6 +18,8 @@ FakeMdns MDNS;
 const char* boardBootId() { return "audit-boot"; }
 const char* boardBootIdPeek() { return "audit-boot"; }
 const char* boardId() { return "000000000001"; }
+// uuid5(RINALINK_BOARD_NS, "000000000001").
+const char* boardUuid() { return "42e4845e-2023-5345-94f4-6e1569e1ccec"; }
 String boardDefaultApSsid() { return "RinaChanBoard-000000000001"; }
 String boardHostname() { return "rinaboard-000000000001"; }
 String boardServiceInstanceName() { return "RinaBoard-000000000001"; }

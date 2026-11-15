@@ -3,18 +3,17 @@
 
 #include "device_name_policy.h"
 
-// Board identity (src/board_identity.h): every board's SoftAP SSID, mDNS
-// hostname and Bonjour instance name are derived from its unique BT MAC, not
-// a shared constant. AP_SSID_PREFIX is that default SSID's prefix.
-// LEGACY_AP_SSID is the single shared SSID used before per-board identity
-// existed; a stored "apssid" preference equal to it is treated as unset so
-// existing boards migrate to their unique default on the next boot.
+// Per-board addresses (src/board_identity.h): the default SoftAP SSID, mDNS
+// hostname and Bonjour instance name carry the board's hardware hex so they
+// are unique. They are addresses, not identity: the identity is the board
+// UUID (boardUuid()). AP_SSID_PREFIX is the default SSID's prefix.
 constexpr char AP_SSID_PREFIX[] = "RinaChanBoard-";
-constexpr char LEGACY_AP_SSID[] = "RinaChanBoard-V2";
-// Bonjour instance-name prefix ("RinaBoard-<ID>"). Only Bonjour uses it: the
-// app stores a Wi-Fi board under its Bonjour name, so it must not change. The
-// BLE default name is the shorter "Rina-XXXX" (src/device_name_policy.h).
+// Bonjour instance-name prefix ("RinaBoard-<HEX>"). The board's name and uuid
+// travel in the TXT record instead (docs/CONNECTION_API.md).
 constexpr char BONJOUR_NAME_PREFIX[] = "RinaBoard-";
+// Constant GAP Device Name. It never changes on rename, so the user's name
+// never reaches a system Bluetooth cache (docs/CONNECTION_API.md "BLE").
+constexpr char BLE_GAP_DEVICE_NAME[] = "RinaBoard";
 constexpr char AP_PASSWORD[] = "rinachan";
 
 // Wi-Fi setup page (docs/RINALINK_PROTOCOL_V1.md §7.3): captive-portal domain
@@ -236,10 +235,9 @@ constexpr char SETTINGS_PATH[] = "/resources/runtime_settings.json";
 #error "ENABLE_SERIAL_UART0_MIRROR requires ARDUINO_USB_CDC_ON_BOOT=1"
 #endif
 
-// Hard limit of the user-settable board name: at most 16 characters (code
-// points) and 32 UTF-8 bytes, defined with the rest of the name policy in
-// src/device_name_policy.h and mirrored by the app (RinaLinkConstants).
-constexpr size_t MAX_DEVICE_NAME_CHARS = device_name::kMaxChars;
+// Hard limit of the user-settable board name: at most 27 UTF-8 bytes, what
+// the BLE scan response carries whole. Defined with the rest of the name
+// policy in src/device_name_policy.h and mirrored by the app.
 constexpr size_t MAX_DEVICE_NAME_BYTES = device_name::kMaxBytes;
 
 constexpr char FIRMWARE_NAME[] = "RinaChanBoard-V2";

@@ -4,6 +4,7 @@
 #include "ap_address_policy.h"
 #include "utils.h"
 #include "serial_log.h"
+#include "transport_ble.h"
 #include <WiFi.h>
 #include <Preferences.h>
 #include <ESPmDNS.h>
@@ -24,7 +25,7 @@ String g_homePass;
 String g_hotspotSsid;
 String g_hotspotPass;
 // "" here, not boardDefaultApSsid(): the board's BT MAC (esp_read_mac) is not
-// guaranteed ready at static-init time. Resolved to the real default in
+// guaranteed ready at static-init time. The SSID is an address, not identity. Resolved to the real default in
 // wifiManagerBegin()/wifiManagerFactoryReset() instead.
 String g_apSsid = "";
 String g_apPass = AP_PASSWORD;
@@ -150,7 +151,9 @@ void refreshMdns() {
     if (MDNS.begin(boardHostname().c_str())) {
         MDNS.setInstanceName(boardServiceInstanceName().c_str());
         MDNS.addService("rinalink", "tcp", RINALINK_TCP_PORT);
+        MDNS.addServiceTxt("rinalink", "tcp", "uuid", boardUuid());
         g_mdnsStarted = true;
+        wifiManagerRefreshServiceName();
         g_mdnsIp = ip;
         g_mdnsIsSta = staConnected;
     }
@@ -527,15 +530,7 @@ void wifiManagerBegin() {
         g_hotspotPass = "";
     }
     String storedApSsid = readStringOrDefault(prefs, "apssid", "");
-    if (storedApSsid.isEmpty() || storedApSsid == LEGACY_AP_SSID) {
-        // Pre-identity firmware shared one SSID across every board; migrate to
-        // this board's unique default and drop the stale stored value.
-        if (storedApSsid == LEGACY_AP_SSID && prefs.isKey("apssid"))
-            prefs.remove("apssid");
-        g_apSsid = boardDefaultApSsid();
-    } else {
-        g_apSsid = storedApSsid;
-    }
+    g_apSsid = storedApSsid.isEmpty() ? boardDefaultApSsid() : storedApSsid;
     g_apPass = readStringOrDefault(prefs, "appass", AP_PASSWORD);
     ap_address::IPv4 storedAddress{};
     const String storedApIp = readStringOrDefault(prefs, "apip", "");
@@ -753,7 +748,6 @@ void wifiManagerGetStatusJson(JsonObject out) {
     out["apSsid"] = g_apSsid;
     out["apIp"] = apIP().toString();
     out["hostname"] = boardHostname();
-    out["boardId"] = boardId();
     out["tcpPort"] = RINALINK_TCP_PORT;
     out["clients"] = g_apActive ? WiFi.softAPgetStationNum() : 0;
     out["homeSsid"] = g_homeSsid;
@@ -990,7 +984,7 @@ bool wifiManagerSetAp(const String& ssid, const String& password, const char* ip
         markChanged();
     };
     if (!ipOnly) {
-        g_apSsid = ssid == LEGACY_AP_SSID ? boardDefaultApSsid() : ssid;
+        g_apSsid = ssid;
         g_apPass = password;
     }
     setApIP(nextIp);
@@ -1004,13 +998,8 @@ bool wifiManagerSetAp(const String& ssid, const String& password, const char* ip
         restorePreviousAp();
         return false;
     }
-    if (!ipOnly && ssid == LEGACY_AP_SSID) {
-        // Sending the retired shared SSID means "reset to my unique default".
-        if (prefs.isKey("apssid"))
-            prefs.remove("apssid");
-    } else if (!ipOnly) {
+    if (!ipOnly)
         prefs.putString("apssid", g_apSsid);
-    }
     if (!ipOnly)
         prefs.putString("appass", g_apPass);
     markChanged();
@@ -1018,3 +1007,11 @@ bool wifiManagerSetAp(const String& ssid, const String& password, const char* ip
 }
 
 String wifiManagerApSsid() { return g_apSsid; }
+
+void wifiManagerRefreshServiceName() {
+    if (!g_mdnsStarted)
+        return;
+    char name[MAX_DEVICE_NAME_BYTES + 1];
+    bleTransportDeviceName(name, sizeof(name));
+    MDNS.addServiceTxt("rinalink", "tcp", "name", static_cast<const char*>(name));
+}

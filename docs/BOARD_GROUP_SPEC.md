@@ -172,9 +172,11 @@ header with no Arduino dependencies) so they are testable with `c++ -std=c++17`.
 
 ## 3. iOS app additions
 
-- **Identity**: groups store members by `physicalBoardID` = the handshake
-  `BoardConnection.boardIdentity`. Never by BLE UUID, host, or name. A board
-  appears at most once in a group.
+- **Identity**: groups store members by `physicalBoardID` = the board `uuid`
+  read during the handshake (`get_info.uuid`, kept as
+  `BoardConnection.boardIdentity`; see CONNECTION_API.md "Identity and
+  names"). Never by CoreBluetooth peripheral UUID, host, hardware hex or name.
+  A board appears at most once in a group.
 - `BoardGroup` model: `id: UUID`, `name`, `members: [Member]` ordered left→right
   (`physicalBoardID`, `displayName` snapshot), `gapsAfter: [Int]`,
   `mode: .stitched | .mirror`, `layoutRevision: Int`.

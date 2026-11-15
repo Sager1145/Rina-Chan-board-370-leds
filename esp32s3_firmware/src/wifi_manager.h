@@ -54,6 +54,11 @@ bool wifiManagerSetAp(const String& ssid, const String& password, const char* ip
 // serial_console.cpp's STATUS line.
 String wifiManagerApSsid();
 
+// Re-set the Bonjour `_rinalink._tcp` TXT `name` to the current effective
+// board name (TXT `uuid` is fixed). No-op while mDNS is not running. Call on
+// the Core-0 loop after a rename.
+void wifiManagerRefreshServiceName();
+
 // Physical-button factory reset (B6 held 10 s): wipes the "rinawifi" NVS
 // namespace, restores AP-only defaults, and re-applies the mode live.
 void wifiManagerFactoryReset();

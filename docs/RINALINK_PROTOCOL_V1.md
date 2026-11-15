@@ -7,92 +7,48 @@ message through one `protocol.cpp` command handler.
 
 ## 1. Transports
 
-| Transport | Carrier | Discovery | Notes |
-|---|---|---|---|
-| **BLE** | GATT service, 2 characteristics | BLE scan, service UUID filter | Always on. Used for first-time Wi-Fi provisioning, and can carry *all* features (slower for big uploads). |
-| **Wi-Fi STA** | TCP :5370 on the user's LAN | mDNS/Bonjour `_rinalink._tcp.local`, host `rinaboard-<id>.local`, Bonjour instance `RinaBoard-<ID>`; manual IP fallback | Board joins the router with credentials provisioned over BLE. |
-| **Wi-Fi hotspot ("direct")** | TCP :5370 on board SoftAP `RinaChanBoard-<ID>`, address reported as `wifi_status.apIp` | Persisted per-board IP; iOS joins via `NEHotspotConfiguration` | No router needed. iOS does not expose Wi-Fi Direct/P2P to apps, so the board's SoftAP *is* the direct link. |
+How to find, connect to and identify a board over each carrier (advertisement
+bytes, GATT UUIDs, MTU, ports, Bonjour TXT, hotspot, timeouts, worked
+examples) is specified in **[CONNECTION_API.md](CONNECTION_API.md)**. This
+document keeps the messages and their semantics.
+
+| Transport | Carrier | Discovery |
+|---|---|---|
+| **BLE** | GATT service `52494E41-0001-4C49-4E4B-000000000001`, RX / TX / INFO | Scan for the service UUID; the name is in scan-response manufacturer data |
+| **Wi-Fi STA** | TCP :5370 on the user's LAN | Bonjour `_rinalink._tcp.local`, TXT `uuid`, `name` |
+| **Wi-Fi hotspot** | TCP :5370 on the board's SoftAP | Address from `wifi_status.apIp` |
 
 Wi-Fi run mode is persisted in NVS: `off | ap | sta | sta_or_ap` (default `ap` until
 credentials exist, then `sta_or_ap`: try STA for 15 s, fall back to AP). BLE is
 independent and always advertising when no BLE central is connected.
 
-**Board identity.** `<ID>` is 12 uppercase hex characters of the board's
-Bluetooth MAC address (e.g. `80B54EF48E09`), computed once at boot and used
-identically everywhere a board must be uniquely identified: the BLE
-manufacturer data (§1.1), `INFO.boardId`, `get_info.boardId` and
-`wifi_status.boardId` (§1.1, §3.4, §4), the SoftAP SSID (`RinaChanBoard-<ID>`),
-the mDNS hostname (lowercased, `rinaboard-<id>.local`), and the Bonjour
-instance name (`RinaBoard-<ID>`). This guarantees two boards can never be
-confused by the app. The default BLE *name* is only `Rina-` + the last 4 hex
-(`Rina-8E09`); it is a label, never the identity. A previously
-stored SoftAP SSID equal to the retired shared default `RinaChanBoard-V2`
-migrates automatically to the board's unique default on the next boot.
+**Board identity.** A board's only identity is its **`uuid`**: a UUIDv5 of the
+12 uppercase hex digits of its Bluetooth MAC under the namespace
+`6bd243d5-8351-510a-b9d3-93d0c30045cb`, lowercase and hyphenated (board
+`80B54EF74801` is `5c56f1c7-f2fa-52e4-b174-eeae7faf4069`). The firmware derives
+it; clients only read it, from BLE INFO, `get_info`, the full `GET_STATUS` reply
+and the Bonjour TXT record, and verify it after every connect. The board
+**name** is display only: changing it changes nothing else. Hostname
+`rinaboard-<hex>`, Bonjour instance `RinaBoard-<HEX>` and SSID
+`RinaChanBoard-<HEX>` carry the hardware hex so they are unique, but they are
+addresses, never identity. Details: CONNECTION_API.md "Identity and names".
 
-### 1.1 BLE GATT layout
+### 1.1 BLE
 
-- Service UUID `6E400001-B5A3-F393-E0A9-E50E24DCCA9E`-style custom: **`52494E41-0001-4C49-4E4B-000000000001`** (`"RINA"…"LINK"`).
-- `RX`  (`…0002`): write / write-without-response. Central → board. Carries framed messages, split into ≤ (ATT_MTU−3) byte slices; slices are concatenated in order.
-- `TX`  (`…0003`): notify. Board → central. Same framing + slicing.
-- `INFO`(`…0004`): read. UTF-8 JSON `{ "proto":1, "device":"RinaChanBoard", "name":"<advertised name>", "fw":"<ver>", "mtu":<n>, "tcpPort":5370, "boardId":"<12 hex>" }`. No `wifi` object here — use `CMD wifi_status` (§4) for Wi-Fi state.
-- **Advertised local name.** Default `Rina-XXXX`, where `XXXX` is the last 4
-  hex of `<ID>` (e.g. `Rina-4801`). Firmware before this change advertised
-  `RinaBoard-<ID>`; the app accepts both. Overridable at runtime with
-  `CMD set_device_name` (§3.4); hard limit **16 characters (Unicode code points)
-  and 32 UTF-8 bytes** (`MAX_DEVICE_NAME_CHARS`, `MAX_DEVICE_NAME_BYTES`,
-  `src/device_name_policy.h`), persisted in `runtime_settings.json`. A stored
-  name over the limit (e.g. 17-24 bytes written by older firmware) is cut at a
-  character boundary when loaded; one that is not valid UTF-8 is cleared.
-- **Advertising payload (load-bearing).** A legacy advertising packet is capped
-  at 31 bytes and NimBLE's `NimBLEAdvertisementData::addData()` rejects an
-  overflowing field and returns false *without* failing `start()`, so a field
-  that does not fit silently disappears. The layout is:
+See [CONNECTION_API.md §3](CONNECTION_API.md#3-bluetooth-le). INFO
+(`…0004`, read) is `{"proto":1,"device":"RinaChanBoard-V2","name":"<name>","fw":"<ver>","mtu":<n>,"tcpPort":5370,"uuid":"<uuid>"}`;
+there is no `wifi` object here — use `CMD wifi_status` (§4). Clients enable TX
+notifications and verify a `PING` reply before reporting the board ready; the
+firmware sends no events until TX notifications are on, so read state
+explicitly afterwards (`GET_STATUS` / `GET_FRAME` / `GET_PREVIEW_SYNC`).
+One central at a time; TCP and BLE may be connected simultaneously and the
+firmware pushes events to every connected client.
 
-  | Packet | Field | Bytes |
-  |---|---|---|
-  | Advertisement | Flags | 3 |
-  | | Complete 128-bit service UUID | 18 |
-  | | Manufacturer data: company `0xFFFF` (little-endian `FF FF`) + the 6 id bytes in MAC order, e.g. `09 FF FF FF 80 B5 4E F7 48 01` | 10 |
-  | | **Total** | **31 of 31** |
-  | Scan response | Local name, `2 + N` | ≤ 31 (`Rina-4801`: 11) |
+### 1.2 TCP
 
-  The main advertisement is exactly full; any new field must go elsewhere.
-  A name of up to 29 bytes is sent whole as the *complete* local name; a 30-32
-  byte name is sent cut at a character boundary to at most 29 bytes as a
-  *shortened* local name (the GAP device-name characteristic, capped at 31
-  bytes, gets the same form). `INFO.name` and `get_info.name` always carry the
-  full name. Company id `0xFFFF` is the SIG value reserved for testing; the app
-  reads it only from devices that also advertise the RinaLink service UUID.
-  Centrals find the id from the manufacturer data, or, for older firmware, from
-  a local name that is exactly `RinaBoard-` + 12 hex; `Rina-XXXX` is never
-  treated as an id. Each field's result is logged
-  (`event=advertise_data ... mfgSet= nameSet= advSet= scanRspSet=`); with every
-  field in one packet the firmware logs `nameSet=0`.
-- Requests MTU 247+ (NimBLE default 255).
-- One central at a time. TCP and BLE may be connected simultaneously; the firmware is the single source of truth and pushes events to every connected client.
-- A new BLE link must send a complete framed request within 15 seconds;
-  enabling TX notifications alone does not complete initialization. Otherwise
-  the firmware disconnects it and resumes
-  advertising. Initialized BLE links have no idle timeout. Failed advertising
-  starts are retried after 250 ms. Disabling TX notifications after enabling
-  them releases the link so the board can advertise again.
-- Clients should enable TX notifications and verify a `PING` reply before
-  reporting the board ready. On service discovery, notification setup, or
-  handshake failure, cancel the physical BLE connection before retrying.
-  A terminal reply-notification failure also closes the firmware connection,
-  including failures before the first byte was sent.
-- The firmware sends no events over BLE until the client has enabled TX
-  notifications. Status, preview, power, and Wi-Fi state remain pending after a
-  failed send and retry; intermediate states may be coalesced. Logs are transient.
-  Replies are always sent. Read state explicitly after subscribing
-  (`GET_STATUS` / `GET_FRAME` / `GET_PREVIEW_SYNC`) rather than waiting for a
-  first event. Pushing events during service discovery starved the central's
-  GATT procedures and broke reconnects after an app force-quit.
-
-### 1.2 TCP framing
-
-Plain TCP, same message framing as BLE, no slicing needed. Keep-alive: client sends
-`PING` every 5 s if idle; firmware drops a socket idle for 20 s. Max 2 TCP clients.
+See [CONNECTION_API.md §4](CONNECTION_API.md#4-wi-fi-station-tcp). Same framing
+as BLE, no slicing. Keep-alive: the client sends `PING` every 5 s if idle; the
+firmware drops a socket idle for 20 s. Max 2 TCP clients.
 
 ## 2. Message framing (identical on both transports)
 
@@ -153,7 +109,7 @@ connections are part of recovery, not a substitute for a wire-level session ID.
 | type | name | request payload | reply payload |
 |---|---|---|---|
 | 0x01 | `CMD` | `{"cmd":"…", …fields}` — exact same command set as the old `/api/command` (§3.4) | generic success: `{"ok":true,"autoFaceIndex":n,"autoFaceId":"…"?}` (`autoFaceId` only when a saved face is in range). `reboot`, `subscribe`, and `log_subscribe` reply `{"ok":true}` only. Commands with their own replies are unchanged. `apply_saved_face` is §3.4 |
-| 0x02 | `GET_STATUS` | `{}` or `{"lite":true}` | old `/api/status` JSON (full) or the `renderer`+`power` subset when `lite` |
+| 0x02 | `GET_STATUS` | `{}` or `{"lite":true}` | old `/api/status` JSON (full, with top-level `uuid`) or the `renderer`+`power` subset when `lite` |
 | 0x03 | `GET_POWER` | — | old `/api/power` JSON |
 | 0x04 | `GET_SCROLL_META` | — | scroll source/timeline metadata plus the current cursor, active/pause flags, and `scrollLoop` |
 | 0x05 | `GET_PREVIEW_SYNC` | — | lightweight actually-presented frame telemetry (also pushed as event 0x90; the pull form exists for reconnect anchoring and BLE clients that disable notifications) |
@@ -347,25 +303,27 @@ burst. Non-looping playback still latches its final frame and holds paused.
 Actual presented FPS remains limited by rendering and scheduling;
 `scrollAdvanceSeq` counts successful presentations, not skipped logical steps.
 
-**`set_device_name{name}`** — sets the BLE advertised local name (§1.1). An
+**`set_device_name{name}`** — sets the board's display name. An
 empty or omitted `name` clears the override and restores the default
-`Rina-XXXX`. The name is trimmed, then limited to **16 characters (Unicode code
-points) and 32 UTF-8 bytes** (16 ASCII characters, or 10 CJK characters). The
-board rejects a longer name with `ERR 400` and stores nothing:
-`name too long (max 16 characters)` or `name too long (max 32 bytes)`
-(characters are checked first); `name is not valid UTF-8` for bad UTF-8 or a
-control character. Takes effect immediately — the firmware re-advertises
-without a reboot — and is persisted to `runtime_settings.json`.
+`Rina-XXXX` (last 4 hex of the hardware id). The name is trimmed (ASCII
+whitespace), then limited to **27 UTF-8 bytes** (27 ASCII characters, 9
+Chinese/Japanese characters, 6 emoji): exactly what the BLE scan response
+carries whole, so the broadcast name is never cut. The board rejects a longer
+name with `ERR 400` and stores nothing: `name too long (max 27 bytes)`, or
+`name is not valid UTF-8` for bad UTF-8 or a control character. Takes effect
+immediately — the firmware re-advertises and updates the Bonjour TXT `name`
+without a reboot — and is persisted to `runtime_settings.json`. A stored name
+over 27 bytes is cut at a character boundary when loaded. Nothing else changes
+on rename (uuid, GAP device name, hostname, SSID).
 
 Reply: `{ "ok":true, "name":"<effective>", "customName":<bool>, "persisted":<bool> }`.
 `persisted:false` means the name is live over BLE but the flash write failed, so
 it will not survive a reboot — surface that rather than reporting plain success.
 
-`get_info` additionally reports `name` (current name), `defaultName`
-(`Rina-XXXX`, what clearing the name restores), `customName` (whether an
-override is set) and `boardId` (the 12-hex identity; absent on older firmware,
-where `get_status` `wifi.boardId` carries it). Clients must take the identity
-from `boardId`, never from the text of `defaultName`.
+`get_info` additionally reports `uuid` (the board's identity, §1), `name`
+(current name), `defaultName` (`Rina-XXXX`, what clearing the name restores)
+and `customName` (whether an override is set). `name`, `defaultName` and
+`customName` are display data only; identity comes from `uuid` alone.
 
 ### 3.5 Events (board → client, `seq`=0, unsolicited)
 
@@ -389,14 +347,14 @@ Clients enable/disable event classes with `CMD subscribe{preview:bool,status:boo
 
 | cmd | payload | reply |
 |---|---|---|
-| `wifi_status` | — | `{"ok":true,"mode":"off|ap|sta|sta_or_ap","staConnected":bool,"ssid":"…","ip":"…","rssi":n,"apActive":bool,"apSsid":"RinaChanBoard-80B54EF48E09","apIp":"10.244.142.9","hostname":"rinaboard-80b54ef48e09","boardId":"80B54EF48E09","tcpPort":5370,"clients":n}` |
+| `wifi_status` | — | `{"ok":true,"mode":"off|ap|sta|sta_or_ap","staConnected":bool,"ssid":"…","ip":"…","rssi":n,"apActive":bool,"apSsid":"RinaChanBoard-80B54EF48E09","apIp":"10.244.142.9","hostname":"rinaboard-80b54ef48e09","tcpPort":5370,"clients":n}` |
 | `wifi_scan` | — | async: `{"ok":true,"scanning":true}` immediately on CMD reply type `0x81` (or `0xFF` `code:500` if a scan could not be started); the result (≤ 20 networks, sorted by RSSI) arrives as `EV_WIFI_SCAN` (§3.5) when the scan completes. If a scan is already in progress, replies `{"ok":true,"scanning":true}` and the caller becomes the new requester for the in-flight scan's `EV_WIFI_SCAN`. |
 | `wifi_scan_result` | — | `{"ok":true,"scanning":bool,"networks":[…]}` — the last completed scan's results (or empty if none yet), without starting a new scan |
 | `wifi_set_credentials` | `{"ssid":"…","password":"…"}` | `{"ok":true}` — stored in NVS namespace `rinawifi` |
 | `wifi_clear_credentials` | — | `{"ok":true}` |
 | `wifi_set_mode` | `{"mode":"off|ap|sta|sta_or_ap"}` | `{"ok":true}` — persisted; applied immediately |
 | `wifi_connect` | — | `{"ok":true}`; result arrives as `EV_WIFI` |
-| `wifi_set_ap` | `{"ssid":"…","password":"…"|"","ip":"…"}` (`ip` optional) | `{"ok":true,"apIp":"…"}` — SoftAP name/password and optional private /24 gateway. IP changes require BLE. With `ip` present and both credential fields empty, only the address changes. Omitting `ip` preserves the address and the legacy credential behavior. Defaults: `RinaChanBoard-<ID>` / `rinachan`; an empty password opens the AP during credential edits. The retired shared SSID `RinaChanBoard-V2` resets the name to the board's default. |
+| `wifi_set_ap` | `{"ssid":"…","password":"…"|"","ip":"…"}` (`ip` optional) | `{"ok":true,"apIp":"…"}` — SoftAP name/password and optional private /24 gateway. IP changes require BLE. With `ip` present and both credential fields empty, only the address changes. Omitting `ip` preserves the address and the legacy credential behavior. Defaults: `RinaChanBoard-<ID>` / `rinachan`; an empty password opens the AP during credential edits. |
 
 `wifi_set_credentials`, `wifi_set_hotspot_credentials`, `wifi_set_mode`, and
 `wifi_set_ap` failures reply on the CMD reply type (`0x81`) as
@@ -576,6 +534,7 @@ never silently fall back while claiming "synchronized". See docs/BOARD_GROUP_SPE
 for the full spec this section summarizes.
 
 ### 9.1 `get_info` additions
+`uuid`: the board identity (§1), lowercase hyphenated UUIDv5.
 `bootId`: 8 lowercase hex chars from `esp_random()`, generated once at boot/wake (changes
 on every boot). `caps`: `["identify","clock_sample","scroll_viewport","group_start","group_60fps","apply_face_frame"]`.
 `group_60fps` and `apply_face_frame` are optional. `apply_face_frame` means an

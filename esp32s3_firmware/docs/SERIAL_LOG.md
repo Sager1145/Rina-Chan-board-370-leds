@@ -36,6 +36,7 @@ format is `src/serial_log.h`; `test/host/log_contract_test.py` guards it.
 | `us=` | handling time in microseconds |
 | `from=X to=Y`, `a=x->y` | transitions |
 | `idx=i/n` | frame position (faces: one-based `idx=n/count`; every face position in a log line is one-based with the count: `FACE apply`, `AUTO`, `library_loaded`, `LOG state face=n/count`, `BUTTON release face=n/count`, and `BUTTON action face=from>to/count`. Wire values and stored indexes stay zero-based; `req=` in `FACE apply` is the raw requested wire index) |
+| `board=`, `uuid=` | `board=` is the 12-hex hardware id (BT MAC; addresses only); `uuid=` is the board's identity (UUIDv5 of that id, docs/CONNECTION_API.md) |
 | `at_us`, `lead_ms` | group start time in the board esp_timer clock, and (at_us - now)/1000 |
 
 ## Categories
@@ -47,7 +48,7 @@ BUTTON, STORE, BLE, TCP, WIFI, ADC, CONSOLE.
 
 ### SYS / LOG
 
-    [  412 ms] [INFO] [SYS] event=boot fw=rinalink-2.0.0 build=a1b2c3d4 built=Nov_13_2026_10:11:12 idf=v5.5.1 reset=poweron rst_code=1 board=80B54EF48E09 boot_id=pending replay=0
+    [  412 ms] [INFO] [SYS] event=boot fw=rinalink-2.0.0 build=a1b2c3d4 built=Nov_13_2026_10:11:12 idf=v5.5.1 reset=poweron rst_code=1 board=80B54EF48E09 uuid=bd22b5ce-6ccd-5be6-9a7f-9afefd322f78 boot_id=pending replay=0
     [  412 ms] [INFO] [SYS] event=boot_mem heap=221044 heap_min=221044 int_blk=110580 psram=8388608 psram_free=8100000 flash=16777216 cpu_mhz=240 rev=2
     [ 2210 ms] [INFO] [SYS] event=boot stage=ready boot_id=pending faces=12 mode=auto ivl=3000 bri=60 fs=1 sync=1 render_task=1 level=INFO boot_ms=1998 heap=190000
     [ 2210 ms] [INFO] [SYS] event=scroll_buffer ok=1 bytes=1048576 where=psram text_buf=1
@@ -131,14 +132,15 @@ BUTTON, STORE, BLE, TCP, WIFI, ADC, CONSOLE.
     [18000 ms] [INFO] [STORE] event=write path=/resources/saved_faces.json bytes=48210 ok=1 dur_ms=85
     [18000 ms] [INFO] [FACE] event=library_write ok=1 faces=12 bytes=48210 gen=7
     [18010 ms] [DEBUG] [STORE] event=settings_saved mode=auto ivl=3000 custom_name=0
-    [18015 ms] [WARN] [STORE] event=device_name_clamped from_bytes=18 to_bytes=16 reason=over_limit  (stored name over 16 characters / 32 bytes cut at a character boundary on load; reason=invalid_utf8 clears it)
+    [18015 ms] [WARN] [STORE] event=device_name_clamped from_bytes=30 to_bytes=27 reason=over_limit  (stored name over 27 bytes cut at a character boundary on load; reason=invalid_utf8 clears it)
     [18020 ms] [ERROR] [STORE] event=write path=/resources/x.json ok=0 err=commit bytes=10
     [18030 ms] [INFO] [FACE] event=library_loaded idx=1/12 startup=1
     [18040 ms] [INFO] [ADC] event=calib_loaded v_min=6.200 v_max=8.400
 
 ### BLE / TCP / WIFI
 
-    [  900 ms] [INFO] [BLE] event=advertise_data name=Rina-4801 nameBytes=9 complete=1 uuidSet=1 mfgSet=1 nameSet=1 advSet=1 scanRspSet=1  (mfgSet: board id in manufacturer data; complete=0 when a 30-32 byte name is broadcast cut to 29 bytes)
+    [  900 ms] [INFO] [BLE] event=advertise_data name=Rina-4801 nameBytes=9 flags=0x04 mfgSet=1 advSet=1 scanRspSet=1  (mfgSet: the whole name in scan-response manufacturer data; flags=0x04 has no discoverable bit)
+    [19005 ms] [WARN] [BLE] event=encrypted_link_dropped handle=1  (a central encrypted the link; the board never pairs)
     [19000 ms] [INFO] [BLE] event=tx_subscription handle=1 value=1 notify=1
     [19010 ms] [TRACE] [BLE] event=rx_write handle=1 slot=0 bytes=20 accepted=20 free_before=4096
     [19020 ms] [TRACE] [BLE] event=tx_frame handle=1 slot=0 type=0x81 seq=7 bytes=40 slices=1 mtu=247

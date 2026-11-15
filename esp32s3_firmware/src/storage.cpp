@@ -257,11 +257,11 @@ bool loadRuntimeSettings() {
         setMode(DEFAULT_MODE, false);
     if (doc["autoIntervalMs"].is<uint32_t>())
         setAutoInterval(doc["autoIntervalMs"].as<uint32_t>(), false);
-    // Empty/absent means "fall back to the default". A name stored by older
-    // firmware (up to 24 bytes, no character limit) or edited by hand is cut
-    // to the current limit at a character boundary, not cleared; one that is
-    // not valid UTF-8 is cleared. Not written back here: the next settings
-    // save stores the cut form.
+    // Empty/absent means "fall back to the default". A stored name over the
+    // 27-byte broadcast limit (an earlier build or a hand edit) is cut at a
+    // character boundary, not cleared; one that is not valid UTF-8 is
+    // cleared. Not written back here: the next settings save stores the cut
+    // form.
     String storedName = doc["deviceName"] | "";
     storedName.trim();
     if (storedName.length() > 0 && !device_name::isValidUtf8(storedName.c_str())) {

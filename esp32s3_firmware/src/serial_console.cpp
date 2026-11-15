@@ -161,8 +161,8 @@ void printStatus() {
     sout("=== STATUS BEGIN ===");
     sout("STATUS bleName=%s bleDefaultName=%s bleCustomName=%d",
          bleName, defaultBleName, runtimeState().deviceName.length() > 0 ? 1 : 0);
-    sout("STATUS boardId=%s apSsid=%s apIp=%s hostname=%s",
-         boardId(), wifiManagerApSsid().c_str(), apIP().toString().c_str(), boardHostname().c_str());
+    sout("STATUS uuid=%s hw=%s apSsid=%s apIp=%s hostname=%s",
+         boardUuid(), boardId(), wifiManagerApSsid().c_str(), apIP().toString().c_str(), boardHostname().c_str());
     printWifiStatus();
     sout("STATUS mode=%s playback=%s paused=%d brightness=%u color=%s", runtimeState().mode.c_str(), runtimeState().playback.c_str(), runtimeState().paused ? 1 : 0, f.brightness, f.colorHex);
     sout("STATUS faceIndex=%u faceCount=%u intervalMs=%lu", static_cast<unsigned>(runtimeState().autoFaceIndex), static_cast<unsigned>(runtimeAutoFaceCount()), static_cast<unsigned long>(runtimeState().autoIntervalMs));

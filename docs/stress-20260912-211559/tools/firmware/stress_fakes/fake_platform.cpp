@@ -120,10 +120,13 @@ bool wifiManagerSetAp(const String&, const String&) { return true; }
 // tests exercise the optional-IP command signature.
 bool wifiManagerSetAp(const String&, const String&, const char*) { return true; }
 const char* boardId() { return "000000000001"; }
+// uuid5(RINALINK_BOARD_NS, "000000000001").
+const char* boardUuid() { return "42e4845e-2023-5345-94f4-6e1569e1ccec"; }
 // Fixed for the lifetime of each fresh harness process, with the production
 // eight-lowercase-hex shape. Real ESP boot entropy is intentionally not used.
 __attribute__((weak)) const char* boardBootId() { return "00000001"; }
 void wifiManagerFactoryReset() {}
+void wifiManagerRefreshServiceName() {}
 
 PowerStatus powerStatus;
 PowerStatus g_fakePower;

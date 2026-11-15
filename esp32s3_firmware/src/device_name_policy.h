@@ -4,34 +4,36 @@
 #include <cstring>
 
 // Pure board-name policy shared by host regressions and the firmware
-// (docs/RINALINK_PROTOCOL_V1.md §1.1, §3.4). No Arduino types.
+// (docs/CONNECTION_API.md "Names"). No Arduino types. The name is display
+// only: nothing derives identity from it (identity is the board UUID).
 namespace device_name {
-
-// One hard limit for a user-set name: at most 16 Unicode code points AND at
-// most 32 UTF-8 bytes. The app mirrors both (RinaLinkConstants).
-constexpr size_t kMaxChars = 16;
-constexpr size_t kMaxBytes = 32;
-
-// Default BLE name: "Rina-" + last 4 hex of the 12-hex board id ("Rina-4801").
-constexpr char kDefaultPrefix[] = "Rina-";
-constexpr size_t kDefaultNameBytes = sizeof(kDefaultPrefix) - 1 + 4;
 
 // Legacy advertising budget: each packet carries at most 31 bytes, and each
 // field costs 1 length byte + 1 type byte.
 constexpr size_t kAdvPacketBytes = 31;
 constexpr size_t kAdvFlagsField = 2 + 1;
 constexpr size_t kAdvUuid128Field = 2 + 16;
-// Manufacturer data payload: company id 0xFFFF (little-endian) + 6 id bytes.
+// Advertisement: flags + the complete 128-bit service UUID, nothing else.
+constexpr size_t kAdvMainBytes = kAdvFlagsField + kAdvUuid128Field;
+static_assert(kAdvMainBytes <= kAdvPacketBytes, "advertisement over budget");
+
+// Scan response: one manufacturer-data field, company id 0xFFFF
+// (little-endian) followed by the whole name, so the name gets
+// 31 - 2 (field header) - 2 (company id) = 27 bytes.
 constexpr uint16_t kCompanyId = 0xFFFF;
-constexpr size_t kMfgDataBytes = 2 + 6;
-constexpr size_t kAdvMfgField = 2 + kMfgDataBytes;
-// The main advertisement holds flags + service UUID + id: exactly full.
-constexpr size_t kAdvMainBytes = kAdvFlagsField + kAdvUuid128Field + kAdvMfgField;
-static_assert(kAdvMainBytes <= kAdvPacketBytes, "main advertisement over budget");
-// The scan response holds the name alone: up to 29 bytes go on air (also
-// within the 31-byte GAP device-name limit). A longer name (30-32 bytes) is
-// broadcast cut at a character boundary and marked incomplete.
-constexpr size_t kAdvNameMaxBytes = kAdvPacketBytes - 2;
+constexpr size_t kScanRspNameBytes = kAdvPacketBytes - 2 - 2;
+constexpr size_t kMfgDataMaxBytes = 2 + kScanRspNameBytes;
+
+// One hard limit for a user-set name: at most 27 UTF-8 bytes (27 ASCII,
+// 9 CJK, 6 emoji). A name is never longer than what is broadcast whole.
+// The app mirrors it (RinaLinkConstants.maxDeviceNameBytes).
+constexpr size_t kMaxBytes = 27;
+static_assert(kMaxBytes == kScanRspNameBytes, "the name must fit the scan response whole");
+
+// Default name: "Rina-" + last 4 hex of the 12-hex board id ("Rina-4801").
+constexpr char kDefaultPrefix[] = "Rina-";
+constexpr size_t kDefaultNameBytes = sizeof(kDefaultPrefix) - 1 + 4;
+static_assert(kDefaultNameBytes <= kMaxBytes, "default name over the limit");
 
 // Longest prefix of `s` that is <= maxBytes and does not split a UTF-8
 // sequence. Returns the byte length to keep.
@@ -77,24 +79,12 @@ inline bool isValidUtf8(const char* s) {
     return true;
 }
 
-// Code points in valid UTF-8 (every byte that is not a continuation byte).
-inline size_t codePointCount(const char* s) {
-    size_t n = 0;
-    for (const unsigned char* p = reinterpret_cast<const unsigned char*>(s); *p; ++p)
-        if ((*p & 0xC0) != 0x80)
-            ++n;
-    return n;
-}
+enum class Check { Ok, BadUtf8, TooManyBytes };
 
-enum class Check { Ok, BadUtf8, TooManyChars, TooManyBytes };
-
-// Classifies an already-trimmed, non-empty name. Characters are checked
-// before bytes, as in the app.
+// Classifies an already-trimmed, non-empty name.
 inline Check check(const char* name) {
     if (!isValidUtf8(name))
         return Check::BadUtf8;
-    if (codePointCount(name) > kMaxChars)
-        return Check::TooManyChars;
     if (strlen(name) > kMaxBytes)
         return Check::TooManyBytes;
     return Check::Ok;
@@ -104,21 +94,10 @@ inline bool isTrimSpace(char c) {
     return c == ' ' || c == '\t' || c == '\n' || c == '\v' || c == '\f' || c == '\r';
 }
 
-// Byte length of the longest prefix of valid UTF-8 `s` within both limits,
-// cut at a character boundary, without trailing whitespace.
-inline size_t clampedLen(const char* s, size_t maxChars = kMaxChars, size_t maxBytes = kMaxBytes) {
-    size_t keep = 0;
-    size_t chars = 0;
-    const size_t len = strlen(s);
-    while (keep < len) {
-        size_t next = keep + 1;
-        while (next < len && (static_cast<unsigned char>(s[next]) & 0xC0) == 0x80)
-            ++next;
-        if (chars + 1 > maxChars || next > maxBytes)
-            break;
-        keep = next;
-        ++chars;
-    }
+// Byte length of the longest prefix of valid UTF-8 `s` within kMaxBytes, cut
+// at a character boundary, without trailing whitespace.
+inline size_t clampedLen(const char* s) {
+    size_t keep = utf8SafePrefixLen(s, kMaxBytes);
     while (keep > 0 && isTrimSpace(s[keep - 1]))
         --keep;
     return keep;
@@ -138,35 +117,16 @@ inline void buildDefaultName(const char* id, char* out, size_t outLen) {
     out[n] = '\0';
 }
 
-inline int hexNibble(char c) {
-    if (c >= '0' && c <= '9') return c - '0';
-    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
-    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
-    return -1;
-}
-
-// Manufacturer data payload for the 12-hex id: FF FF + the 6 id bytes in MAC
-// order. Returns false (out untouched) unless `id` is exactly 12 hex digits.
-inline bool encodeBoardIdManufacturerData(const char* id, uint8_t out[kMfgDataBytes]) {
-    if (id == nullptr || strlen(id) != 12)
-        return false;
-    uint8_t bytes[6];
-    for (size_t i = 0; i < 6; ++i) {
-        const int hi = hexNibble(id[2 * i]);
-        const int lo = hexNibble(id[2 * i + 1]);
-        if (hi < 0 || lo < 0)
-            return false;
-        bytes[i] = static_cast<uint8_t>((hi << 4) | lo);
-    }
+// Scan-response manufacturer data: FF FF + the whole name. Returns the
+// payload length, or 0 (out untouched) when the name is over kMaxBytes.
+inline size_t encodeNameManufacturerData(const char* name, uint8_t out[kMfgDataMaxBytes]) {
+    const size_t len = name == nullptr ? 0 : strlen(name);
+    if (len > kMaxBytes)
+        return 0;
     out[0] = static_cast<uint8_t>(kCompanyId & 0xFF);
     out[1] = static_cast<uint8_t>(kCompanyId >> 8);
-    memcpy(out + 2, bytes, sizeof(bytes));
-    return true;
-}
-
-// Bytes of `name` that go on air (scan response and GAP device name).
-inline size_t broadcastNameLen(const char* name) {
-    return utf8SafePrefixLen(name, kAdvNameMaxBytes);
+    memcpy(out + 2, name, len);
+    return 2 + len;
 }
 
 } // namespace device_name
