@@ -408,6 +408,12 @@ private struct SettingsDetail: View {
 
     var body: some View {
         Group {
+            // The third column shows only a page's sub-sub page. A page
+            // without one leaves it empty: the same page is never drawn in
+            // two columns (owner, J10b).
+            if subSub == .editorOnly && !(category == .groups && workspace.editingGroupID != nil) {
+                Color.clear
+            } else {
             switch category {
             case .controlCenter: BoardControlCenterView()
             case .connection: ConnectionView(workspace: workspace, isPassive: isPassive)
@@ -435,6 +441,7 @@ private struct SettingsDetail: View {
             case .debug: DebugView(workspace: workspace, isPassive: isPassive)
             case .about: AboutView()
             case .log: DebugLogView(store: workspace.log)
+            }
             }
         }
         // `.contain` keeps the page's own identifiers; a bare identifier on
