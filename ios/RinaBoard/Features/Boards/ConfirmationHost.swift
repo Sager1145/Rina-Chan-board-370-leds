@@ -54,31 +54,26 @@ private struct ConfirmationHost: ViewModifier {
                 VStack(alignment: .leading, spacing: 16) {
                     Text(verbatim: pending.title).font(.headline)
                     Text(verbatim: pending.message)
-                    HStack {
-                        // Esc always cancels. When going ahead would stop a
-                        // protected stitch or take another device's run, no
-                        // button is the Return key's.
-                        Button("取消", role: .cancel) { presenter.cancel() }
-                            .keyboardShortcut(.cancelAction)
-                        Spacer()
-                        if let onlyOthers = pending.onlyOthersTitle {
-                            Button(onlyOthers) { presenter.confirm(.onlyOtherBoards) }
+                    if ConfirmationButtonLayout.stacks(answers: pending.answerCount) {
+                        // Two answers beside Cancel do not fit one row with
+                        // every title on one line: stacked, the safe default
+                        // on top and Cancel last.
+                        VStack(alignment: .trailing, spacing: 10) {
+                            answers(pending, presenter: presenter)
+                            cancelButton(presenter)
                         }
-                        if let leave = pending.leaveTitle {
-                            // "Only this board leaves" is the safe default.
-                            Button(pending.proceedTitle, role: .destructive) { presenter.confirm(.proceed) }
-                            Button(leave) { presenter.confirm(.onlyTheseBoardsLeave) }
-                                .keyboardShortcut(.defaultAction)
-                        } else {
-                            if pending.proceedIsSafeDefault {
-                                Button(pending.proceedTitle) { presenter.confirm(.proceed) }
-                                    .keyboardShortcut(.defaultAction)
-                            } else {
-                                Button(pending.proceedTitle, role: pending.stopsStitch ? .destructive : nil) {
-                                    presenter.confirm(.proceed)
-                                }
-                            }
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                        .lineLimit(1)
+                        // Each title keeps its full width, so the fitted
+                        // sheet widens (up to its maximum) rather than cut it.
+                        .fixedSize(horizontal: true, vertical: false)
+                    } else {
+                        HStack {
+                            cancelButton(presenter)
+                            Spacer()
+                            answers(pending, presenter: presenter)
                         }
+                        .lineLimit(1)
                     }
                 }
                 .padding(24)
@@ -103,5 +98,46 @@ private struct ConfirmationHost: ViewModifier {
             Text(verbatim: pending.message)
         }
         #endif
+    }
+
+    #if targetEnvironment(macCatalyst)
+    /// Esc always cancels.
+    private func cancelButton(_ presenter: ConfirmationPresenter) -> some View {
+        Button("取消", role: .cancel) { presenter.cancel() }
+            .keyboardShortcut(.cancelAction)
+    }
+
+    /// The answers other than Cancel. When going ahead would stop a
+    /// protected stitch or take another device's run, no button is the
+    /// Return key's.
+    @ViewBuilder
+    private func answers(_ pending: ConfirmationPresenter.Pending, presenter: ConfirmationPresenter) -> some View {
+        if let leave = pending.leaveTitle {
+            // "Only this board leaves" is the safe default.
+            Button(leave) { presenter.confirm(.onlyTheseBoardsLeave) }
+                .keyboardShortcut(.defaultAction)
+            Button(pending.proceedTitle, role: .destructive) { presenter.confirm(.proceed) }
+        } else if pending.proceedIsSafeDefault {
+            Button(pending.proceedTitle) { presenter.confirm(.proceed) }
+                .keyboardShortcut(.defaultAction)
+        } else {
+            Button(pending.proceedTitle, role: pending.stopsStitch ? .destructive : nil) {
+                presenter.confirm(.proceed)
+            }
+        }
+        if let onlyOthers = pending.onlyOthersTitle {
+            Button(onlyOthers) { presenter.confirm(.onlyOtherBoards) }
+        }
+    }
+    #endif
+}
+
+/// How the Mac confirmation lays out its buttons (owner, R6: "Stop the whole
+/// stitch" wrapped onto two lines beside two other answers). Cancel and one
+/// answer share a row; two or more answers stack, so every title stays on
+/// one line in every language.
+enum ConfirmationButtonLayout {
+    static func stacks(answers: Int) -> Bool {
+        answers > 1
     }
 }
