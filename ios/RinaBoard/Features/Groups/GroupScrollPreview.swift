@@ -234,13 +234,14 @@ struct GroupScrollPreview: View {
                 .overlay {
                     BoardReorderHandle(isEnabled: !engine.isStarting) { phase in
                         switch phase {
-                        case .began: beginMemberDrag(memberID: member.physicalBoardID, ids: ids)
+                        case .began: return beginMemberDrag(memberID: member.physicalBoardID, ids: ids)
                         case .changed(let translation): updateDrag(translation: translation)
                         case .ended(let translation):
                             updateDrag(translation: translation)
                             finishDrag()
                         case .cancelled: cancelDrag(outcome: "cancelled")
                         }
+                        return true
                     }
                     .accessibilityHidden(true)
                 }
@@ -308,10 +309,12 @@ struct GroupScrollPreview: View {
         .disabled(engine.isStarting)
     }
 
-    private func beginMemberDrag(memberID: String, ids: [String]) {
+    /// False while another board is lifted (a second finger) or the row
+    /// cannot be dragged: that board's handle then ignores its press.
+    private func beginMemberDrag(memberID: String, ids: [String]) -> Bool {
         guard !engine.isStarting, drag == nil || drag?.released == true,
               let reorder = BoardReorderDrag(sourceID: memberID, ids: ids, frames: memberFrames, locked: isLocked)
-        else { return }
+        else { return false }
         withTransaction(Transaction(animation: nil)) { dragTranslation = .zero }
         drag = MemberDrag(reorder: reorder)
         // B6: the drag may start while the text scrolls; the note says at
@@ -320,6 +323,7 @@ struct GroupScrollPreview: View {
         #if DEBUG
         GroupDragTrace.shared.began(locked: isLocked)
         #endif
+        return true
     }
 
     private func updateDrag(translation: CGSize) {

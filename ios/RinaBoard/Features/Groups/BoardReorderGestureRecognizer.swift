@@ -154,7 +154,9 @@ enum BoardReorderPhase: Equatable {
 /// iPhone, iPad and Mac alike.
 struct BoardReorderHandle: UIViewRepresentable {
     var isEnabled: Bool
-    var onPhase: @MainActor (BoardReorderPhase) -> Void
+    /// False refuses a `.began`: another board is already lifted (by
+    /// another finger). The other phases' answer is not used.
+    var onPhase: @MainActor (BoardReorderPhase) -> Bool
 
     func makeUIView(context: Context) -> BoardReorderHandleView { BoardReorderHandleView() }
 
@@ -172,7 +174,7 @@ struct BoardReorderHandle: UIViewRepresentable {
 
 final class BoardReorderHandleView: UIView {
     let reorderRecognizer = BoardReorderGestureRecognizer(target: nil, action: nil)
-    var onPhase: (@MainActor (BoardReorderPhase) -> Void)?
+    var onPhase: (@MainActor (BoardReorderPhase) -> Bool)?
     private var isDragging = false
     private static weak var reportedFirstResponder: UIResponder?
 
@@ -192,18 +194,23 @@ final class BoardReorderHandleView: UIView {
     /// Takes the keyboard during a drag so Escape cancels it.
     override var canBecomeFirstResponder: Bool { true }
 
-    /// One step of the drag, from the recognizer (or a test standing in for it).
-    func deliver(_ phase: BoardReorderPhase) {
+    /// One step of the drag, from the recognizer (or a test standing in for
+    /// it). Returns false for a lift the preview refused and for every step
+    /// after it, so a second finger on this board never moves the lifted one.
+    @discardableResult
+    func deliver(_ phase: BoardReorderPhase) -> Bool {
         switch phase {
         case .began:
-            isDragging = true
+            isDragging = onPhase?(phase) == true
+            return isDragging
         case .changed:
-            guard isDragging else { return }
+            guard isDragging else { return false }
         case .ended, .cancelled:
-            guard isDragging else { return }
+            guard isDragging else { return false }
             isDragging = false
         }
-        onPhase?(phase)
+        _ = onPhase?(phase)
+        return true
     }
 
     /// SwiftUI dismantles the view during its own update, where the
@@ -214,7 +221,7 @@ final class BoardReorderHandleView: UIView {
         self.onPhase = nil
         guard isDragging else { return }
         isDragging = false
-        Task { @MainActor in onPhase?(.cancelled) }
+        Task { @MainActor in _ = onPhase?(.cancelled) }
     }
 
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
@@ -234,8 +241,9 @@ final class BoardReorderHandleView: UIView {
         let translation = CGSize(width: current.x - start.x, height: current.y - start.y)
         switch recognizer.state {
         case .began:
-            deliver(.began)
-            takeKeyFocus()
+            // Refused: give the press up at once rather than track a drag
+            // that moves nothing.
+            if deliver(.began) { takeKeyFocus() } else { recognizer.cancel() }
         case .changed:
             deliver(.changed(translation))
         case .ended:
