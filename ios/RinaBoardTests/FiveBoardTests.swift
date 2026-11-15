@@ -131,4 +131,116 @@ final class FiveBoardTests: XCTestCase {
         XCTAssertTrue(five.rig.coordinator.isActive(second.id))
         XCTAssertEqual(five.rig.connection("BBBB").output.source, .group)
     }
+
+    // MARK: Combinations
+
+    private func frames(_ five: FiveBoards, _ id: String) -> Int { five.rig.transport(id).receivedFrameBytes.count }
+
+    /// Five singles, no group: each board takes only what was sent to it.
+    func testFiveSinglesEachTakeOnlyTheirOwnOutput() async throws {
+        let five = await FiveBoards()
+        let all = Self.ids
+        for (index, id) in all.enumerated() where id != "BBBB" && id != "EEEE" {
+            try await five.rig.connection(id).sendManualFrame(ledFrame(index + 1), reason: "test")
+        }
+        let text = TextViewModel()
+        text.text = "Rina"
+        await text.send(connection: five.rig.connection("BBBB"))
+
+        XCTAssertEqual(all.map { frames(five, $0) }, [1, 0, 1, 1, 0])
+        XCTAssertEqual(five.rig.transport("AAAA").receivedFrameBytes.first, ledFrame(1).bytes)
+        XCTAssertEqual(five.rig.transport("CCCC").receivedFrameBytes.first, ledFrame(3).bytes)
+        XCTAssertGreaterThan(five.rig.transport("BBBB").blobBeginCount, 0, "the text went to B")
+        for id in ["AAAA", "CCCC", "DDDD", "EEEE"] {
+            XCTAssertEqual(five.rig.transport(id).blobBeginCount, 0, id)
+            XCTAssertEqual(five.stops(id), 0, id)
+        }
+        XCTAssertEqual(five.mode("AAAA"), .manualFace)
+        XCTAssertEqual(five.mode("EEEE"), .idle)
+    }
+
+    private func stitchWithSingles(stitch: [String]) async throws {
+        let five = await FiveBoards()
+        let group = try five.group(stitch)
+        let singles = Self.ids.filter { !stitch.contains($0) }
+        try await five.play(group)
+        let stitchBefore = stitch.map { five.commands($0) }
+        let stitchFrames = stitch.map { frames(five, $0) }
+        let uploads = Self.ids.map { five.rig.transport($0).blobBeginCount }
+
+        for (index, id) in singles.enumerated() {
+            try await five.rig.connection(id).sendManualFrame(ledFrame(index + 10), reason: "test")
+        }
+
+        for (index, id) in stitch.enumerated() {
+            XCTAssertEqual(five.commands(id), stitchBefore[index], "\(id): nothing sent to a stitch member")
+            XCTAssertEqual(frames(five, id), stitchFrames[index], id)
+            XCTAssertEqual(five.mode(id), .stitched(slot: index, phase: .playing))
+        }
+        for id in singles {
+            XCTAssertEqual(frames(five, id), 1, "\(id) took its own frame")
+            XCTAssertEqual(five.rig.transport(id).blobBeginCount, uploads[Self.ids.firstIndex(of: id)!], id)
+            XCTAssertEqual(five.mode(id), .manualFace)
+        }
+        XCTAssertTrue(five.rig.coordinator.isActive(group.id), "the singles' faces never touched the stitch")
+    }
+
+    func testATwoStitchAndThreeSinglesDoNotTouchEachOther() async throws {
+        try await stitchWithSingles(stitch: ["AAAA", "BBBB"])
+    }
+
+    func testAThreeStitchAndTwoSinglesDoNotTouchEachOther() async throws {
+        try await stitchWithSingles(stitch: ["CCCC", "DDDD", "EEEE"])
+    }
+
+    /// A five-board stitch: three boards drop and come back in every order. The
+    /// two that stayed are never uploaded again; each that came back is, once.
+    func testAFiveStitchRejoinsThreeDroppedBoardsInEveryOrder() async throws {
+        let dropped = ["AAAA", "CCCC", "EEEE"]
+        let orders = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]]
+        for order in orders {
+            let five = await FiveBoards()
+            let group = try five.group(Self.ids)
+            try await five.play(group)
+            let engine = five.rig.coordinator.engine(for: group.id)
+            let uploads = Dictionary(uniqueKeysWithValues: Self.ids.map { ($0, five.rig.transport($0).blobBeginCount) })
+            for id in dropped { five.rig.drop(id) }
+            for index in order {
+                await five.rig.bringBack(dropped[index])
+                await engine.debugRejoinReconnectedNow()
+            }
+            for id in Self.ids {
+                XCTAssertTrue(engine.isLiveParticipant(.init(physicalBoardID: id, displayName: id)),
+                              "\(id) plays again after the order \(order)")
+            }
+            for id in ["BBBB", "DDDD"] {
+                XCTAssertEqual(five.rig.transport(id).blobBeginCount, uploads[id], "\(id) stayed and is not uploaded again")
+                XCTAssertEqual(five.stops(id), 0, id)
+            }
+            for id in dropped {
+                XCTAssertEqual(five.rig.transport(id).blobBeginCount, 1, "\(id) is uploaded once on its new link")
+            }
+            five.rig.sessions.sessions.forEach { $0.connection.disconnect() }
+        }
+    }
+
+    /// A board that left the stitch through a face of its own is not pulled back
+    /// by a re-anchor; join() brings it back on purpose.
+    func testAMemberThatLeftByAFaceIsNotReanchoredAndJoinBringsItBack() async throws {
+        let five = await FiveBoards()
+        let group = try five.group(Self.ids)
+        try await five.play(group)
+        let engine = five.rig.coordinator.engine(for: group.id)
+        try await five.rig.connection("CCCC").sendManualFrame(ledFrame(7), reason: "test")
+        let starts = five.rig.transport("CCCC").sentGroupStartAtUs.count
+
+        await engine.debugReanchorNow()
+        await engine.debugRejoinReconnectedNow()
+        XCTAssertEqual(five.rig.transport("CCCC").sentGroupStartAtUs.count, starts, "no group_start for a board that left")
+        XCTAssertEqual(five.rig.coordinator.joinOffer(boardID: "CCCC"), .rejoin)
+
+        await five.rig.coordinator.join(boardID: "CCCC")
+        XCTAssertTrue(engine.isLiveParticipant(.init(physicalBoardID: "CCCC", displayName: "CCCC")))
+        XCTAssertEqual(five.mode("CCCC"), .stitched(slot: 2, phase: .playing))
+    }
 }

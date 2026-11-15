@@ -257,4 +257,39 @@ final class BoardStatusOwnerTests: XCTestCase {
         }
         self.rig = nil
     }
+
+    // MARK: Five boards
+
+    /// Five mirrored boards in different modes: the mismatch is one notice and,
+    /// where the page owns the status, one line for each board.
+    private func mountFiveMixedBoards(owner: BoardStatusOwner?) async throws {
+        let rig = PageRig(defaults: makeIsolatedDefaults())
+        self.rig = rig
+        for id in ["AAAA", "BBBB", "CCCC", "DDDD", "EEEE"] { await rig.boards.connect(id) }
+        try await rig.boards.connection("AAAA").sendManualFrame(ledFrame(3), reason: "test")
+        rig.text.text = "Rina"
+        try await rig.scrollText(on: "BBBB")
+        try rig.boards.target(["AAAA", "BBBB", "CCCC", "DDDD", "EEEE"], mode: .mirror)
+        rig.look(at: "AAAA")
+        rig.scope.refresh()
+        let card = List { BoardStateCard(page: .text, action: {}) }
+        if let owner {
+            try rig.mount(card.environment(\.boardStatusOwner, owner))
+        } else {
+            try rig.mount(card)
+        }
+        await rig.settle()
+    }
+
+    func testFiveBoardsGetOneLineEachAndOneNoticeOnAPhone() async throws {
+        try await mountFiveMixedBoards(owner: nil)
+        XCTAssertEqual(BoardStatusProbe.count("boardLine"), 5)
+        XCTAssertEqual(BoardStatusProbe.count("notice"), 1)
+    }
+
+    func testFiveBoardsBesideTheControlCentreKeepOneNoticeAndNoLines() async throws {
+        try await mountFiveMixedBoards(owner: .controlCenter)
+        XCTAssertEqual(BoardStatusProbe.count("boardLine"), 0)
+        XCTAssertEqual(BoardStatusProbe.count("notice"), 1)
+    }
 }

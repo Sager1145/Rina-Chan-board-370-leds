@@ -37,9 +37,9 @@ struct SettingsBoardPickerRow: View {
         .popover(isPresented: $isPicking) {
             SettingsBoardPickerList()
                 .frame(minWidth: 300, minHeight: 320)
-                // A handful of boards fits a popover on a phone too; more
-                // than that needs the height of a sheet to scroll in.
-                .presentationCompactAdaptation(settingsBoard.boards.count > 5 ? .sheet : .popover)
+                // A few boards fit a popover on a phone too; with every slot
+                // taken the rows need the height of a sheet.
+                .presentationCompactAdaptation(settingsBoard.boards.count >= BoardGroup.maxMembers ? .sheet : .popover)
                 .presentationDetents([.medium, .large])
         }
     }

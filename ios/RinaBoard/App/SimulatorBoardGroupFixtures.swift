@@ -6,17 +6,20 @@ import RinaCore
 /// handshake, upload, clock sync and group playback paths.
 @MainActor
 enum SimulatorBoardGroupFixtures {
-    static let configurations: [(name: String, count: Int, mode: BoardGroup.Mode)] = [
-        ("Test · 2 boards", 2, .stitched),
-        ("Test · 3 boards", 3, .stitched),
-        ("Test · 5 boards", 5, .stitched),
-        ("Test · 3 mirrors", 3, .mirror)
+    /// `first` is the emulator the group starts at. "Test · 3 boards" and
+    /// "Test · 2 boards (4–5)" share no board, so two sets play at once (3 + 2).
+    static let configurations: [(name: String, count: Int, mode: BoardGroup.Mode, first: Int)] = [
+        ("Test · 2 boards", 2, .stitched, 1),
+        ("Test · 3 boards", 3, .stitched, 1),
+        ("Test · 5 boards", 5, .stitched, 1),
+        ("Test · 3 mirrors", 3, .mirror, 1),
+        ("Test · 2 boards (4–5)", 2, .stitched, 4)
     ]
 
     static func seed(in store: BoardGroupStore) {
         for configuration in configurations where !store.groups.contains(where: { $0.name == configuration.name }) {
             let group = store.create(name: configuration.name)
-            for index in 1...configuration.count {
+            for index in configuration.first..<(configuration.first + configuration.count) {
                 let host = "127.0.0.\(index)"
                 try? store.addMember(groupID: group.id, member: .init(
                     physicalBoardID: "EMU-\(host)", displayName: "Test board \(index)", knownBoardIDs: [host]))
