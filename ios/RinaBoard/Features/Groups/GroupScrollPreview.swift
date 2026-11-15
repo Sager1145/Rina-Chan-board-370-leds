@@ -65,16 +65,21 @@ struct GroupScrollPreview: View {
         var originalIDs: [String] { reorder.originalIDs }
     }
 
-    /// Neighbours make room like icons on the Home Screen: a lively spring.
+    /// Neighbours make room like widgets on the Home Screen: SwiftUI's
+    /// native `snappy` spring (bounce 0.15). They only ever travel one slot,
+    /// so the small overshoot stays a couple of points.
     private var reorderAnimation: Animation? {
-        reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.75)
+        reduceMotion ? nil : .snappy(duration: 0.3)
     }
 
-    /// The dragged board settling into its slot, or springing back: a
-    /// little more bounce. A spring keeps the velocity of whatever
-    /// interrupts it, so a new drag can pick the board up again at once.
+    /// The dragged board settling into its slot, or springing back: SwiftUI's
+    /// native `smooth` spring (bounce 0), so a long throw never overshoots
+    /// its slot. A bouncy spring overshoots in proportion to the distance,
+    /// which sent a far drop well past its place (owner, 2026-11-15). It is
+    /// still a spring, so it keeps the velocity of whatever interrupts it
+    /// and a new drag can pick the board up again at once.
     private var dropAnimation: Animation? {
-        reduceMotion ? nil : .spring(response: 0.4, dampingFraction: 0.65)
+        reduceMotion ? nil : .smooth(duration: 0.32)
     }
 
     /// Identity of what the boards run; a held frame never outlives it.
