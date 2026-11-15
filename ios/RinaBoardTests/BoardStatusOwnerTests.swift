@@ -134,7 +134,8 @@ final class BoardStatusOwnerTests: XCTestCase {
         rig.look(at: "AAAA")
         try rig.mount(BoardControlCenterView(isEmbedded: true)
             .environment(\.controlCenterSharesPageList, true))
-        await rig.settle()
+        // The app's first-connection sync moves to the text tab once its board round trips finish.
+        await waitUntilTrue("the first sync never moved to the text tab", timeout: 5) { rig.router.selectedTab == .text }
         // Something on the way (the text send) selects the text tab.
         rig.router.selectedTab = tab
         await rig.settle()

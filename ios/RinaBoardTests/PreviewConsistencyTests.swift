@@ -197,7 +197,8 @@ final class PreviewConsistencyTests: XCTestCase {
         rig.editor.toggle(led: 5, connection: rig.current)
         rig.editor.requestLivePreview(true, connection: rig.current, confirmations: rig.confirmations)
         rig.editor.toggle(led: 6, connection: rig.current)
-        try await Task.sleep(for: .milliseconds(300))
+        let wire = rig.boards.transport("AAAA")
+        await waitUntilTrue("the live edit never reached the board") { wire.receivedFrameBytes.count == 2 }
         let before = rig.writes("AAAA")
 
         rig.editor.clear(connection: rig.current)
@@ -205,7 +206,7 @@ final class PreviewConsistencyTests: XCTestCase {
         XCTAssertEqual(rig.writes("AAAA"), before, "clear pushed a blank face")
 
         rig.editor.toggle(led: 9, connection: rig.current)
-        try await Task.sleep(for: .milliseconds(300))
+        await waitUntilTrue("the second live edit never reached the board") { wire.receivedFrameBytes.count == 3 }
         let afterOne = rig.writes("AAAA")
         XCTAssertGreaterThan(afterOne.count, before.count, "a non-empty edit is still pushed")
         rig.editor.toggle(led: 9, connection: rig.current)
