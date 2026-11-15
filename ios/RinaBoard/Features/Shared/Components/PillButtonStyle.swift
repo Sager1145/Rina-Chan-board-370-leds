@@ -203,6 +203,10 @@ private struct PillButtonRow: ViewModifier {
     func body(content: Content) -> some View {
         content
             .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            // The cell may be taller than a pill (a Mac list row is about 51 pt
+            // tall); the row takes its content's own height so the pills,
+            // which fill the height they are given, stay `PillMetrics.height`.
+            .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, minHeight: rowHeight)
             .listRowInsets(EdgeInsets())
             .listRowBackground(Color.clear)
@@ -257,14 +261,19 @@ enum ChipRowPolicy {
 /// as tall as its tallest chip, at least a 44-point tap target when wrapped.
 struct ChipRow<Content: View>: View {
     let count: Int
+    /// A row that stays on one line at a compact width where the policy
+    /// would wrap (the three Parts pills); wrapping at large text still holds.
+    var singleLine = false
     @ViewBuilder var content: Content
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
-        let columns = ChipRowPolicy.columns(chipCount: count, isCompactWidth: horizontalSizeClass == .compact,
-                                            isLargeType: ChipRowPolicy.isLargeType(dynamicTypeSize,
-                                                                   isCompactWidth: horizontalSizeClass == .compact))
+        let largeType = ChipRowPolicy.isLargeType(dynamicTypeSize, isCompactWidth: horizontalSizeClass == .compact)
+        let columns = singleLine && !largeType
+            ? count
+            : ChipRowPolicy.columns(chipCount: count, isCompactWidth: horizontalSizeClass == .compact,
+                                    isLargeType: largeType)
         ChipRowLayout(columns: columns) { content }
             .environment(\.commandChipsWrap, columns < count)
     }

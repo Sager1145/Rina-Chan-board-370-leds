@@ -398,19 +398,50 @@ struct BoardControlCenterView: View {
         }
     }
 
-    /// The "控制对象" row. The whole row is the `Menu`'s label, so a tap on the
-    /// title or the empty space opens the menu, not only one on the value.
+    /// The "控制对象" row: the title is plain text and only the trailing value
+    /// (with its chevron) is the `Menu`'s label, so the pull-down is as wide
+    /// as its items and anchored to the value, not as wide as the whole
+    /// column (a full-width label gives a full-width menu on Mac Catalyst).
+    /// At accessibility sizes the title sits above the value.
+    @ViewBuilder
     private var controlTargetRow: some View {
-        controlTargetMenu
+        #if !targetEnvironment(macCatalyst)
+        // iPhone and iPad: the whole row is the label, so a tap on the title
+        // or the empty space opens the menu, not only one on the value.
+        controlTargetMenu(fullRow: true)
             // Otherwise the separator starts under the menu's value text.
             .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
+        #else
+        if dynamicTypeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 4) {
+                controlTargetTitle
+                controlTargetMenu(fullRow: false)
+            }
+            // Otherwise the separator starts under the menu's value text.
+            .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
+        } else {
+            HStack(spacing: 6) {
+                controlTargetTitle
+                Spacer(minLength: 8)
+                controlTargetMenu(fullRow: false)
+            }
+            .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
+        }
+        #endif
+    }
+
+    private var controlTargetTitle: some View {
+        Text("控制对象")
+            .font(dynamicTypeSize.isAccessibilitySize ? .subheadline : nil)
+            .foregroundStyle(dynamicTypeSize.isAccessibilitySize ? .secondary : .primary)
+            .accessibilityHidden(true)
     }
 
     /// The native `Menu` a tap opens, in two titled sections: "单板" (the
     /// saved boards) and "多板组" (the groups plus 新建/管理). Rows are inline
     /// `Picker`s, so the system draws the checkmark and handles Dynamic Type,
     /// VoiceOver's "已选择" and keyboard/pointer.
-    private var controlTargetMenu: some View {
+    private func controlTargetMenu(fullRow: Bool) -> some View {
         Menu {
             // Titled Sections of Toggle rows: a Menu draws each Toggle as a
             // native checkmark item (VoiceOver "已选择"), and keeps the section
@@ -470,21 +501,27 @@ struct BoardControlCenterView: View {
                 }
             }
         } label: {
-            controlTargetMenuLabel
+            if fullRow {
+                controlTargetFullRowLabel
+            } else {
+                controlTargetMenuLabel
+            }
         }
+        #if targetEnvironment(macCatalyst)
+        // Size the pull-down to its items, not to the column.
+        .menuStyle(.button)
+        .fixedSize()
+        #endif
         .disabled(isSwitchingBoard)
         .accessibilityLabel("控制对象")
         .accessibilityValue(controlTargetLabel)
         .accessibilityIdentifier("controlCenter.controlTargetSelector")
     }
 
-    /// The whole row the user taps to open the menu: the title, then the
-    /// value. At accessibility sizes the title sits above the value and the
-    /// value is free to wrap onto further lines; otherwise it is one line,
-    /// truncating in the middle so both a long board name's start and end
-    /// stay legible. The title stays primary; the value keeps the tint.
+    /// The whole row as the label (iPhone and iPad): the title, then the
+    /// value; at accessibility sizes the title sits above the value.
     @ViewBuilder
-    private var controlTargetMenuLabel: some View {
+    private var controlTargetFullRowLabel: some View {
         if dynamicTypeSize.isAccessibilitySize {
             VStack(alignment: .leading, spacing: 4) {
                 Text("控制对象")
@@ -509,6 +546,34 @@ struct BoardControlCenterView: View {
                     .font(.caption.weight(.semibold))
             }
             .frame(maxWidth: .infinity, minHeight: AppLayout.minimumTapTarget)
+            .contentShape(Rectangle())
+        }
+    }
+
+    /// The menu's label: only the value, one line truncating in the middle
+    /// (wrapping at accessibility sizes), tinted, with the chevron.
+    @ViewBuilder
+    private var controlTargetMenuLabel: some View {
+        if dynamicTypeSize.isAccessibilitySize {
+            HStack(spacing: 6) {
+                Label(controlTargetLabel, systemImage: controlTargetIcon)
+                    .multilineTextAlignment(.leading)
+                    .lineLimit(nil)
+                    .fixedSize(horizontal: false, vertical: true)
+                Image(systemName: "chevron.down")
+                    .font(.caption.weight(.semibold))
+            }
+            .frame(minHeight: AppLayout.minimumTapTarget, alignment: .leading)
+            .contentShape(Rectangle())
+        } else {
+            HStack(spacing: 6) {
+                Label(controlTargetLabel, systemImage: controlTargetIcon)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Image(systemName: "chevron.down")
+                    .font(.caption.weight(.semibold))
+            }
+            .frame(minHeight: AppLayout.minimumTapTarget)
             .contentShape(Rectangle())
         }
     }

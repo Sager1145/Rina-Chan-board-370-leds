@@ -380,7 +380,7 @@ struct ControlView: View {
 
     private var partCommandSection: some View {
         Section {
-            HStack(spacing: 8) {
+            ChipRow(count: 3, singleLine: true) {
                 LivePreviewToggle()
 
                 Button {
@@ -389,7 +389,6 @@ struct ControlView: View {
                 } label: {
                     CommandChip("随机", systemImage: "dice.fill")
                 }
-                .buttonStyle(.pill)
 
                 Toggle(isOn: Binding(
                     get: { model.syncEyes },
@@ -401,6 +400,7 @@ struct ControlView: View {
                 .disabled(!model.canSyncEyes)
                 .accessibilityHint(Text("选择一侧眼睛部件时，另一侧自动使用对称部件"))
             }
+            .buttonStyle(.pill)
             .pillButtonRow()
         } header: {
             Text("部件选择")
