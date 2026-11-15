@@ -61,6 +61,7 @@ final class ControlTargetSwitcherTests: XCTestCase {
         let stitched = store.create(name: "S")
         store.setMode(id: stitched.id, mode: .stitched)
         let mirror = store.create(name: "M")
+        store.setMode(id: mirror.id, mode: .mirror)
         let entries = ControlTargetSwitcher.entries(rows: [row("a")], groups: store.groups, checked: .board("a"))
         XCTAssertNil(entries[0].detail)
         XCTAssertEqual(entries[1].detail, GroupRunMode.decide(savedAsStitch: true, stitchEngaged: false, page: nil).labelText)
