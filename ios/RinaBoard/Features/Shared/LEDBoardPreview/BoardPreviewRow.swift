@@ -69,6 +69,10 @@ struct BoardPreviewRow: View {
     @Environment(AppRouter.self) private var router: AppRouter?
     @Environment(\.boardPreviewMaximumHeight) private var paneMaximumHeight
     @AppStorage(AppSettingsKey.showBoardPhoto) private var showBoardPhoto = true
+    @Environment(\.previewIsPaused) private var isPaused
+    /// The picture held while the page's notice pauses this preview. A
+    /// reference, written from `body`, so holding it never re-renders.
+    @State private var pausedFrame = PausedFrameHold()
 
     /// True while the launch gate is holding this row blank.
     private var isHoldingForLaunch: Bool {
@@ -99,7 +103,8 @@ struct BoardPreviewRow: View {
 
     var body: some View {
         let holding = isHoldingForLaunch
-        LEDBoardPreview(frame: holding ? PackedFrame() : frame,
+        let shown = pausedFrame.resolve(live: frame, paused: isPaused)
+        LEDBoardPreview(frame: holding ? PackedFrame() : shown,
                         color: resolvedColor,
                         brightness: resolvedBrightness,
                         showBoardImage: showBoardPhoto,
@@ -132,6 +137,12 @@ struct BoardPreviewRow: View {
             .modifier(OptionalProbeModifier(label: probeLabel))
             #endif
     }
+}
+
+/// `PausedHold` for a row's frame, as a reference so `body` can update it.
+final class PausedFrameHold {
+    private var hold = PausedHold<PackedFrame>()
+    func resolve(live: PackedFrame, paused: Bool) -> PackedFrame { hold.resolve(live: live, paused: paused) }
 }
 
 // MARK: - The shared status line
