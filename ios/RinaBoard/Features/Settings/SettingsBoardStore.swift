@@ -27,12 +27,9 @@ struct SettingsBoard: Identifiable {
 
     /// The board's 0-based place in `group`, or `nil` when it is not a member.
     func slot(in group: BoardGroup) -> Int? {
-        let identity = (session?.connection.boardIdentity ?? session?.connection.lastKnownBoardIdentity
-            ?? records.compactMap(\.physicalBoardID).first)?.uppercased()
-        let ids = Set(records.map(\.id) + [id])
-        return group.members.firstIndex { member in
-            member.physicalBoardID.uppercased() == identity || !ids.isDisjoint(with: member.knownBoardIDs)
-        }
+        guard let identity = session?.connection.boardIdentity ?? session?.connection.lastKnownBoardIdentity
+            ?? records.compactMap(\.physicalBoardID).first else { return nil }
+        return group.members.firstIndex { $0.physicalBoardID == identity }
     }
 }
 

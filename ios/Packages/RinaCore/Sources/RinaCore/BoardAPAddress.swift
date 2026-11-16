@@ -1,11 +1,18 @@
 import Foundation
 
-/// Shared factory hotspot address and editable private /24 gateway policy.
+/// Factory hotspot address and editable private /24 gateway policy.
 public enum BoardAPAddress {
-    public static func defaultAddress(boardID: String) -> String? {
-        guard boardID.utf8.count == 12,
-              boardID.utf8.allSatisfy({ (48...57).contains($0) || (65...70).contains($0) || (97...102).contains($0) }),
-              let suffix = UInt32(boardID.suffix(6), radix: 16) else { return nil }
+    /// The factory gateway address of a board hotspot whose SSID is still the
+    /// factory `RinaChanBoard-<12 hex>` (the firmware's `ap_address_policy.h`
+    /// mapping of the hex suffix). A connection-address hint only, for a
+    /// first join with no saved address; `nil` for a renamed SSID. Never an
+    /// identity.
+    public static func factoryAddress(forAPSSID ssid: String) -> String? {
+        guard ssid.hasPrefix(RinaLinkConstants.apSSIDPrefix) else { return nil }
+        let hex = ssid.dropFirst(RinaLinkConstants.apSSIDPrefix.count)
+        guard hex.utf8.count == 12,
+              hex.utf8.allSatisfy({ (48...57).contains($0) || (65...70).contains($0) || (97...102).contains($0) }),
+              let suffix = UInt32(hex.suffix(6), radix: 16) else { return nil }
         let a = Int((suffix >> 16) & 255)
         let b = Int((suffix >> 8) & 255)
         let c = Int(suffix & 255)

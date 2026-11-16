@@ -254,6 +254,7 @@ public enum RinaErrorText {
         },
 
         // Device name, hint LED, colour
+        // "name too long (max 27 bytes)".
         BoardRule(.starts("name too long (max ")) { detail in
             String(format: NSLocalizedString("面板名称过长，最多 %@ 字节", comment: "board error: device name too long; argument is the byte limit"), leadingNumber(detail))
         },

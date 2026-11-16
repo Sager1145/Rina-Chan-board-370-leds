@@ -36,11 +36,11 @@ final class ControlTargetWiringTests: XCTestCase {
         init(defaults: UserDefaults, restoringGroupTarget: Bool, showingOutsider: Bool) async throws {
             groups = BoardGroupStore(defaults: defaults)
             boards = BoardStore(defaults: defaults)
-            boards.upsert(KnownBoard(id: "known-B", name: "B", physicalBoardID: "BBBB"))
+            boards.upsert(KnownBoard(id: "known-B", name: "B", physicalBoardID: FakeBoardIdentity.uuid("BBBB")))
             let created = groups.create(name: "测试组")
-            try groups.addMember(groupID: created.id, member: .init(physicalBoardID: "AAAA", displayName: "A"))
+            try groups.addMember(groupID: created.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("AAAA"), displayName: "A"))
             try groups.addMember(groupID: created.id, member: .init(
-                physicalBoardID: "BBBB", displayName: "B", knownBoardIDs: ["known-B"]
+                physicalBoardID: FakeBoardIdentity.uuid("BBBB"), displayName: "B"
             ))
             group = created
             if restoringGroupTarget {
@@ -49,11 +49,11 @@ final class ControlTargetWiringTests: XCTestCase {
                 ).target = .group(created.id)
             }
 
-            memberWire.wifiBoardId = "AAAA"
+            memberWire.boardUUID = FakeBoardIdentity.uuid("AAAA")
             member = sessions.session(for: "known-A", name: "A")
             _ = await member.connection.connect(using: memberWire)
             let outsiderWire = GroupControlFakeTransport()
-            outsiderWire.wifiBoardId = "XXXX"
+            outsiderWire.boardUUID = FakeBoardIdentity.uuid("XXXX")
             outsider = sessions.session(for: "known-X", name: "X")
             _ = await outsider.connection.connect(using: outsiderWire)
             sessions.select(showingOutsider ? outsider : member)

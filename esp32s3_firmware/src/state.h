@@ -33,8 +33,9 @@ struct RuntimeState {
     String outputMode = "control";
     char outputStreamID[37] = {0};
     uint32_t outputPositionMs = 0;
-    // User-visible board name. Empty means "use the MAC-derived default"
-    // (RinaBoard-AABBCCDDEEFF); see bleTransportDeviceName(). Core-0 cooperative state,
+    // User-visible board name, display only. Empty means "use the default"
+    // ("Rina-" + last 4 hex of the board id); see bleTransportDeviceName(). At
+    // most MAX_DEVICE_NAME_BYTES (27) UTF-8 bytes. Core-0 cooperative state,
     // persisted in runtime_settings.json.
     String deviceName;
     char lastReason[PACKED_FRAME_REASON_CHARS] = "boot";

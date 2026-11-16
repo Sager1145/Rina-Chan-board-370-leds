@@ -5,11 +5,10 @@ import NetworkExtension
 import RinaCore
 
 /// Joins a board's SoftAP via `NEHotspotConfiguration` (§E4). Requires the
-/// Hotspot Configuration entitlement. Current firmware advertises a unique
-/// SSID per board (`RinaChanBoard-<12 uppercase hex>`); pass `ssid: nil` to
-/// join whichever such board is in range by prefix, or a specific SSID
-/// (including the legacy shared `RinaLinkConstants.apSSID`) to join exactly
-/// that board.
+/// Hotspot Configuration entitlement. Each board advertises its own SSID
+/// (factory `RinaChanBoard-<12 uppercase hex>`); pass `ssid: nil` to join
+/// whichever such board is in range by prefix, or a specific SSID to join
+/// exactly that board.
 @MainActor public enum HotspotJoiner {
     /// The SSID this joiner most recently confirmed association with, shared
     /// across every call site so views that don't own the join can still
@@ -107,7 +106,7 @@ import RinaCore
         #endif
     }
 
-    public static func makeTransport(host: String = RinaLinkConstants.apIP) -> TCPTransport {
+    public static func makeTransport(host: String) -> TCPTransport {
         TCPTransport(host: host, port: RinaLinkConstants.tcpPort, kind: .hotspot)
     }
 

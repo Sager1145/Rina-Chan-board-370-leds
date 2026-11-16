@@ -358,7 +358,7 @@ final class AcceptancePerformanceTests: XCTestCase {
         let model = try await playablePerformance(context)
         defer { model.stop() }
         try rig.target(["AAAA", "BBBB"], mode: .mirror)
-        await BoardOutputContext.$memberLimit.withValue(["AAAA"]) { await model.play(connection: a).value }
+        await BoardOutputContext.$memberLimit.withValue([FakeBoardIdentity.uuid("AAAA")]) { await model.play(connection: a).value }
         XCTAssertTrue(model.isPlaying)
         let lease = a.output.session
         let bLease = b.output.session
@@ -391,7 +391,7 @@ final class AcceptancePerformanceTests: XCTestCase {
         let model = try await playablePerformance(context)
         defer { model.stop() }
         try rig.target(["AAAA", "BBBB"], mode: .mirror)
-        await BoardOutputContext.$memberLimit.withValue(["AAAA"]) { await model.play(connection: a).value }
+        await BoardOutputContext.$memberLimit.withValue([FakeBoardIdentity.uuid("AAAA")]) { await model.play(connection: a).value }
         XCTAssertTrue(model.isPlaying)
 
         rig.drop("AAAA")
@@ -493,7 +493,7 @@ final class AcceptancePerformanceTests: XCTestCase {
         rig.sessions.select(rig.session("AAAA"))
         let model = try await playablePerformance(context)
         defer { model.stop() }
-        await BoardOutputContext.$memberLimit.withValue(["AAAA"]) { await model.play(connection: a).value }
+        await BoardOutputContext.$memberLimit.withValue([FakeBoardIdentity.uuid("AAAA")]) { await model.play(connection: a).value }
         XCTAssertTrue(model.isPlaying)
         let streamID = try XCTUnwrap(context.defaults.string(forKey: "presetLivePlaybackStreamID"))
         let deps = syncDependencies(rig, performance: model)

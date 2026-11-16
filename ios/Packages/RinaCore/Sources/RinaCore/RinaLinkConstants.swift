@@ -15,25 +15,29 @@ public enum RinaLinkConstants {
     public static let bonjourDomain = "local."
 
     // SoftAP ("hotspot" / direct)
-    /// The legacy shared SSID advertised by pre-identity firmware (every
-    /// board broadcast the same name). Current firmware advertises a
-    /// per-board SSID starting with `apSSIDPrefix` instead.
-    public static let apSSID = "RinaChanBoard-V2"
     /// Prefix shared by every board's unique SoftAP SSID
     /// (`RinaChanBoard-<12 uppercase hex>`), used to join whichever board's
     /// hotspot is in range without knowing its exact name in advance.
     public static let apSSIDPrefix = "RinaChanBoard-"
     public static let apPassword = "rinachan"
-    public static let apIP = "192.168.1.14"
 
     // Limits (FEATURE_INVENTORY / RINALINK_PROTOCOL_V1 §3.3)
     public static let maxScrollFrames = 3072
     public static let maxScrollTextBytes = 4096
     public static let maxFaces = 128
 
-    /// Mirrors `MAX_DEVICE_NAME_BYTES` in `esp32s3_firmware/src/config.h`.
-    /// This is a UTF-8 *byte* budget, not a character count.
-    public static let maxDeviceNameBytes = 24
+    /// Mirrors `MAX_DEVICE_NAME_BYTES` in `esp32s3_firmware/src/config.h`:
+    /// the most name bytes the BLE scan response carries whole (31 - 2 for
+    /// the field header - 2 for the company id). 27 ASCII characters, 9
+    /// Chinese or Japanese characters, or 6 emoji.
+    public static let maxDeviceNameBytes = 27
+    /// Group names are never broadcast; they are limited to 32 characters
+    /// (grapheme clusters) in the app only.
+    public static let maxGroupNameChars = 32
+    /// Company id of the scan-response manufacturer data that carries the
+    /// board name (0xFFFF, the SIG value reserved for testing; only read from
+    /// devices that also carry the RinaLink service UUID).
+    public static let nameCompanyID: UInt16 = 0xFFFF
 
     public static let brightnessMin = 10
     public static let brightnessMax = 200

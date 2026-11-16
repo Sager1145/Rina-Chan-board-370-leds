@@ -232,7 +232,7 @@ public final class ConnectionViewModel {
         boardFirmware = reply.fw
         boardBuild = reply.build
         boardHasCustomName = reply.customName ?? false
-        if boardNameInput.isEmpty, let name = reply.name, !name.isEmpty {
+        if boardNameInput.isEmpty, let name = reply.name.map(Self.trimmedName), !name.isEmpty {
             boardNameInput = name
         }
     }
@@ -254,7 +254,7 @@ public final class ConnectionViewModel {
             guard !Task.isCancelled else { return }
             boardDefaultName = info.defaultName
             boardHasCustomName = info.customName ?? false
-            if let name = info.name, !name.isEmpty {
+            if let name = info.name.map(Self.trimmedName), !name.isEmpty {
                 boardNameInput = name
             }
             return
@@ -262,9 +262,13 @@ public final class ConnectionViewModel {
         guard let reply = try? await connection.command(.getInfo), !Task.isCancelled else { return }
         boardDefaultName = reply.defaultName
         boardHasCustomName = reply.customName ?? false
-        if let name = reply.name, !name.isEmpty {
+        if let name = reply.name.map(Self.trimmedName), !name.isEmpty {
             boardNameInput = name
         }
+    }
+
+    nonisolated static func trimmedName(_ name: String) -> String {
+        name.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// Renames the board. An empty name clears the override and restores the
@@ -274,8 +278,7 @@ public final class ConnectionViewModel {
         let requested = boardNameInput.trimmingCharacters(in: .whitespacesAndNewlines)
         switch DeviceNameValidator.validateDeviceName(requested) {
         case .tooLong(let bytes):
-            // Byte count, not character count: CJK costs 3 bytes per character
-            // and the BLE scan response has a hard 31-byte payload.
+            // CJK costs 3 bytes per character and emoji 4.
             lastErrorMessage = String(
                 format: NSLocalizedString(
                     "名称过长（%1$lld 字节，上限 %2$lld 字节）",
@@ -284,6 +287,9 @@ public final class ConnectionViewModel {
                 Int64(bytes),
                 Int64(RinaLinkConstants.maxDeviceNameBytes)
             )
+            return
+        case .invalidCharacters:
+            lastErrorMessage = NSLocalizedString("面板名称包含无效字符", comment: "board error: device name is not valid UTF-8")
             return
         case .valid, .empty:
             break
@@ -297,7 +303,7 @@ public final class ConnectionViewModel {
         do {
             // `command` throws on an `ok:false` reply; the catch below reports it.
             let reply = try await connection.command(.setDeviceName(name: requested))
-            let effective = reply.name ?? requested
+            let effective = Self.trimmedName(reply.name ?? requested)
             // The page shows the outcome only while it is still about this
             // board; the saved-board records below follow the rename anyway.
             if epoch == boardEpoch {
@@ -315,34 +321,15 @@ public final class ConnectionViewModel {
                 }
             }
             // Keep the saved-board list in step so the name shown before
-            // connecting matches what the board now advertises.
-            let currentBoardID: String?
-            switch connection.transportKind {
-            case .bluetooth: currentBoardID = ble.connectedPeripheralID?.uuidString
-            case .wifi(let host, _):
-                currentBoardID = boardStore.boards.first(where: { $0.lastHost == host || $0.id == host })?.id
-            case .hotspot:
-                // Identify from what the connected board itself just reported
-                // (RINALINK_PROTOCOL_V1 "Board identity"), not the cache: every
-                // board's SoftAP shares one IP, so a stale `lastJoinedSSID`
-                // could otherwise write this rename into a different board's
-                // saved record. Fall back to a fresh, positive read of the
-                // phone's actual current SSID (never the cache alone) for
-                // older firmware that doesn't report `apSsid`.
-                if let reportedSSID = connection.wifi?.apSsid {
-                    currentBoardID = KnownBoard.hotspotStorageID(ssid: reportedSSID)
-                } else if let liveSSID = await HotspotJoiner.currentSSID() {
-                    currentBoardID = KnownBoard.hotspotStorageID(ssid: liveSSID)
-                } else {
-                    currentBoardID = nil
+            // connecting matches what the board now advertises: every saved
+            // record of this board (by UUID, the only identity) takes the name.
+            if let physicalBoardID = connection.boardIdentity {
+                for id in boardStore.boards.filter({ $0.physicalBoardID == physicalBoardID }).map(\.id) {
+                    guard var known = boardStore.boards.first(where: { $0.id == id }) else { continue }
+                    known.name = effective
+                    known.lastSeen = Date()
+                    boardStore.upsert(known)
                 }
-            case nil: currentBoardID = nil
-            }
-            if let id = currentBoardID,
-               var known = boardStore.boards.first(where: { $0.id == id }) {
-                known.name = effective
-                known.lastSeen = Date()
-                boardStore.upsert(known)
             }
             if let physicalBoardID = connection.boardIdentity {
                 groupStore.updateMemberName(physicalBoardID: physicalBoardID, name: effective)
@@ -394,7 +381,7 @@ public final class ConnectionViewModel {
             lastErrorMessage = NSLocalizedString("尚未解析主机地址", comment: "Bonjour address unresolved")
             return
         }
-        await connection.connect(using: transport)
+        await connection.connect(using: transport, expectedBoardIdentity: BoardUUID.canonical(board.uuid))
         guard connection.connectionState == .connected else {
             // BoardConnection's own reason (timeout, refused, wrong board)
             // when it has one.
@@ -403,7 +390,7 @@ public final class ConnectionViewModel {
             return
         }
         boardStore.upsert(KnownBoard(id: serviceIdentity?.storageID ?? displayHost,
-                                      name: connection.deviceName ?? board.name,
+                                      name: connection.deviceName ?? board.displayName,
                                       preferredTransport: "wifi", lastHost: board.host,
                                       bonjourService: serviceIdentity,
                                       physicalBoardID: connection.boardIdentity, lastSeen: Date()))
@@ -475,8 +462,7 @@ public final class ConnectionViewModel {
             connectTransport: { session, transport in
                 await session.connection.connect(using: transport,
                     expectedBoardIdentity: session.connection.boardIdentity
-                        ?? session.connection.lastKnownBoardIdentity
-                        ?? session.connection.expectedHotspotSSID.flatMap(BoardIdentity.boardID(fromAPSSID:)))
+                        ?? session.connection.lastKnownBoardIdentity)
             }
         )
     }
@@ -519,11 +505,7 @@ public final class ConnectionViewModel {
             let joinedSSID = try await joinBoardHotspot()
             directAPStage = .connectingToBoard
             let boardID = KnownBoard.hotspotStorageID(ssid: joinedSSID)
-            let physicalID = BoardIdentity.boardID(fromAPSSID: joinedSSID)
-            let known = boardStore.boards.first {
-                $0.hotspotSSID == joinedSSID
-                    || (physicalID != nil && $0.physicalBoardID == physicalID)
-            }
+            let known = boardStore.boards.first { $0.hotspotSSID == joinedSSID }
             let target = sessions.existingSession(for: boardID)
                 ?? known.map { sessions.session(for: $0.id, name: $0.name) }
                 ?? sessions.session(for: boardID, name: joinedSSID)
@@ -539,11 +521,12 @@ public final class ConnectionViewModel {
             let savedID = boardStore.boards.first(where: { identifiers.contains($0.id) })?.id
                 ?? target.boardID ?? boardID
             connection.expectedHotspotSSID = joinedSSID
-            let host = hotspotHost(ssid: joinedSSID, connection: connection, known: known)
-            let attempt = await connectHotspotGateway(ssid: joinedSSID, host: host, known: known,
-                connection: connection, boardStore: boardStore,
-                connectTransport: { await connectTransport(target, $0) })
-            guard attempt.connected, connection.connectionState == .connected else {
+            guard let host = hotspotHost(ssid: joinedSSID, connection: connection, known: known) else {
+                directAPStage = .failed(Self.missingHotspotAddressMessage)
+                return
+            }
+            let connected = await connectTransport(target, HotspotJoiner.makeTransport(host: host))
+            guard connected, connection.connectionState == .connected else {
                 let message = connection.lastError ?? NSLocalizedString("已连接璃奈板热点，但未能建立控制连接", comment: "direct AP control connection failed")
                 directAPStage = .failed(message)
                 return
@@ -553,9 +536,9 @@ public final class ConnectionViewModel {
                 id: savedID,
                 name: connection.deviceName ?? joinedSSID,
                 preferredTransport: "hotspot",
-                lastHost: known?.lastHostForHomeWifi,
+                lastHost: known?.lastHost,
                 hotspotSSID: joinedSSID,
-                hotspotIP: connection.wifi?.apIp.flatMap(BoardAPAddress.canonicalPrivateAddress) ?? attempt.host,
+                hotspotIP: connection.wifi?.apIp.flatMap(BoardAPAddress.canonicalPrivateAddress) ?? host,
                 physicalBoardID: connection.boardIdentity,
                 lastSeen: Date()
             ))
@@ -623,7 +606,7 @@ public final class ConnectionViewModel {
         let oldIdentifiers = Set(target.knownIdentifiers)
         let known = boardStore.boards.first { oldIdentifiers.contains($0.id) }
         let expectedIdentity = target.connection.boardIdentity ?? target.connection.lastKnownBoardIdentity
-            ?? known?.physicalBoardID ?? known?.hotspotSSID.flatMap(BoardIdentity.boardID(fromAPSSID:))
+            ?? BoardUUID.canonical(known?.physicalBoardID)
         let bluetoothID = bluetoothIdentifier(for: target)
         let name = target.connection.deviceName ?? target.name
         let host = wifiHost(for: target, boardStore: boardStore)
@@ -669,7 +652,10 @@ public final class ConnectionViewModel {
                     other.connection.disconnect()
                 }
                 target.connection.expectedHotspotSSID = joined
-                let apHost = hotspotHost(ssid: joined, connection: target.connection, known: known)
+                guard let apHost = hotspotHost(ssid: joined, connection: target.connection, known: known) else {
+                    if isShown(target) { lastErrorMessage = Self.missingHotspotAddressMessage }
+                    return
+                }
                 joinedAPSSID = joined
                 joinedAPHost = apHost
                 transport = HotspotJoiner.makeTransport(host: apHost)
@@ -678,16 +664,7 @@ public final class ConnectionViewModel {
                 return
             }
         }
-        let connected: Bool
-        if let joinedAPSSID, let host = joinedAPHost {
-            let attempt = await connectHotspotGateway(ssid: joinedAPSSID, host: host, known: known,
-                connection: target.connection, boardStore: boardStore,
-                connectTransport: { await connectTransport(target, $0, expectedIdentity) })
-            connected = attempt.connected
-            joinedAPHost = attempt.host
-        } else {
-            connected = await connectTransport(target, transport, expectedIdentity)
-        }
+        let connected = await connectTransport(target, transport, expectedIdentity)
         guard connected, target.connection.connectionState == .connected else {
             if isShown(target) { lastErrorMessage = target.connection.lastError }
             return
@@ -701,13 +678,11 @@ public final class ConnectionViewModel {
             ?? boardStore.boards.first { oldIdentifiers.contains($0.id) }
             ?? KnownBoard(id: id, name: name)
         saved.id = id
-        let savedHomeHost = saved.lastHostForHomeWifi
         saved.name = target.connection.deviceName ?? name
         saved.preferredTransport = selection.rawValue
         saved.physicalBoardID = target.connection.boardIdentity
         if selection == .wifi { saved.lastHost = host }
         if selection == .hotspot {
-            saved.lastHost = savedHomeHost
             saved.hotspotSSID = joinedAPSSID
             saved.hotspotIP = target.connection.wifi?.apIp.flatMap(BoardAPAddress.canonicalPrivateAddress) ?? joinedAPHost
         }
@@ -742,7 +717,7 @@ public final class ConnectionViewModel {
             identifiers.contains($0.id)
         }
             .sorted { ($0.lastSeen ?? .distantPast) > ($1.lastSeen ?? .distantPast) }
-            .compactMap(\.lastHostForHomeWifi).first
+            .compactMap(\.lastHost).first
     }
 
     // MARK: Saved boards
@@ -793,8 +768,7 @@ public final class ConnectionViewModel {
             joinBoardHotspot: { ssid in try await HotspotJoiner.join(ssid: ssid) },
             connectTransport: { session, transport in
                 await session.connection.connect(using: transport,
-                    expectedBoardIdentity: board.physicalBoardID
-                        ?? board.hotspotSSID.flatMap(BoardIdentity.boardID(fromAPSSID:))
+                    expectedBoardIdentity: BoardUUID.canonical(board.physicalBoardID)
                         ?? session.connection.boardIdentity ?? session.connection.lastKnownBoardIdentity)
             }
         )
@@ -805,7 +779,7 @@ public final class ConnectionViewModel {
         sessions: BoardSessionStore,
         boardStore: BoardStore,
         selects: Bool = true,
-        joinBoardHotspot: @escaping @MainActor (String?) async throws -> String,
+        joinBoardHotspot: @escaping @MainActor (String) async throws -> String,
         connectTransport: @escaping @MainActor (BoardSession, RinaTransport) async -> Bool
     ) async {
         guard connectingSavedBoardID == nil, !isConnectingBLE else { return }
@@ -826,8 +800,7 @@ public final class ConnectionViewModel {
         case .connected:
             // A shared SoftAP IP alone cannot prove which board is connected.
             let identityOK = board.preferredTransport != "hotspot"
-                || BoardIdentity.matches(expectedHotspotSSID: board.hotspotSSID,
-                                         reported: target.connection.wifi) != false
+                || target.connection.boardIdentity == BoardUUID.canonical(board.physicalBoardID)
             if identityOK { return }
         case .connecting, .reconnecting:
             return
@@ -863,8 +836,8 @@ public final class ConnectionViewModel {
             boardStore: boardStore,
             joinBoardHotspot: { ssid in try await HotspotJoiner.join(ssid: ssid) },
             connectTransport: { transport in
-                await connection.connect(using: transport, expectedBoardIdentity: board.physicalBoardID
-                    ?? board.hotspotSSID.flatMap(BoardIdentity.boardID(fromAPSSID:)))
+                await connection.connect(using: transport,
+                                         expectedBoardIdentity: BoardUUID.canonical(board.physicalBoardID))
             },
             updateLastSeen: updateLastSeen,
             disconnectOtherHotspotSessions: disconnectOtherHotspotSessions
@@ -885,7 +858,7 @@ public final class ConnectionViewModel {
         ble: any BLEConnecting,
         connection: BoardConnection,
         boardStore: BoardStore,
-        joinBoardHotspot: @escaping @MainActor (String?) async throws -> String,
+        joinBoardHotspot: @escaping @MainActor (String) async throws -> String,
         connectTransport: @escaping @MainActor (RinaTransport) async -> Bool,
         updateLastSeen: Bool = true,
         disconnectOtherHotspotSessions: () -> Void = {}
@@ -901,10 +874,6 @@ public final class ConnectionViewModel {
         }
 
         let connected: Bool
-        // Set when a legacy (pre-per-board-SSID) hotspot record resolves to a
-        // concrete SSID, so the final upsert below can migrate it onto the
-        // SSID-keyed id instead of re-saving the shared-IP legacy id.
-        var migratedHotspotSSID: String?
         var dialedHotspotHost: String?
         switch target {
         case .bluetooth(let id):
@@ -923,9 +892,7 @@ public final class ConnectionViewModel {
         case .boardHotspot(_, let ssid):
             // The join moves the phone's Wi-Fi: ask the limit gate before it, and before
             // disconnecting the other hotspot sessions.
-            if let refusal = connection.admissionGate?(
-                connection, board.physicalBoardID ?? board.hotspotSSID.flatMap(BoardIdentity.boardID(fromAPSSID:))
-            ) {
+            if let refusal = connection.admissionGate?(connection, BoardUUID.canonical(board.physicalBoardID)) {
                 lastErrorMessage = refusal
                 return
             }
@@ -941,22 +908,17 @@ public final class ConnectionViewModel {
             // The user can forget this board while the iOS association
             // prompt is pending. Do not continue into TCP or recreate it.
             guard boardStore.boards.contains(where: { $0.id == board.id }) else { return }
-            if let ssid, ssid != joinedSSID {
+            guard ssid == joinedSSID else {
                 lastErrorMessage = NSLocalizedString("连接地址对应另一块璃奈板，已停止连接", comment: "joined wrong saved hotspot")
                 return
             }
-            if board.hotspotSSID == nil { migratedHotspotSSID = joinedSSID }
             connection.expectedHotspotSSID = joinedSSID
-            // Prefix association may have landed on another known board; read
-            // that board's gateway only after the actual SSID is known.
-            let joinedKnown = boardStore.boards.first { $0.hotspotSSID == joinedSSID }
-            let actualHost = hotspotHost(ssid: joinedSSID, connection: connection,
-                known: ssid == nil ? joinedKnown : board)
-            let attempt = await connectHotspotGateway(ssid: joinedSSID, host: actualHost,
-                known: ssid == nil ? joinedKnown : board, connection: connection, boardStore: boardStore,
-                connectTransport: { await connectTransport($0) })
-            dialedHotspotHost = attempt.host
-            connected = attempt.connected
+            guard let host = hotspotHost(ssid: joinedSSID, connection: connection, known: board) else {
+                lastErrorMessage = Self.missingHotspotAddressMessage
+                return
+            }
+            dialedHotspotHost = host
+            connected = await connectTransport(HotspotJoiner.makeTransport(host: host))
         }
 
         // Forgetting an in-flight connection cancels it intentionally. Do not
@@ -974,13 +936,8 @@ public final class ConnectionViewModel {
             return
         }
         var refreshed = board
-        if let migratedHotspotSSID {
-            refreshed.id = KnownBoard.hotspotStorageID(ssid: migratedHotspotSSID)
-            refreshed.hotspotSSID = migratedHotspotSSID
-        }
         if let dialedHotspotHost {
             refreshed.hotspotIP = connection.wifi?.apIp.flatMap(BoardAPAddress.canonicalPrivateAddress) ?? dialedHotspotHost
-            refreshed.lastHost = board.lastHostForHomeWifi
         }
         refreshed.name = connection.deviceName ?? board.name
         refreshed.physicalBoardID = connection.boardIdentity ?? board.physicalBoardID
@@ -990,32 +947,19 @@ public final class ConnectionViewModel {
         await refreshSavedAPMetadata(connection: connection, boardStore: boardStore, savedID: refreshed.id)
     }
 
-    /// One upgrade attempt shared by direct, saved, and selected-board AP dials.
-    /// Older rows stored a factory gateway in lastHost; explicit AP overrides
-    /// never fall back, and cancelled/forgotten attempts stop immediately.
-    private func connectHotspotGateway(ssid: String, host: String, known: KnownBoard?,
-                                       connection: BoardConnection, boardStore: BoardStore,
-                                       connectTransport: @MainActor (TCPTransport) async -> Bool) async -> (connected: Bool, host: String) {
-        let connected = await connectTransport(HotspotJoiner.makeTransport(host: host))
-        guard !connected, !Task.isCancelled, connection.lastError != nil,
-              let known, known.hotspotIP == nil, host == known.lastHost,
-              boardStore.boards.contains(where: { $0.id == known.id }),
-              let identity = BoardIdentity.boardID(fromAPSSID: ssid),
-              let factoryHost = BoardAPAddress.defaultAddress(boardID: identity),
-              factoryHost != host else { return (connected, host) }
-        return (await connectTransport(HotspotJoiner.makeTransport(host: factoryHost)), factoryHost)
-    }
+    static let missingHotspotAddressMessage = NSLocalizedString(
+        "请先用蓝牙连接一次以读取热点地址", comment: "board hotspot address unknown")
 
-    /// The caller must resolve the joined board's session first. A selected
-    /// sibling's previous status is never a source for this gateway.
-    private func hotspotHost(ssid: String, connection: BoardConnection, known: KnownBoard?) -> String {
-        let expectedID = known?.physicalBoardID ?? BoardIdentity.boardID(fromAPSSID: ssid)
+    /// The gateway to dial on the joined board hotspot: the live address when
+    /// this link is already identified as the saved board, else the saved
+    /// address, else the factory address of a factory SSID. `nil` when none
+    /// is known. The caller must resolve the joined board's session first.
+    private func hotspotHost(ssid: String, connection: BoardConnection, known: KnownBoard?) -> String? {
         let liveID = connection.boardIdentity ?? connection.lastKnownBoardIdentity
-        if let liveID, let expectedID, liveID.uppercased() == expectedID.uppercased(),
+        if let liveID, liveID == BoardUUID.canonical(known?.physicalBoardID),
            let host = connection.wifi?.apIp.flatMap(BoardAPAddress.canonicalPrivateAddress) { return host }
-        if let host = known?.resolvedHotspotIP { return host }
-        return BoardIdentity.boardID(fromAPSSID: ssid)
-            .flatMap { BoardAPAddress.defaultAddress(boardID: $0) } ?? RinaLinkConstants.apIP
+        if let host = known?.hotspotIP, !host.isEmpty { return host }
+        return BoardAPAddress.factoryAddress(forAPSSID: ssid)
     }
 
     /// Capture configured AP metadata even while BLE is the preferred carrier.
@@ -1033,8 +977,6 @@ public final class ConnectionViewModel {
                     identity != nil && $0.physicalBoardID?.uppercased() == identity?.uppercased()
                 }) else { return }
         let reported = refreshed?.apIp == nil ? previous : refreshed
-        if let reportedID = reported?.boardId, let identity,
-           reportedID.uppercased() != identity.uppercased() { return }
         board.hotspotIP = reported?.apIp.flatMap(BoardAPAddress.canonicalPrivateAddress) ?? board.hotspotIP
         board.hotspotSSID = reported?.apSsid ?? board.hotspotSSID
         board.physicalBoardID = identity ?? board.physicalBoardID
@@ -1120,11 +1062,11 @@ public final class ConnectionViewModel {
             let identity = connection.boardIdentity ?? connection.lastKnownBoardIdentity
             let currentSSID = connection.wifi?.apSsid ?? connection.expectedHotspotSSID
             let conflicts = boardStore.boards.contains { board in
-                let savedIdentity = board.physicalBoardID ?? board.hotspotSSID.flatMap(BoardIdentity.boardID(fromAPSSID:))
+                let savedIdentity = board.physicalBoardID
                 let sameBoard = identity != nil && savedIdentity?.uppercased() == identity?.uppercased()
                 let sameSSID = currentSSID != nil && board.hotspotSSID == currentSSID
                     && (identity == nil || savedIdentity == nil)
-                return !sameBoard && !sameSSID && board.resolvedHotspotIP == canonical
+                return !sameBoard && !sameSSID && board.hotspotIP == canonical
             }
             guard !conflicts else {
                 lastErrorMessage = NSLocalizedString("此热点 IP 已被另一块已保存的璃奈板使用", comment: "AP IP conflicts with sibling")
@@ -1164,20 +1106,15 @@ public final class ConnectionViewModel {
                 return false
             }
             let identity = connection.boardIdentity
-            if let reportedID = reported.boardId, let identity,
-               reportedID.uppercased() != identity.uppercased() {
-                lastErrorMessage = NSLocalizedString("连接地址对应另一块璃奈板，已停止连接", comment: "AP settings board identity mismatch")
-                return false
-            }
             let identifiedBoard = identity.flatMap { physicalID in
                 boardStore.boards.first { board in
-                    let savedIdentity = board.physicalBoardID ?? board.hotspotSSID.flatMap(BoardIdentity.boardID(fromAPSSID:))
+                    let savedIdentity = board.physicalBoardID
                     return savedIdentity?.uppercased() == physicalID.uppercased()
                 }
             }
             let ssidCandidates = boardStore.boards.filter { board in
                 guard previousSSID != nil, board.hotspotSSID == previousSSID else { return false }
-                let savedIdentity = board.physicalBoardID ?? board.hotspotSSID.flatMap(BoardIdentity.boardID(fromAPSSID:))
+                let savedIdentity = board.physicalBoardID
                 // An SSID alone cannot override a known different identity.
                 return identity == nil || savedIdentity == nil
             }

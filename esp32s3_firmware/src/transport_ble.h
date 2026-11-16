@@ -15,25 +15,26 @@ void bleTransportBegin();
 // Call every Core-0 loop() iteration.
 void bleTransportService();
 
-// Write the effective advertised name into `out` — runtimeState().deviceName
-// when the user has set one, otherwise the full-MAC-derived
-// "RinaBoard-AABBCCDDEEFF". Safe
-// to call before bleTransportBegin(). `out` is always NUL-terminated.
+// Write the effective board name into `out` — runtimeState().deviceName
+// when the user has set one, otherwise the default "Rina-XXXX" (last 4 hex of
+// the board id). Safe to call before bleTransportBegin(). `out` is always
+// NUL-terminated. The name is display only; it is advertised whole as
+// scan-response manufacturer data (docs/CONNECTION_API.md "BLE").
 void bleTransportDeviceName(char* out, size_t outLen);
 
-// The full-MAC-derived default name ("RinaBoard-AABBCCDDEEFF"), ignoring any
-// user override.
+// The default name ("Rina-XXXX"), ignoring any user override.
 // Lets the app show what the board would be called if the name were cleared.
 void bleTransportDefaultDeviceName(char* out, size_t outLen);
 
 // Set the user-visible board name and re-advertise it without a reboot.
-// Pass nullptr or "" to clear the override and fall back to the MAC default.
-// Returns false (and leaves the name unchanged) if `name` is not valid UTF-8 or
-// exceeds MAX_DEVICE_NAME_BYTES; `error` then holds a human-readable reason.
-// Caller is responsible for persisting via saveRuntimeSettings().
+// Pass nullptr or "" to clear the override and fall back to the default.
+// Returns false (and leaves the name unchanged) if `name` is not valid UTF-8
+// or has more than MAX_DEVICE_NAME_BYTES (27) bytes; `error` then holds a
+// human-readable reason. Nothing else changes on rename (GAP name, hostname,
+// SSID, uuid). Caller is responsible for persisting via saveRuntimeSettings().
 bool bleTransportSetDeviceName(const char* name, String& error);
 
 // Physical-button factory reset (B1 held 10 s): clears the custom device name
-// (back to the MAC default), deletes any stored bonds, re-advertises live,
-// and persists via saveRuntimeSettings(); returns the persisted flag.
+// (back to the default), re-advertises live, and persists via
+// saveRuntimeSettings(); returns the persisted flag.
 bool bleTransportFactoryReset();

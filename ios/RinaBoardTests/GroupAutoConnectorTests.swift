@@ -26,11 +26,11 @@ final class GroupAutoConnectorTests: XCTestCase {
         let sessions = BoardSessionStore()
         let boardStore = freshBoardStore()
         let groupStore = freshGroupStore()
-        boardStore.upsert(KnownBoard(id: "known-A", name: "璃奈板 A", preferredTransport: "bluetooth"))
-        boardStore.upsert(KnownBoard(id: "known-B", name: "璃奈板 B", preferredTransport: "bluetooth"))
+        boardStore.upsert(KnownBoard(id: "known-A", name: "璃奈板 A", preferredTransport: "bluetooth", physicalBoardID: FakeBoardIdentity.uuid("AAAA")))
+        boardStore.upsert(KnownBoard(id: "known-B", name: "璃奈板 B", preferredTransport: "bluetooth", physicalBoardID: FakeBoardIdentity.uuid("BBBB")))
         let group = groupStore.create(name: "测试组")
-        try groupStore.addMember(groupID: group.id, member: .init(physicalBoardID: "AAAA", displayName: "A", knownBoardIDs: ["known-A"]))
-        try groupStore.addMember(groupID: group.id, member: .init(physicalBoardID: "BBBB", displayName: "B", knownBoardIDs: ["known-B"]))
+        try groupStore.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("AAAA"), displayName: "A"))
+        try groupStore.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("BBBB"), displayName: "B"))
 
         var connectedKnownIDs: [String] = []
         let connector = GroupAutoConnector(
@@ -59,9 +59,9 @@ final class GroupAutoConnectorTests: XCTestCase {
         let activeBefore = sessions.active
         let boardStore = freshBoardStore()
         let groupStore = freshGroupStore()
-        boardStore.upsert(KnownBoard(id: "known-A", name: "璃奈板 A", preferredTransport: "bluetooth"))
+        boardStore.upsert(KnownBoard(id: "known-A", name: "璃奈板 A", preferredTransport: "bluetooth", physicalBoardID: FakeBoardIdentity.uuid("AAAA")))
         let group = groupStore.create(name: "测试组")
-        try groupStore.addMember(groupID: group.id, member: .init(physicalBoardID: "AAAA", displayName: "A", knownBoardIDs: ["known-A"]))
+        try groupStore.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("AAAA"), displayName: "A"))
 
         var connected = false
         let connector = GroupAutoConnector(
@@ -94,9 +94,9 @@ final class GroupAutoConnectorTests: XCTestCase {
         let sessions = BoardSessionStore()
         let boardStore = freshBoardStore()
         let groupStore = freshGroupStore()
-        boardStore.upsert(KnownBoard(id: "known-A", name: "璃奈板 A", preferredTransport: "bluetooth"))
+        boardStore.upsert(KnownBoard(id: "known-A", name: "璃奈板 A", preferredTransport: "bluetooth", physicalBoardID: FakeBoardIdentity.uuid("AAAA")))
         let group = groupStore.create(name: "测试组")
-        try groupStore.addMember(groupID: group.id, member: .init(physicalBoardID: "AAAA", displayName: "A", knownBoardIDs: ["known-A"]))
+        try groupStore.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("AAAA"), displayName: "A"))
 
         XCTAssertNil(sessions.active.boardID, "a fresh store's active session starts unbound")
         var dialedSession: BoardSession?
@@ -123,9 +123,9 @@ final class GroupAutoConnectorTests: XCTestCase {
         let sessions = BoardSessionStore()
         let boardStore = freshBoardStore()
         let groupStore = freshGroupStore()
-        boardStore.upsert(KnownBoard(id: "known-A", name: "璃奈板 A", preferredTransport: "bluetooth"))
+        boardStore.upsert(KnownBoard(id: "known-A", name: "璃奈板 A", preferredTransport: "bluetooth", physicalBoardID: FakeBoardIdentity.uuid("AAAA")))
         let group = groupStore.create(name: "测试组")
-        try groupStore.addMember(groupID: group.id, member: .init(physicalBoardID: "AAAA", displayName: "A", knownBoardIDs: ["known-A"]))
+        try groupStore.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("AAAA"), displayName: "A"))
 
         var connectAttempts = 0
         let connector = GroupAutoConnector(
@@ -140,17 +140,19 @@ final class GroupAutoConnectorTests: XCTestCase {
         _ = group // silence unused warning if the compiler ever complains
     }
 
-    // MARK: 5. Resolves a member to a `KnownBoard` via `knownBoardIDs`
+    // MARK: 6. Resolves by the saved board's UUID only, never by its name
 
-    func testResolvesKnownBoardViaKnownBoardIDs() async throws {
+    func testResolvesKnownBoardByItsUUIDOnly() async throws {
         let sessions = BoardSessionStore()
         let boardStore = freshBoardStore()
         let groupStore = freshGroupStore()
-        // Deliberately not named after the BLE default, so only the
-        // `knownBoardIDs` mapping (not the name fallback) can resolve it.
-        boardStore.upsert(KnownBoard(id: "known-A", name: "客厅那块", preferredTransport: "bluetooth"))
+        // Both records share a name; only the saved UUID tells them apart.
+        boardStore.upsert(KnownBoard(id: "ble-short", name: "Rina-CCCC", preferredTransport: "bluetooth",
+                                     physicalBoardID: FakeBoardIdentity.uuid("80B54EF4CCCC")))
+        boardStore.upsert(KnownBoard(id: "ble-other", name: "Rina-CCCC", preferredTransport: "bluetooth",
+                                     physicalBoardID: FakeBoardIdentity.uuid("80B54EF5CCCC")))
         let group = groupStore.create(name: "测试组")
-        try groupStore.addMember(groupID: group.id, member: .init(physicalBoardID: "AAAA", displayName: "A", knownBoardIDs: ["known-A"]))
+        try groupStore.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("80B54EF4CCCC"), displayName: "C"))
 
         var connectedKnownIDs: [String] = []
         let connector = GroupAutoConnector(
@@ -161,30 +163,7 @@ final class GroupAutoConnectorTests: XCTestCase {
         connector.setTarget(.group(group.id), isExplicit: true)
         await waitUntil { !connectedKnownIDs.isEmpty }
 
-        XCTAssertEqual(connectedKnownIDs.first, "known-A")
-    }
-
-    // MARK: 6. Falls back to the "RinaBoard-<id>" BLE default name
-
-    func testResolvesKnownBoardViaDefaultNameFallback() async throws {
-        let sessions = BoardSessionStore()
-        let boardStore = freshBoardStore()
-        let groupStore = freshGroupStore()
-        boardStore.upsert(KnownBoard(id: "ble-xyz", name: "RinaBoard-CCCC", preferredTransport: "bluetooth"))
-        let group = groupStore.create(name: "测试组")
-        // No `knownBoardIDs` at all — only the name fallback can resolve it.
-        try groupStore.addMember(groupID: group.id, member: .init(physicalBoardID: "CCCC", displayName: "C"))
-
-        var connectedKnownIDs: [String] = []
-        let connector = GroupAutoConnector(
-            sessions: sessions, groupStore: groupStore, boardStore: boardStore,
-            backoffSchedule: [0.05, 0.05, 0.05]
-        ) { known, _ in connectedKnownIDs.append(known.id) }
-
-        connector.setTarget(.group(group.id), isExplicit: true)
-        await waitUntil { !connectedKnownIDs.isEmpty }
-
-        XCTAssertEqual(connectedKnownIDs.first, "ble-xyz")
+        XCTAssertEqual(connectedKnownIDs.first, "ble-short")
     }
 
     // MARK: 8. Hotspot-only members are never auto-dialed
@@ -193,9 +172,10 @@ final class GroupAutoConnectorTests: XCTestCase {
         let sessions = BoardSessionStore()
         let boardStore = freshBoardStore()
         let groupStore = freshGroupStore()
-        boardStore.upsert(KnownBoard(id: "hotspot:AAAA", name: "热点板", preferredTransport: "hotspot", hotspotSSID: "AAAA"))
+        boardStore.upsert(KnownBoard(id: "hotspot:AAAA", name: "热点板", preferredTransport: "hotspot", hotspotSSID: "AAAA",
+                                     physicalBoardID: FakeBoardIdentity.uuid("AAAA")))
         let group = groupStore.create(name: "测试组")
-        try groupStore.addMember(groupID: group.id, member: .init(physicalBoardID: "AAAA", displayName: "A", knownBoardIDs: ["hotspot:AAAA"]))
+        try groupStore.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("AAAA"), displayName: "A"))
 
         var attempts = 0
         let connector = GroupAutoConnector(
@@ -217,13 +197,13 @@ final class GroupAutoConnectorTests: XCTestCase {
         let sessions = BoardSessionStore()
         let boardStore = freshBoardStore()
         let groupStore = freshGroupStore()
-        boardStore.upsert(KnownBoard(id: "known-A", name: "璃奈板 A", preferredTransport: "bluetooth"))
-        boardStore.upsert(KnownBoard(id: "known-B", name: "璃奈板 B", preferredTransport: "bluetooth"))
-        boardStore.upsert(KnownBoard(id: "known-C", name: "璃奈板 C", preferredTransport: "bluetooth"))
+        boardStore.upsert(KnownBoard(id: "known-A", name: "璃奈板 A", preferredTransport: "bluetooth", physicalBoardID: FakeBoardIdentity.uuid("AAAA")))
+        boardStore.upsert(KnownBoard(id: "known-B", name: "璃奈板 B", preferredTransport: "bluetooth", physicalBoardID: FakeBoardIdentity.uuid("BBBB")))
+        boardStore.upsert(KnownBoard(id: "known-C", name: "璃奈板 C", preferredTransport: "bluetooth", physicalBoardID: FakeBoardIdentity.uuid("CCCC")))
         let group = groupStore.create(name: "测试组")
-        try groupStore.addMember(groupID: group.id, member: .init(physicalBoardID: "AAAA", displayName: "A", knownBoardIDs: ["known-A"]))
-        try groupStore.addMember(groupID: group.id, member: .init(physicalBoardID: "BBBB", displayName: "B", knownBoardIDs: ["known-B"]))
-        try groupStore.addMember(groupID: group.id, member: .init(physicalBoardID: "CCCC", displayName: "C", knownBoardIDs: ["known-C"]))
+        try groupStore.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("AAAA"), displayName: "A"))
+        try groupStore.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("BBBB"), displayName: "B"))
+        try groupStore.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("CCCC"), displayName: "C"))
 
         let attempts = Counter()
         let connector = GroupAutoConnector(
@@ -261,8 +241,8 @@ final class GroupAutoConnectorTests: XCTestCase {
         var members: [BoardGroup.Member] = []
         let group = groupStore.create(name: "五块")
         for id in ids {
-            boardStore.upsert(KnownBoard(id: "known-\(id)", name: id, preferredTransport: "bluetooth"))
-            let m = BoardGroup.Member(physicalBoardID: id, displayName: id, knownBoardIDs: ["known-\(id)"])
+            boardStore.upsert(KnownBoard(id: "known-\(id)", name: id, preferredTransport: "bluetooth", physicalBoardID: FakeBoardIdentity.uuid(id)))
+            let m = BoardGroup.Member(physicalBoardID: FakeBoardIdentity.uuid(id), displayName: id)
             try groupStore.addMember(groupID: group.id, member: m)
             members.append(m)
         }
@@ -304,8 +284,8 @@ final class GroupAutoConnectorTests: XCTestCase {
         var members: [BoardGroup.Member] = []
         let group = groupStore.create(name: "五块")
         for id in ids {
-            boardStore.upsert(KnownBoard(id: "known-\(id)", name: id, preferredTransport: "bluetooth"))
-            let m = BoardGroup.Member(physicalBoardID: id, displayName: id, knownBoardIDs: ["known-\(id)"])
+            boardStore.upsert(KnownBoard(id: "known-\(id)", name: id, preferredTransport: "bluetooth", physicalBoardID: FakeBoardIdentity.uuid(id)))
+            let m = BoardGroup.Member(physicalBoardID: FakeBoardIdentity.uuid(id), displayName: id)
             try groupStore.addMember(groupID: group.id, member: m)
             members.append(m)
         }
@@ -340,9 +320,9 @@ final class GroupAutoConnectorTests: XCTestCase {
         for (name, ids) in [("一", ["AAAA", "BBBB"]), ("二", ["CCCC", "DDDD"])] {
             let group = groupStore.create(name: name)
             for id in ids {
-                boardStore.upsert(KnownBoard(id: "known-\(id)", name: id, preferredTransport: "bluetooth"))
+                boardStore.upsert(KnownBoard(id: "known-\(id)", name: id, preferredTransport: "bluetooth", physicalBoardID: FakeBoardIdentity.uuid(id)))
                 try groupStore.addMember(groupID: group.id, member: .init(
-                    physicalBoardID: id, displayName: id, knownBoardIDs: ["known-\(id)"]))
+                    physicalBoardID: FakeBoardIdentity.uuid(id), displayName: id))
             }
             groups.append(groupStore.groups.first { $0.id == group.id }!)
         }
@@ -368,11 +348,11 @@ final class GroupAutoConnectorTests: XCTestCase {
         let sessions = BoardSessionStore()
         let boardStore = freshBoardStore()
         let groupStore = freshGroupStore()
-        boardStore.upsert(KnownBoard(id: "known-A", name: "璃奈板 A", preferredTransport: "bluetooth"))
-        boardStore.upsert(KnownBoard(id: "known-B", name: "璃奈板 B", preferredTransport: "bluetooth"))
+        boardStore.upsert(KnownBoard(id: "known-A", name: "璃奈板 A", preferredTransport: "bluetooth", physicalBoardID: FakeBoardIdentity.uuid("AAAA")))
+        boardStore.upsert(KnownBoard(id: "known-B", name: "璃奈板 B", preferredTransport: "bluetooth", physicalBoardID: FakeBoardIdentity.uuid("BBBB")))
         let group = groupStore.create(name: "测试组")
-        try groupStore.addMember(groupID: group.id, member: .init(physicalBoardID: "AAAA", displayName: "A", knownBoardIDs: ["known-A"]))
-        try groupStore.addMember(groupID: group.id, member: .init(physicalBoardID: "BBBB", displayName: "B", knownBoardIDs: ["known-B"]))
+        try groupStore.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("AAAA"), displayName: "A"))
+        try groupStore.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("BBBB"), displayName: "B"))
 
         var attempts = 0
         let connector = GroupAutoConnector(
@@ -430,8 +410,8 @@ final class GroupAutoConnectorTests: XCTestCase {
         let group = groupStore.create(name: "测试组")
         var members: [BoardGroup.Member] = []
         for id in ids {
-            boardStore.upsert(KnownBoard(id: "known-\(id)", name: "璃奈板 \(id)", preferredTransport: "bluetooth"))
-            let member = BoardGroup.Member(physicalBoardID: id, displayName: id, knownBoardIDs: ["known-\(id)"])
+            boardStore.upsert(KnownBoard(id: "known-\(id)", name: "璃奈板 \(id)", preferredTransport: "bluetooth", physicalBoardID: FakeBoardIdentity.uuid(id)))
+            let member = BoardGroup.Member(physicalBoardID: FakeBoardIdentity.uuid(id), displayName: id)
             try groupStore.addMember(groupID: group.id, member: member)
             members.append(member)
         }
@@ -455,7 +435,7 @@ final class GroupAutoConnectorTests: XCTestCase {
         await waitUntil { sessions.existingSession(for: "known-AAAA")?.connection.connectionState == .connected }
         await waitUntil { connector.hasGivenUp(members[0]) }
         XCTAssertTrue(connector.hasGivenUp(members[0]), "A connected address alias does not prove this member is online")
-        XCTAssertNil(sessions.session(matchingGroupMember: "AAAA"))
+        XCTAssertNil(sessions.session(matchingGroupMember: FakeBoardIdentity.uuid("AAAA")))
         connector.setTarget(.group(group.id), isExplicit: false)
         try await Task.sleep(for: .milliseconds(50))
         XCTAssertEqual(dials, GroupAutoConnector.maxConsecutiveFailures, "Do not redial over a mismatched live connection")
@@ -467,13 +447,13 @@ final class GroupAutoConnectorTests: XCTestCase {
         let service = BonjourServiceIdentity(name: "New board")
         store.upsert(KnownBoard(id: service.storageID, name: "New board", preferredTransport: "wifi",
                                 lastHost: "10.0.0.7", bonjourService: service))
-        store.upsert(KnownBoard(id: RinaLinkConstants.apIP, name: "Legacy hotspot", preferredTransport: "hotspot",
-                                lastHost: RinaLinkConstants.apIP))
+        store.upsert(KnownBoard(id: "192.168.4.1", name: "Legacy hotspot", preferredTransport: "hotspot",
+                                lastHost: "192.168.4.1"))
         store.upsert(KnownBoard(id: "hotspot:new", name: "New hotspot", preferredTransport: "hotspot",
-                                lastHost: RinaLinkConstants.apIP, hotspotSSID: "RinaChanBoard-AABBCCDDEEFF"))
+                                lastHost: "192.168.4.1", hotspotSSID: "RinaChanBoard-AABBCCDDEEFF"))
         XCTAssertEqual(store.boards.count, 4)
         XCTAssertEqual(store.boards.first(where: { $0.id == "legacy" })?.name, "Original")
-        XCTAssertEqual(store.boards.first(where: { $0.id == RinaLinkConstants.apIP })?.name, "Legacy hotspot")
+        XCTAssertEqual(store.boards.first(where: { $0.id == "192.168.4.1" })?.name, "Legacy hotspot")
     }
 
     // MARK: R1. Backoff 5/15/30/30 and a cap of 5 dials, idle during the retry loop
@@ -535,13 +515,13 @@ final class GroupAutoConnectorTests: XCTestCase {
             dials += 1
             _ = await session.connection.connect(using: ScriptedTransport(.succeed("AAAA")))
         }
-        func memberState() -> BoardConnectionState? { sessions.session(matchingGroupMember: "AAAA")?.connection.connectionState }
+        func memberState() -> BoardConnectionState? { sessions.session(matchingGroupMember: FakeBoardIdentity.uuid("AAAA"))?.connection.connectionState }
 
         connector.setTarget(.group(group.id), isExplicit: false) // launch restore
         await waitUntil { memberState() == .connected }
         XCTAssertEqual(dials, 1)
 
-        sessions.session(matchingGroupMember: "AAAA")?.connection.disconnect(userInitiated: true)
+        sessions.session(matchingGroupMember: FakeBoardIdentity.uuid("AAAA"))?.connection.disconnect(userInitiated: true)
         connector.setTarget(.group(group.id), isExplicit: false) // foreground resume
         try? await Task.sleep(nanoseconds: 400_000_000)
         XCTAssertEqual(dials, 1, "a foreground must not clear the user-disconnect block")
@@ -551,7 +531,7 @@ final class GroupAutoConnectorTests: XCTestCase {
         await waitUntil { memberState() == .connected }
         XCTAssertEqual(dials, 2)
 
-        sessions.session(matchingGroupMember: "AAAA")?.connection.disconnect(userInitiated: true)
+        sessions.session(matchingGroupMember: FakeBoardIdentity.uuid("AAAA"))?.connection.disconnect(userInitiated: true)
         try? await Task.sleep(nanoseconds: 300_000_000)
         XCTAssertEqual(dials, 2)
         connector.connectNow(members[0])
@@ -629,7 +609,7 @@ final class GroupAutoConnectorTests: XCTestCase {
         try? await Task.sleep(nanoseconds: 300_000_000)
 
         XCTAssertTrue(postConnectRan, "the in-flight attempt and its naming must finish")
-        XCTAssertEqual(sessions.session(matchingGroupMember: "AAAA")?.connection.connectionState, .connected)
+        XCTAssertEqual(sessions.session(matchingGroupMember: FakeBoardIdentity.uuid("AAAA"))?.connection.connectionState, .connected)
         XCTAssertEqual(dialed, ["known-AAAA"], "the queued attempt for B must be dropped")
         XCTAssertEqual(sessions.sessions.count, 1, "no session was created for the dropped member")
     }
@@ -642,7 +622,8 @@ final class GroupAutoConnectorTests: XCTestCase {
         let groupStore = freshGroupStore()
         let (group, _) = try makeGroup(["AAAA"], boardStore: boardStore, groupStore: groupStore)
         // The same board is also known over Wi-Fi, and that session is live.
-        boardStore.upsert(KnownBoard(id: "10.0.0.7", name: "璃奈板 AAAA", preferredTransport: "wifi"))
+        boardStore.upsert(KnownBoard(id: "10.0.0.7", name: "璃奈板 AAAA", preferredTransport: "wifi",
+                                     physicalBoardID: FakeBoardIdentity.uuid("AAAA")))
         let wifiSession = sessions.session(for: "10.0.0.7", name: "璃奈板 AAAA")
         _ = await wifiSession.connection.connect(using: ScriptedTransport(.succeed("AAAA")))
         XCTAssertEqual(wifiSession.connection.connectionState, .connected)
@@ -695,7 +676,7 @@ final class GroupAutoConnectorTests: XCTestCase {
         }
 
         connector.setTarget(.group(group.id), isExplicit: true)
-        await waitUntil { sessions.session(matchingGroupMember: "BBBB")?.connection.connectionState == .connected }
+        await waitUntil { sessions.session(matchingGroupMember: FakeBoardIdentity.uuid("BBBB"))?.connection.connectionState == .connected }
 
         XCTAssertEqual(Array(dialed.prefix(2)), ["known-AAAA", "known-BBBB"])
         XCTAssertTrue(clock.requested.contains(45), "the per-attempt timeout ran")
@@ -742,15 +723,16 @@ private actor Counter {
 
 // MARK: - Fake transport
 
-/// Minimal `RinaTransport` fake: replies `{"ok":true}` to everything, and
-/// `get_status` additionally carries `wifi.boardId` when set, so
+/// Minimal `RinaTransport` fake: replies `{"ok":true}` to everything, with
+/// the uuid of `wifiBoardId` (a test label, `FakeBoardIdentity.uuid`) so
 /// `BoardConnection.connect(using:)` completes its handshake with a live
-/// `boardIdentity` — the same shape `GroupControlFakeTransport` has.
+/// `boardIdentity`.
 @MainActor
 private final class GroupAutoConnectorFakeTransport: @MainActor RinaTransport {
     let kind: TransportKind = .bluetooth
     let preferredChunkBytes = 512
     var wifiBoardId: String?
+    private let fallbackUUID = UUID().uuidString
 
     private let decoder = RinaLinkDecoder()
     private var stateContinuation: AsyncStream<TransportState>.Continuation?
@@ -763,9 +745,10 @@ private final class GroupAutoConnectorFakeTransport: @MainActor RinaTransport {
 
     func send(_ data: Data) async throws {
         for request in decoder.feed(data) {
-            var reply: [String: Any] = ["ok": true, "proto": 1, "bootId": "aaaaaaaa", "caps": [String]()]
-            if request.type == RinaLinkMessageType.getStatus.rawValue, let wifiBoardId {
-                reply["wifi"] = ["ip": "192.168.4.1", "boardId": wifiBoardId]
+            var reply: [String: Any] = ["ok": true, "proto": 1, "bootId": "aaaaaaaa", "caps": [String](),
+                                        "uuid": wifiBoardId.map(FakeBoardIdentity.uuid) ?? fallbackUUID]
+            if request.type == RinaLinkMessageType.getStatus.rawValue {
+                reply["wifi"] = ["ip": "192.168.4.1"]
                 reply["renderer"] = ["mode": "manual"]
             }
             let payload = try! JSONSerialization.data(withJSONObject: reply)
@@ -787,8 +770,8 @@ private final class ScaledClock {
 }
 
 /// Scripted carrier for `BoardConnection.connect(using:)`:
-/// - `.succeed(id)`: connects and answers every request, `get_status`
-///   carrying `wifi.boardId = id`.
+/// - `.succeed(id)`: connects and answers every request with the uuid of the
+///   test label `id` (`FakeBoardIdentity.uuid`).
 /// - `.fail`: `connect()` throws, so BoardConnection runs its own retry loop.
 /// - `.gated(id)`: `connect()` blocks until `release()` (then behaves like
 ///   `.succeed`) or `disconnect()` (then throws) — a hung carrier.
@@ -856,8 +839,9 @@ private final class ScriptedTransport: @MainActor RinaTransport {
         }
         for request in decoder.feed(data) {
             var reply: [String: Any] = ["ok": true, "proto": 1, "bootId": "aaaaaaaa", "caps": [String]()]
-            if request.type == RinaLinkMessageType.getStatus.rawValue, let boardId {
-                reply["wifi"] = ["ip": "192.168.4.1", "boardId": boardId]
+            if let boardId { reply["uuid"] = FakeBoardIdentity.uuid(boardId) }
+            if request.type == RinaLinkMessageType.getStatus.rawValue {
+                reply["wifi"] = ["ip": "192.168.4.1"]
                 reply["renderer"] = ["mode": "manual"]
             }
             let payload = try! JSONSerialization.data(withJSONObject: reply)

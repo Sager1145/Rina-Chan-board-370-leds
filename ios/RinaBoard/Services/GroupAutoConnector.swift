@@ -195,7 +195,7 @@ public final class GroupAutoConnector {
     /// via `withObservationTracking`.
     /// Side-effect free apart from scheduling/cancelling this connector's own
     /// attempts, resetting a connected member's count and refreshing its
-    /// durable `knownBoardIDs`: it never creates, renames or selects a session.
+    /// offline name snapshot: it never creates, renames or selects a session.
     private func reconcile() {
         reconcileEpoch += 1
         let epoch = reconcileEpoch
@@ -251,11 +251,9 @@ public final class GroupAutoConnector {
                 }
                 if let proven = sessions.session(matchingGroupMember: id),
                    proven.connection.connectionState == .connected,
-                   proven.connection.boardIdentity == id {
-                    for knownID in proven.knownIdentifiers {
-                        groupStore.rememberKnownBoardID(knownID, forPhysicalBoardID: id,
-                                                        name: proven.connection.deviceName)
-                    }
+                   proven.connection.boardIdentity == id,
+                   let name = proven.connection.deviceName, !name.isEmpty {
+                    groupStore.updateMemberName(physicalBoardID: id, name: name)
                 }
                 continue
             }
@@ -450,10 +448,9 @@ public final class GroupAutoConnector {
     }
 
     /// Every session that could be this member: live/sticky board identity,
-    /// or any alias equal to one of its `knownBoardIDs` / candidate records.
+    /// or any alias equal to one of its saved records.
     private func matchingSessions(for member: BoardGroup.Member) -> [BoardSession] {
-        var ids = Set(member.knownBoardIDs)
-        ids.formUnion(knownBoardCandidates(for: member).map(\.id))
+        let ids = Set(knownBoardCandidates(for: member).map(\.id))
         var result = sessions.existingSessions(matchingAnyOf: ids)
         for session in sessions.sessions
         where session.matchesGroupMember(physicalBoardID: member.physicalBoardID)
@@ -487,14 +484,9 @@ public final class GroupAutoConnector {
         return DialPlan(known: record, session: matching.first)
     }
 
-    /// Every `KnownBoard` this member could resolve to: the durable
-    /// `knownBoardIDs` mapping if it has any matches, else a fallback match
-    /// on the BLE default name, "RinaBoard-<id>".
+    /// Every `KnownBoard` saved with this member's board UUID.
     private func knownBoardCandidates(for member: BoardGroup.Member) -> [KnownBoard] {
-        let byMapping = boardStore.boards.filter { member.knownBoardIDs.contains($0.id) }
-        if !byMapping.isEmpty { return byMapping }
-        let expectedName = "RinaBoard-\(member.physicalBoardID)"
-        return boardStore.boards.filter { $0.name.caseInsensitiveCompare(expectedName) == .orderedSame }
+        boardStore.boards.filter { $0.physicalBoardID == member.physicalBoardID }
     }
 
     /// Never a hotspot-only record; prefers BLE over TCP/Bonjour.

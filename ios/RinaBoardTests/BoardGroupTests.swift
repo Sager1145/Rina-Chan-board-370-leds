@@ -99,46 +99,47 @@ final class BoardGroupStoreTests: XCTestCase {
         }
     }
 
-    /// `BoardGroup.Member.knownBoardIDs` (GroupAutoConnector addendum) must
-    /// default to `[]` decoding JSON written before the field existed,
-    /// rather than failing to decode the whole group.
-    func testMemberDecodesOldJSONWithoutKnownBoardIDs() throws {
-        let json = """
-        {"physicalBoardID":"AAAA","displayName":"A"}
-        """
-        let member = try JSONDecoder().decode(BoardGroup.Member.self, from: Data(json.utf8))
-        XCTAssertEqual(member.physicalBoardID, "AAAA")
-        XCTAssertEqual(member.displayName, "A")
-        XCTAssertEqual(member.knownBoardIDs, [])
-    }
-
-    func testMemberRoundTripsKnownBoardIDs() throws {
-        let member = BoardGroup.Member(physicalBoardID: "AAAA", displayName: "A", knownBoardIDs: ["known-1", "known-2"])
-        let data = try JSONEncoder().encode(member)
-        let decoded = try JSONDecoder().decode(BoardGroup.Member.self, from: data)
-        XCTAssertEqual(decoded.knownBoardIDs, ["known-1", "known-2"])
-    }
-
-    func testRememberKnownBoardIDUpdatesMatchingMembersAcrossGroups() {
+    /// The single re-key step: a member saved with a pre-UUID id takes the
+    /// board's UUID in every group, and other members are untouched.
+    func testRekeyMembersReplacesTheOldIdInEveryGroup() {
         let (defaults, suite) = freshDefaults()
         defer { defaults.removePersistentDomain(forName: suite) }
         let store = BoardGroupStore(defaults: defaults)
         let groupA = store.create(name: "组甲")
         let groupB = store.create(name: "组乙")
-        try? store.addMember(groupID: groupA.id, member: .init(physicalBoardID: "AAAA", displayName: "A"))
-        try? store.addMember(groupID: groupB.id, member: .init(physicalBoardID: "AAAA", displayName: "A（乙组）"))
-        try? store.addMember(groupID: groupB.id, member: .init(physicalBoardID: "BBBB", displayName: "B"))
+        let uuid = "5C56F1C7-F2FA-52E4-B174-EEAE7FAF4069"
+        try? store.addMember(groupID: groupA.id, member: .init(physicalBoardID: "80B54EF74801", displayName: "A"))
+        try? store.addMember(groupID: groupB.id, member: .init(physicalBoardID: "80B54EF74801", displayName: "A"))
+        try? store.addMember(groupID: groupB.id, member: .init(physicalBoardID: "80B54EF48E09", displayName: "B"))
+        let revisions = store.groups.map(\.layoutRevision)
 
-        store.rememberKnownBoardID("known-A", forPhysicalBoardID: "AAAA")
+        store.rekeyMembers(from: "80B54EF74801", to: uuid)
 
-        XCTAssertEqual(store.groups.first { $0.id == groupA.id }?.members.first?.knownBoardIDs, ["known-A"])
-        let membersB = store.groups.first { $0.id == groupB.id }?.members ?? []
-        XCTAssertEqual(membersB.first { $0.physicalBoardID == "AAAA" }?.knownBoardIDs, ["known-A"])
-        XCTAssertEqual(membersB.first { $0.physicalBoardID == "BBBB" }?.knownBoardIDs, [])
+        XCTAssertEqual(store.groups[0].members.map(\.physicalBoardID), [uuid])
+        XCTAssertEqual(store.groups[1].members.map(\.physicalBoardID), [uuid, "80B54EF48E09"])
+        XCTAssertEqual(store.groups.map(\.layoutRevision), revisions)
+        XCTAssertEqual(BoardGroupStore(defaults: defaults).groups, store.groups, "persisted")
+    }
 
-        // Idempotent: remembering the same id again must not duplicate it.
-        store.rememberKnownBoardID("known-A", forPhysicalBoardID: "AAAA")
-        XCTAssertEqual(store.groups.first { $0.id == groupA.id }?.members.first?.knownBoardIDs, ["known-A"])
+    /// A group that already holds the board under its UUID (added again after
+    /// a BLE connect) drops the old-id member instead of holding the UUID twice.
+    func testRekeyMembersDropsTheOldMemberWhenTheGroupAlreadyHasTheUUID() {
+        let (defaults, suite) = freshDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = BoardGroupStore(defaults: defaults)
+        let group = store.create(name: "组")
+        let uuid = "5C56F1C7-F2FA-52E4-B174-EEAE7FAF4069"
+        try? store.addMember(groupID: group.id, member: .init(physicalBoardID: "80B54EF74801", displayName: "A"))
+        try? store.addMember(groupID: group.id, member: .init(physicalBoardID: "80B54EF48E09", displayName: "B"))
+        try? store.addMember(groupID: group.id, member: .init(physicalBoardID: uuid, displayName: "A"))
+        let revision = store.groups[0].layoutRevision
+
+        store.rekeyMembers(from: "80B54EF74801", to: uuid)
+
+        XCTAssertEqual(store.groups[0].members.map(\.physicalBoardID), ["80B54EF48E09", uuid])
+        XCTAssertEqual(store.groups[0].gapsAfter.count, 1)
+        XCTAssertEqual(store.groups[0].layoutRevision, revision + 1)
+        XCTAssertEqual(BoardGroupStore(defaults: defaults).groups, store.groups, "persisted")
     }
 }
 
@@ -174,7 +175,7 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         // to be the same string (F1).
         let sessionKey = "ble:\(UUID().uuidString)"
         let session = sessions.session(for: sessionKey, name: identity)
-        transport.wifiBoardId = identity
+        transport.boardUUID = FakeBoardIdentity.uuid(identity)
         _ = await session.connection.connect(using: transport)
         return session
     }
@@ -201,8 +202,8 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         _ = await connectedSession(sessions: sessions, identity: "A", transport: a)
         _ = await connectedSession(sessions: sessions, identity: "B", transport: b)
         let created = store.create(name: "Reentrant adoption")
-        try store.addMember(groupID: created.id, member: .init(physicalBoardID: "A", displayName: "A"))
-        try store.addMember(groupID: created.id, member: .init(physicalBoardID: "B", displayName: "B"))
+        try store.addMember(groupID: created.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("A"), displayName: "A"))
+        try store.addMember(groupID: created.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("B"), displayName: "B"))
         let group = store.groups[0]
         let play = Task { try await coordinator.play(group: group, text: "A", fps: 10, loop: true) }
         await waitUntil { fontGate != nil }
@@ -242,8 +243,8 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         _ = await connectedSession(sessions: sessions, identity: "A", transport: a)
         _ = await connectedSession(sessions: sessions, identity: "B", transport: b)
         let created = store.create(name: "Preparation")
-        try store.addMember(groupID: created.id, member: .init(physicalBoardID: "A", displayName: "A"))
-        try store.addMember(groupID: created.id, member: .init(physicalBoardID: "B", displayName: "B"))
+        try store.addMember(groupID: created.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("A"), displayName: "A"))
+        try store.addMember(groupID: created.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("B"), displayName: "B"))
         let group = store.groups[0]
         let play = Task { try await coordinator.play(group: group, text: "A", fps: 10, loop: true) }
         await waitUntil { fontGate != nil }
@@ -274,8 +275,8 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         _ = await connectedSession(sessions: sessions, identity: "A", transport: a)
         _ = await connectedSession(sessions: sessions, identity: "B", transport: b)
         let created = store.create(name: "Starting")
-        try store.addMember(groupID: created.id, member: .init(physicalBoardID: "A", displayName: "A"))
-        try store.addMember(groupID: created.id, member: .init(physicalBoardID: "B", displayName: "B"))
+        try store.addMember(groupID: created.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("A"), displayName: "A"))
+        try store.addMember(groupID: created.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("B"), displayName: "B"))
         let group = store.groups[0]
         let play = Task { try? await coordinator.play(group: group, text: "A", fps: 10, loop: true) }
         await waitUntil { a.blobBeginCount > 0 && b.blobBeginCount > 0 }
@@ -302,7 +303,7 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         let sessionC = await connectedSession(sessions: sessions, identity: "C", transport: c)
         let created = store.create(name: "Join")
         for id in ["A", "B", "C"] {
-            try store.addMember(groupID: created.id, member: .init(physicalBoardID: id, displayName: id))
+            try store.addMember(groupID: created.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid(id), displayName: id))
         }
         let group = store.groups[0]
         try await coordinator.play(group: group, text: "Rina", fps: 10, loop: true)
@@ -344,16 +345,16 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         _ = await connectedSession(sessions: sessions, identity: "B", transport: b)
         let created = store.create(name: "Engaged")
         for id in ["A", "B"] {
-            try store.addMember(groupID: created.id, member: .init(physicalBoardID: id, displayName: id))
+            try store.addMember(groupID: created.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid(id), displayName: id))
         }
         let group = store.groups[0]
-        XCTAssertNil(coordinator.engagedGroup(containing: "A"), "nothing plays yet")
+        XCTAssertNil(coordinator.engagedGroup(containing: FakeBoardIdentity.uuid("A")), "nothing plays yet")
         try await coordinator.play(group: group, text: "Rina", fps: 10, loop: true)
-        XCTAssertEqual(coordinator.engagedGroup(containing: "A")?.id, group.id)
-        XCTAssertEqual(coordinator.engagedGroup(containing: "B")?.id, group.id)
-        XCTAssertNil(coordinator.engagedGroup(containing: "Z"))
+        XCTAssertEqual(coordinator.engagedGroup(containing: FakeBoardIdentity.uuid("A"))?.id, group.id)
+        XCTAssertEqual(coordinator.engagedGroup(containing: FakeBoardIdentity.uuid("B"))?.id, group.id)
+        XCTAssertNil(coordinator.engagedGroup(containing: FakeBoardIdentity.uuid("Z")))
         await coordinator.stop(group: group)
-        XCTAssertNil(coordinator.engagedGroup(containing: "A"))
+        XCTAssertNil(coordinator.engagedGroup(containing: FakeBoardIdentity.uuid("A")))
     }
 
     /// B8: the page that views one board finds the stitch only while that
@@ -368,19 +369,19 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         _ = await connectedSession(sessions: sessions, identity: "B", transport: b)
         let created = store.create(name: "Left")
         for id in ["A", "B"] {
-            try store.addMember(groupID: created.id, member: .init(physicalBoardID: id, displayName: id))
+            try store.addMember(groupID: created.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid(id), displayName: id))
         }
         let group = store.groups[0]
         try await coordinator.play(group: group, text: "Rina", fps: 10, loop: true)
-        XCTAssertNotNil(coordinator.engagedGroup(containing: "A"))
+        XCTAssertNotNil(coordinator.engagedGroup(containing: FakeBoardIdentity.uuid("A")))
         _ = sessionA.connection.arbiter.request(.text, on: sessionA.connection, by: .user)
-        XCTAssertNil(coordinator.engagedGroup(containing: "A"), "A left by its own output")
-        XCTAssertNotNil(coordinator.engagedGroup(containing: "B"))
+        XCTAssertNil(coordinator.engagedGroup(containing: FakeBoardIdentity.uuid("A")), "A left by its own output")
+        XCTAssertNotNil(coordinator.engagedGroup(containing: FakeBoardIdentity.uuid("B")))
         await coordinator.stop(group: group)
 
         store.setMode(id: created.id, mode: .mirror)
         try await coordinator.play(group: store.groups[0], text: "Rina", fps: 10, loop: true)
-        XCTAssertNil(coordinator.engagedGroup(containing: "B"), "a mirror group is not a stitched playback")
+        XCTAssertNil(coordinator.engagedGroup(containing: FakeBoardIdentity.uuid("B")), "a mirror group is not a stitched playback")
     }
 
     /// B2/B4: a board running a timeline another device started is not joined
@@ -395,7 +396,7 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         let sessionC = await connectedSession(sessions: sessions, identity: "C", transport: c)
         let created = store.create(name: "Observed")
         for id in ["A", "B", "C"] {
-            try store.addMember(groupID: created.id, member: .init(physicalBoardID: id, displayName: id))
+            try store.addMember(groupID: created.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid(id), displayName: id))
         }
         let group = store.groups[0]
         try await coordinator.play(group: group, text: "Rina", fps: 10, loop: true)
@@ -405,18 +406,18 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         _ = try await sessionC.connection.getStatus()
         // Still joinable, but not by one tap: the row asks (D-j).
         XCTAssertTrue(coordinator.canJoin(member: group.members[2], group: group))
-        XCTAssertTrue(coordinator.joinTakesOverAnotherDevice(boardID: "C"))
+        XCTAssertTrue(coordinator.joinTakesOverAnotherDevice(boardID: FakeBoardIdentity.uuid("C")))
         // Paused, the firmware has dropped the group timing: still another's.
         c.statusRenderer = ["firmwareScrollActive": false, "firmwareScrollPaused": true, "groupTimed": false,
                             "scrollTimelineId": "OTHER"]
         _ = try await sessionC.connection.getStatus()
-        XCTAssertTrue(coordinator.joinTakesOverAnotherDevice(boardID: "C"))
+        XCTAssertTrue(coordinator.joinTakesOverAnotherDevice(boardID: FakeBoardIdentity.uuid("C")))
         // The timeline this app plays is its own, however the board's lease moved.
         c.statusRenderer = ["firmwareScrollActive": true, "groupTimed": true,
                             "scrollTimelineId": coordinator.debugTimelineId ?? ""]
         _ = try await sessionC.connection.getStatus()
         XCTAssertTrue(coordinator.canJoin(member: group.members[2], group: group))
-        XCTAssertFalse(coordinator.joinTakesOverAnotherDevice(boardID: "C"))
+        XCTAssertFalse(coordinator.joinTakesOverAnotherDevice(boardID: FakeBoardIdentity.uuid("C")))
     }
 
     /// B8: Stop sends every stop_scroll before it waits for any board's status
@@ -429,7 +430,7 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         for (i, t) in transports.enumerated() { _ = await connectedSession(sessions: sessions, identity: "S\(i)", transport: t) }
         let created = store.create(name: "Slow")
         for i in 0..<3 {
-            try store.addMember(groupID: created.id, member: .init(physicalBoardID: "S\(i)", displayName: "S\(i)"))
+            try store.addMember(groupID: created.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("S\(i)"), displayName: "S\(i)"))
         }
         let group = store.groups[0]
         try await coordinator.play(group: group, text: "Rina", fps: 10, loop: true)
@@ -454,7 +455,7 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         let sessionB = await connectedSession(sessions: sessions, identity: "B", transport: b)
         let created = store.create(name: "Stale")
         for id in ["A", "B"] {
-            try store.addMember(groupID: created.id, member: .init(physicalBoardID: id, displayName: id))
+            try store.addMember(groupID: created.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid(id), displayName: id))
         }
         await waitUntil {
             sessionA.connection.status?.renderer?.firmwareScrollActive == true
@@ -480,7 +481,7 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         await waitUntil { sessionA.connection.status?.renderer?.mode == "auto" }
         let created = store.create(name: "Auto resume")
         for id in ["A", "B"] {
-            try store.addMember(groupID: created.id, member: .init(physicalBoardID: id, displayName: id))
+            try store.addMember(groupID: created.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid(id), displayName: id))
         }
         let group = store.groups[0]
         try await coordinator.play(group: group, text: "A", fps: 10, loop: true)
@@ -501,7 +502,7 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         _ = await connectedSession(sessions: sessions, identity: "B", transport: b)
         let created = store.create(name: "Face leaves")
         for id in ["A", "B"] {
-            try store.addMember(groupID: created.id, member: .init(physicalBoardID: id, displayName: id))
+            try store.addMember(groupID: created.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid(id), displayName: id))
         }
         let group = store.groups[0]
         try await coordinator.play(group: group, text: "A", fps: 10, loop: true)
@@ -524,7 +525,7 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         let offlineSession = await connectedSession(sessions: sessions, identity: "C", transport: c)
         let created = store.create(name: "Stop outcomes")
         for id in ["A", "B", "C"] {
-            try store.addMember(groupID: created.id, member: .init(physicalBoardID: id, displayName: id))
+            try store.addMember(groupID: created.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid(id), displayName: id))
         }
         let group = store.groups[0]
         try await coordinator.play(group: group, text: "A", fps: 10, loop: true)
@@ -554,8 +555,8 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         _ = await connectedSession(sessions: sessions, identity: "BBBB", transport: transportB)
 
         let group = store.create(name: "测试组")
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "AAAA", displayName: "A"))
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "BBBB", displayName: "B"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("AAAA"), displayName: "A"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("BBBB"), displayName: "B"))
 
         do {
             try await coordinator.play(group: store.groups[0], text: "你好", fps: 10, loop: true)
@@ -584,8 +585,8 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         _ = await connectedSession(sessions: sessions, identity: "ONLINE2", transport: transportB)
 
         let group = store.create(name: "两块在线")
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "ONLINE1", displayName: "左"))
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "ONLINE2", displayName: "右"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("ONLINE1"), displayName: "左"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("ONLINE2"), displayName: "右"))
         try store.setGap(groupID: group.id, afterSlot: 0, columns: 3)
 
         try await coordinator.play(group: store.groups[0], text: "A", fps: 10, loop: true)
@@ -614,8 +615,8 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         _ = await connectedSession(sessions: sessions, identity: "AAAA", transport: transportA)
 
         let group = store.create(name: "含离线组")
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "AAAA", displayName: "A"))
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "BBBB", displayName: "B"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("AAAA"), displayName: "A"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("BBBB"), displayName: "B"))
 
         do {
             try await coordinator.play(group: store.groups[0], text: "你好", fps: 10, loop: true)
@@ -639,8 +640,8 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         _ = sessionA
 
         let group = store.create(name: "掉线组")
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "SLOW", displayName: "慢"))
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "FAST", displayName: "快"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("SLOW"), displayName: "慢"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("FAST"), displayName: "快"))
 
         let playTask = Task { try await coordinator.play(group: store.groups[0], text: "测试", fps: 10, loop: true) }
         // Give the fast board time to finish its whole clock-sample loop
@@ -675,8 +676,8 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         let sessionA = await connectedSession(sessions: sessions, identity: "A", transport: transportA)
         let sessionB = await connectedSession(sessions: sessions, identity: "B", transport: transportB)
         let group = store.create(name: "掉线后被占用")
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "A", displayName: "A"))
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "B", displayName: "B"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("A"), displayName: "A"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("B"), displayName: "B"))
         try await coordinator.play(group: store.groups[0], text: "测试", fps: 10, loop: true)
         XCTAssertTrue(coordinator.isPlaying)
 
@@ -700,8 +701,8 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         let sessionA = await connectedSession(sessions: sessions, identity: "A", transport: GroupFakeTransport())
         let sessionB = await connectedSession(sessions: sessions, identity: "B", transport: GroupFakeTransport())
         let group = store.create(name: "全部被占用")
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "A", displayName: "A"))
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "B", displayName: "B"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("A"), displayName: "A"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("B"), displayName: "B"))
         try await coordinator.play(group: store.groups[0], text: "测试", fps: 10, loop: true)
 
         sessionA.connection.arbiter.request(.manual, on: sessionA.connection, by: .user)
@@ -722,8 +723,8 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         _ = await connectedSession(sessions: sessions, identity: "B", transport: transportB)
 
         let group = store.create(name: "停止组")
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "A", displayName: "A"))
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "B", displayName: "B"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("A"), displayName: "A"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("B"), displayName: "B"))
 
         try await coordinator.play(group: store.groups[0], text: "测试", fps: 10, loop: true)
         XCTAssertTrue(coordinator.isPlaying)
@@ -758,8 +759,8 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         let sessionB = await connectedSession(sessions: sessions, identity: "B", transport: transportB)
 
         let group = store.create(name: "部分失败组")
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "A", displayName: "A"))
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "B", displayName: "B"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("A"), displayName: "A"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("B"), displayName: "B"))
 
         let playTask = Task { try await coordinator.play(group: store.groups[0], text: "测试", fps: 10, loop: true) }
         // Wait until both boards have uploaded (the group_start phase is
@@ -807,8 +808,8 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         _ = await connectedSession(sessions: sessions, identity: "B", transport: transportB)
 
         let group = store.create(name: "抢占组")
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "A", displayName: "A"))
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "B", displayName: "B"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("A"), displayName: "A"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("B"), displayName: "B"))
 
         try await coordinator.play(group: store.groups[0], text: "测试", fps: 10, loop: true)
         XCTAssertEqual(transportA.sentGroupStartAtUs.count, 1)
@@ -838,8 +839,8 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         _ = await connectedSession(sessions: sessions, identity: "B", transport: transportB)
 
         let group = store.create(name: "旁观组")
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "A", displayName: "A"))
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "B", displayName: "B"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("A"), displayName: "A"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("B"), displayName: "B"))
         try await coordinator.play(group: store.groups[0], text: "测试", fps: 10, loop: true)
 
         // A board connects that isn't part of this group at all.
@@ -881,8 +882,8 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         let sessionB = await connectedSession(sessions: sessions, identity: "B", transport: transportB)
 
         let group = store.create(name: "上传失败组")
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "A", displayName: "A"))
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "B", displayName: "B"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("A"), displayName: "A"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("B"), displayName: "B"))
 
         do {
             try await coordinator.play(group: store.groups[0], text: "测试", fps: 10, loop: true)
@@ -915,8 +916,8 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         _ = await connectedSession(sessions: sessions, identity: "B", transport: transportB)
 
         let group = store.create(name: "二次播放组")
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "A", displayName: "A"))
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "B", displayName: "B"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("A"), displayName: "A"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("B"), displayName: "B"))
 
         try await coordinator.play(group: store.groups[0], text: "第一次", fps: 10, loop: true)
         XCTAssertEqual(transportA.sentGroupStartAtUs.count, 1)
@@ -951,8 +952,8 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         let sessionB = await connectedSession(sessions: sessions, identity: "B", transport: transportB)
 
         let group = store.create(name: "重连组")
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "A", displayName: "A"))
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "B", displayName: "B"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("A"), displayName: "A"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("B"), displayName: "B"))
 
         try await coordinator.play(group: store.groups[0], text: "测试", fps: 10, loop: true)
         XCTAssertEqual(transportA.sentGroupStartAtUs.count, 1)
@@ -963,7 +964,7 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         // generation-changed rejoin path (N1), not the ownership-eviction
         // path -- `evictedByOwnership` must stay empty for it.
         let newTransportB = GroupFakeTransport()
-        newTransportB.wifiBoardId = "B" // matches connectedSession's own setup, so boardIdentity re-resolves to "B"
+        newTransportB.boardUUID = FakeBoardIdentity.uuid("B") // matches connectedSession's own setup, so boardIdentity re-resolves to "B"
         _ = await sessionB.connection.connect(using: newTransportB)
 
         await coordinator.debugReanchorNow()
@@ -990,8 +991,8 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         let sessionB = await connectedSession(sessions: sessions, identity: "B", transport: transportB)
 
         let group = store.create(name: "旁路组")
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "A", displayName: "A"))
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "B", displayName: "B"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("A"), displayName: "A"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("B"), displayName: "B"))
 
         try await coordinator.play(group: store.groups[0], text: "测试", fps: 10, loop: true)
 
@@ -1043,8 +1044,8 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         _ = await connectedSession(sessions: sessions, identity: "BBBB", transport: transportB)
 
         let group = store.create(name: "更新播放")
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "AAAA", displayName: "A"))
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "BBBB", displayName: "B"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("AAAA"), displayName: "A"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("BBBB"), displayName: "B"))
 
         try await coordinator.play(group: store.groups[0], text: "AB", fps: 10, loop: true)
         XCTAssertEqual(transportA.sentGroupStartAtUs.count, 1)
@@ -1069,8 +1070,8 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         let transportA = GroupFakeTransport()
         _ = await connectedSession(sessions: sessions, identity: "AAAA", transport: transportA)
         let group = store.create(name: "未播放")
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "AAAA", displayName: "A"))
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "BBBB", displayName: "B"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("AAAA"), displayName: "A"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("BBBB"), displayName: "B"))
 
         await coordinator.updatePlayback(group: store.groups[0], fps: 20, loop: true)
 
@@ -1096,8 +1097,8 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         _ = await connectedSession(sessions: sessions, identity: "BBBB", transport: transportB)
 
         let group = store.create(name: "暂停组")
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "AAAA", displayName: "A"))
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "BBBB", displayName: "B"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("AAAA"), displayName: "A"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("BBBB"), displayName: "B"))
 
         try await coordinator.play(group: store.groups[0], text: Self.longScrollText, fps: 10, loop: true)
         XCTAssertTrue(coordinator.isPlaying)
@@ -1133,8 +1134,8 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         _ = await connectedSession(sessions: sessions, identity: "BBBB", transport: transportB)
 
         let group = store.create(name: "恢复组")
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "AAAA", displayName: "A"))
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "BBBB", displayName: "B"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("AAAA"), displayName: "A"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("BBBB"), displayName: "B"))
 
         try await coordinator.play(group: store.groups[0], text: Self.longScrollText, fps: 10, loop: true)
         await coordinator.pause(group: store.groups[0])
@@ -1163,8 +1164,8 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         _ = await connectedSession(sessions: sessions, identity: "BBBB", transport: transportB)
 
         let group = store.create(name: "单步组")
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "AAAA", displayName: "A"))
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "BBBB", displayName: "B"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("AAAA"), displayName: "A"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("BBBB"), displayName: "B"))
 
         try await coordinator.play(group: store.groups[0], text: Self.longScrollText, fps: 10, loop: true)
         await coordinator.pause(group: store.groups[0])
@@ -1190,8 +1191,8 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         _ = await connectedSession(sessions: sessions, identity: "BBBB", transport: transportB)
 
         let group = store.create(name: "播放中单步组")
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "AAAA", displayName: "A"))
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "BBBB", displayName: "B"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("AAAA"), displayName: "A"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("BBBB"), displayName: "B"))
 
         try await coordinator.play(group: store.groups[0], text: Self.longScrollText, fps: 10, loop: true)
         XCTAssertTrue(coordinator.isPlaying)
@@ -1221,8 +1222,8 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         _ = await connectedSession(sessions: sessions, identity: "B", transport: transportB)
 
         let group = store.create(name: "暂停后停止组")
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "A", displayName: "A"))
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "B", displayName: "B"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("A"), displayName: "A"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("B"), displayName: "B"))
 
         try await coordinator.play(group: store.groups[0], text: Self.longScrollText, fps: 10, loop: true)
         await coordinator.pause(group: store.groups[0])
@@ -1254,8 +1255,8 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         _ = await connectedSession(sessions: sessions, identity: "B", transport: transportB)
 
         let group = store.create(name: "停止可用组")
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "A", displayName: "A"))
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "B", displayName: "B"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("A"), displayName: "A"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("B"), displayName: "B"))
 
         try await coordinator.play(group: store.groups[0], text: Self.longScrollText, fps: 10, loop: true)
         await coordinator.pause(group: store.groups[0])
@@ -1280,8 +1281,8 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         _ = await connectedSession(sessions: sessions, identity: "BBBB", transport: transportB)
 
         let group = store.create(name: "重锚定暂停组")
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "AAAA", displayName: "A"))
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "BBBB", displayName: "B"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("AAAA"), displayName: "A"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("BBBB"), displayName: "B"))
 
         try await coordinator.play(group: store.groups[0], text: Self.longScrollText, fps: 10, loop: true)
         XCTAssertTrue(coordinator.isPlaying)
@@ -1320,8 +1321,8 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         _ = await connectedSession(sessions: sessions, identity: "BBBB", transport: transportB)
 
         let group = store.create(name: "暂停中更新组")
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "AAAA", displayName: "A"))
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "BBBB", displayName: "B"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("AAAA"), displayName: "A"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("BBBB"), displayName: "B"))
 
         try await coordinator.play(group: store.groups[0], text: Self.longScrollText, fps: 10, loop: true)
         await coordinator.pause(group: store.groups[0])
@@ -1350,8 +1351,8 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         _ = await connectedSession(sessions: sessions, identity: "BBBB", transport: transportB)
 
         let group = store.create(name: "重锚定变速组")
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "AAAA", displayName: "A"))
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "BBBB", displayName: "B"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("AAAA"), displayName: "A"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("BBBB"), displayName: "B"))
 
         try await coordinator.play(group: store.groups[0], text: Self.longScrollText, fps: 10, loop: true)
         XCTAssertTrue(coordinator.isPlaying)
@@ -1388,8 +1389,8 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         _ = await connectedSession(sessions: sessions, identity: "BBBB", transport: transportB)
 
         let group = store.create(name: "恢复变速组")
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "AAAA", displayName: "A"))
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "BBBB", displayName: "B"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("AAAA"), displayName: "A"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("BBBB"), displayName: "B"))
 
         try await coordinator.play(group: store.groups[0], text: Self.longScrollText, fps: 10, loop: true)
         await coordinator.pause(group: store.groups[0])
@@ -1423,8 +1424,8 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         _ = await connectedSession(sessions: sessions, identity: "A", transport: a)
         _ = await connectedSession(sessions: sessions, identity: "B", transport: b)
         let group = store.create(name: "Resume delivery edits")
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "A", displayName: "A"))
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "B", displayName: "B"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("A"), displayName: "A"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("B"), displayName: "B"))
         try await coordinator.play(group: store.groups[0], text: Self.longScrollText, fps: 10, loop: true)
         await coordinator.pause(group: store.groups[0])
         let frame = coordinator.pausedFrame
@@ -1465,8 +1466,8 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         let sessionA = await connectedSession(sessions: sessions, identity: "A", transport: a)
         let sessionB = await connectedSession(sessions: sessions, identity: "B", transport: b)
         let group = store.create(name: "Resume identity replacement")
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "A", displayName: "A"))
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "B", displayName: "B"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("A"), displayName: "A"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("B"), displayName: "B"))
         try await coordinator.play(group: store.groups[0], text: Self.longScrollText, fps: 10, loop: true)
         await coordinator.pause(group: store.groups[0])
         a.holdCommands.insert("group_start")
@@ -1481,7 +1482,7 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         let survivor = aIsHeld ? a : b
         await coordinator.updatePlayback(group: store.groups[0], fps: 60, loop: false)
         let replacement = GroupFakeTransport()
-        replacement.wifiBoardId = "C"
+        replacement.boardUUID = FakeBoardIdentity.uuid("C")
         _ = await replacedSession.connection.connect(using: replacement)
         a.releaseCommandReplies("group_start")
         b.releaseCommandReplies("group_start")
@@ -1513,8 +1514,8 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         let sessionA = await connectedSession(sessions: sessions, identity: "A", transport: a)
         let sessionB = await connectedSession(sessions: sessions, identity: "B", transport: b)
         let group = store.create(name: "Offline paused speed")
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "A", displayName: "A"))
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "B", displayName: "B"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("A"), displayName: "A"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("B"), displayName: "B"))
         try await coordinator.play(group: store.groups[0], text: Self.longScrollText, fps: 10, loop: true)
         await coordinator.pause(group: store.groups[0])
         let frame = coordinator.pausedFrame
@@ -1527,8 +1528,8 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         XCTAssertTrue(coordinator.isPaused)
         let reconnectedA = GroupFakeTransport()
         let reconnectedB = GroupFakeTransport()
-        reconnectedA.wifiBoardId = "A"
-        reconnectedB.wifiBoardId = "B"
+        reconnectedA.boardUUID = FakeBoardIdentity.uuid("A")
+        reconnectedB.boardUUID = FakeBoardIdentity.uuid("B")
         if reconnectCapable {
             reconnectedA.caps.append("group_60fps")
             reconnectedB.caps.append("group_60fps")
@@ -1563,8 +1564,8 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         _ = await connectedSession(sessions: sessions, identity: "BBBB", transport: transportB)
 
         let group = store.create(name: "暂停全失败组")
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "AAAA", displayName: "A"))
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "BBBB", displayName: "B"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("AAAA"), displayName: "A"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("BBBB"), displayName: "B"))
 
         try await coordinator.play(group: store.groups[0], text: Self.longScrollText, fps: 10, loop: true)
         XCTAssertTrue(coordinator.isPlaying)
@@ -1602,8 +1603,8 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         _ = await connectedSession(sessions: sessions, identity: "BBBB", transport: transportB)
 
         let group = store.create(name: "并发暂停组")
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "AAAA", displayName: "A"))
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "BBBB", displayName: "B"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("AAAA"), displayName: "A"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("BBBB"), displayName: "B"))
 
         try await coordinator.play(group: store.groups[0], text: Self.longScrollText, fps: 10, loop: true)
 
@@ -1639,8 +1640,8 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         _ = await connectedSession(sessions: sessions, identity: "BBBB", transport: transportB)
 
         let group = store.create(name: "六十帧组")
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "AAAA", displayName: "A"))
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "BBBB", displayName: "B"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("AAAA"), displayName: "A"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("BBBB"), displayName: "B"))
 
         try await coordinator.play(group: store.groups[0], text: "快", fps: 60, loop: true)
 
@@ -1664,8 +1665,8 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         _ = await connectedSession(sessions: sessions, identity: "BBBB", transport: transportB)
 
         let group = store.create(name: "更新六十帧组")
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "AAAA", displayName: "A"))
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "BBBB", displayName: "B"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("AAAA"), displayName: "A"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("BBBB"), displayName: "B"))
 
         try await coordinator.play(group: store.groups[0], text: "AB", fps: 10, loop: true)
 
@@ -1690,8 +1691,8 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         _ = await connectedSession(sessions: sessions, identity: "BBBB", transport: transportB)
 
         let group = store.create(name: "真六十帧组")
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "AAAA", displayName: "A"))
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "BBBB", displayName: "B"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("AAAA"), displayName: "A"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("BBBB"), displayName: "B"))
         XCTAssertEqual(coordinator.maxFps(for: store.groups[0]), 60)
 
         try await coordinator.play(group: store.groups[0], text: "快", fps: 60, loop: true)
@@ -1717,8 +1718,8 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         _ = await connectedSession(sessions: sessions, identity: "BBBB", transport: transportB)
 
         let group = store.create(name: "混合固件组")
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "AAAA", displayName: "A"))
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "BBBB", displayName: "B"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("AAAA"), displayName: "A"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("BBBB"), displayName: "B"))
         XCTAssertEqual(coordinator.maxFps(for: store.groups[0]), 50)
 
         try await coordinator.play(group: store.groups[0], text: "快", fps: 60, loop: true)
@@ -1741,8 +1742,8 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         _ = await connectedSession(sessions: sessions, identity: "A", transport: transportA)
         _ = await connectedSession(sessions: sessions, identity: "B", transport: transportB)
         let group = store.create(name: "接管组")
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "A", displayName: "A"))
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "B", displayName: "B"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("A"), displayName: "A"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("B"), displayName: "B"))
         try await first.play(group: store.groups[0], text: "接管", fps: 10, loop: true)
         let frameCount = try XCTUnwrap(first.playbackSnapshot?.frameCount)
         let timelineId = try XCTUnwrap(transportA.lastBlobBeginMeta?["timelineId"] as? String)
@@ -1785,8 +1786,8 @@ final class BoardGroupCoordinatorTests: XCTestCase {
             _ = await connectedSession(sessions: sessions, identity: "A", transport: a)
             _ = await connectedSession(sessions: sessions, identity: "B", transport: b)
             let group = store.create(name: "Requested adoption FPS")
-            try store.addMember(groupID: group.id, member: .init(physicalBoardID: "A", displayName: "A"))
-            try store.addMember(groupID: group.id, member: .init(physicalBoardID: "B", displayName: "B"))
+            try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("A"), displayName: "A"))
+            try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("B"), displayName: "B"))
             try await first.play(group: store.groups[0], text: Self.longScrollText, fps: 60, loop: true)
             let frameCount = try XCTUnwrap(first.playbackSnapshot?.frameCount)
             let timelineId = try XCTUnwrap(a.lastBlobBeginMeta?["timelineId"] as? String)
@@ -1820,8 +1821,8 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         _ = await connectedSession(sessions: sessions, identity: "A", transport: transportA)
         _ = await connectedSession(sessions: sessions, identity: "B", transport: transportB)
         let group = store.create(name: "暂停接管组")
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "A", displayName: "A"))
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "B", displayName: "B"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("A"), displayName: "A"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("B"), displayName: "B"))
         try await first.play(group: store.groups[0], text: "接管", fps: 10, loop: true)
         let frameCount = try XCTUnwrap(first.playbackSnapshot?.frameCount)
         let timelineId = try XCTUnwrap(transportA.lastBlobBeginMeta?["timelineId"] as? String)
@@ -1857,8 +1858,8 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         _ = await connectedSession(sessions: sessions, identity: "A", transport: transportA)
         _ = await connectedSession(sessions: sessions, identity: "B", transport: transportB)
         let group = store.create(name: "不一致组")
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "A", displayName: "A"))
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "B", displayName: "B"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("A"), displayName: "A"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("B"), displayName: "B"))
         let base: [String: Any] = [
             "ok": true, "scrollTimelineId": "T", "hasSourceText": true, "frameCount": 50, "frameIndex": 0,
             "scrollIntervalMs": 100, "firmwareScrollActive": true, "scrollLoop": true, "groupTimed": true,
@@ -1889,8 +1890,8 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         _ = await connectedSession(sessions: sessions, identity: "A", transport: transportA)
         _ = await connectedSession(sessions: sessions, identity: "B", transport: transportB)
         let group = store.create(name: "取消接管组")
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "A", displayName: "A"))
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "B", displayName: "B"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("A"), displayName: "A"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("B"), displayName: "B"))
         try await first.play(group: store.groups[0], text: "取消", fps: 10, loop: true)
         let frameCount = try XCTUnwrap(first.playbackSnapshot?.frameCount)
         let timelineId = try XCTUnwrap(transportA.lastBlobBeginMeta?["timelineId"] as? String)
@@ -1928,8 +1929,8 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         _ = await connectedSession(sessions: sessions, identity: "A", transport: transportA)
         _ = await connectedSession(sessions: sessions, identity: "B", transport: transportB)
         let group = store.create(name: "停止接管组")
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "A", displayName: "A"))
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "B", displayName: "B"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("A"), displayName: "A"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("B"), displayName: "B"))
         try await first.play(group: store.groups[0], text: "接管", fps: 10, loop: true)
         let frameCount = try XCTUnwrap(first.playbackSnapshot?.frameCount)
         let timelineId = try XCTUnwrap(transportA.lastBlobBeginMeta?["timelineId"] as? String)
@@ -1968,8 +1969,8 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         _ = await connectedSession(sessions: sessions, identity: "A", transport: transportA)
         _ = await connectedSession(sessions: sessions, identity: "B", transport: transportB)
         let group = store.create(name: "重试节流组")
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "A", displayName: "A"))
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "B", displayName: "B"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("A"), displayName: "A"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("B"), displayName: "B"))
         let base: [String: Any] = [
             "ok": true, "scrollTimelineId": "T", "hasSourceText": true, "frameCount": 50, "frameIndex": 0,
             "scrollIntervalMs": 100, "firmwareScrollActive": true, "scrollLoop": true, "groupTimed": true,
@@ -1999,8 +2000,8 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         let sessionA = await connectedSession(sessions: sessions, identity: "A", transport: transportA)
         _ = await connectedSession(sessions: sessions, identity: "B", transport: transportB)
         let group = store.create(name: "孤儿组")
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "A", displayName: "A"))
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "B", displayName: "B"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("A"), displayName: "A"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("B"), displayName: "B"))
         await waitUntil { sessionA.connection.status?.renderer?.firmwareScrollActive == true }
         XCTAssertTrue(coordinator.hasOrphanedScroll(group: store.groups[0]))
 
@@ -2023,11 +2024,11 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         _ = await connectedSession(sessions: sessions, identity: "C", transport: transportC)
         _ = await connectedSession(sessions: sessions, identity: "D", transport: transportD)
         let group1 = store.create(name: "活动组")
-        try store.addMember(groupID: group1.id, member: .init(physicalBoardID: "A", displayName: "A"))
-        try store.addMember(groupID: group1.id, member: .init(physicalBoardID: "B", displayName: "B"))
+        try store.addMember(groupID: group1.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("A"), displayName: "A"))
+        try store.addMember(groupID: group1.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("B"), displayName: "B"))
         let group2 = store.create(name: "其他组")
-        try store.addMember(groupID: group2.id, member: .init(physicalBoardID: "C", displayName: "C"))
-        try store.addMember(groupID: group2.id, member: .init(physicalBoardID: "D", displayName: "D"))
+        try store.addMember(groupID: group2.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("C"), displayName: "C"))
+        try store.addMember(groupID: group2.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("D"), displayName: "D"))
         try await coordinator.play(group: store.groups.first { $0.id == group1.id }!, text: "活动", fps: 10, loop: true)
 
         await coordinator.stop(group: store.groups.first { $0.id == group2.id }!)
@@ -2050,15 +2051,15 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         _ = await connectedSession(sessions: sessions, identity: "A", transport: transportA)
         let sessionB = await connectedSession(sessions: sessions, identity: "B", transport: transportB)
         let group = store.create(name: "暂停重连组")
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "A", displayName: "A"))
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "B", displayName: "B"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("A"), displayName: "A"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("B"), displayName: "B"))
         try await coordinator.play(group: store.groups[0], text: "暂停重连", fps: 10, loop: true)
         await coordinator.pause(group: store.groups[0])
         XCTAssertTrue(coordinator.isPaused)
         let pausedAt = coordinator.pausedFrame
 
         let newTransportB = GroupFakeTransport()
-        newTransportB.wifiBoardId = "B"
+        newTransportB.boardUUID = FakeBoardIdentity.uuid("B")
         _ = await sessionB.connection.connect(using: newTransportB)
 
         await coordinator.resume(group: store.groups[0])
@@ -2084,14 +2085,14 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         let sessionC = await connectedSession(sessions: sessions, identity: "C", transport: transportC)
         let group = store.create(name: "部分恢复组")
         for id in ["A", "B", "C"] {
-            try store.addMember(groupID: group.id, member: .init(physicalBoardID: id, displayName: id))
+            try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid(id), displayName: id))
         }
         try await coordinator.play(group: store.groups[0], text: "恢复", fps: 10, loop: true)
         await coordinator.pause(group: store.groups[0])
         let startsBeforeA = transportA.sentGroupStartAtUs.count
 
         let newTransportB = GroupFakeTransport()
-        newTransportB.wifiBoardId = "B"
+        newTransportB.boardUUID = FakeBoardIdentity.uuid("B")
         _ = await sessionB.connection.connect(using: newTransportB)
         sessionC.connection.disconnect()
         await waitUntil { sessionC.connection.connectionState != .connected }
@@ -2117,13 +2118,13 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         let sessionC = await connectedSession(sessions: sessions, identity: "C", transport: transportC)
         let group = store.create(name: "无回退组")
         for id in ["A", "B", "C"] {
-            try store.addMember(groupID: group.id, member: .init(physicalBoardID: id, displayName: id))
+            try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid(id), displayName: id))
         }
         try await coordinator.play(group: store.groups[0], text: "恢复", fps: 10, loop: true)
         await coordinator.pause(group: store.groups[0])
 
         let newTransportB = GroupFakeTransport()
-        newTransportB.wifiBoardId = "B"
+        newTransportB.boardUUID = FakeBoardIdentity.uuid("B")
         _ = await sessionB.connection.connect(using: newTransportB)
         sessionA.connection.disconnect()
         sessionC.connection.disconnect()
@@ -2150,14 +2151,14 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         _ = await connectedSession(sessions: sessions, identity: "A", transport: transportA)
         let sessionB = await connectedSession(sessions: sessions, identity: "B", transport: transportB)
         let group = store.create(name: "逐帧重连组")
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "A", displayName: "A"))
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "B", displayName: "B"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("A"), displayName: "A"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("B"), displayName: "B"))
         try await coordinator.play(group: store.groups[0], text: "逐帧重连", fps: 10, loop: true)
         await coordinator.pause(group: store.groups[0])
         let target = coordinator.pausedFrame + 1
 
         let newTransportB = GroupFakeTransport()
-        newTransportB.wifiBoardId = "B"
+        newTransportB.boardUUID = FakeBoardIdentity.uuid("B")
         _ = await sessionB.connection.connect(using: newTransportB)
 
         await coordinator.step(group: store.groups[0], direction: 1)
@@ -2177,14 +2178,14 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         _ = await connectedSession(sessions: sessions, identity: "A", transport: transportA)
         let sessionB = await connectedSession(sessions: sessions, identity: "B", transport: transportB)
         let group = store.create(name: "逐帧暂停失败组")
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "A", displayName: "A"))
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "B", displayName: "B"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("A"), displayName: "A"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("B"), displayName: "B"))
         try await coordinator.play(group: store.groups[0], text: "逐帧", fps: 10, loop: true)
         await coordinator.pause(group: store.groups[0])
         let seeksBeforeA = transportA.sentScrollSeekFrames.count
 
         let newTransportB = GroupFakeTransport()
-        newTransportB.wifiBoardId = "B"
+        newTransportB.boardUUID = FakeBoardIdentity.uuid("B")
         _ = await sessionB.connection.connect(using: newTransportB)
         transportA.failPauseScroll = true
         newTransportB.failPauseScroll = true
@@ -2205,10 +2206,10 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         let coordinator = BoardGroupCoordinator(store: store, sessions: sessions)
         let group = store.create(name: "换序组")
         for id in ["A", "B", "C"] {
-            try store.addMember(groupID: group.id, member: .init(physicalBoardID: id, displayName: id))
+            try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid(id), displayName: id))
         }
-        try coordinator.swapMembers(group: store.groups[0], "A", "C")
-        XCTAssertEqual(store.groups[0].members.map(\.physicalBoardID), ["C", "B", "A"])
+        try coordinator.swapMembers(group: store.groups[0], FakeBoardIdentity.uuid("A"), FakeBoardIdentity.uuid("C"))
+        XCTAssertEqual(store.groups[0].members.map(\.physicalBoardID), ["C", "B", "A"].map(FakeBoardIdentity.uuid))
         XCTAssertFalse(coordinator.isPlaying)
     }
 
@@ -2217,14 +2218,14 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         let coordinator = BoardGroupCoordinator(store: store, sessions: BoardSessionStore())
         let group = store.create(name: "Insertion order")
         for id in ["A", "B", "C"] {
-            try store.addMember(groupID: group.id, member: .init(physicalBoardID: id, displayName: id))
+            try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid(id), displayName: id))
         }
         let revision = store.groups[0].layoutRevision
-        try coordinator.moveMember(group: store.groups[0], from: "A", to: "C")
-        XCTAssertEqual(store.groups[0].members.map(\.physicalBoardID), ["B", "C", "A"])
+        try coordinator.moveMember(group: store.groups[0], from: FakeBoardIdentity.uuid("A"), to: FakeBoardIdentity.uuid("C"))
+        XCTAssertEqual(store.groups[0].members.map(\.physicalBoardID), ["B", "C", "A"].map(FakeBoardIdentity.uuid))
         XCTAssertEqual(store.groups[0].layoutRevision, revision + 1)
-        try coordinator.moveMember(group: store.groups[0], from: "A", to: "B")
-        XCTAssertEqual(store.groups[0].members.map(\.physicalBoardID), ["A", "B", "C"])
+        try coordinator.moveMember(group: store.groups[0], from: FakeBoardIdentity.uuid("A"), to: FakeBoardIdentity.uuid("B"))
+        XCTAssertEqual(store.groups[0].members.map(\.physicalBoardID), ["A", "B", "C"].map(FakeBoardIdentity.uuid))
         XCTAssertEqual(store.groups[0].layoutRevision, revision + 2)
     }
 
@@ -2240,7 +2241,7 @@ final class BoardGroupCoordinatorTests: XCTestCase {
             let transport = GroupFakeTransport()
             transports.append(transport)
             _ = await connectedSession(sessions: sessions, identity: id, transport: transport)
-            try store.addMember(groupID: group.id, member: .init(physicalBoardID: id, displayName: id))
+            try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid(id), displayName: id))
         }
         XCTAssertFalse(coordinator.isLayoutLocked(group: store.groups[0]))
         try await coordinator.play(group: store.groups[0], text: Self.longScrollText, fps: 10, loop: true)
@@ -2255,19 +2256,19 @@ final class BoardGroupCoordinatorTests: XCTestCase {
                 XCTAssertTrue(coordinator.isLayoutLocked(group: store.groups[0]), "paused still counts as scrolling")
             }
             do {
-                try coordinator.moveMember(group: store.groups[0], from: "A", to: "C")
+                try coordinator.moveMember(group: store.groups[0], from: FakeBoardIdentity.uuid("A"), to: FakeBoardIdentity.uuid("C"))
                 XCTFail("a reorder while the text scrolls must be refused")
             } catch {
                 XCTAssertEqual(error as? BoardGroupCoordinator.GroupPlayError, .layoutLocked)
             }
             do {
-                try coordinator.swapMembers(group: store.groups[0], "A", "B")
+                try coordinator.swapMembers(group: store.groups[0], FakeBoardIdentity.uuid("A"), FakeBoardIdentity.uuid("B"))
                 XCTFail("a swap while the text scrolls must be refused")
             } catch {
                 XCTAssertEqual(error as? BoardGroupCoordinator.GroupPlayError, .layoutLocked)
             }
         }
-        XCTAssertEqual(store.groups[0].members.map(\.physicalBoardID), ["A", "B", "C"])
+        XCTAssertEqual(store.groups[0].members.map(\.physicalBoardID), ["A", "B", "C"].map(FakeBoardIdentity.uuid))
         XCTAssertEqual(store.groups[0].layoutRevision, revision)
         XCTAssertEqual(transports.map(\.blobBeginCount), blobs, "nothing was uploaded")
         XCTAssertEqual(transports.map { $0.sentGroupStartAtUs.count }, starts, "nothing was re-anchored")
@@ -2276,8 +2277,8 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         // After Stop the layout is free again.
         await coordinator.stop(group: store.groups[0])
         XCTAssertFalse(coordinator.isLayoutLocked(group: store.groups[0]))
-        try coordinator.moveMember(group: store.groups[0], from: "A", to: "C")
-        XCTAssertEqual(store.groups[0].members.map(\.physicalBoardID), ["B", "C", "A"])
+        try coordinator.moveMember(group: store.groups[0], from: FakeBoardIdentity.uuid("A"), to: FakeBoardIdentity.uuid("C"))
+        XCTAssertEqual(store.groups[0].members.map(\.physicalBoardID), ["B", "C", "A"].map(FakeBoardIdentity.uuid))
     }
 
     /// B6: a scroll still running that this app does not drive (a relaunch)
@@ -2290,12 +2291,12 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         transportA.statusRenderer = ["firmwareScrollActive": true, "scrollFrameCount": 40]
         let sessionA = await connectedSession(sessions: sessions, identity: "A", transport: transportA)
         let group = store.create(name: "Orphan")
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "A", displayName: "A"))
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "B", displayName: "B"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("A"), displayName: "A"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("B"), displayName: "B"))
         await waitUntil { sessionA.connection.status?.renderer?.firmwareScrollActive == true }
         XCTAssertTrue(coordinator.isLayoutLocked(group: store.groups[0]))
         do {
-            try coordinator.moveMember(group: store.groups[0], from: "A", to: "B")
+            try coordinator.moveMember(group: store.groups[0], from: FakeBoardIdentity.uuid("A"), to: FakeBoardIdentity.uuid("B"))
             XCTFail("refused while a scroll runs")
         } catch {
             XCTAssertEqual(error as? BoardGroupCoordinator.GroupPlayError, .layoutLocked)
@@ -2332,13 +2333,13 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         for gaps in [[0, 0, 0, 0], [3, 0, 5, 2]] {
             for ordering in orderings {
                 var group = created
-                group.members = ordering.map { .init(physicalBoardID: $0, displayName: $0) }
+                group.members = ordering.map { .init(physicalBoardID: FakeBoardIdentity.uuid($0), displayName: $0) }
                 group.gapsAfter = gaps
                 group.layoutRevision = (store.groups.first?.layoutRevision ?? 0) + 1
                 store.restore(group)
                 let before = transports.mapValues { $0.blobBeginCount }
                 try await coordinator.play(group: group, text: "AB", fps: 10, loop: true)
-                XCTAssertEqual(coordinator.playbackSnapshot?.memberOrder.map(\.physicalBoardID), ordering)
+                XCTAssertEqual(coordinator.playbackSnapshot?.memberOrder.map(\.physicalBoardID), ordering.map(FakeBoardIdentity.uuid))
                 for (slot, id) in ordering.enumerated() {
                     let transport = try XCTUnwrap(transports[id])
                     XCTAssertGreaterThan(transport.blobBeginCount, before[id] ?? 0,
@@ -2371,11 +2372,11 @@ final class BoardGroupCoordinatorTests: XCTestCase {
 
         let group1 = store.create(name: "组一")
         for id in ["A", "B", "C"] {
-            try store.addMember(groupID: group1.id, member: .init(physicalBoardID: id, displayName: id))
+            try store.addMember(groupID: group1.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid(id), displayName: id))
         }
         let group2 = store.create(name: "组二")
         for id in ["A", "D"] {
-            try store.addMember(groupID: group2.id, member: .init(physicalBoardID: id, displayName: id))
+            try store.addMember(groupID: group2.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid(id), displayName: id))
         }
 
         try await coordinator.play(group: store.groups.first { $0.id == group1.id }!, text: "组一", fps: 10, loop: true)
@@ -2411,8 +2412,8 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         _ = await connectedSession(sessions: sessions, identity: "BBBB", transport: transportB)
 
         let group = store.create(name: "全拒绝组")
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "AAAA", displayName: "A"))
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "BBBB", displayName: "B"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("AAAA"), displayName: "A"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("BBBB"), displayName: "B"))
 
         try await coordinator.play(group: store.groups[0], text: "AB", fps: 10, loop: true)
         XCTAssertTrue(coordinator.isPlaying)
@@ -2454,8 +2455,8 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         _ = await connectedSession(sessions: sessions, identity: "B", transport: transportB)
 
         let group = store.create(name: "抢占中断组")
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "A", displayName: "A"))
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "B", displayName: "B"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("A"), displayName: "A"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("B"), displayName: "B"))
 
         let playTask = Task { try await coordinator.play(group: store.groups[0], text: "测试", fps: 10, loop: true) }
         await waitUntilTrue { transportA.heldCommands["clock_sample"]?.isEmpty == false }
@@ -2494,8 +2495,8 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         _ = await connectedSession(sessions: sessions, identity: "B", transport: transportB)
 
         let group = store.create(name: "并发停止组")
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "A", displayName: "A"))
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "B", displayName: "B"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("A"), displayName: "A"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("B"), displayName: "B"))
 
         try await coordinator.play(group: store.groups[0], text: "第一次", fps: 10, loop: true)
         XCTAssertTrue(coordinator.isPlaying)
@@ -2534,8 +2535,8 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         _ = await connectedSession(sessions: sessions, identity: "B", transport: transportB)
 
         let group = store.create(name: "过宽文字组")
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "A", displayName: "A"))
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "B", displayName: "B"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("A"), displayName: "A"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("B"), displayName: "B"))
 
         try await coordinator.play(group: store.groups[0], text: "第一次", fps: 10, loop: true)
         XCTAssertTrue(coordinator.isPlaying)
@@ -2587,8 +2588,8 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         _ = await connectedSession(sessions: sessions, identity: "BBBB", transport: transportB)
 
         let group = store.create(name: "延迟采样组")
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "AAAA", displayName: "A"))
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "BBBB", displayName: "B"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("AAAA"), displayName: "A"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("BBBB"), displayName: "B"))
 
         let baselineUs = Int64(DispatchTime.now().uptimeNanoseconds / 1_000)
         try await coordinator.play(group: store.groups[0], text: "AB", fps: 10, loop: true)
@@ -2639,8 +2640,8 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         _ = await connectedSession(sessions: sessions, identity: "A", transport: fast)
         _ = await connectedSession(sessions: sessions, identity: "B", transport: slow)
         let group = store.create(name: "Mixed RTT speed increase")
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "A", displayName: "A"))
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "B", displayName: "B"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("A"), displayName: "A"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("B"), displayName: "B"))
         try await coordinator.play(group: store.groups[0], text: Self.longScrollText, fps: 1, loop: true)
         // The slow connection consumes 200 ms per exchange, with its board
         // receive/transmit midpoint on the same clock as the fast board.
@@ -2706,12 +2707,12 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         _ = await connectedSession(sessions: sessions, identity: "D", transport: transportD)
 
         let group1 = store.create(name: "组一")
-        try store.addMember(groupID: group1.id, member: .init(physicalBoardID: "A", displayName: "A"))
-        try store.addMember(groupID: group1.id, member: .init(physicalBoardID: "B", displayName: "B"))
-        try store.addMember(groupID: group1.id, member: .init(physicalBoardID: "C", displayName: "C"))
+        try store.addMember(groupID: group1.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("A"), displayName: "A"))
+        try store.addMember(groupID: group1.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("B"), displayName: "B"))
+        try store.addMember(groupID: group1.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("C"), displayName: "C"))
         let group2 = store.create(name: "组二")
-        try store.addMember(groupID: group2.id, member: .init(physicalBoardID: "A", displayName: "A"))
-        try store.addMember(groupID: group2.id, member: .init(physicalBoardID: "D", displayName: "D"))
+        try store.addMember(groupID: group2.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("A"), displayName: "A"))
+        try store.addMember(groupID: group2.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("D"), displayName: "D"))
 
         try await coordinator.play(group: store.groups.first { $0.id == group1.id }!, text: "组一", fps: 10, loop: true)
         XCTAssertTrue(coordinator.isPlaying)
@@ -2764,11 +2765,11 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         _ = await connectedSession(sessions: sessions, identity: "D", transport: transportD)
 
         let group1 = store.create(name: "第一组")
-        try store.addMember(groupID: group1.id, member: .init(physicalBoardID: "A", displayName: "A"))
-        try store.addMember(groupID: group1.id, member: .init(physicalBoardID: "B", displayName: "B"))
+        try store.addMember(groupID: group1.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("A"), displayName: "A"))
+        try store.addMember(groupID: group1.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("B"), displayName: "B"))
         let group2 = store.create(name: "第二组")
-        try store.addMember(groupID: group2.id, member: .init(physicalBoardID: "C", displayName: "C"))
-        try store.addMember(groupID: group2.id, member: .init(physicalBoardID: "D", displayName: "D"))
+        try store.addMember(groupID: group2.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("C"), displayName: "C"))
+        try store.addMember(groupID: group2.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("D"), displayName: "D"))
 
         let playTask1 = Task {
             try await coordinator.play(group: store.groups.first { $0.id == group1.id }!, text: "第一次", fps: 10, loop: true)
@@ -2824,8 +2825,8 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         _ = await connectedSession(sessions: sessions, identity: "B", transport: transportB)
 
         let group = store.create(name: "拒绝恢复组")
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "A", displayName: "A"))
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "B", displayName: "B"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("A"), displayName: "A"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("B"), displayName: "B"))
 
         try await coordinator.play(group: store.groups[0], text: Self.longScrollText, fps: 10, loop: true)
         await coordinator.pause(group: store.groups[0])
@@ -2860,8 +2861,8 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         let sessionB = await connectedSession(sessions: sessions, identity: "B", transport: transportB)
 
         let group = store.create(name: "删除组")
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "A", displayName: "A"))
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "B", displayName: "B"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("A"), displayName: "A"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("B"), displayName: "B"))
 
         try await coordinator.play(group: store.groups[0], text: "测试", fps: 10, loop: true)
         XCTAssertTrue(coordinator.isPlaying)
@@ -2896,8 +2897,8 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         _ = sessionA
 
         let group = store.create(name: "跳过上传组")
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "A", displayName: "A"))
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "B", displayName: "B"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("A"), displayName: "A"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("B"), displayName: "B"))
 
         try await coordinator.play(group: store.groups[0], text: "测试", fps: 10, loop: true)
         let timelineId = try XCTUnwrap(coordinator.debugTimelineId)
@@ -2908,7 +2909,7 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         // (default bootId), and its firmware still reports it holding the
         // exact content this coordinator uploaded.
         let newTransportB = GroupFakeTransport()
-        newTransportB.wifiBoardId = "B"
+        newTransportB.boardUUID = FakeBoardIdentity.uuid("B")
         newTransportB.scrollMeta = [
             "ok": true, "groupTimed": true, "firmwareScrollActive": true, "uploadComplete": true,
             "scrollTimelineId": timelineId, "frameCount": frameCount,
@@ -2932,8 +2933,8 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         _ = await connectedSession(sessions: sessions, identity: "A", transport: transportA)
         _ = await connectedSession(sessions: sessions, identity: "B", transport: transportB)
         let group = store.create(name: "重锚拒绝组")
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "A", displayName: "A"))
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "B", displayName: "B"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("A"), displayName: "A"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("B"), displayName: "B"))
         try await coordinator.play(group: store.groups[0], text: "重锚", fps: 10, loop: true)
         let uploadsBefore = transportB.blobBeginCount
         transportB.rejectGroupStart = true
@@ -2954,8 +2955,8 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         let sessionA = await connectedSession(sessions: sessions, identity: "A", transport: transportA)
         let sessionB = await connectedSession(sessions: sessions, identity: "B", transport: transportB)
         let group = store.create(name: "全离线组")
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "A", displayName: "A"))
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "B", displayName: "B"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("A"), displayName: "A"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("B"), displayName: "B"))
         try await coordinator.play(group: store.groups[0], text: "离线", fps: 10, loop: true)
 
         sessionA.connection.disconnect()
@@ -2991,8 +2992,8 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         _ = sessionA
 
         let group = store.create(name: "重启组")
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "A", displayName: "A"))
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "B", displayName: "B"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("A"), displayName: "A"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("B"), displayName: "B"))
 
         try await coordinator.play(group: store.groups[0], text: "测试", fps: 10, loop: true)
 
@@ -3003,7 +3004,7 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         // B reboots: new bootId (discards its old estimator), and its clock
         // now reads a tiny uptime -- nowhere near the phone's current time.
         let newTransportB = GroupFakeTransport()
-        newTransportB.wifiBoardId = "B"
+        newTransportB.boardUUID = FakeBoardIdentity.uuid("B")
         newTransportB.bootId = "rebooted-boot"
         newTransportB.clockRxUs = 50
         newTransportB.clockTxUs = 60
@@ -3030,13 +3031,13 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         _ = sessionA
 
         let group = store.create(name: "快速重连组")
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "A", displayName: "A"))
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "B", displayName: "B"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("A"), displayName: "A"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("B"), displayName: "B"))
 
         try await coordinator.play(group: store.groups[0], text: "测试", fps: 10, loop: true)
 
         let newTransportB = GroupFakeTransport()
-        newTransportB.wifiBoardId = "B"
+        newTransportB.boardUUID = FakeBoardIdentity.uuid("B")
         _ = await sessionB.connection.connect(using: newTransportB)
 
         await coordinator.debugRejoinReconnectedNow()
@@ -3062,8 +3063,8 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         _ = sessionA
 
         let group = store.create(name: "接管组")
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "A", displayName: "A"))
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "B", displayName: "B"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("A"), displayName: "A"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("B"), displayName: "B"))
 
         try await coordinator.play(group: store.groups[0], text: "测试", fps: 10, loop: true)
         XCTAssertEqual(sessionB.connection.output.source, .group)
@@ -3076,7 +3077,7 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         // B then drops and reconnects, as if the takeover's own feature let
         // it disconnect.
         let newTransportB = GroupFakeTransport()
-        newTransportB.wifiBoardId = "B"
+        newTransportB.boardUUID = FakeBoardIdentity.uuid("B")
         _ = await sessionB.connection.connect(using: newTransportB)
 
         await coordinator.debugReanchorNow()
@@ -3106,8 +3107,8 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         _ = await connectedSession(sessions: sessions, identity: "B", transport: transportB)
 
         let group = store.create(name: "变速组")
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "A", displayName: "A"))
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "B", displayName: "B"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("A"), displayName: "A"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("B"), displayName: "B"))
 
         try await coordinator.play(group: store.groups[0], text: "测试", fps: 10, loop: true)
         // `play()` anchors ~400 ms ahead; before that the boards are still
@@ -3143,7 +3144,7 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         _ = await connectedSession(sessions: sessions, identity: "B", transport: b)
         let group = store.create(name: "Re-sync")
         for id in ["A", "B"] {
-            try store.addMember(groupID: group.id, member: .init(physicalBoardID: id, displayName: id))
+            try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid(id), displayName: id))
         }
         try await coordinator.play(group: store.groups[0], text: "测试", fps: 10, loop: true)
         try await Task.sleep(for: .milliseconds(700)) // past the fresh start's lead
@@ -3179,8 +3180,8 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         _ = await connectedSession(sessions: sessions, identity: "B", transport: transportB)
 
         let group = store.create(name: "预览停止组")
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "A", displayName: "A"))
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "B", displayName: "B"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("A"), displayName: "A"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("B"), displayName: "B"))
 
         try await coordinator.play(group: store.groups[0], text: "测试", fps: 10, loop: true)
         XCTAssertNotNil(coordinator.playbackSnapshot)
@@ -3209,8 +3210,8 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         _ = await connectedSession(sessions: sessions, identity: "B", transport: transportB)
 
         let group = store.create(name: "预览接管组")
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "A", displayName: "A"))
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "B", displayName: "B"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("A"), displayName: "A"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("B"), displayName: "B"))
 
         try await coordinator.play(group: store.groups[0], text: "测试", fps: 10, loop: true)
         XCTAssertNotNil(coordinator.playbackSnapshot)
@@ -3239,8 +3240,8 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         let sessionB = await connectedSession(sessions: sessions, identity: "B", transport: transportB)
 
         let group = store.create(name: "在线判定组")
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "A", displayName: "A"))
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "B", displayName: "B"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("A"), displayName: "A"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("B"), displayName: "B"))
 
         try await coordinator.play(group: store.groups[0], text: "测试", fps: 10, loop: true)
         XCTAssertTrue(coordinator.isLiveParticipant(store.groups[0].members[0]))
@@ -3268,7 +3269,8 @@ private final class GroupFakeTransport: RinaTransport {
     let preferredChunkBytes = 512
     var bootId = "aaaaaaaa"
     var caps = ["identify", "clock_sample", "scroll_viewport", "group_start"]
-    var wifiBoardId: String?
+    /// The uuid this fake board reports in `get_info`.
+    var boardUUID = UUID().uuidString
     var clockRxUs: Int64 = 1_000
     var clockTxUs: Int64 = 1_200
     /// When set, `clock_sample` ignores `clockRxUs`/`clockTxUs` and instead
@@ -3382,8 +3384,7 @@ private final class GroupFakeTransport: RinaTransport {
     private func replyPayload(for request: RinaLinkFrame) -> Data {
         switch RinaLinkMessageType(rawValue: request.type) {
         case .getStatus:
-            var wifi: [String: Any] = ["ip": "192.168.4.1"]
-            if let wifiBoardId { wifi["boardId"] = wifiBoardId }
+            let wifi: [String: Any] = ["ip": "192.168.4.1"]
             let renderer = statusRenderer.merging(["mode": "manual"]) { current, _ in current }
             let object: [String: Any] = ["ok": true, "renderer": renderer, "power": [:], "wifi": wifi]
             return (try? JSONSerialization.data(withJSONObject: object)) ?? Data()
@@ -3413,7 +3414,7 @@ private final class GroupFakeTransport: RinaTransport {
             }
             switch cmd {
             case "get_info":
-                return (try? JSONSerialization.data(withJSONObject: ["ok": true, "proto": 1, "bootId": bootId, "caps": caps])) ?? Data()
+                return (try? JSONSerialization.data(withJSONObject: ["ok": true, "proto": 1, "bootId": bootId, "caps": caps, "uuid": boardUUID])) ?? Data()
             case "clock_sample":
                 onClockSample?()
                 let rx: Int64
@@ -3483,7 +3484,7 @@ extension BoardGroupCoordinatorTests {
         }
         func makeGroup(_ name: String, _ ids: [String]) throws -> BoardGroup {
             let group = store.create(name: name)
-            for id in ids { try store.addMember(groupID: group.id, member: .init(physicalBoardID: id, displayName: id)) }
+            for id in ids { try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid(id), displayName: id)) }
             return store.groups.first { $0.id == group.id }!
         }
         let one = try makeGroup("一", ["A", "B", "C"])

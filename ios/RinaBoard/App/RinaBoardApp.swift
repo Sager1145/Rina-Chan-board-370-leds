@@ -94,6 +94,11 @@ struct RinaBoardApp: App {
         )
         _boardRuntimes = State(initialValue: boardRuntimes)
         engagedConnector.engagedGroupIDs = { [boardRuntimes] in boardRuntimes.engagedGroups().map(\.id) }
+        // A saved board whose address reports its UUID for the first time
+        // re-keys the group members saved with its pre-UUID id.
+        boardStore.onIdentityRekey = { [boardGroupStore] old, uuid in
+            boardGroupStore.rekeyMembers(from: old, to: uuid)
+        }
         // Before any service acts on the target: this is where the previous
         // version's target is read once and carried over.
         let selectionStore = BoardSelectionStore(
@@ -158,9 +163,9 @@ struct RinaBoardApp: App {
         }
         let group = store.create(name: name)
         let members: [(id: String, displayName: String)] = [
-            ("DEMO-A", "璃奈板 A"),
-            ("DEMO-B", "璃奈板 B"),
-            ("DEMO-C", "璃奈板 C"),
+            ("DE000000-0000-0000-0000-00000000000A", "璃奈板 A"),
+            ("DE000000-0000-0000-0000-00000000000B", "璃奈板 B"),
+            ("DE000000-0000-0000-0000-00000000000C", "璃奈板 C"),
         ]
         for member in members {
             try? store.addMember(

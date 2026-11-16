@@ -34,33 +34,6 @@ final class SavedConnectionRecoveryTests: XCTestCase {
         XCTAssertEqual(board.connectionTarget, .bonjour(identity))
     }
 
-    func testLegacyBonjourBoardWithoutHostReconstructsDefaultServiceIdentity() {
-        let board = KnownBoard(id: "Rina-1234", name: "Rina-1234", preferredTransport: "wifi")
-
-        XCTAssertEqual(board.connectionTarget,
-                       .bonjour(BonjourServiceIdentity(name: "Rina-1234")))
-    }
-
-    func testBonjourBoardWithNoHostPersistsServiceIdentityAndMigratesLegacyRecord() throws {
-        let suiteName = "SavedConnectionRecoveryTests.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
-        defer { defaults.removePersistentDomain(forName: suiteName) }
-        let store = BoardStore(defaults: defaults)
-        store.upsert(KnownBoard(id: "Rina-1234", name: "旧名称", preferredTransport: "wifi"))
-        let identity = BonjourServiceIdentity(name: "Rina-1234", domain: "local.")
-
-        store.upsert(KnownBoard(id: identity.storageID, name: "新名称", preferredTransport: "wifi",
-                                lastHost: nil, bonjourService: identity))
-
-        XCTAssertEqual(store.boards.count, 1)
-        XCTAssertEqual(store.boards[0].id, identity.storageID)
-        XCTAssertEqual(store.boards[0].name, "新名称")
-        XCTAssertNil(store.boards[0].lastHost)
-        XCTAssertEqual(store.boards[0].bonjourService, identity)
-        let reloaded = BoardStore(defaults: defaults)
-        XCTAssertEqual(reloaded.boards, store.boards)
-    }
-
     func testSavedBonjourIdentityRecreatesServiceEndpoint() {
         let browser = BonjourBrowser()
         let identity = BonjourServiceIdentity(name: "Rina-1234", type: "_rinalink._tcp",
@@ -77,53 +50,21 @@ final class SavedConnectionRecoveryTests: XCTestCase {
         XCTAssertNil(interface)
     }
 
-    func testLegacyHotspotBoardWithoutSSIDDecodesAndTargetsBoardHotspotWithNilSSID() throws {
-        let suiteName = "SavedConnectionRecoveryTests.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
-        defer { defaults.removePersistentDomain(forName: suiteName) }
-        let legacy = [[
-            "id": RinaLinkConstants.apIP,
-            "name": "璃奈板",
-            "preferredTransport": "hotspot",
-            "lastHost": RinaLinkConstants.apIP
-        ]]
-        defaults.set(try JSONSerialization.data(withJSONObject: legacy),
-                     forKey: "com.rinachan.board.knownBoards")
-
-        let store = BoardStore(defaults: defaults)
-
-        let board = try XCTUnwrap(store.boards.first)
-        XCTAssertNil(board.hotspotSSID)
-        XCTAssertEqual(board.connectionTarget, .boardHotspot(host: RinaLinkConstants.apIP, ssid: nil))
-    }
-
-    func testHotspotBoardsWithDistinctSSIDsPreserveUnidentifiedLegacyRecord() {
-        let store = makeStore()
-        defer { clear(store.defaultsSuiteName) }
-        let legacy = KnownBoard(id: RinaLinkConstants.apIP, name: "璃奈板",
-                                 preferredTransport: "hotspot", lastHost: RinaLinkConstants.apIP)
-        store.value.upsert(legacy)
-
-        let ssidA = "RinaChanBoard-AAAAAAAAAAAA"
-        let boardA = KnownBoard(id: KnownBoard.hotspotStorageID(ssid: ssidA), name: "璃奈板 A",
-                                 preferredTransport: "hotspot", lastHost: RinaLinkConstants.apIP,
-                                 hotspotSSID: ssidA)
-        store.value.upsert(boardA)
-
-        // A shared gateway cannot prove which board the legacy record described.
-        XCTAssertEqual(store.value.boards.count, 2)
-        XCTAssertTrue(store.value.boards.contains { $0.id == legacy.id })
-
-        let ssidB = "RinaChanBoard-BBBBBBBBBBBB"
-        let boardB = KnownBoard(id: KnownBoard.hotspotStorageID(ssid: ssidB), name: "璃奈板 B",
-                                 preferredTransport: "hotspot", lastHost: RinaLinkConstants.apIP,
-                                 hotspotSSID: ssidB)
-        store.value.upsert(boardB)
-
-        // Two distinct SSIDs and the unidentified legacy record remain separate.
-        XCTAssertEqual(store.value.boards.count, 3)
-        XCTAssertTrue(store.value.boards.contains { $0.id == KnownBoard.hotspotStorageID(ssid: ssidA) })
-        XCTAssertTrue(store.value.boards.contains { $0.id == KnownBoard.hotspotStorageID(ssid: ssidB) })
+    func testHotspotRecordTargetsItsSavedGatewayElseTheFactoryAddressOfItsSSID() {
+        var board = KnownBoard(id: "hotspot:RinaChanBoard-80B54EF48E09", name: "璃奈板", preferredTransport: "hotspot",
+                               hotspotSSID: "RinaChanBoard-80B54EF48E09")
+        XCTAssertEqual(board.connectionTarget, .boardHotspot(host: "10.244.142.9", ssid: "RinaChanBoard-80B54EF48E09"))
+        board.hotspotIP = "10.20.30.40"
+        XCTAssertEqual(board.connectionTarget, .boardHotspot(host: "10.20.30.40", ssid: "RinaChanBoard-80B54EF48E09"))
+        // A renamed SSID has no factory address: only a saved gateway dials.
+        board.hotspotSSID = "Stage"
+        XCTAssertEqual(board.connectionTarget, .boardHotspot(host: "10.20.30.40", ssid: "Stage"))
+        board.hotspotIP = nil
+        XCTAssertNil(board.connectionTarget)
+        // A hotspot record without an SSID has nothing to join.
+        board.hotspotSSID = nil
+        board.hotspotIP = "10.20.30.40"
+        XCTAssertNil(board.connectionTarget)
     }
 
     func testVerifiedPhysicalIdentityRepairsDuplicateSavedCarriersAndRetainsBLEAddress() {
@@ -131,22 +72,23 @@ final class SavedConnectionRecoveryTests: XCTestCase {
         defer { clear(store.defaultsSuiteName) }
         let ssid = "RinaChanBoard-80B54EF48E09"
         let bleID = "6F2161EE-AFE4-5C51-758C-B358FA08DDDE"
+        let uuid = FakeBoardIdentity.uuid("80B54EF48E09")
         let sibling = KnownBoard(id: KnownBoard.hotspotStorageID(ssid: "RinaChanBoard-80B54EF74801"),
-            name: "B", preferredTransport: "hotspot", lastHost: RinaLinkConstants.apIP,
-            hotspotSSID: "RinaChanBoard-80B54EF74801")
-        // The earlier release could persist AP before BLE; repair must not
-        // depend on record order or merge a sibling sharing the same IP.
+            name: "B", preferredTransport: "hotspot", hotspotSSID: "RinaChanBoard-80B54EF74801",
+            physicalBoardID: FakeBoardIdentity.uuid("80B54EF74801"))
+        // AP saved before BLE; repair must not depend on record order or
+        // merge a sibling sharing the same address.
         store.value.upsert(KnownBoard(id: KnownBoard.hotspotStorageID(ssid: ssid), name: "A",
-            preferredTransport: "hotspot", lastHost: RinaLinkConstants.apIP, hotspotSSID: ssid))
+            preferredTransport: "hotspot", hotspotSSID: ssid, physicalBoardID: uuid))
         store.value.upsert(KnownBoard(id: bleID, name: "A"))
         store.value.upsert(sibling)
         store.value.upsert(KnownBoard(id: bleID, name: "A", preferredTransport: "hotspot",
-            lastHost: RinaLinkConstants.apIP, hotspotSSID: ssid, physicalBoardID: "80B54EF48E09"))
+            hotspotSSID: ssid, physicalBoardID: uuid))
         XCTAssertEqual(store.value.boards.count, 2)
         XCTAssertTrue(store.value.boards.contains(sibling))
         XCTAssertEqual(store.value.boards.first { $0.id == bleID }?.hotspotSSID, ssid)
         store.value.upsert(KnownBoard(id: bleID, name: "A", preferredTransport: "bluetooth",
-            physicalBoardID: "80B54EF48E09"))
+            physicalBoardID: uuid))
         let saved = BoardStore(defaults: UserDefaults(suiteName: store.defaultsSuiteName)!).boards.first { $0.id == bleID }
         XCTAssertEqual(saved?.hotspotSSID, ssid)
         XCTAssertEqual(saved?.connectionTarget, .bluetooth(UUID(uuidString: bleID)!))
@@ -157,37 +99,35 @@ final class SavedConnectionRecoveryTests: XCTestCase {
         defer { clear(store.defaultsSuiteName) }
         let ssid = "RinaChanBoard-AAAAAAAAAAAA"
         let board = KnownBoard(id: KnownBoard.hotspotStorageID(ssid: ssid), name: "璃奈板",
-                               preferredTransport: "hotspot", lastHost: RinaLinkConstants.apIP,
-                               hotspotSSID: ssid)
+                               preferredTransport: "hotspot", hotspotSSID: ssid)
         store.value.upsert(board)
         let model = ConnectionViewModel(startBonjourBrowsing: false)
         let connection = BoardConnection()
         let ble = BLETransport()
-        var joinedSSID: String??
+        var joinedSSID: String?
 
         await model.connectSavedBoard(
             board,
             ble: ble,
             connection: connection,
             boardStore: store.value,
-            joinBoardHotspot: { ssid in joinedSSID = ssid; return ssid ?? "" },
+            joinBoardHotspot: { ssid in joinedSSID = ssid; return ssid },
             connectTransport: { _ in false }
         )
 
         XCTAssertEqual(joinedSSID, ssid)
     }
 
-    /// The hotspot identity check (`BoardIdentity`, RINALINK_PROTOCOL_V1
-    /// "Board identity") reads `connection.expectedHotspotSSID` once the TCP
-    /// link is up; it must already reflect the SSID this join just landed
-    /// the phone on, not a value set only after `connectTransport` returns.
+    /// `connection.expectedHotspotSSID` (the session's hotspot alias) must
+    /// already reflect the SSID this join just landed the phone on when the
+    /// TCP link comes up, not a value set only after `connectTransport`
+    /// returns.
     func testConnectSavedBoardHotspotSetsExpectedHotspotSSIDBeforeConnectTransport() async {
         let store = makeStore()
         defer { clear(store.defaultsSuiteName) }
         let ssid = "RinaChanBoard-AAAAAAAAAAAA"
         let board = KnownBoard(id: KnownBoard.hotspotStorageID(ssid: ssid), name: "璃奈板",
-                               preferredTransport: "hotspot", lastHost: RinaLinkConstants.apIP,
-                               hotspotSSID: ssid)
+                               preferredTransport: "hotspot", hotspotSSID: ssid)
         store.value.upsert(board)
         let model = ConnectionViewModel(startBonjourBrowsing: false)
         let connection = BoardConnection()
@@ -212,8 +152,8 @@ final class SavedConnectionRecoveryTests: XCTestCase {
     func testSavedBoardHotspotJoinsBeforeOpeningTCP() async {
         let store = makeStore()
         defer { clear(store.defaultsSuiteName) }
-        let board = KnownBoard(id: RinaLinkConstants.apIP, name: "璃奈板",
-                               preferredTransport: "hotspot", lastHost: RinaLinkConstants.apIP)
+        let board = KnownBoard(id: "hotspot:RinaChanBoard-AAAAAAAAAAAA", name: "璃奈板",
+                               preferredTransport: "hotspot", hotspotSSID: "RinaChanBoard-AAAAAAAAAAAA")
         store.value.upsert(board)
         let model = ConnectionViewModel(startBonjourBrowsing: false)
         let connection = BoardConnection()
@@ -225,7 +165,7 @@ final class SavedConnectionRecoveryTests: XCTestCase {
             ble: ble,
             connection: connection,
             boardStore: store.value,
-            joinBoardHotspot: { _ in events.append("join"); return RinaLinkConstants.apSSID },
+            joinBoardHotspot: { _ in events.append("join"); return "RinaChanBoard-AAAAAAAAAAAA" },
             connectTransport: { transport in
                 events.append("connect")
                 XCTAssertEqual(transport.kind, .hotspot)
@@ -237,40 +177,12 @@ final class SavedConnectionRecoveryTests: XCTestCase {
         XCTAssertNil(model.lastErrorMessage)
     }
 
-    func testLegacyHotspotJoinPreservesUnknownIdentityRecord() async {
-        let store = makeStore()
-        defer { clear(store.defaultsSuiteName) }
-        let board = KnownBoard(id: RinaLinkConstants.apIP, name: "璃奈板",
-                               preferredTransport: "hotspot", lastHost: RinaLinkConstants.apIP)
-        store.value.upsert(board)
-        let model = ConnectionViewModel(startBonjourBrowsing: false)
-        let connection = BoardConnection()
-        let ble = BLETransport()
-        let ssid = "RinaChanBoard-CCCCCCCCCCCC"
-
-        await model.connectSavedBoard(
-            board,
-            ble: ble,
-            connection: connection,
-            boardStore: store.value,
-            joinBoardHotspot: { _ in ssid },
-            connectTransport: { _ in true }
-        )
-
-        XCTAssertEqual(store.value.boards.count, 2)
-        XCTAssertTrue(store.value.boards.contains { $0.id == board.id })
-        let migrated = store.value.boards.first { $0.id == KnownBoard.hotspotStorageID(ssid: ssid) }!
-        XCTAssertEqual(migrated.id, KnownBoard.hotspotStorageID(ssid: ssid))
-        XCTAssertEqual(migrated.hotspotSSID, ssid)
-    }
-
     func testConnectingSavedHotspotBoardDisconnectsOtherHotspotSessionsBeforeJoining() async {
         let store = makeStore()
         defer { clear(store.defaultsSuiteName) }
         let ssid = "RinaChanBoard-BBBBBBBBBBBB"
         let board = KnownBoard(id: KnownBoard.hotspotStorageID(ssid: ssid), name: "璃奈板 B",
-                               preferredTransport: "hotspot", lastHost: RinaLinkConstants.apIP,
-                               hotspotSSID: ssid)
+                               preferredTransport: "hotspot", hotspotSSID: ssid)
         store.value.upsert(board)
         let model = ConnectionViewModel(startBonjourBrowsing: false)
         let connection = BoardConnection()
@@ -296,8 +208,8 @@ final class SavedConnectionRecoveryTests: XCTestCase {
     func testForgettingHotspotWhileJoinIsInflightPreventsTCPAndResave() async throws {
         let store = makeStore()
         defer { clear(store.defaultsSuiteName) }
-        let board = KnownBoard(id: RinaLinkConstants.apIP, name: "璃奈板",
-                               preferredTransport: "hotspot", lastHost: RinaLinkConstants.apIP)
+        let board = KnownBoard(id: "hotspot:RinaChanBoard-AAAAAAAAAAAA", name: "璃奈板",
+                               preferredTransport: "hotspot", hotspotSSID: "RinaChanBoard-AAAAAAAAAAAA")
         store.value.upsert(board)
         let model = ConnectionViewModel(startBonjourBrowsing: false)
         let connection = BoardConnection()
@@ -429,6 +341,50 @@ final class SavedConnectionRecoveryTests: XCTestCase {
         XCTAssertTrue(store.value.boards.isEmpty)
         XCTAssertNil(model.lastErrorMessage)
         XCTAssertFalse(model.isConnectingBLE)
+    }
+
+    /// The single re-key step: the first time a saved address reports a UUID
+    /// while its record still holds a pre-UUID id, the store reports
+    /// `(old, uuid)` once; groups wired to it re-key their members. Another
+    /// record's pre-UUID id is untouched.
+    func testFirstUUIDConnectOfASavedAddressRekeysGroupMembersExactlyOnce() throws {
+        let store = makeStore()
+        defer { clear(store.defaultsSuiteName) }
+        let groups = BoardGroupStore(defaults: UserDefaults(suiteName: store.defaultsSuiteName)!)
+        var rekeys: [[String]] = []
+        store.value.onIdentityRekey = { old, uuid in
+            rekeys.append([old, uuid])
+            groups.rekeyMembers(from: old, to: uuid)
+        }
+        let group = groups.create(name: "舞台")
+        try groups.addMember(groupID: group.id, member: .init(physicalBoardID: "80B54EF74801", displayName: "A"))
+        try groups.addMember(groupID: group.id, member: .init(physicalBoardID: "80B54EF48E09", displayName: "B"))
+        store.value.upsert(KnownBoard(id: "ble-a", name: "A", physicalBoardID: "80B54EF74801"))
+        store.value.upsert(KnownBoard(id: "ble-b", name: "B", physicalBoardID: "80B54EF48E09"))
+        XCTAssertTrue(rekeys.isEmpty)
+
+        let uuid = "5C56F1C7-F2FA-52E4-B174-EEAE7FAF4069"
+        store.value.upsert(KnownBoard(id: "ble-a", name: "A", physicalBoardID: uuid))
+        store.value.upsert(KnownBoard(id: "ble-a", name: "A", physicalBoardID: uuid))
+
+        XCTAssertEqual(rekeys, [["80B54EF74801", uuid]])
+        XCTAssertEqual(groups.groups[0].members.map(\.physicalBoardID), [uuid, "80B54EF48E09"])
+        XCTAssertEqual(store.value.boards.first { $0.id == "ble-a" }?.physicalBoardID, uuid)
+        XCTAssertEqual(store.value.boards.first { $0.id == "ble-b" }?.physicalBoardID, "80B54EF48E09")
+    }
+
+    /// Only a pre-UUID id is re-keyed: a record that held a UUID or no id at
+    /// all never reports a re-key.
+    func testRecordThatAlreadyHoldsAUUIDNeverReportsARekey() {
+        let store = makeStore()
+        defer { clear(store.defaultsSuiteName) }
+        var rekeys = 0
+        store.value.onIdentityRekey = { _, _ in rekeys += 1 }
+        store.value.upsert(KnownBoard(id: "ble-a", name: "A", physicalBoardID: "5C56F1C7-F2FA-52E4-B174-EEAE7FAF4069"))
+        store.value.upsert(KnownBoard(id: "ble-a", name: "A", physicalBoardID: "BD22B5CE-6CCD-5BE6-9A7F-9AFEFD322F78"))
+        store.value.upsert(KnownBoard(id: "ble-n", name: "N"))
+        store.value.upsert(KnownBoard(id: "ble-n", name: "N", physicalBoardID: "BD22B5CE-6CCD-5BE6-9A7F-9AFEFD322F79"))
+        XCTAssertEqual(rekeys, 0)
     }
 
     private func makeStore() -> (value: BoardStore, defaultsSuiteName: String) {

@@ -43,6 +43,29 @@ constexpr uint32_t ADVERTISE_RETRY_MS = 250;
 constexpr uint32_t BLE_TERMINATE_RETRY_MS = 250;
 constexpr uint8_t BLE_TERMINATE_MAX_ATTEMPTS = 20;
 
+// INFO characteristic JSON (docs/CONNECTION_API.md "BLE"). Worst case: a
+// 27-byte name escaped as \uXXXX (~54 bytes) plus the 36-character uuid
+// stays well under 256 bytes.
+void setInfoValue(NimBLECharacteristic* info, uint16_t mtu) {
+    char name[MAX_DEVICE_NAME_BYTES + 1];
+    bleTransportDeviceName(name, sizeof(name));
+    char json[256];
+    StaticJsonDocument<256> doc;
+    doc["proto"] = 1;
+    doc["device"] = FIRMWARE_NAME;
+    doc["name"] = name;
+    doc["fw"] = FIRMWARE_VERSION;
+    doc["mtu"] = mtu;
+    doc["tcpPort"] = RINALINK_TCP_PORT;
+    doc["uuid"] = boardUuid();
+    const size_t n = serializeJson(doc, json, sizeof(json));
+    if (n >= sizeof(json) - 1) {
+        RLOG_WARN("BLE", "event=info_characteristic_truncated bytes=%u", static_cast<unsigned>(n));
+    } else if (n > 0) {
+        info->setValue(reinterpret_cast<const uint8_t*>(json), n);
+    }
+}
+
 class BleTransport : public rinalink::ITransport {
 public:
     rinalink::Carrier carrier() const override { return rinalink::Carrier::Ble; }
@@ -467,23 +490,7 @@ private:
         portENTER_CRITICAL(&mMux);
         mtu = mMtu;
         portEXIT_CRITICAL(&mMux);
-        char name[MAX_DEVICE_NAME_BYTES + 1];
-        bleTransportDeviceName(name, sizeof(name));
-        char json[256];
-        StaticJsonDocument<256> doc;
-        doc["proto"] = 1;
-        doc["device"] = FIRMWARE_NAME;
-        doc["name"] = name;
-        doc["fw"] = FIRMWARE_VERSION;
-        doc["mtu"] = mtu;
-        doc["tcpPort"] = RINALINK_TCP_PORT;
-        doc["boardId"] = boardId();
-        const size_t n = serializeJson(doc, json, sizeof(json));
-        if (n >= sizeof(json) - 1) {
-            RLOG_WARN("BLE", "event=info_characteristic_truncated bytes=%u", static_cast<unsigned>(n));
-        } else if (n > 0) {
-            mInfo->setValue(reinterpret_cast<const uint8_t*>(json), n);
-        }
+        setInfoValue(mInfo, mtu);
     }
 
     mutable portMUX_TYPE mMux = portMUX_INITIALIZER_UNLOCKED;
@@ -524,6 +531,16 @@ public:
     void onMTUChange(uint16_t mtu, NimBLEConnInfo& connInfo) override {
         sTransport.onMtuNegotiated(connInfo.getConnHandle(), mtu);
     }
+
+    // The board never pairs (docs/CONNECTION_API.md "BLE"). A central that
+    // encrypts the link anyway is disconnected, so no bond is ever in use.
+    void onAuthenticationComplete(NimBLEConnInfo& connInfo) override {
+        if (!connInfo.isEncrypted())
+            return;
+        RLOG_WARN("BLE", "event=encrypted_link_dropped handle=%u",
+                  static_cast<unsigned>(connInfo.getConnHandle()));
+        NimBLEDevice::getServer()->disconnect(connInfo.getConnHandle());
+    }
 };
 
 class RxCallbacks : public NimBLECharacteristicCallbacks {
@@ -551,96 +568,55 @@ ServerCallbacks sServerCallbacks;
 RxCallbacks sRxCallbacks;
 TxCallbacks sTxCallbacks;
 
-// Build the factory-default advertised local name: "RinaBoard-AABBCCDDEEFF"
-// from all six bytes of the public Bluetooth MAC address (uppercase hex).
-// The result is 22 bytes, so it fits as a complete local name in the 31-byte
-// scan response and retains the board's full stable hardware identity.
+// Factory-default name: "Rina-" + last 4 hex of the board id ("Rina-4801").
 void buildDefaultDeviceName(char* out, size_t outLen) {
-    snprintf(out, outLen, "%s%s", BOARD_NAME_PREFIX, boardId());
+    device_name::buildDefaultName(boardId(), out, outLen);
 }
 
-// Longest prefix of `s` that is <= maxBytes and does not split a UTF-8
-// sequence. Returns the byte length to keep. Names are user-supplied and may be
-// CJK, so a blind memcpy of maxBytes could emit an invalid trailing fragment.
-size_t utf8SafePrefixLen(const char* s, size_t maxBytes) {
-    const size_t len = strlen(s);
-    if (len <= maxBytes)
-        return len;
-    size_t cut = maxBytes;
-    // Walk back off any continuation byte (0b10xxxxxx) to the lead byte.
-    while (cut > 0 && (static_cast<unsigned char>(s[cut]) & 0xC0) == 0x80)
-        --cut;
-    return cut;
-}
+// Advertising flags. 0x04 = BR/EDR not supported, no discoverable bit (keeps
+// the board out of system Bluetooth settings; based on forum reports, not yet
+// confirmed on hardware). Fallback if the hardware check shows apps can no
+// longer find the board: 0x06 (add the LE General Discoverable bit).
+constexpr uint8_t kAdvertisingFlags = BLE_HS_ADV_F_BREDR_UNSUP;
 
-// Strict UTF-8 validation. Rejects overlong forms, surrogates and >U+10FFFF so
-// a bad name can never be written into the advertisement or persisted.
-bool isValidUtf8(const char* s) {
-    const unsigned char* p = reinterpret_cast<const unsigned char*>(s);
-    while (*p) {
-        unsigned char c = *p;
-        uint32_t cp;
-        int extra;
-        if (c < 0x80) { cp = c; extra = 0; }
-        else if ((c & 0xE0) == 0xC0) { cp = c & 0x1F; extra = 1; }
-        else if ((c & 0xF0) == 0xE0) { cp = c & 0x0F; extra = 2; }
-        else if ((c & 0xF8) == 0xF0) { cp = c & 0x07; extra = 3; }
-        else return false;
-        ++p;
-        for (int i = 0; i < extra; i++) {
-            if ((*p & 0xC0) != 0x80)
-                return false;
-            cp = (cp << 6) | (*p & 0x3F);
-            ++p;
-        }
-        if (extra == 1 && cp < 0x80) return false;
-        if (extra == 2 && cp < 0x800) return false;
-        if (extra == 3 && cp < 0x10000) return false;
-        if (cp > 0x10FFFF) return false;
-        if (cp >= 0xD800 && cp <= 0xDFFF) return false;
-        // Control characters would render as garbage in the app's device list.
-        if (cp < 0x20 || cp == 0x7F) return false;
-    }
-    return true;
-}
-
-// Apply the current name to advertising. The 31-byte legacy advertising
-// payload cannot hold BOTH a 128-bit service UUID (2 + 16 = 18 bytes) and a
-// 14-byte name (2 + 14 = 16) alongside the 3-byte flags field: 37 > 31, so
-// NimBLEAdvertisementData::addData() silently rejects the name and the board
-// advertises anonymously. Keep the UUID (the app scans by it) in the primary
-// payload and put the name in the 31-byte scan response, which iOS merges into
-// CBAdvertisementDataLocalNameKey.
+// Apply the current name to advertising (docs/CONNECTION_API.md "BLE"):
+//   advertisement  = kAdvertisingFlags (above) +
+//                    the complete 128-bit service UUID: 21 of 31 bytes.
+//   scan response  = manufacturer data FF FF + the whole name (<= 27 bytes).
+// No Local Name field and no identity anywhere in the advertisement.
+// NimBLE's addData() rejects an overflowing field silently (start() still
+// succeeds), so every field's result is logged and checked.
 bool applyAdvertisingName(const char* deviceName) {
     NimBLEAdvertising* advertising = NimBLEDevice::getAdvertising();
     if (advertising == nullptr)
         return false;
 
     NimBLEAdvertisementData advData;
-    advData.setFlags(BLE_HS_ADV_F_DISC_GEN | BLE_HS_ADV_F_BREDR_UNSUP);
+    advData.setFlags(kAdvertisingFlags);
     const bool uuidOk = advData.setCompleteServices(NimBLEUUID(SERVICE_UUID));
 
+    uint8_t mfg[device_name::kMfgDataMaxBytes];
+    const size_t mfgLen = device_name::encodeNameManufacturerData(deviceName, mfg);
     NimBLEAdvertisementData scanData;
-    const bool nameOk = scanData.setName(deviceName);
+    const bool mfgOk = mfgLen > 0 && scanData.setManufacturerData(mfg, mfgLen);
 
     const bool advOk = advertising->setAdvertisementData(advData);
-    advertising->enableScanResponse(true);
     const bool scanOk = advertising->setScanResponseData(scanData);
 
     char nameTok[MAX_DEVICE_NAME_BYTES + 1];
     rinaLogToken(nameTok, sizeof(nameTok), deviceName);
     RLOG_INFO("BLE",
-              "event=advertise_data name=%.24s nameBytes=%u uuidSet=%d nameSet=%d advSet=%d scanRspSet=%d",
-              nameTok, static_cast<unsigned>(strlen(deviceName)),
-              uuidOk ? 1 : 0, nameOk ? 1 : 0, advOk ? 1 : 0, scanOk ? 1 : 0);
+              "event=advertise_data name=%.27s nameBytes=%u flags=0x%02x mfgSet=%d advSet=%d scanRspSet=%d",
+              nameTok, static_cast<unsigned>(strlen(deviceName)), static_cast<unsigned>(kAdvertisingFlags), mfgOk ? 1 : 0, advOk ? 1 : 0,
+              scanOk ? 1 : 0);
 
-    if (!nameOk || !scanOk) {
+    if (!uuidOk || !mfgOk || !advOk || !scanOk) {
         // Loud on purpose: this is the failure mode that makes every board show
-        // up unnamed in the app, and it is otherwise completely silent.
-        RLOG_WARN("BLE", "event=advertise_name_rejected name=%.24s bytes=%u",
-                  nameTok, static_cast<unsigned>(strlen(deviceName)));
+        // up unnamed (or not at all) in the app, and it is otherwise silent.
+        RLOG_WARN("BLE", "event=advertise_name_rejected name=%.27s bytes=%u uuidSet=%d mfgSet=%d",
+                  nameTok, static_cast<unsigned>(strlen(deviceName)), uuidOk ? 1 : 0, mfgOk ? 1 : 0);
     }
-    return uuidOk && nameOk && advOk && scanOk;
+    return uuidOk && mfgOk && advOk && scanOk;
 }
 
 } // namespace
@@ -656,7 +632,7 @@ void bleTransportDeviceName(char* out, size_t outLen) {
         return;
     const String& custom = runtimeState().deviceName;
     if (custom.length() > 0) {
-        const size_t keep = utf8SafePrefixLen(custom.c_str(), outLen - 1);
+        const size_t keep = device_name::utf8SafePrefixLen(custom.c_str(), outLen - 1);
         memcpy(out, custom.c_str(), keep);
         out[keep] = '\0';
         return;
@@ -667,13 +643,17 @@ void bleTransportDeviceName(char* out, size_t outLen) {
 bool bleTransportSetDeviceName(const char* name, String& error) {
     String next = (name == nullptr) ? String() : String(name);
     next.trim();
-    if (next.length() > MAX_DEVICE_NAME_BYTES) {
-        error = String("name too long (max ") + MAX_DEVICE_NAME_BYTES + " bytes)";
-        return false;
-    }
-    if (next.length() > 0 && !isValidUtf8(next.c_str())) {
-        error = "name is not valid UTF-8";
-        return false;
+    if (next.length() > 0) {
+        switch (device_name::check(next.c_str())) {
+        case device_name::Check::Ok:
+            break;
+        case device_name::Check::BadUtf8:
+            error = "name is not valid UTF-8";
+            return false;
+        case device_name::Check::TooManyBytes:
+            error = String("name too long (max ") + MAX_DEVICE_NAME_BYTES + " bytes)";
+            return false;
+        }
     }
 
     runtimeState().deviceName = next;
@@ -681,8 +661,6 @@ bool bleTransportSetDeviceName(const char* name, String& error) {
 
     char effective[MAX_DEVICE_NAME_BYTES + 1];
     bleTransportDeviceName(effective, sizeof(effective));
-
-    NimBLEDevice::setDeviceName(effective);
 
     NimBLEAdvertising* advertising = NimBLEDevice::getAdvertising();
     const bool wasAdvertising = advertising != nullptr && advertising->isAdvertising();
@@ -694,13 +672,13 @@ bool bleTransportSetDeviceName(const char* name, String& error) {
     // restarting here would let a second central connect.
     if (wasAdvertising && !advertising->start()) {
         char nameTok[MAX_DEVICE_NAME_BYTES + 1];
-        RLOG_WARN("BLE", "event=advertise_restart_failed name=%.24s",
+        RLOG_WARN("BLE", "event=advertise_restart_failed name=%.27s",
                   rinaLogToken(nameTok, sizeof(nameTok), effective));
         sTransport.requestAdvertisingRestart(ADVERTISE_RETRY_MS);
     }
 
     char nameTok[MAX_DEVICE_NAME_BYTES + 1];
-    RLOG_INFO("BLE", "event=device_name_set name=%.24s custom=%d readvertised=%d",
+    RLOG_INFO("BLE", "event=device_name_set name=%.27s custom=%d readvertised=%d",
               rinaLogToken(nameTok, sizeof(nameTok), effective), next.length() ? 1 : 0, wasAdvertising ? 1 : 0);
     return true;
 }
@@ -708,7 +686,6 @@ bool bleTransportSetDeviceName(const char* name, String& error) {
 bool bleTransportFactoryReset() {
     String err;
     bleTransportSetDeviceName("", err);
-    NimBLEDevice::deleteAllBonds();
     const bool persisted = saveRuntimeSettings();
     RLOG_INFO("BLE", "event=factory_reset persisted=%d", persisted ? 1 : 0);
     return persisted;
@@ -724,12 +701,14 @@ void bleTransportBegin() {
     char defaultTok[MAX_DEVICE_NAME_BYTES + 1];
     rinaLogToken(nameTok, sizeof(nameTok), deviceName);
     rinaLogToken(defaultTok, sizeof(defaultTok), defaultName);
-    RLOG_INFO("BLE", "event=name_resolved effective=%.24s default=%.24s custom=%d", nameTok, defaultTok,
+    RLOG_INFO("BLE", "event=name_resolved effective=%.27s default=%.27s custom=%d", nameTok, defaultTok,
               runtimeState().deviceName.length() ? 1 : 0);
 
-    NimBLEDevice::init(deviceName);
+    // Constant GAP name: a rename never touches GAP (or any system cache).
+    NimBLEDevice::init(BLE_GAP_DEVICE_NAME);
     NimBLEDevice::setMTU(REQUESTED_MTU);
-    // No bonding/pairing required for this device.
+    // Never pair or bond: no characteristic needs encryption, and a link that
+    // a central encrypts anyway is dropped (ServerCallbacks).
     NimBLEDevice::setSecurityAuth(false, false, false);
 
     NimBLEServer* server = NimBLEDevice::createServer();
@@ -747,33 +726,22 @@ void bleTransportBegin() {
     sTransport.setCharacteristics(server, tx, info);
 
     // Seed the INFO value before the first connection (mtu unnegotiated yet).
-    char json[256];
-    StaticJsonDocument<256> doc;
-    doc["proto"] = 1;
-    doc["device"] = FIRMWARE_NAME;
-    doc["name"] = deviceName;
-    doc["fw"] = FIRMWARE_VERSION;
-    doc["mtu"] = DEFAULT_ATT_MTU;
-    doc["tcpPort"] = RINALINK_TCP_PORT;
-    doc["boardId"] = boardId();
-    const size_t n = serializeJson(doc, json, sizeof(json));
-    if (n >= sizeof(json) - 1) {
-        RLOG_WARN("BLE", "event=info_characteristic_truncated bytes=%u", static_cast<unsigned>(n));
-    } else if (n > 0) {
-        info->setValue(reinterpret_cast<const uint8_t*>(json), n);
-    }
+    setInfoValue(info, DEFAULT_ATT_MTU);
 
     server->start();
 
-    applyAdvertisingName(deviceName);
     NimBLEAdvertising* advertising = NimBLEDevice::getAdvertising();
+    // Before setting data: enableScanResponse() marks the data unset.
+    if (advertising != nullptr)
+        advertising->enableScanResponse(true);
+    applyAdvertisingName(deviceName);
     const bool started = advertising != nullptr && advertising->start();
     if (!started) {
-        RLOG_WARN("BLE", "event=advertise_start_failed name=%.24s", nameTok);
+        RLOG_WARN("BLE", "event=advertise_start_failed name=%.27s", nameTok);
         sTransport.requestAdvertisingRestart(ADVERTISE_RETRY_MS);
     }
 
-    RLOG_INFO("BLE", "event=begin name=%.24s service=%s advertising=%d", nameTok, SERVICE_UUID,
+    RLOG_INFO("BLE", "event=begin name=%.27s service=%s advertising=%d", nameTok, SERVICE_UUID,
               started ? 1 : 0);
 }
 

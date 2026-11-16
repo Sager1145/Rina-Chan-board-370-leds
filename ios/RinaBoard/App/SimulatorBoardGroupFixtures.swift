@@ -20,9 +20,8 @@ enum SimulatorBoardGroupFixtures {
         for configuration in configurations where !store.groups.contains(where: { $0.name == configuration.name }) {
             let group = store.create(name: configuration.name)
             for index in configuration.first..<(configuration.first + configuration.count) {
-                let host = "127.0.0.\(index)"
                 try? store.addMember(groupID: group.id, member: .init(
-                    physicalBoardID: "EMU-\(host)", displayName: "Test board \(index)", knownBoardIDs: [host]))
+                    physicalBoardID: emulatorUUID(index), displayName: "Test board \(index)"))
             }
             store.setMode(id: group.id, mode: configuration.mode)
             if configuration.mode == .stitched {
@@ -31,6 +30,11 @@ enum SimulatorBoardGroupFixtures {
                 }
             }
         }
+    }
+
+    /// The uuid `tools/rinalink_board_emulator.py` reports for board `index`.
+    static func emulatorUUID(_ index: Int) -> String {
+        String(format: "00000000-0000-0000-0000-%012X", index)
     }
 
     static func argument(_ key: String) -> String? {
@@ -47,10 +51,9 @@ enum SimulatorBoardGroupFixtures {
         let port = argument("testBoardPort").flatMap(UInt16.init) ?? 15370
         // `-testBoardCount 1` is the one-known-board case.
         for index in 1...max(1, min(5, argument("testBoardCount").flatMap(Int.init) ?? 5)) {
-            let host = "127.0.0.\(index)"
             let session = sessions.session(for: "simulator-test-board-\(index)", name: "Test board \(index)")
             let connected = await session.connection.connect(using: TCPTransport(host: "127.0.0.1", port: port + UInt16(index - 1)),
-                                                             expectedBoardIdentity: "EMU-\(host)")
+                                                             expectedBoardIdentity: emulatorUUID(index))
             guard connected else {
                 textModel.errorMessage = "Test board \(index): \(session.connection.lastError ?? "connection failed")"
                 return

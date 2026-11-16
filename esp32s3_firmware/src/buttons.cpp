@@ -314,6 +314,7 @@ static void serviceSettingsResetHolds(uint32_t now) {
         b1->longResetFired = true;
         RLOG_INFO("BUTTON", "source=physical id=B1 event=long_reset target=ble");
         bleTransportFactoryReset();
+        wifiManagerRefreshServiceName();
         showSettingsResetOverlay(false);
     }
 

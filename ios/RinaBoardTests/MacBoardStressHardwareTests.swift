@@ -10,7 +10,7 @@ import XCTest
 /// credentials, battery calibration, or firmware; never reboots a board.
 @MainActor
 final class MacBoardStressHardwareTests: XCTestCase {
-    private let boardIDs = ["80B54EF48E09", "80B54EF74801"]
+    private let boardIDs = HardwareBoards.uuids
     private struct Failure: LocalizedError {
         let message: String
         var errorDescription: String? { message }
@@ -55,7 +55,7 @@ final class MacBoardStressHardwareTests: XCTestCase {
         }
         let sessions = BoardSessionStore()
         let scanner = try XCTUnwrap(sessions.scanner as? BLETransport)
-        let rigs = try boardIDs.map { try Rig(id: $0, session: sessions.session(for: $0, name: "RinaBoard-\($0)")) }
+        let rigs = try boardIDs.map { try Rig(id: $0, session: sessions.session(for: $0, name: "Board-\($0.prefix(8))")) }
         let groups = BoardGroupStore(defaults: defaults)
         let coordinator = BoardGroupCoordinator(store: groups, sessions: sessions)
         // The selection decides which boards a page's output goes to, as in
@@ -177,15 +177,8 @@ final class MacBoardStressHardwareTests: XCTestCase {
             scanner.startScan()
             try await Task.sleep(for: .milliseconds(100))
         }
-        while !rigs.allSatisfy({ rig in scanner.discoveredPeripherals.contains { $0.advertisedName == "RinaBoard-\(rig.id)" } }) {
-            try Task.checkCancellation()
-            try require(Date() < deadline, "Exact two board advertisements missing")
-            try await Task.sleep(for: .milliseconds(100))
-        }
-        for rig in rigs {
-            rig.ble.peripheralIdentifier = try XCTUnwrap(scanner.discoveredPeripherals.first { $0.advertisedName == "RinaBoard-\(rig.id)" }?.id)
-        }
-        scanner.stopScan()
+        let found = try await HardwareBoards.peripherals(rigs.map(\.id), scanner: scanner, until: deadline)
+        for rig in rigs { rig.ble.peripheralIdentifier = found[rig.id] }
         for rig in rigs {
             try require(await rig.connection.connect(using: rig.ble), "\(rig.id): production BLE handshake \(rig.connection.lastError ?? "failed")")
             try require(rig.connection.boardIdentity == rig.id && rig.connection.transportKind == .bluetooth, "\(rig.id): exact physical BLE identity")
@@ -326,7 +319,7 @@ final class MacBoardStressHardwareTests: XCTestCase {
             let status = try await rig.connection.getStatus()
             let faces = try FaceDocument(jsonData: await rig.connection.getFaces())
             let scroll = try await rig.connection.getScrollMeta()
-            try require(rig.connection.boardIdentity == rig.id && status.wifi?.boardId?.uppercased() == rig.id &&
+            try require(rig.connection.boardIdentity == rig.id && BoardUUID.canonical(info.uuid) == rig.id &&
                         rig.connection.transportKind == .bluetooth && info.bootId == original.bootID,
                         "\(rig.id): physical carrier/boot identity changed")
             try require(info.name == original.name && info.customName == original.customName && faces == original.faces && scroll == original.scroll,

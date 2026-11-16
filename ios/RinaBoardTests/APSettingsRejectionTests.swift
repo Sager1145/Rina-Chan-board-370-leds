@@ -7,8 +7,8 @@ import RinaCore
 /// keep the `apIp` the reply still carries.
 @MainActor
 final class APSettingsRejectionTests: XCTestCase {
-    private let identityA = "80B54EF48E09"
-    private let identityB = "80B54EF74801"
+    private let identityA = FakeBoardIdentity.uuid("80B54EF48E09")
+    private let identityB = FakeBoardIdentity.uuid("80B54EF74801")
 
     func testRejectionShowsBoardReasonAndKeepsReportedAddress() async throws {
         let (boards, defaults, suite) = try makeStore()
@@ -16,9 +16,9 @@ final class APSettingsRejectionTests: XCTestCase {
         let (connection, wire) = try await connectedBoard()
         defer { connection.disconnect() }
         // The saved address is stale; the board is really on 10.9.8.7.
-        let original = KnownBoard(id: UUID().uuidString, name: "A", hotspotSSID: "RinaChanBoard-\(identityA)",
+        let original = KnownBoard(id: UUID().uuidString, name: "A", hotspotSSID: "RinaChanBoard-80B54EF48E09",
             hotspotIP: "10.244.142.9", physicalBoardID: identityA)
-        let sibling = KnownBoard(id: UUID().uuidString, name: "B", hotspotSSID: "RinaChanBoard-\(identityB)",
+        let sibling = KnownBoard(id: UUID().uuidString, name: "B", hotspotSSID: "RinaChanBoard-80B54EF74801",
             hotspotIP: "10.247.72.1", physicalBoardID: identityB)
         boards.upsert(original)
         boards.upsert(sibling)
@@ -43,7 +43,7 @@ final class APSettingsRejectionTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
         let (connection, wire) = try await connectedBoard()
         defer { connection.disconnect() }
-        let original = KnownBoard(id: UUID().uuidString, name: "A", hotspotSSID: "RinaChanBoard-\(identityA)",
+        let original = KnownBoard(id: UUID().uuidString, name: "A", hotspotSSID: "RinaChanBoard-80B54EF48E09",
             hotspotIP: "10.244.142.9", physicalBoardID: identityA)
         boards.upsert(original)
         wire.apReply = ["ok": false]
@@ -61,8 +61,8 @@ final class APSettingsRejectionTests: XCTestCase {
 
     private func connectedBoard() async throws -> (BoardConnection, RejectingAPWire) {
         let wire = RejectingAPWire(info: [
-            "ok": true, "boardId": identityA, "defaultName": "RinaBoard-\(identityA)",
-            "apSsid": "RinaChanBoard-\(identityA)", "apIp": "10.9.8.7",
+            "ok": true, "uuid": identityA, "defaultName": "Rina-8E09",
+            "apSsid": "RinaChanBoard-80B54EF48E09", "apIp": "10.9.8.7",
         ])
         let connection = BoardConnection()
         _ = await connection.connect(using: wire)

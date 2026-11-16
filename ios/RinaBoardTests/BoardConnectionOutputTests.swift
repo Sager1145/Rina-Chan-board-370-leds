@@ -829,6 +829,8 @@ final class FakeRinaTransport: @MainActor RinaTransport {
     let preferredChunkBytes = 512
     var automaticallyReplies = true
     var commandReply: [String: Any] = ["ok": true]
+    /// The uuid this fake board reports in `get_info`.
+    var boardUUID = UUID().uuidString
     /// When set, each CMD reply carries this `gen` and then increments it,
     /// mirroring the firmware's saved-faces generation (RINALINK §7.2). Face-op
     /// tests need it: a reply without `gen` gives the connection no way to tell
@@ -1034,6 +1036,8 @@ final class FakeRinaTransport: @MainActor RinaTransport {
         }
         if request.type == RinaLinkMessageType.cmd.rawValue {
             var payload = commandReply
+            let command = (try? JSONSerialization.jsonObject(with: request.payload) as? [String: Any])?["cmd"] as? String
+            if command == "get_info", payload["uuid"] == nil { payload["uuid"] = boardUUID }
             if let gen = nextCommandGen {
                 payload["gen"] = gen
                 nextCommandGen = gen + 1

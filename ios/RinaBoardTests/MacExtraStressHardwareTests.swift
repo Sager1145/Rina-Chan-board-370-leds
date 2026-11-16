@@ -19,7 +19,7 @@ import XCTest
 @MainActor
 final class MacExtraStressHardwareTests: XCTestCase {
     private static let tag = "[MacExtraStressHardwareTests]"
-    private let boardIDs = ["80B54EF48E09", "80B54EF74801"]
+    private let boardIDs = HardwareBoards.uuids
 
     private struct Failure: LocalizedError {
         let message: String
@@ -1386,7 +1386,7 @@ final class MacExtraStressHardwareTests: XCTestCase {
         }
         let sessions = BoardSessionStore()
         let scanner = try XCTUnwrap(sessions.scanner as? BLETransport)
-        let rigs = try boardIDs.map { try Rig(id: $0, session: sessions.session(for: $0, name: "RinaBoard-\($0)")) }
+        let rigs = try boardIDs.map { try Rig(id: $0, session: sessions.session(for: $0, name: "Board-\($0.prefix(8))")) }
         let groups = BoardGroupStore(defaults: defaults)
         let coordinator = BoardGroupCoordinator(store: groups, sessions: sessions)
         let selection = BoardSelectionStore(
@@ -1525,13 +1525,9 @@ final class MacExtraStressHardwareTests: XCTestCase {
             if !scanner.isScanning { scanner.startScan() }
             return scanner.isScanning
         }
-        try await wait("Exact two physical advertisements", timeout: 35) {
-            rigs.allSatisfy { rig in scanner.discoveredPeripherals.contains { $0.advertisedName == "RinaBoard-\(rig.id)" } }
-        }
-        for rig in rigs {
-            rig.ble.peripheralIdentifier = try XCTUnwrap(scanner.discoveredPeripherals.first { $0.advertisedName == "RinaBoard-\(rig.id)" }?.id)
-        }
-        scanner.stopScan()
+        let found = try await HardwareBoards.peripherals(rigs.map(\.id), scanner: scanner,
+                                                         until: Date().addingTimeInterval(35))
+        for rig in rigs { rig.ble.peripheralIdentifier = found[rig.id] }
         for rig in rigs {
             try require(await rig.connection.connect(using: rig.ble), "\(rig.id): production BLE handshake: \(rig.connection.lastError ?? "failed")")
             try require(rig.connection.boardIdentity == rig.id && rig.connection.transportKind == .bluetooth, "\(rig.id): physical identity/carrier mismatch")
@@ -1575,7 +1571,7 @@ final class MacExtraStressHardwareTests: XCTestCase {
     private func admit(_ rig: Rig) throws {
         let original = try XCTUnwrap(rig.original)
         let renderer = try XCTUnwrap(original.status.renderer)
-        try require(rig.connection.boardIdentity == rig.id && original.status.wifi?.boardId?.uppercased() == rig.id &&
+        try require(rig.connection.boardIdentity == rig.id &&
                     rig.connection.transportKind == .bluetooth, "\(rig.id): exact physical BLE identity")
         try require(["manual", "auto"].contains(renderer.mode ?? "") && renderer.firmwareScrollActive != true &&
                     renderer.firmwareScrollPaused != true && original.scroll.firmwareScrollActive != true &&

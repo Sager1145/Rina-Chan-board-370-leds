@@ -41,6 +41,39 @@ final class BoardGroupStoreMaintenanceTests: XCTestCase {
         XCTAssertEqual(store.create(name: "多板组").name, "多板组 3")
     }
 
+    func testGroupNamesAreCutToThirtyTwoCharactersSuffixIncluded() throws {
+        let (store, defaults, suiteName) = freshStore()
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let long = "Stage-Left-Board-Group-Living-Room"
+
+        let first = store.create(name: long)
+        XCTAssertEqual(first.name, "Stage-Left-Board-Group-Living-Ro")
+        // The duplicate's base is cut before " 2" so the name stays at 32.
+        XCTAssertEqual(store.create(name: long).name, "Stage-Left-Board-Group-Living- 2")
+        // 32 Chinese characters are accepted whole; a 33rd is cut.
+        XCTAssertEqual(store.create(name: String(repeating: "客", count: 33)).name, String(repeating: "客", count: 32))
+        // Characters as the user sees them: an emoji sequence counts once.
+        let family = "👨‍👩‍👧‍👦"
+        XCTAssertEqual(store.create(name: String(repeating: family, count: 33)).name, String(repeating: family, count: 32))
+
+        let other = store.create(name: "卧室")
+        try store.rename(id: other.id, to: "  " + String(repeating: "x", count: 40))
+        XCTAssertEqual(store.groups.first { $0.id == other.id }?.name, String(repeating: "x", count: 32))
+        // The unique-name rule still applies after the cut.
+        XCTAssertThrowsError(try store.rename(id: other.id, to: long))
+    }
+
+    func testMemberNamesAreStoredAsTheBoardReportsThem() throws {
+        let (store, defaults, suiteName) = freshStore()
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let group = store.create(name: "组")
+        try store.addMember(groupID: group.id,
+                            member: .init(physicalBoardID: "5C56F1C7-F2FA-52E4-B174-EEAE7FAF4069", displayName: " Rina-4801 "))
+        XCTAssertEqual(store.groups.first?.members.first?.displayName, "Rina-4801")
+        store.updateMemberName(physicalBoardID: "5C56F1C7-F2FA-52E4-B174-EEAE7FAF4069", name: "璃奈板舞台左侧第二块")
+        XCTAssertEqual(store.groups.first?.members.first?.displayName, "璃奈板舞台左侧第二块")
+    }
+
     func testCreateWithoutNameUsesLowestFreeNumberedDefault() {
         let (store, defaults, suiteName) = freshStore()
         defer { defaults.removePersistentDomain(forName: suiteName) }
@@ -105,17 +138,5 @@ final class BoardGroupStoreMaintenanceTests: XCTestCase {
         XCTAssertEqual(store.groups.flatMap(\.members).filter { $0.physicalBoardID == "A" }.map(\.displayName),
                        ["新名称", "新名称"])
         XCTAssertEqual(store.groups.flatMap(\.members).first { $0.physicalBoardID == "B" }?.displayName, "B")
-    }
-
-    func testRememberKnownBoardIDCanRefreshMemberName() throws {
-        let (store, defaults, suiteName) = freshStore()
-        defer { defaults.removePersistentDomain(forName: suiteName) }
-        let group = store.create(name: "组")
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "A", displayName: "旧名称"))
-
-        store.rememberKnownBoardID("known-A", forPhysicalBoardID: "A", name: "新名称")
-
-        XCTAssertEqual(store.groups[0].members[0].knownBoardIDs, ["known-A"])
-        XCTAssertEqual(store.groups[0].members[0].displayName, "新名称")
     }
 }

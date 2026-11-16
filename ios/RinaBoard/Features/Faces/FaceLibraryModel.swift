@@ -1299,25 +1299,15 @@ final class FaceLibraryModel {
 
     // MARK: Helpers
 
-    /// A physical identity takes precedence over a link session. When either
-    /// side lacks that identity, only the exact session is safe: an unknown
-    /// board after reconnect must not inherit an old face id. `board:<id>`
-    /// and `ble:<peripheral UUID>` are bound to one device; `wifi:<host>` is
-    /// only an address that another board can answer on after a reconnect
-    /// (DHCP reuse, a shared mDNS name), so it never crosses a generation.
+    /// The board key (`board:<uuid>`) is the identity. When either side has
+    /// none, only the exact link session is safe: an unknown board after a
+    /// reconnect must not inherit an old face id.
     nonisolated static func sameBoard(sourceBoardID: String?, sourceGeneration: UUID?,
                                       currentBoardID: String?, currentGeneration: UUID) -> Bool {
-        let sourcePhysical = sourceBoardID.flatMap(physicalIdentity)
-        let currentPhysical = currentBoardID.flatMap(physicalIdentity)
-        if sourcePhysical != nil || currentPhysical != nil {
-            return sourcePhysical != nil && sourcePhysical == currentPhysical
+        if sourceBoardID != nil || currentBoardID != nil {
+            return sourceBoardID == currentBoardID
         }
-        guard sourceBoardID == currentBoardID else { return false }
         return sourceGeneration != nil && sourceGeneration == currentGeneration
-    }
-
-    nonisolated private static func physicalIdentity(_ boardKey: String) -> String? {
-        boardKey.hasPrefix("wifi:") ? nil : boardKey
     }
 
     /// False once the model has been pointed at another link since `revision`

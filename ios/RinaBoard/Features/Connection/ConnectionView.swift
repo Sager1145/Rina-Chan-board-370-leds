@@ -294,17 +294,9 @@ struct ConnectionView: View {
 
     private func requestForget(_ row: SettingsBoard, name: String) {
         let recordIDs = row.records.map(\.id)
-        var physicalBoardIDs = Set<String>()
+        var physicalBoardIDs = Set(row.records.compactMap(\.physicalBoardID))
         if let identity = row.session?.connection.boardIdentity ?? row.session?.connection.lastKnownBoardIdentity {
             physicalBoardIDs.insert(identity)
-        }
-        let knownIDs = Set(recordIDs)
-        for group in groupStore.groups {
-            for member in group.members
-            where knownIDs.contains(member.physicalBoardID)
-                || !knownIDs.isDisjoint(with: member.knownBoardIDs) {
-                physicalBoardIDs.insert(member.physicalBoardID)
-            }
         }
         let affectedGroups = groupStore.groups.filter { group in
             group.members.contains { physicalBoardIDs.contains($0.physicalBoardID) }

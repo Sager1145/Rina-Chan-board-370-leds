@@ -57,7 +57,7 @@ final class BoardSelectionStoreTests: XCTestCase {
         @discardableResult
         func connect(_ id: String) async -> BoardSession {
             let transport = GroupControlFakeTransport()
-            transport.wifiBoardId = id
+            transport.boardUUID = id
             let session = sessions.session(for: "ble:\(UUID().uuidString)", name: id)
             _ = await session.connection.connect(using: transport)
             return session
@@ -87,10 +87,10 @@ final class BoardSelectionStoreTests: XCTestCase {
 
     func testOldStitchedTargetBecomesOneStitchUnit() throws {
         let app = install()
-        let group = try app.group(["AAAA", "BBBB"], mode: .stitched)
+        let group = try app.group([FakeBoardIdentity.uuid("AAAA"), FakeBoardIdentity.uuid("BBBB")], mode: .stitched)
         app.defaults.set(group.id.uuidString, forKey: Self.legacyKey)
 
-        let store = app.launch(lastBoardID: "AAAA")
+        let store = app.launch(lastBoardID: FakeBoardIdentity.uuid("AAAA"))
 
         XCTAssertEqual(store.target, .group(group.id))
         XCTAssertEqual(store.selection.units, [.stitch(group.id)])
@@ -99,33 +99,33 @@ final class BoardSelectionStoreTests: XCTestCase {
 
     func testOldMirrorTargetBecomesItsBoardsAndStaysThatGroup() throws {
         let app = install()
-        let group = try app.group(["BBBB", "CCCC", "AAAA"], mode: .mirror)
+        let group = try app.group([FakeBoardIdentity.uuid("BBBB"), FakeBoardIdentity.uuid("CCCC"), FakeBoardIdentity.uuid("AAAA")], mode: .mirror)
         app.defaults.set(group.id.uuidString, forKey: Self.legacyKey)
 
-        let store = app.launch(lastBoardID: "AAAA")
+        let store = app.launch(lastBoardID: FakeBoardIdentity.uuid("AAAA"))
 
         XCTAssertEqual(store.target, .group(group.id))
-        XCTAssertEqual(app.storedSelection?.units, boards("BBBB", "CCCC", "AAAA"))
+        XCTAssertEqual(app.storedSelection?.units, boards(FakeBoardIdentity.uuid("BBBB"), FakeBoardIdentity.uuid("CCCC"), FakeBoardIdentity.uuid("AAAA")))
     }
 
     func testNoOldTargetSelectsTheLastBoard() {
         let app = install()
 
-        let store = app.launch(lastBoardID: "CCCC")
+        let store = app.launch(lastBoardID: FakeBoardIdentity.uuid("CCCC"))
 
         XCTAssertEqual(store.target, .single)
-        XCTAssertEqual(app.storedSelection?.units, boards("CCCC"))
+        XCTAssertEqual(app.storedSelection?.units, boards(FakeBoardIdentity.uuid("CCCC")))
     }
 
     func testOldTargetNamingADeletedGroupSelectsTheLastBoard() throws {
         let app = install()
-        _ = try app.group(["AAAA", "BBBB"], mode: .stitched)
+        _ = try app.group([FakeBoardIdentity.uuid("AAAA"), FakeBoardIdentity.uuid("BBBB")], mode: .stitched)
         app.defaults.set(UUID().uuidString, forKey: Self.legacyKey)
 
-        let store = app.launch(lastBoardID: "CCCC")
+        let store = app.launch(lastBoardID: FakeBoardIdentity.uuid("CCCC"))
 
         XCTAssertEqual(store.target, .single)
-        XCTAssertEqual(app.storedSelection?.units, boards("CCCC"))
+        XCTAssertEqual(app.storedSelection?.units, boards(FakeBoardIdentity.uuid("CCCC")))
     }
 
     func testFreshInstallSelectsNothing() {
@@ -139,11 +139,11 @@ final class BoardSelectionStoreTests: XCTestCase {
 
     func testMigrationLeavesTheSavedGroupsUntouched() throws {
         let app = install()
-        let group = try app.group(["AAAA", "BBBB"], mode: .stitched)
+        let group = try app.group([FakeBoardIdentity.uuid("AAAA"), FakeBoardIdentity.uuid("BBBB")], mode: .stitched)
         app.defaults.set(group.id.uuidString, forKey: Self.legacyKey)
         let before = try XCTUnwrap(app.defaults.data(forKey: Self.groupsKey))
 
-        _ = app.launch(lastBoardID: "AAAA")
+        _ = app.launch(lastBoardID: FakeBoardIdentity.uuid("AAAA"))
 
         XCTAssertEqual(app.defaults.data(forKey: Self.groupsKey), before)
     }
@@ -152,7 +152,7 @@ final class BoardSelectionStoreTests: XCTestCase {
 
     func testRelaunchRestoresAStitchedGroupTarget() throws {
         let app = install()
-        let group = try app.group(["AAAA", "BBBB"], mode: .stitched)
+        let group = try app.group([FakeBoardIdentity.uuid("AAAA"), FakeBoardIdentity.uuid("BBBB")], mode: .stitched)
         app.launch().target = .group(group.id)
 
         XCTAssertEqual(app.relaunched().launch().target, .group(group.id))
@@ -160,8 +160,8 @@ final class BoardSelectionStoreTests: XCTestCase {
 
     func testRelaunchRestoresAMirrorGroupTarget() throws {
         let app = install()
-        _ = try app.group(["AAAA", "BBBB"], mode: .stitched)
-        let mirror = try app.group(["AAAA", "BBBB"], mode: .mirror)
+        _ = try app.group([FakeBoardIdentity.uuid("AAAA"), FakeBoardIdentity.uuid("BBBB")], mode: .stitched)
+        let mirror = try app.group([FakeBoardIdentity.uuid("AAAA"), FakeBoardIdentity.uuid("BBBB")], mode: .mirror)
         app.launch().target = .group(mirror.id)
 
         XCTAssertEqual(app.relaunched().launch().target, .group(mirror.id))
@@ -171,8 +171,8 @@ final class BoardSelectionStoreTests: XCTestCase {
     /// units cannot tell them apart.
     func testRelaunchRestoresTheChosenOneOfTwoMirrorGroupsWithTheSameBoards() throws {
         let app = install()
-        let first = try app.group(["AAAA", "BBBB"], mode: .mirror)
-        let second = try app.group(["AAAA", "BBBB"], mode: .mirror)
+        let first = try app.group([FakeBoardIdentity.uuid("AAAA"), FakeBoardIdentity.uuid("BBBB")], mode: .mirror)
+        let second = try app.group([FakeBoardIdentity.uuid("AAAA"), FakeBoardIdentity.uuid("BBBB")], mode: .mirror)
         let store = app.launch()
 
         store.target = .group(first.id)
@@ -188,9 +188,9 @@ final class BoardSelectionStoreTests: XCTestCase {
     func testRelaunchRestoresAGroupWithFewerThanTwoBoards() throws {
         let app = install()
         let empty = try app.group([], mode: .mirror)
-        let one = try app.group(["AAAA"], mode: .mirror)
-        let cutDown = try app.group(["AAAA", "BBBB"], mode: .stitched)
-        app.groups.removeMember(groupID: cutDown.id, physicalBoardID: "BBBB")
+        let one = try app.group([FakeBoardIdentity.uuid("AAAA")], mode: .mirror)
+        let cutDown = try app.group([FakeBoardIdentity.uuid("AAAA"), FakeBoardIdentity.uuid("BBBB")], mode: .stitched)
+        app.groups.removeMember(groupID: cutDown.id, physicalBoardID: FakeBoardIdentity.uuid("BBBB"))
 
         for group in [empty, one, cutDown] {
             app.relaunched().launch().target = .group(group.id)
@@ -203,7 +203,7 @@ final class BoardSelectionStoreTests: XCTestCase {
 
     func testRelaunchRestoresTheSingleBoardAfterAGroup() throws {
         let app = install()
-        let group = try app.group(["AAAA", "BBBB"], mode: .stitched)
+        let group = try app.group([FakeBoardIdentity.uuid("AAAA"), FakeBoardIdentity.uuid("BBBB")], mode: .stitched)
         let store = app.launch()
         store.target = .group(group.id)
         store.target = .single
@@ -215,39 +215,39 @@ final class BoardSelectionStoreTests: XCTestCase {
     /// though the old key and the last board now say something else.
     func testRelaunchDoesNotMigrateAgain() throws {
         let app = install()
-        let group = try app.group(["AAAA", "BBBB"], mode: .mirror)
+        let group = try app.group([FakeBoardIdentity.uuid("AAAA"), FakeBoardIdentity.uuid("BBBB")], mode: .mirror)
         app.defaults.set(group.id.uuidString, forKey: Self.legacyKey)
-        _ = app.launch(lastBoardID: "AAAA")
+        _ = app.launch(lastBoardID: FakeBoardIdentity.uuid("AAAA"))
 
         let again = app.relaunched().launch(lastBoardID: "ZZZZ")
 
         XCTAssertEqual(again.target, .group(group.id))
-        XCTAssertEqual(app.storedSelection?.units, boards("AAAA", "BBBB"))
+        XCTAssertEqual(app.storedSelection?.units, boards(FakeBoardIdentity.uuid("AAAA"), FakeBoardIdentity.uuid("BBBB")))
     }
 
     // MARK: Single board
 
     func testSingleTargetRecordsTheActiveBoardOnceItAnswers() async {
         let app = install()
-        let store = app.launch(lastBoardID: "AAAA")
+        let store = app.launch(lastBoardID: FakeBoardIdentity.uuid("AAAA"))
 
-        await app.connect("BBBB")
+        await app.connect(FakeBoardIdentity.uuid("BBBB"))
 
-        await waitUntilTrue { store.selection.units == [.board("BBBB")] }
-        XCTAssertEqual(app.storedSelection?.units, boards("BBBB"))
+        await waitUntilTrue { store.selection.units == [.board(FakeBoardIdentity.uuid("BBBB"))] }
+        XCTAssertEqual(app.storedSelection?.units, boards(FakeBoardIdentity.uuid("BBBB")))
         XCTAssertEqual(store.target, .single)
     }
 
     func testSingleTargetFollowsTheActiveBoard() async {
         let app = install()
         let store = app.launch()
-        await app.connect("AAAA")
-        let other = await app.connect("BBBB")
-        await waitUntilTrue { store.selection.units == [.board("AAAA")] }
+        await app.connect(FakeBoardIdentity.uuid("AAAA"))
+        let other = await app.connect(FakeBoardIdentity.uuid("BBBB"))
+        await waitUntilTrue { store.selection.units == [.board(FakeBoardIdentity.uuid("AAAA"))] }
 
         app.sessions.select(other)
 
-        await waitUntilTrue { store.selection.units == [.board("BBBB")] }
+        await waitUntilTrue { store.selection.units == [.board(FakeBoardIdentity.uuid("BBBB"))] }
         XCTAssertEqual(store.target, .single)
     }
 
@@ -256,33 +256,33 @@ final class BoardSelectionStoreTests: XCTestCase {
     func testRelaunchKeepsTheRecordedBoardUntilABoardAnswers() async {
         let app = install()
         let store = app.launch()
-        await app.connect("AAAA")
-        await waitUntilTrue { store.selection.units == [.board("AAAA")] }
+        await app.connect(FakeBoardIdentity.uuid("AAAA"))
+        await waitUntilTrue { store.selection.units == [.board(FakeBoardIdentity.uuid("AAAA"))] }
 
         let next = app.relaunched()
         let restored = next.launch()
         // Settle window: the store's own observation pass must not clear it.
         try? await Task.sleep(for: .milliseconds(50))
 
-        XCTAssertEqual(restored.selection.units, boards("AAAA"))
-        XCTAssertEqual(next.storedSelection?.units, boards("AAAA"))
+        XCTAssertEqual(restored.selection.units, boards(FakeBoardIdentity.uuid("AAAA")))
+        XCTAssertEqual(next.storedSelection?.units, boards(FakeBoardIdentity.uuid("AAAA")))
     }
 
     /// "控制对象" → a saved board that is offline: the choice is that board,
     /// not the one that was active while the group was targeted.
     func testPickingASavedBoardThatNeverAnswersRecordsThatBoard() async throws {
         let app = install()
-        let group = try app.group(["AAAA", "CCCC"], mode: .mirror)
+        let group = try app.group([FakeBoardIdentity.uuid("AAAA"), FakeBoardIdentity.uuid("CCCC")], mode: .mirror)
         let store = app.launch()
-        await app.connect("AAAA")
+        await app.connect(FakeBoardIdentity.uuid("AAAA"))
         store.target = .group(group.id)
 
         store.target = .single
-        XCTAssertEqual(store.selection.units, boards("AAAA"))
-        app.pickSavedBoard("known-B", identity: "BBBB")
+        XCTAssertEqual(store.selection.units, boards(FakeBoardIdentity.uuid("AAAA")))
+        app.pickSavedBoard("known-B", identity: FakeBoardIdentity.uuid("BBBB"))
 
-        await waitUntilTrue { store.selection.units == [.board("BBBB")] }
-        XCTAssertEqual(app.storedSelection?.units, boards("BBBB"))
+        await waitUntilTrue { store.selection.units == [.board(FakeBoardIdentity.uuid("BBBB"))] }
+        XCTAssertEqual(app.storedSelection?.units, boards(FakeBoardIdentity.uuid("BBBB")))
     }
 
     /// A picked board with no identity on record is not the board that was
@@ -290,37 +290,37 @@ final class BoardSelectionStoreTests: XCTestCase {
     func testPickingABoardWithNoKnownIdentityDropsThePreviousBoard() async {
         let app = install()
         let store = app.launch()
-        let first = await app.connect("AAAA")
-        await waitUntilTrue { store.selection.units == [.board("AAAA")] }
+        let first = await app.connect(FakeBoardIdentity.uuid("AAAA"))
+        await waitUntilTrue { store.selection.units == [.board(FakeBoardIdentity.uuid("AAAA"))] }
 
         app.pickSavedBoard("known-B", identity: nil)
         await waitUntilTrue { store.selection.units == [] }
         XCTAssertEqual(app.storedSelection?.units, [])
 
         app.sessions.select(first)
-        await waitUntilTrue { store.selection.units == [.board("AAAA")] }
+        await waitUntilTrue { store.selection.units == [.board(FakeBoardIdentity.uuid("AAAA"))] }
     }
 
     /// Leaving a group before the current board has answered: its saved
     /// record says which board it is.
     func testLeavingAGroupBeforeTheSavedBoardAnswersSelectsThatBoard() throws {
         let app = install()
-        let group = try app.group(["CCCC", "DDDD"], mode: .mirror)
+        let group = try app.group([FakeBoardIdentity.uuid("CCCC"), FakeBoardIdentity.uuid("DDDD")], mode: .mirror)
         let store = app.launch()
-        app.pickSavedBoard("known-A", identity: "AAAA")
+        app.pickSavedBoard("known-A", identity: FakeBoardIdentity.uuid("AAAA"))
         store.target = .group(group.id)
 
         store.target = .single
 
-        XCTAssertEqual(store.selection.units, boards("AAAA"))
+        XCTAssertEqual(store.selection.units, boards(FakeBoardIdentity.uuid("AAAA")))
     }
 
     func testLeavingAGroupWithNoKnownBoardSelectsNothing() throws {
         let app = install()
-        let group = try app.group(["AAAA"], mode: .mirror)
+        let group = try app.group([FakeBoardIdentity.uuid("AAAA")], mode: .mirror)
         let store = app.launch()
         store.target = .group(group.id)
-        XCTAssertEqual(store.selection.units, boards("AAAA"))
+        XCTAssertEqual(store.selection.units, boards(FakeBoardIdentity.uuid("AAAA")))
 
         store.target = .single
 
@@ -331,16 +331,16 @@ final class BoardSelectionStoreTests: XCTestCase {
 
     func testSelectionFollowsEditsToTheTargetedGroup() async throws {
         let app = install()
-        let group = try app.group(["AAAA", "BBBB"], mode: .stitched)
+        let group = try app.group([FakeBoardIdentity.uuid("AAAA"), FakeBoardIdentity.uuid("BBBB")], mode: .stitched)
         let store = app.launch()
         store.target = .group(group.id)
         XCTAssertEqual(store.selection.units, [.stitch(group.id)])
 
         app.groups.setMode(id: group.id, mode: .mirror)
-        await waitUntilTrue { store.selection.units == [.board("AAAA"), .board("BBBB")] }
+        await waitUntilTrue { store.selection.units == [.board(FakeBoardIdentity.uuid("AAAA")), .board(FakeBoardIdentity.uuid("BBBB"))] }
 
-        try app.groups.addMember(groupID: group.id, member: .init(physicalBoardID: "CCCC", displayName: "CCCC"))
-        await waitUntilTrue { store.selection.units == [.board("AAAA"), .board("BBBB"), .board("CCCC")] }
+        try app.groups.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("CCCC"), displayName: FakeBoardIdentity.uuid("CCCC")))
+        await waitUntilTrue { store.selection.units == [.board(FakeBoardIdentity.uuid("AAAA")), .board(FakeBoardIdentity.uuid("BBBB")), .board(FakeBoardIdentity.uuid("CCCC"))] }
 
         XCTAssertEqual(store.target, .group(group.id))
         XCTAssertEqual(app.relaunched().launch().target, .group(group.id))
@@ -350,13 +350,13 @@ final class BoardSelectionStoreTests: XCTestCase {
     /// target stays the group for as long as the app runs.
     func testStitchedGroupTooSmallToPlayIsStoredAsItsBoard() async throws {
         let app = install()
-        let group = try app.group(["AAAA", "BBBB"], mode: .stitched)
+        let group = try app.group([FakeBoardIdentity.uuid("AAAA"), FakeBoardIdentity.uuid("BBBB")], mode: .stitched)
         let store = app.launch()
         store.target = .group(group.id)
 
-        app.groups.removeMember(groupID: group.id, physicalBoardID: "BBBB")
+        app.groups.removeMember(groupID: group.id, physicalBoardID: FakeBoardIdentity.uuid("BBBB"))
 
-        await waitUntilTrue { store.selection.units == [.board("AAAA")] }
+        await waitUntilTrue { store.selection.units == [.board(FakeBoardIdentity.uuid("AAAA"))] }
         XCTAssertEqual(store.target, .group(group.id))
         XCTAssertEqual(store.resolvedTarget, .group(group.id))
     }
@@ -365,7 +365,7 @@ final class BoardSelectionStoreTests: XCTestCase {
 
     func testResolvedTargetReadsADeletedGroupAsSingle() throws {
         let app = install()
-        let group = try app.group(["AAAA", "BBBB"], mode: .stitched)
+        let group = try app.group([FakeBoardIdentity.uuid("AAAA"), FakeBoardIdentity.uuid("BBBB")], mode: .stitched)
         let store = app.launch()
         store.target = .group(group.id)
         XCTAssertEqual(store.resolvedTarget, .group(group.id))
@@ -378,7 +378,7 @@ final class BoardSelectionStoreTests: XCTestCase {
 
     func testValidateResetsATargetWhoseGroupWasDeleted() throws {
         let app = install()
-        let group = try app.group(["AAAA", "BBBB"], mode: .stitched)
+        let group = try app.group([FakeBoardIdentity.uuid("AAAA"), FakeBoardIdentity.uuid("BBBB")], mode: .stitched)
         let store = app.launch()
         store.target = .group(group.id)
         app.groups.remove(id: group.id)
@@ -392,7 +392,7 @@ final class BoardSelectionStoreTests: XCTestCase {
 
     func testValidateLeavesAnExistingGroupAndASingleBoardAlone() throws {
         let app = install()
-        let group = try app.group(["AAAA", "BBBB"], mode: .stitched)
+        let group = try app.group([FakeBoardIdentity.uuid("AAAA"), FakeBoardIdentity.uuid("BBBB")], mode: .stitched)
         let store = app.launch()
 
         store.validate()
@@ -407,8 +407,8 @@ final class BoardSelectionStoreTests: XCTestCase {
 
     func testOldKeyIsWrittenOnlyForAStitch() throws {
         let app = install()
-        let stitched = try app.group(["AAAA", "BBBB"], mode: .stitched)
-        let mirror = try app.group(["AAAA", "BBBB"], mode: .mirror)
+        let stitched = try app.group([FakeBoardIdentity.uuid("AAAA"), FakeBoardIdentity.uuid("BBBB")], mode: .stitched)
+        let mirror = try app.group([FakeBoardIdentity.uuid("AAAA"), FakeBoardIdentity.uuid("BBBB")], mode: .mirror)
         let store = app.launch()
 
         store.target = .group(stitched.id)
@@ -426,11 +426,11 @@ final class BoardSelectionStoreTests: XCTestCase {
     /// its groups and lands on the stitched group that was targeted.
     func testPreviousVersionKeepsItsStitchedTargetAfterADowngrade() throws {
         let app = install()
-        let group = try app.group(["AAAA", "BBBB"], mode: .stitched)
+        let group = try app.group([FakeBoardIdentity.uuid("AAAA"), FakeBoardIdentity.uuid("BBBB")], mode: .stitched)
         app.defaults.set(group.id.uuidString, forKey: Self.legacyKey)
         let groupsBefore = try XCTUnwrap(app.defaults.data(forKey: Self.groupsKey))
 
-        _ = app.launch(lastBoardID: "AAAA")
+        _ = app.launch(lastBoardID: FakeBoardIdentity.uuid("AAAA"))
 
         XCTAssertEqual(app.previousVersionTargetGroup, group.id)
         XCTAssertEqual(app.defaults.data(forKey: Self.groupsKey), groupsBefore)
@@ -441,8 +441,8 @@ final class BoardSelectionStoreTests: XCTestCase {
     /// opens on: the stitched group, or a single board for anything else.
     func testPreviousVersionFollowsTargetsChosenInTheNewVersion() throws {
         let app = install()
-        let stitched = try app.group(["AAAA", "BBBB"], mode: .stitched)
-        let mirror = try app.group(["AAAA", "BBBB"], mode: .mirror)
+        let stitched = try app.group([FakeBoardIdentity.uuid("AAAA"), FakeBoardIdentity.uuid("BBBB")], mode: .stitched)
+        let mirror = try app.group([FakeBoardIdentity.uuid("AAAA"), FakeBoardIdentity.uuid("BBBB")], mode: .mirror)
         let store = app.launch()
 
         store.target = .group(stitched.id)
@@ -459,8 +459,8 @@ final class BoardSelectionStoreTests: XCTestCase {
     /// Updating again follows that choice, not the selection stored before.
     func testUpdatingAgainFollowsTheTargetThePreviousVersionChose() throws {
         let app = install()
-        let stitched = try app.group(["AAAA", "BBBB"], mode: .stitched)
-        let mirror = try app.group(["CCCC", "DDDD"], mode: .mirror)
+        let stitched = try app.group([FakeBoardIdentity.uuid("AAAA"), FakeBoardIdentity.uuid("BBBB")], mode: .stitched)
+        let mirror = try app.group([FakeBoardIdentity.uuid("CCCC"), FakeBoardIdentity.uuid("DDDD")], mode: .mirror)
         app.launch().target = .group(stitched.id)
 
         app.defaults.set(mirror.id.uuidString, forKey: Self.legacyKey)
@@ -470,8 +470,8 @@ final class BoardSelectionStoreTests: XCTestCase {
         XCTAssertEqual(app.relaunched().launch().target, .group(stitched.id))
 
         app.defaults.set("", forKey: Self.legacyKey)
-        let single = app.relaunched().launch(lastBoardID: "AAAA")
+        let single = app.relaunched().launch(lastBoardID: FakeBoardIdentity.uuid("AAAA"))
         XCTAssertEqual(single.target, .single)
-        XCTAssertEqual(app.storedSelection?.units, boards("AAAA"))
+        XCTAssertEqual(app.storedSelection?.units, boards(FakeBoardIdentity.uuid("AAAA")))
     }
 }

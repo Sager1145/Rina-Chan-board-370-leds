@@ -207,7 +207,7 @@ final class ModeSwitchConfirmationTests: XCTestCase {
 
         let before = rig.writes("AAAA")
         var tookOver = false
-        rig.confirmations.requestTakeOver(boards: ["AAAA"]) { tookOver = true }
+        rig.confirmations.requestTakeOver(boards: [FakeBoardIdentity.uuid("AAAA")]) { tookOver = true }
         let pending = try XCTUnwrap(rig.confirmations.pending)
         XCTAssertEqual(pending.title, String(localized: "接管这块面板的滚动？"))
         XCTAssertFalse(pending.proceedIsSafeDefault, "Return must not take over")
@@ -249,14 +249,14 @@ final class ModeSwitchConfirmationTests: XCTestCase {
     /// one-tap rejoin, though the target is that single board.
     func testLeavingBoardOffersRejoinForASingleBoardTarget() async throws {
         let (rig, _) = try await makePlayingStitch()
-        XCTAssertNil(rig.boards.coordinator.joinOffer(boardID: "AAAA"), "A plays in the stitch")
+        XCTAssertNil(rig.boards.coordinator.joinOffer(boardID: FakeBoardIdentity.uuid("AAAA")), "A plays in the stitch")
         var sent = false
         sendText(rig) { sent = true }
         rig.confirmations.confirm(.onlyTheseBoardsLeave)
         await waitUntilTrue("the text never reached A") { sent }
         rig.scope.refresh()
-        XCTAssertEqual(rig.boards.coordinator.joinOffer(boardID: "AAAA"), .rejoin)
-        XCTAssertNil(rig.boards.coordinator.joinOffer(boardID: "BBBB"), "B plays on")
+        XCTAssertEqual(rig.boards.coordinator.joinOffer(boardID: FakeBoardIdentity.uuid("AAAA")), .rejoin)
+        XCTAssertNil(rig.boards.coordinator.joinOffer(boardID: FakeBoardIdentity.uuid("BBBB")), "B plays on")
     }
 
     /// B1: the rejoin button is on screen in the leaving board's own row.
@@ -288,7 +288,7 @@ final class ModeSwitchConfirmationTests: XCTestCase {
         XCTAssertEqual(rig.scope.boards.count, 2)
         XCTAssertFalse(rig.scope.holdsPartOfAStitch)
         guard case .confirm(let conflict) = OutputArbitration.decide(
-            .content(.text, boards: ["AAAA", "BBBB"]), by: .user, in: rig.scope.arbitrationContext()) else {
+            .content(.text, boards: ["AAAA", "BBBB"].map(FakeBoardIdentity.uuid)), by: .user, in: rig.scope.arbitrationContext()) else {
             return XCTFail("a member that left was taken back without a question")
         }
         XCTAssertFalse(conflict.options.contains(.onlyTheseBoardsLeave))
@@ -323,26 +323,26 @@ final class ModeSwitchConfirmationTests: XCTestCase {
         sendText(rig) { sent = true }
         rig.confirmations.confirm(.onlyTheseBoardsLeave)
         await waitUntilTrue("the text never reached A") { sent }
-        XCTAssertEqual(rig.boards.coordinator.joinOffer(boardID: "AAAA"), .rejoin)
+        XCTAssertEqual(rig.boards.coordinator.joinOffer(boardID: FakeBoardIdentity.uuid("AAAA")), .rejoin)
         rig.boards.transport("AAAA").rendererFields = [
             "firmwareScrollActive": true, "groupTimed": true, "scrollTimelineId": "OTHER", "scrollFrameCount": 40,
         ]
         _ = try await rig.boards.connection("AAAA").getStatus()
-        XCTAssertEqual(rig.boards.coordinator.joinOffer(boardID: "AAAA"), .rejoin)
-        XCTAssertTrue(rig.boards.coordinator.joinTakesOverAnotherDevice(boardID: "AAAA"))
+        XCTAssertEqual(rig.boards.coordinator.joinOffer(boardID: FakeBoardIdentity.uuid("AAAA")), .rejoin)
+        XCTAssertTrue(rig.boards.coordinator.joinTakesOverAnotherDevice(boardID: FakeBoardIdentity.uuid("AAAA")))
         // A pause drops the firmware's group timing; it is another device's still.
         rig.boards.transport("AAAA").rendererFields = [
             "firmwareScrollActive": false, "firmwareScrollPaused": true, "groupTimed": false,
             "scrollTimelineId": "OTHER", "scrollFrameCount": 40,
         ]
         _ = try await rig.boards.connection("AAAA").getStatus()
-        XCTAssertTrue(rig.boards.coordinator.joinTakesOverAnotherDevice(boardID: "AAAA"), "paused, not group-timed")
+        XCTAssertTrue(rig.boards.coordinator.joinTakesOverAnotherDevice(boardID: FakeBoardIdentity.uuid("AAAA")), "paused, not group-timed")
         // Its own timeline, and a stale id on an idle scroll, take nothing.
         rig.boards.transport("AAAA").rendererFields = [
             "firmwareScrollActive": false, "firmwareScrollPaused": false, "scrollTimelineId": "OTHER",
         ]
         _ = try await rig.boards.connection("AAAA").getStatus()
-        XCTAssertFalse(rig.boards.coordinator.joinTakesOverAnotherDevice(boardID: "AAAA"))
+        XCTAssertFalse(rig.boards.coordinator.joinTakesOverAnotherDevice(boardID: FakeBoardIdentity.uuid("AAAA")))
         // The text this app itself sent after "only this board leaves" is its own.
         let key = "textOwnedTimelineIDs"
         let saved = UserDefaults.standard.stringArray(forKey: key)
@@ -352,7 +352,7 @@ final class ModeSwitchConfirmationTests: XCTestCase {
             "firmwareScrollActive": true, "scrollTimelineId": "MINE", "scrollFrameCount": 40,
         ]
         _ = try await rig.boards.connection("AAAA").getStatus()
-        XCTAssertFalse(rig.boards.coordinator.joinTakesOverAnotherDevice(boardID: "AAAA"),
+        XCTAssertFalse(rig.boards.coordinator.joinTakesOverAnotherDevice(boardID: FakeBoardIdentity.uuid("AAAA")),
                        "the board scrolls this app's own text: one tap rejoins")
         rig.boards.transport("AAAA").rendererFields = [
             "firmwareScrollActive": false, "firmwareScrollPaused": false, "scrollTimelineId": "OTHER",
@@ -360,7 +360,7 @@ final class ModeSwitchConfirmationTests: XCTestCase {
         _ = try await rig.boards.connection("AAAA").getStatus()
         // The question the row asks, through the one presenter.
         var joined = false
-        rig.confirmations.requestJoinOverAnotherDevice(boardID: "AAAA") { joined = true }
+        rig.confirmations.requestJoinOverAnotherDevice(boardID: FakeBoardIdentity.uuid("AAAA")) { joined = true }
         XCTAssertNotNil(rig.confirmations.pending)
         XCTAssertFalse(joined)
         rig.confirmations.cancel()
@@ -607,7 +607,7 @@ final class ModeSwitchConfirmationTests: XCTestCase {
         rig.confirmations.cancel()
 
         // The person chose the boards already in face mode.
-        BoardOutputContext.$memberLimit.withValue(["AAAA", "BBBB"]) {
+        BoardOutputContext.$memberLimit.withValue([FakeBoardIdentity.uuid("AAAA"), FakeBoardIdentity.uuid("BBBB")]) {
             XCTAssertTrue(rig.cycle.start(by: .user, around: a))
         }
         XCTAssertTrue(rig.cycle.isCycling(a))

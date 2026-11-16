@@ -31,7 +31,7 @@ final class ModeBannerPageTests: XCTestCase {
 
     private func activity(_ rig: PageRig, _ page: ContentPage = .control, board: String = "AAAA") -> BoardActivity? {
         rig.scope.refresh()
-        return rig.scope.banner(for: page).lines.first { $0.id == board }?.activity
+        return rig.scope.banner(for: page).lines.first { $0.id == FakeBoardIdentity.uuid(board) }?.activity
     }
 
     // MARK: Real states reach the banner
@@ -237,7 +237,7 @@ final class ModeBannerPageTests: XCTestCase {
         rig.boards.selection.target = .single
         rig.look(at: "AAAA")
         rig.scope.refresh()
-        XCTAssertEqual(rig.boards.coordinator.engagedGroup(containing: "AAAA")?.id, group.id)
+        XCTAssertEqual(rig.boards.coordinator.engagedGroup(containing: FakeBoardIdentity.uuid("AAAA"))?.id, group.id)
         for page in ContentPage.allCases {
             XCTAssertEqual(rig.scope.previewKind(for: page), page == .text ? .sideBySide : .single, "\(page)")
         }

@@ -86,9 +86,9 @@ final class ControlTargetSwitcherTests: XCTestCase {
         let rig = try await makeRig()
         let group = rig.boards.groups.create(name: "pair")
         try rig.boards.groups.addMember(groupID: group.id,
-                                        member: BoardGroup.Member(physicalBoardID: "AAAA", displayName: "A"))
+                                        member: BoardGroup.Member(physicalBoardID: FakeBoardIdentity.uuid("AAAA"), displayName: "A"))
         try rig.boards.groups.addMember(groupID: group.id,
-                                        member: BoardGroup.Member(physicalBoardID: "BBBB", displayName: "B"))
+                                        member: BoardGroup.Member(physicalBoardID: FakeBoardIdentity.uuid("BBBB"), displayName: "B"))
         let before = ["AAAA", "BBBB"].map(rig.writes)
         let leases = rig.leases(["AAAA", "BBBB"])
 

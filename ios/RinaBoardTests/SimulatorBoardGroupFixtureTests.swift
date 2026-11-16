@@ -1,5 +1,6 @@
 #if targetEnvironment(simulator)
 import XCTest
+import RinaCore
 @testable import RinaBoard
 
 @MainActor
@@ -18,7 +19,7 @@ final class SimulatorBoardGroupFixtureTests: XCTestCase {
         XCTAssertTrue(Set(three.members.map(\.physicalBoardID)).isDisjoint(with: two.members.map(\.physicalBoardID)))
         for group in store.groups {
             XCTAssertEqual(Set(group.members.map(\.physicalBoardID)).count, group.members.count)
-            XCTAssertTrue(group.members.allSatisfy { $0.physicalBoardID == "EMU-\($0.knownBoardIDs[0])" })
+            XCTAssertTrue(group.members.allSatisfy { BoardUUID.canonical($0.physicalBoardID) == $0.physicalBoardID })
         }
     }
 

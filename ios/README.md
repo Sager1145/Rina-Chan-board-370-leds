@@ -94,13 +94,13 @@ Start in **Settings → Connection → Add Board…** (`设置 → 连接 → �
 
 | Transport | Setup |
 |---|---|
-| BLE | Scan for `RinaBoard-<ID>`; direct control and Wi-Fi provisioning are available |
+| BLE | Scan for the RinaLink service; the Add Board list shows each board's name from its scan response. Direct control and Wi-Fi provisioning are available. Boards never pair and are not listed in system Bluetooth settings |
 | Home Wi-Fi | Put the board and controller on the same LAN; use Bonjour discovery or enter its IP, TCP port `5370` |
 | Direct hotspot | Join `RinaChanBoard-<ID>` with initial password `rinachan`; connect to that board's own hotspot IP |
 
-`<ID>` is the 12-digit uppercase identifier derived from the board's Bluetooth MAC. Names can be changed; connections still validate physical identity. Read or edit the board-specific hotspot address over BLE in Wi-Fi & Hotspot settings. A phone or Mac can join one Wi-Fi network at a time, so use BLE or a shared LAN for simultaneous multiboard control.
+`<ID>` is the 12-digit uppercase hex of the board's Bluetooth MAC, used only in addresses. A board is identified by its UUID, which every connection verifies; its name (default `Rina-XXXX`, at most 27 UTF-8 bytes: 27 English or 9 Chinese characters) is display-only. See `docs/CONNECTION_API.md`. Read or edit the board-specific hotspot address over BLE in Wi-Fi & Hotspot settings. A phone or Mac can join one Wi-Fi network at a time, so use BLE or a shared LAN for simultaneous multiboard control.
 
-After force-quitting, reopen the app to resume connection recovery. BLE recovery retrieves the saved peripheral or scans for its exact UUID; a matching advertised name alone does not substitute another board. A connection becomes ready after the protocol handshake and initial reads.
+After force-quitting, reopen the app to resume connection recovery. BLE recovery retrieves the saved peripheral or scans for its exact CoreBluetooth identifier, and the handshake checks the board UUID; a name never identifies a board. A connection becomes ready after the protocol handshake and initial reads.
 
 ## Playback and reconnection
 

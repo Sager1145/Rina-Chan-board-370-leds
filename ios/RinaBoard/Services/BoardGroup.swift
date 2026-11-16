@@ -6,36 +6,17 @@ import RinaCore
 /// boardIdentity` — never by BLE UUID, host, or Bonjour name, so a group
 /// survives a board reconnecting over a different transport.
 public struct BoardGroup: Codable, Equatable, Identifiable, Sendable {
-    /// One member's saved slot. `displayName` is a snapshot for display while
-    /// the board is offline; a connected board's live name always wins.
+    /// One member's saved slot: the board UUID and a snapshot of its name
+    /// for display while the board is offline; a connected board's live name
+    /// always wins. `GroupAutoConnector` finds the saved records to dial by
+    /// `KnownBoard.physicalBoardID`.
     public struct Member: Codable, Equatable, Sendable {
         public var physicalBoardID: String
         public var displayName: String
-        /// `KnownBoard.id` values (BLE UUID/host/Bonjour storage id) ever seen
-        /// carrying this member's `physicalBoardID`, so `GroupAutoConnector`
-        /// can dial this board directly instead of only reconnecting whichever
-        /// one the user happens to have connected manually (user bug: "多板组
-        /// 同步功能没有生效" — nothing ever connected the other members). Filled when
-        /// a member is added (`BoardGroupEditorView`) and refreshed whenever a
-        /// session with this `physicalBoardID` connects. Defaults to `[]` so
-        /// JSON written before this field existed still decodes.
-        public var knownBoardIDs: [String]
 
-        public init(physicalBoardID: String, displayName: String, knownBoardIDs: [String] = []) {
+        public init(physicalBoardID: String, displayName: String) {
             self.physicalBoardID = physicalBoardID
-            self.displayName = displayName
-            self.knownBoardIDs = knownBoardIDs
-        }
-
-        private enum CodingKeys: String, CodingKey {
-            case physicalBoardID, displayName, knownBoardIDs
-        }
-
-        public init(from decoder: Decoder) throws {
-            let container = try decoder.container(keyedBy: CodingKeys.self)
-            physicalBoardID = try container.decode(String.self, forKey: .physicalBoardID)
-            displayName = try container.decode(String.self, forKey: .displayName)
-            knownBoardIDs = try container.decodeIfPresent([String].self, forKey: .knownBoardIDs) ?? []
+            self.displayName = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
         }
     }
 
@@ -111,6 +92,24 @@ public final class BoardGroupStore {
             .folding(options: [.caseInsensitive, .widthInsensitive], locale: nil)
     }
 
+    /// A group name within `RinaLinkConstants.maxGroupNameChars` characters
+    /// (grapheme clusters), trimmed.
+    nonisolated static func limitedName(_ name: String) -> String {
+        clampedName(name, maxCharacters: RinaLinkConstants.maxGroupNameChars)
+    }
+
+    /// `base` + " n", with `base` cut first so the result stays within the limit.
+    nonisolated static func suffixedName(_ base: String, _ number: Int) -> String {
+        let suffix = " \(number)"
+        let cut = clampedName(base, maxCharacters: max(RinaLinkConstants.maxGroupNameChars - suffix.count, 0))
+        return cut.isEmpty ? String(number) : cut + suffix
+    }
+
+    private nonisolated static func clampedName(_ name: String, maxCharacters: Int) -> String {
+        String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(maxCharacters))
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     nonisolated static func defaultName(_ number: Int) -> String {
         String(format: NSLocalizedString("面板组 %lld", comment: "default name of a new board group; argument is its number"), Int64(number))
     }
@@ -135,13 +134,13 @@ public final class BoardGroupStore {
         var changed = false
         var used = Set<String>()
         for index in groups.indices {
-            let trimmed = groups[index].name.trimmingCharacters(in: .whitespacesAndNewlines)
+            let trimmed = Self.limitedName(groups[index].name)
             if trimmed.isEmpty { continue }
             used.insert(Self.nameKey(trimmed))
         }
         var seen = Set<String>()
         for index in groups.indices {
-            let trimmed = groups[index].name.trimmingCharacters(in: .whitespacesAndNewlines)
+            let trimmed = Self.limitedName(groups[index].name)
             var name = trimmed
             if trimmed.isEmpty {
                 var n = 1
@@ -150,8 +149,8 @@ public final class BoardGroupStore {
                 used.insert(Self.nameKey(name))
             } else if seen.contains(Self.nameKey(trimmed)) {
                 var n = 2
-                while used.contains(Self.nameKey("\(trimmed) \(n)")) { n += 1 }
-                name = "\(trimmed) \(n)"
+                while used.contains(Self.nameKey(Self.suffixedName(trimmed, n))) { n += 1 }
+                name = Self.suffixedName(trimmed, n)
                 used.insert(Self.nameKey(name))
             }
             seen.insert(Self.nameKey(name))
@@ -245,14 +244,15 @@ public final class BoardGroupStore {
     }
 
     /// A blank or missing `name` gets the next numbered default name. A name
-    /// another group already has gets a numeric suffix.
+    /// another group already has gets a numeric suffix. Names are cut to
+    /// `RinaLinkConstants.maxGroupNameChars` characters, suffix included.
     @discardableResult
     public func create(name: String? = nil) -> BoardGroup {
-        let trimmed = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let trimmed = Self.limitedName(name ?? "")
         var uniqueName = trimmed.isEmpty ? nextDefaultName() : trimmed
         var suffix = 2
         while isNameTaken(uniqueName) {
-            uniqueName = "\(trimmed) \(suffix)"
+            uniqueName = Self.suffixedName(trimmed, suffix)
             suffix += 1
         }
         let group = BoardGroup(name: uniqueName)
@@ -268,7 +268,7 @@ public final class BoardGroupStore {
 
     public func rename(id: UUID, to name: String) throws {
         guard let index = groups.firstIndex(where: { $0.id == id }) else { return }
-        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = Self.limitedName(name)
         if isNameTaken(trimmed, excluding: id) { throw GroupError.duplicateName }
         groups[index].name = trimmed
         persist()
@@ -343,6 +343,7 @@ public final class BoardGroupStore {
     /// Refreshes the offline snapshot name everywhere this physical board is
     /// a member. A name-only change does not alter the layout revision.
     public func updateMemberName(physicalBoardID: String, name: String) {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         var changed = false
         for groupIndex in groups.indices {
             for memberIndex in groups[groupIndex].members.indices
@@ -397,29 +398,28 @@ public final class BoardGroupStore {
         persist()
     }
 
-    /// Remembers a `KnownBoard.id` (BLE UUID/host/Bonjour storage id) as one
-    /// that carries `physicalBoardID`, on every member across every group
-    /// that matches — called whenever a session with that identity connects
-    /// (`GroupAutoConnector`/`RinaBoardApp`), so a board reconnected over a
-    /// different saved record (e.g. re-paired BLE) keeps `GroupAutoConnector`
-    /// able to dial it directly. A no-op (no persist) if every matching
-    /// member already has it, so this can be called on every connect without
-    /// spamming `UserDefaults` writes.
-    public func rememberKnownBoardID(_ knownBoardID: String, forPhysicalBoardID physicalBoardID: String,
-                                     name: String? = nil) {
+    /// The single re-key step (`BoardStore.onIdentityRekey`): every member
+    /// saved with the pre-UUID id `old` now holds the board's `uuid`. In a
+    /// group that already holds `uuid`, the old member is removed instead (with
+    /// its gap, bumping the layout revision), so no group ever holds one board
+    /// twice. Persists once; a plain re-key keeps the layout revision.
+    public func rekeyMembers(from old: String, to uuid: String) {
         var changed = false
         for groupIndex in groups.indices {
-            for memberIndex in groups[groupIndex].members.indices
-            where groups[groupIndex].members[memberIndex].physicalBoardID == physicalBoardID {
-                if !groups[groupIndex].members[memberIndex].knownBoardIDs.contains(knownBoardID) {
-                    groups[groupIndex].members[memberIndex].knownBoardIDs.append(knownBoardID)
-                    changed = true
+            guard let memberIndex = groups[groupIndex].members.firstIndex(where: {
+                $0.physicalBoardID == old
+            }) else { continue }
+            changed = true
+            if groups[groupIndex].members.contains(where: { $0.physicalBoardID == uuid }) {
+                groups[groupIndex].members.remove(at: memberIndex)
+                if !groups[groupIndex].gapsAfter.isEmpty {
+                    groups[groupIndex].gapsAfter.remove(
+                        at: min(memberIndex, groups[groupIndex].gapsAfter.count - 1)
+                    )
                 }
-                if let name, !name.isEmpty,
-                   groups[groupIndex].members[memberIndex].displayName != name {
-                    groups[groupIndex].members[memberIndex].displayName = name
-                    changed = true
-                }
+                groups[groupIndex].layoutRevision += 1
+            } else {
+                groups[groupIndex].members[memberIndex].physicalBoardID = uuid
             }
         }
         if changed { persist() }

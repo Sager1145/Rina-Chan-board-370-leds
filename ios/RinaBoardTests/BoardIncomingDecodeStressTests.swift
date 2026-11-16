@@ -546,7 +546,7 @@ private final class PR15FakeTransport: RinaTransport {
         case .getFrame:
             return PackedFrame().data
         case .cmd:
-            return Data(#"{"ok":true,"proto":1}"#.utf8)
+            return Data(#"{"ok":true,"proto":1,"uuid":"00000000-0000-0000-0000-0000000000F5"}"#.utf8)
         default:
             return Data(#"{"ok":true}"#.utf8)
         }

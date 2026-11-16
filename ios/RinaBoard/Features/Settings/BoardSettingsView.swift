@@ -116,12 +116,39 @@ private struct BoardNameSection: View {
     /// Asks first: the custom name is gone once the board takes the default.
     let restoreDefault: () -> Void
 
+    private var trimmedName: String {
+        viewModel.boardNameInput.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// UTF-8 bytes: the unit of the limit (what the scan response carries).
+    private var nameBytes: Int { trimmedName.utf8.count }
+
+    /// Empty is valid: saving it restores the default name.
+    private var nameIsValid: Bool {
+        switch DeviceNameValidator.validateDeviceName(trimmedName) {
+        case .valid, .empty: return true
+        case .tooLong, .invalidCharacters: return false
+        }
+    }
+
     var body: some View {
         Section {
-            TextField("璃奈板名称", text: $viewModel.boardNameInput)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .disabled(!isConnected || viewModel.isRenamingBoard)
+            HStack(spacing: 8) {
+                TextField("璃奈板名称", text: $viewModel.boardNameInput)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .disabled(!isConnected || viewModel.isRenamingBoard)
+                // Not cut while typing (that would break pinyin and other
+                // marked-text input); over the limit, the count turns red and
+                // Save is disabled, so no name over the limit is ever sent.
+                Text(verbatim: "\(nameBytes)/\(RinaLinkConstants.maxDeviceNameBytes)")
+                    .font(.footnote.monospacedDigit())
+                    .foregroundStyle(nameIsValid ? Color.secondary : Color.red)
+                    .lineLimit(1)
+                    .accessibilityLabel(Text(String(
+                        format: NSLocalizedString("已输入 %1$lld 字节，上限 %2$lld 字节", comment: "board name length counter in UTF-8 bytes, spoken"),
+                        Int64(nameBytes), Int64(RinaLinkConstants.maxDeviceNameBytes))))
+            }
 
             Button {
                 save()
@@ -132,7 +159,7 @@ private struct BoardNameSection: View {
                     Text("保存名称")
                 }
             }
-            .disabled(!isConnected || viewModel.isRenamingBoard)
+            .disabled(!isConnected || viewModel.isRenamingBoard || !nameIsValid)
 
             if viewModel.boardHasCustomName {
                 Button("恢复默认名称", role: .destructive, action: restoreDefault)
@@ -147,6 +174,10 @@ private struct BoardNameSection: View {
             }
         } header: {
             Text("璃奈板名称").smallSectionHeading()
+        } footer: {
+            Text("名称最多 27 字节：约 9 个中文字或 27 个英文字符")
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
         }
     }
 }

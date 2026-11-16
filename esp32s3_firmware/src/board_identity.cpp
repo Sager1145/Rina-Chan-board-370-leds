@@ -3,7 +3,9 @@
 #include <esp_mac.h>
 #include <esp_random.h>
 #include <stdio.h>
+#include <string.h>
 
+#include "board_uuid.h"
 #include "config.h"
 #include "serial_log.h"
 
@@ -22,6 +24,17 @@ const char* boardId() {
     return id;
 }
 
+const char* boardUuid() {
+    static char uuid[board_uuid::kTextBytes] = {0};
+    static bool resolved = false;
+    if (!resolved) {
+        const char* id = boardId();
+        board_uuid::formatUuidV5(board_uuid::kNamespace, id, strlen(id), uuid);
+        resolved = true;
+    }
+    return uuid;
+}
+
 String boardDefaultApSsid() {
     return String(AP_SSID_PREFIX) + boardId();
 }
@@ -33,7 +46,7 @@ String boardHostname() {
 }
 
 String boardServiceInstanceName() {
-    return String(BOARD_NAME_PREFIX) + boardId();
+    return String(BONJOUR_NAME_PREFIX) + boardId();
 }
 
 static char s_bootId[9] = {0};

@@ -85,7 +85,7 @@ final class VideoProgressPublishingTests: XCTestCase {
         await model.importFile(from: try await Self.makeVideo(at: context.root.appendingPathComponent("unmute.mp4")))
         XCTAssertTrue(model.hasVideo)
         try rig.target(["AAAA", "BBBB"], mode: .mirror)
-        BoardOutputContext.$memberLimit.withValue(["AAAA"]) { model.play(connection: a) }
+        BoardOutputContext.$memberLimit.withValue([FakeBoardIdentity.uuid("AAAA")]) { model.play(connection: a) }
         await waitUntilTrue("the video never started") { model.isPlaying }
         return (rig, model, a, b)
     }

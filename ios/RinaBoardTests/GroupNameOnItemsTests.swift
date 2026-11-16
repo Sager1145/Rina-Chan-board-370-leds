@@ -109,11 +109,11 @@ final class StartingStitchLineTests: XCTestCase {
     func testAMemberOffersUploadProgressWhileItsGroupStarts() async throws {
         let (_, play) = try await startHeldStitch()
         XCTAssertTrue(rig.boards.coordinator.isStarting)
-        guard case .joining? = rig.boards.coordinator.joinOffer(boardID: "BBBB") else {
-            return XCTFail("no progress offered while the group starts: \(String(describing: rig.boards.coordinator.joinOffer(boardID: "BBBB")))")
+        guard case .joining? = rig.boards.coordinator.joinOffer(boardID: FakeBoardIdentity.uuid("BBBB")) else {
+            return XCTFail("no progress offered while the group starts: \(String(describing: rig.boards.coordinator.joinOffer(boardID: FakeBoardIdentity.uuid("BBBB"))))")
         }
         try await finish(play)
-        XCTAssertNil(rig.boards.coordinator.joinOffer(boardID: "BBBB"), "playing: nothing to offer")
+        XCTAssertNil(rig.boards.coordinator.joinOffer(boardID: FakeBoardIdentity.uuid("BBBB")), "playing: nothing to offer")
     }
 
     func testAControlCentreMemberRowDoesNotRepeatTheProgressItsStatusLineShows() async throws {

@@ -43,7 +43,7 @@
 
 | 项 | 要求 |
 | --- | --- |
-| 板 | 至少 2 块，数量以扫描结果为准。首轮已知：<br>A `RinaBoard-80B54EF48E09`（`/dev/cu.usbmodem5AE70745091`）<br>B `RinaBoard-80B54EF74801`（`/dev/cu.usbmodem5AE70735521`）<br>新增的板通过串口 `status` 的 `boardId` 与 USB 端口对应；没接 USB 串口的板只有 App 侧证据，在报告中标注 |
+| 板 | 至少 2 块，数量以扫描结果为准。首轮已知：<br>A 硬件号 `80B54EF48E09`（`/dev/cu.usbmodem5AE70745091`）<br>B 硬件号 `80B54EF74801`（`/dev/cu.usbmodem5AE70735521`）<br>板名只用于显示，不用来认板。每块板以串口 `status` 输出的 `STATUS uuid=... hw=...` 行认定：`uuid` 与 App 连接后读到的 `uuid` 对应，`hw` 与 USB 端口对应；没接 USB 串口的板只有 App 侧证据，在报告中标注 |
 | 手机 | iPhone 13 mini（UDID 00008110-000E38321AA2801E），安装当前工作区的 Debug 构建 |
 | 驱动 | 首选 XCUITest 真机（第 5 节）；Device Hub 加电脑操控作为后备，只用于少量人工步骤 |
 | 串口 | 每块接了 USB 的板各一个 logger（用 `ls /dev/cu.usbmodem*` 自动发现），逐行打主机时间戳，启动时发 `log level debug`，每 10 s 发一次 `status`；需要时往 `<log>.cmd` 追加命令。每 5 min 检查一次日志末行时间戳；停更超过 30 s 就重开串口（首轮在 A 上出现过串口停更），并记录。板子重启时 USB 端口会短暂消失，logger 必须自动等待并重开，同时记下端口消失和恢复的时刻 |
@@ -77,7 +77,7 @@
   | E4 | 启动时自动重连 | 选 `lastSeen` 最新的板；草稿恢复期间用户手动选择优先 |
   | E5 | 忘记面板 | `sessions.remove(id:)` 断开并移除匹配的会话，同时从已保存列表删除 |
 
-- **板身份**：`BoardConnection.boardIdentity`，握手时从 `wifi.boardId` 或 `get_info.defaultName` 取 MAC 编号。`boardKey` 为 `board:<id>`，取不到时退回 `ble:<UUID>` 或 `wifi:<host>`。会话匹配 `BoardSession.matches` 用的是 `boardID` 加别名集合（BLE UUID、Wi-Fi host），**不用** `boardIdentity`。
+- **板身份**：唯一的身份是板的 `uuid`（UUIDv5，见 `docs/CONNECTION_API.md`），App 在连接后从 `get_info` 读取；固件没有 `uuid` 时握手失败。板名、广播内容、主机名、热点 SSID 都不是身份。
 - **已知缺陷**（首轮复现，本计划作回归项）：
   - **DB-BUG-1（高，MB-10；修复方向已定：目标板已在其他会话在线时，E2 直接选中那个会话）**：用 E2 切到一块已在另一会话连着的板，会在同一条 BLE 链路上建立第二个会话（该板 slot 0 上出现第二次 `subscribe`/`get_info`）。原板被断开，「控制对象」显示 2 块在线但两行都是同一块板。
   - **DB-BUG-2（中）**：E2 热切换后，会话的 `boardID` 仍是旧板，别名里又加入了新板。点已保存的旧板无任何反应、不报错。按代码推断还有两个后果，尚未验证：扫描列表连旧板会再次热切换同一会话；「忘记」旧板会断开当前的新板。
@@ -237,7 +237,7 @@
 
 ### 4.9 DB-RB 板子重启
 
-目标板必须先用串口 `boardId` 确认身份。重启由用户要求纳入本计划（2026-09-13），只对确认身份的测试板执行。
+目标板必须先用串口 `status` 的 `STATUS uuid=... hw=...` 行确认身份。重启由用户要求纳入本计划（2026-09-13），只对确认身份的测试板执行。
 
 **重启方式**：
 
@@ -312,7 +312,7 @@
      2. 重新启动 App，等启动动画结束。
      3. 依次执行 `connectAllDiscovered()` 和 `ensureActiveOnline()`。
      4. 检查 INV-8，把各阶段耗时写入 `RECOVERY.csv`。
-   - 公共步骤 `rebootBoard(boardId, method)` 和 `waitBoardBack(boardId)`：
+   - 公共步骤 `rebootBoard(uuid, method)` 和 `waitBoardBack(uuid)`：
      - 按 B1、B2 或 B3 重启。执行 B1 前确认该板就是 active 板。
      - 以串口 uptime 归零加 BLE connect 作为「板已恢复」的判据，超时 90 s。
    - 公共步骤 `ensureActiveOnline()`（R3）：每步开始前读取当前控制对象的在线状态。离线时打开「控制对象」列表，点击第一块在线的板；没有在线板时调用 `connectAllDiscovered()` 并等待。

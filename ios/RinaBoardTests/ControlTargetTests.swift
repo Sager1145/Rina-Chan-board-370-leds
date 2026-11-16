@@ -64,7 +64,7 @@ final class ControlTargetTests: XCTestCase {
                        "an unsaved connected board is one line")
 
         rig.knownBoards.upsert(KnownBoard(id: "saved-a", name: "Saved A", preferredTransport: "wifi",
-                                          physicalBoardID: "AAAA"))
+                                          physicalBoardID: FakeBoardIdentity.uuid("AAAA")))
         XCTAssertTrue(rig.targetSwitcher.entries.filter { $0.choice == .currentSingle }.isEmpty)
         XCTAssertEqual(rig.targetSwitcher.entries.filter { $0.title == "Saved A" }.count, 1)
     }

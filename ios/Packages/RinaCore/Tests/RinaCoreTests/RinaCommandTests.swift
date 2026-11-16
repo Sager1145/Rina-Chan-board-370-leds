@@ -212,36 +212,6 @@ final class RinaCommandTests: XCTestCase {
     }
 }
 
-final class DeviceNameValidatorTests: XCTestCase {
-    func test24ByteAsciiNameIsValid() {
-        let name = String(repeating: "a", count: 24)
-        XCTAssertEqual(DeviceNameValidator.validateDeviceName(name), .valid)
-    }
-
-    func test25ByteAsciiNameIsTooLong() {
-        let name = String(repeating: "a", count: 25)
-        XCTAssertEqual(DeviceNameValidator.validateDeviceName(name), .tooLong(bytes: 25))
-    }
-
-    func testWhitespaceOnlyNameIsEmpty() {
-        XCTAssertEqual(DeviceNameValidator.validateDeviceName("  "), .empty)
-    }
-
-    func testEightCharacterCJKNameIsValid() {
-        // Each CJK character is 3 UTF-8 bytes, so 8 * 3 == 24 bytes.
-        let name = String(repeating: "客", count: 8)
-        XCTAssertEqual(name.utf8.count, 24)
-        XCTAssertEqual(DeviceNameValidator.validateDeviceName(name), .valid)
-    }
-
-    func testNineCharacterCJKNameIsTooLong() {
-        // 9 * 3 == 27 bytes.
-        let name = String(repeating: "客", count: 9)
-        XCTAssertEqual(name.utf8.count, 27)
-        XCTAssertEqual(DeviceNameValidator.validateDeviceName(name), .tooLong(bytes: 27))
-    }
-}
-
 final class FaceDocumentTests: XCTestCase {
     func testDecodeAndSortByOrder() throws {
         let json = """

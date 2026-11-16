@@ -48,8 +48,8 @@ final class RinaErrorTextTests: XCTestCase {
     }
 
     func testPrefixMatchExtractsLimits() {
-        let name = RinaErrorText.boardMessage("name too long (max 24 bytes)", code: 400)
-        XCTAssertEqual(name, String(format: localized("面板名称过长，最多 %@ 字节"), "24"))
+        let name = RinaErrorText.boardMessage("name too long (max 27 bytes)", code: 400)
+        XCTAssertEqual(name, String(format: localized("面板名称过长，最多 %@ 字节"), "27"))
 
         let full = RinaErrorText.boardMessage("too many faces; firmware max is 64", code: 413)
         XCTAssertEqual(full, String(format: localized("面板表情库已满，最多保存 %@ 个表情"), "64"))

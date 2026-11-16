@@ -95,8 +95,8 @@ final class GroupPreviewDragTests: XCTestCase {
         handles[0].deliver(.ended(CGSize(width: distance, height: 4)))
         await settleDrop()
 
-        XCTAssertEqual(moves, [["AAAA", "BBBB"]])
-        XCTAssertEqual(order(group), ["BBBB", "AAAA"])
+        XCTAssertEqual(moves, [["AAAA", "BBBB"].map(FakeBoardIdentity.uuid)])
+        XCTAssertEqual(order(group), ["BBBB", "AAAA"].map(FakeBoardIdentity.uuid))
         XCTAssertEqual(GroupDragTrace.shared.outcome, "commit")
         XCTAssertEqual(rig.writes("AAAA") + rig.writes("BBBB"), writes, "the drag itself sends nothing to any board")
     }
@@ -117,7 +117,7 @@ final class GroupPreviewDragTests: XCTestCase {
         await rig.settle()
         XCTAssertEqual(GroupDragTrace.shared.outcome, "cancelled")
         XCTAssertEqual(moves, [])
-        XCTAssertEqual(order(group), ["AAAA", "BBBB"])
+        XCTAssertEqual(order(group), ["AAAA", "BBBB"].map(FakeBoardIdentity.uuid))
 
         // A new drag starts after a cancelled one.
         handles = try self.handles()
@@ -150,7 +150,7 @@ final class GroupPreviewDragTests: XCTestCase {
 
         XCTAssertEqual(GroupDragTrace.shared.outcome, "locked")
         XCTAssertEqual(moves, [], "nothing is committed")
-        XCTAssertEqual(order(group), ["AAAA", "BBBB"])
+        XCTAssertEqual(order(group), ["AAAA", "BBBB"].map(FakeBoardIdentity.uuid))
         XCTAssertEqual(BoardStatusProbe.count("groupLockedNote"), 1)
     }
 
@@ -232,8 +232,8 @@ final class GroupPreviewDragTests: XCTestCase {
         handles[0].deliver(.changed(CGSize(width: distance * 0.75, height: 0)))
         handles[0].deliver(.ended(CGSize(width: distance, height: 0)))
         await settleDrop()
-        XCTAssertEqual(moves, [["AAAA", "BBBB"]], "the first finger's drop commits")
-        XCTAssertEqual(order(group), ["BBBB", "AAAA"])
+        XCTAssertEqual(moves, [["AAAA", "BBBB"].map(FakeBoardIdentity.uuid)], "the first finger's drop commits")
+        XCTAssertEqual(order(group), ["BBBB", "AAAA"].map(FakeBoardIdentity.uuid))
     }
 
     /// The refused lift through the second board's real recognizer: it
@@ -396,7 +396,7 @@ final class GroupPreviewDragTests: XCTestCase {
             XCTAssertEqual(Array(states.prefix(2)), [.began, .changed], "split: \(split)")
             XCTAssertEqual(states.last, .ended, "split: \(split)")
             XCTAssertEqual(GroupDragTrace.shared.outcome, "commit", "split: \(split)")
-            XCTAssertEqual(order(group), ["BBBB", "AAAA"], "split: \(split)")
+            XCTAssertEqual(order(group), ["BBBB", "AAAA"].map(FakeBoardIdentity.uuid), "split: \(split)")
             XCTAssertEqual(rig.writes("AAAA") + rig.writes("BBBB"), writes, "split: \(split): the drag sends nothing")
             recognizer.removeTarget(observer, action: nil)
             rig.unmount()
@@ -425,7 +425,7 @@ final class GroupPreviewDragTests: XCTestCase {
         recognizer.cancel()
         await rig.settle()
         XCTAssertEqual(GroupDragTrace.shared.outcome, "cancelled")
-        XCTAssertEqual(order(group), ["AAAA", "BBBB"])
+        XCTAssertEqual(order(group), ["AAAA", "BBBB"].map(FakeBoardIdentity.uuid))
         XCTAssertEqual(moves, [])
         XCTAssertFalse(recognizer.isActive)
 
@@ -435,7 +435,7 @@ final class GroupPreviewDragTests: XCTestCase {
         XCTAssertEqual(GroupDragTrace.shared.lifts, 1, "a new drag starts after a cancelled one")
         recognizer.touchesCancelled([next], with: UIEvent())
         await rig.settle()
-        XCTAssertEqual(order(group), ["AAAA", "BBBB"])
+        XCTAssertEqual(order(group), ["AAAA", "BBBB"].map(FakeBoardIdentity.uuid))
     }
 
     /// Mac: every press is the mouse or trackpad. iPhone and iPad: a finger.
@@ -489,7 +489,7 @@ final class GroupPreviewDragTests: XCTestCase {
         XCTAssertFalse(recognizer.isActive, "moving away before the hold is a swipe")
         try await Task.sleep(for: .seconds(BoardReorderPress.touchHold + 0.15))
         XCTAssertEqual(GroupDragTrace.shared.lifts, 0)
-        XCTAssertEqual(order(group), ["AAAA", "BBBB"])
+        XCTAssertEqual(order(group), ["AAAA", "BBBB"].map(FakeBoardIdentity.uuid))
         #endif
     }
     // MARK: - J14b: the drop, measured frame by frame

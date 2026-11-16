@@ -187,7 +187,7 @@ final class BoardRuntimeStoreTests: XCTestCase {
 
         func connect(_ id: String, rendererMode: String = "manual") async {
             let transport = GroupControlFakeTransport()
-            transport.wifiBoardId = id
+            transport.boardUUID = id
             transport.rendererMode = rendererMode
             let session = sessions.session(for: "ble:\(UUID().uuidString)", name: id)
             _ = await session.connection.connect(using: transport)
@@ -218,45 +218,45 @@ final class BoardRuntimeStoreTests: XCTestCase {
 
     func testABoardNobodyHasSeenIsOffline() {
         let h = Harness(defaults: makeIsolatedDefaults())
-        XCTAssertEqual(h.runtimes.runtime(for: "NOPE"),
-                       BoardRuntime(physicalBoardID: "NOPE", mode: .offline))
+        XCTAssertEqual(h.runtimes.runtime(for: FakeBoardIdentity.uuid("NOPE")),
+                       BoardRuntime(physicalBoardID: FakeBoardIdentity.uuid("NOPE"), mode: .offline))
     }
 
     func testEachBoardHasItsOwnModeFromItsOwnLeaseAndStatus() async throws {
         let h = Harness(defaults: makeIsolatedDefaults())
-        await h.connect("AAAA")
-        await h.connect("BBBB", rendererMode: "auto")
-        XCTAssertEqual(h.mode("AAAA"), .idle)
-        XCTAssertEqual(h.mode("BBBB"), .auto)
+        await h.connect(FakeBoardIdentity.uuid("AAAA"))
+        await h.connect(FakeBoardIdentity.uuid("BBBB"), rendererMode: "auto")
+        XCTAssertEqual(h.mode(FakeBoardIdentity.uuid("AAAA")), .idle)
+        XCTAssertEqual(h.mode(FakeBoardIdentity.uuid("BBBB")), .auto)
 
-        _ = try await h.connection("AAAA").sendManualFrame(frame(3), reason: "manual")
-        XCTAssertEqual(h.connection("AAAA").output.source, .manual)
-        XCTAssertEqual(h.mode("AAAA"), .manualFace)
-        XCTAssertEqual(h.mode("BBBB"), .auto)
+        _ = try await h.connection(FakeBoardIdentity.uuid("AAAA")).sendManualFrame(frame(3), reason: "manual")
+        XCTAssertEqual(h.connection(FakeBoardIdentity.uuid("AAAA")).output.source, .manual)
+        XCTAssertEqual(h.mode(FakeBoardIdentity.uuid("AAAA")), .manualFace)
+        XCTAssertEqual(h.mode(FakeBoardIdentity.uuid("BBBB")), .auto)
 
-        _ = h.connection("AAAA").output.begin(.video)
-        XCTAssertEqual(h.mode("AAAA"), .video)
+        _ = h.connection(FakeBoardIdentity.uuid("AAAA")).output.begin(.video)
+        XCTAssertEqual(h.mode(FakeBoardIdentity.uuid("AAAA")), .video)
 
-        h.connection("AAAA").disconnect(userInitiated: true)
-        await waitUntilTrue { h.connection("AAAA").connectionState != .connected }
-        XCTAssertEqual(h.mode("AAAA"), .offline)
-        XCTAssertEqual(h.mode("BBBB"), .auto)
+        h.connection(FakeBoardIdentity.uuid("AAAA")).disconnect(userInitiated: true)
+        await waitUntilTrue { h.connection(FakeBoardIdentity.uuid("AAAA")).connectionState != .connected }
+        XCTAssertEqual(h.mode(FakeBoardIdentity.uuid("AAAA")), .offline)
+        XCTAssertEqual(h.mode(FakeBoardIdentity.uuid("BBBB")), .auto)
     }
 
     func testAutoCarriesTheIntervalTheBoardReports() async throws {
         let h = Harness(defaults: makeIsolatedDefaults())
-        await h.connect("AAAA", rendererMode: "auto")
-        XCTAssertNil(h.runtimes.runtime(for: "AAAA").autoIntervalMs)
-        h.transports["AAAA"]!.rendererAutoIntervalMs = 2_500
-        _ = try await h.connection("AAAA").getStatus()
-        XCTAssertEqual(h.runtimes.runtime(for: "AAAA").autoIntervalMs, 2_500)
+        await h.connect(FakeBoardIdentity.uuid("AAAA"), rendererMode: "auto")
+        XCTAssertNil(h.runtimes.runtime(for: FakeBoardIdentity.uuid("AAAA")).autoIntervalMs)
+        h.transports[FakeBoardIdentity.uuid("AAAA")]!.rendererAutoIntervalMs = 2_500
+        _ = try await h.connection(FakeBoardIdentity.uuid("AAAA")).getStatus()
+        XCTAssertEqual(h.runtimes.runtime(for: FakeBoardIdentity.uuid("AAAA")).autoIntervalMs, 2_500)
     }
 
     /// The interval is set from 0.5 s to 10 s in tenths; the badge must not
     /// round it to a different whole second than the slider shows.
     func testTheAutoBadgeShowsTenthsOfASecond() {
         func badge(_ ms: Int) -> String? {
-            BoardModeBadge.text(for: BoardRuntime(physicalBoardID: "AAAA", mode: .auto, autoIntervalMs: ms))
+            BoardModeBadge.text(for: BoardRuntime(physicalBoardID: FakeBoardIdentity.uuid("AAAA"), mode: .auto, autoIntervalMs: ms))
         }
         func tenths(_ seconds: Double) -> String {
             seconds.formatted(.number.precision(.fractionLength(1)))
@@ -277,79 +277,79 @@ final class BoardRuntimeStoreTests: XCTestCase {
             ["outputMode": "text", "playback": "paused", "firmwareScrollActive": true,
              "firmwareScrollPaused": true, "groupTimed": false, "scrollTimelineId": timelineID]
         }
-        for (id, timelineID) in [("AAAA", "group-upload"), ("BBBB", "group-upload"), ("CCCC", "own-upload")] {
+        for (id, timelineID) in [(FakeBoardIdentity.uuid("AAAA"), "group-upload"), (FakeBoardIdentity.uuid("BBBB"), "group-upload"), (FakeBoardIdentity.uuid("CCCC"), "own-upload")] {
             await h.connect(id)
             h.transports[id]!.rendererFields = pausedScroll(timelineID)
             _ = try await h.connection(id).getStatus()
         }
-        XCTAssertNil(h.connection("AAAA").output.source)
-        XCTAssertEqual(h.mode("AAAA"), .observedTimeline)
-        XCTAssertEqual(h.mode("BBBB"), .observedTimeline)
+        XCTAssertNil(h.connection(FakeBoardIdentity.uuid("AAAA")).output.source)
+        XCTAssertEqual(h.mode(FakeBoardIdentity.uuid("AAAA")), .observedTimeline)
+        XCTAssertEqual(h.mode(FakeBoardIdentity.uuid("BBBB")), .observedTimeline)
         // A paused scroll of its own is still plain text.
-        XCTAssertEqual(h.mode("CCCC"), .textScroll)
+        XCTAssertEqual(h.mode(FakeBoardIdentity.uuid("CCCC")), .textScroll)
 
         // One member alone cannot be told from a single-board scroll.
-        h.connection("BBBB").disconnect(userInitiated: true)
-        await waitUntilTrue { h.connection("BBBB").connectionState != .connected }
-        XCTAssertEqual(h.mode("AAAA"), .textScroll)
+        h.connection(FakeBoardIdentity.uuid("BBBB")).disconnect(userInitiated: true)
+        await waitUntilTrue { h.connection(FakeBoardIdentity.uuid("BBBB")).connectionState != .connected }
+        XCTAssertEqual(h.mode(FakeBoardIdentity.uuid("AAAA")), .textScroll)
     }
 
     /// A board claimed for a new group scroll has left the one it was in,
     /// while the new one is still uploading.
     func testABoardClaimedForANewStitchIsPreparingInThatOne() async throws {
         let h = Harness(defaults: makeIsolatedDefaults())
-        for id in ["AAAA", "BBBB", "CCCC", "DDDD"] { await h.connect(id) }
-        let old = try h.group(["AAAA", "BBBB", "CCCC"], mode: .stitched)
-        let new = try h.group(["BBBB", "DDDD"], mode: .stitched)
+        for id in [FakeBoardIdentity.uuid("AAAA"), FakeBoardIdentity.uuid("BBBB"), FakeBoardIdentity.uuid("CCCC"), FakeBoardIdentity.uuid("DDDD")] { await h.connect(id) }
+        let old = try h.group([FakeBoardIdentity.uuid("AAAA"), FakeBoardIdentity.uuid("BBBB"), FakeBoardIdentity.uuid("CCCC")], mode: .stitched)
+        let new = try h.group([FakeBoardIdentity.uuid("BBBB"), FakeBoardIdentity.uuid("DDDD")], mode: .stitched)
         try await h.coordinator.play(group: old, text: "AB", fps: 10, loop: true)
-        XCTAssertEqual(h.mode("BBBB"), .stitched(slot: 1, phase: .playing))
+        XCTAssertEqual(h.mode(FakeBoardIdentity.uuid("BBBB")), .stitched(slot: 1, phase: .playing))
 
-        h.transports["DDDD"]!.holdCmds = ["clock_sample"]
+        h.transports[FakeBoardIdentity.uuid("DDDD")]!.holdCmds = ["clock_sample"]
         let play = Task { try await h.coordinator.play(group: new, text: "CD", fps: 10, loop: true) }
-        await waitUntilTrue { h.transports["DDDD"]!.heldCount("clock_sample") > 0 }
+        await waitUntilTrue { h.transports[FakeBoardIdentity.uuid("DDDD")]!.heldCount("clock_sample") > 0 }
         XCTAssertTrue(h.coordinator.isStarting)
         XCTAssertEqual(h.coordinator.activeGroupID, old.id)
-        XCTAssertEqual(h.runtimes.runtime(for: "BBBB"),
-                       BoardRuntime(physicalBoardID: "BBBB", mode: .stitched(slot: 0, phase: .preparing),
+        XCTAssertEqual(h.runtimes.runtime(for: FakeBoardIdentity.uuid("BBBB")),
+                       BoardRuntime(physicalBoardID: FakeBoardIdentity.uuid("BBBB"), mode: .stitched(slot: 0, phase: .preparing),
                                     stitchSize: 2))
-        XCTAssertEqual(h.mode("DDDD"), .stitched(slot: 1, phase: .preparing))
+        XCTAssertEqual(h.mode(FakeBoardIdentity.uuid("DDDD")), .stitched(slot: 1, phase: .preparing))
         // B left the old stitch; its other boards go on playing it.
-        XCTAssertEqual(h.mode("AAAA"), .stitched(slot: 0, phase: .playing))
-        XCTAssertEqual(h.mode("CCCC"), .stitched(slot: 2, phase: .playing))
+        XCTAssertEqual(h.mode(FakeBoardIdentity.uuid("AAAA")), .stitched(slot: 0, phase: .playing))
+        XCTAssertEqual(h.mode(FakeBoardIdentity.uuid("CCCC")), .stitched(slot: 2, phase: .playing))
 
-        h.transports["DDDD"]!.holdCmds = []
-        h.transports["DDDD"]!.releaseHeld("clock_sample")
+        h.transports[FakeBoardIdentity.uuid("DDDD")]!.holdCmds = []
+        h.transports[FakeBoardIdentity.uuid("DDDD")]!.releaseHeld("clock_sample")
         try await play.value
-        XCTAssertEqual(h.mode("BBBB"), .stitched(slot: 0, phase: .playing))
-        XCTAssertEqual(h.mode("DDDD"), .stitched(slot: 1, phase: .playing))
-        XCTAssertEqual(h.mode("AAAA"), .stitched(slot: 0, phase: .playing))
+        XCTAssertEqual(h.mode(FakeBoardIdentity.uuid("BBBB")), .stitched(slot: 0, phase: .playing))
+        XCTAssertEqual(h.mode(FakeBoardIdentity.uuid("DDDD")), .stitched(slot: 1, phase: .playing))
+        XCTAssertEqual(h.mode(FakeBoardIdentity.uuid("AAAA")), .stitched(slot: 0, phase: .playing))
     }
 
     /// Settings asks about a link change from what the runtime reports: a
     /// member of the playing stitch, not a board outside it or in a mirror.
     func testSettingsFindsTheStitchABoardPlaysInFromTheRealRuntime() async throws {
         let h = Harness(defaults: makeIsolatedDefaults())
-        for id in ["AAAA", "BBBB", "CCCC", "DDDD"] { await h.connect(id) }
+        for id in [FakeBoardIdentity.uuid("AAAA"), FakeBoardIdentity.uuid("BBBB"), FakeBoardIdentity.uuid("CCCC"), FakeBoardIdentity.uuid("DDDD")] { await h.connect(id) }
         let workspace = SettingsWorkspace(initialSelection: .network)
         func membership(_ id: String) -> SettingsWorkspace.StitchedMembership? {
             workspace.stitchedMembership(of: h.connection(id), runtimes: h.runtimes,
                                          coordinator: h.coordinator, groupStore: h.groups)
         }
-        let stitch = try h.group(["AAAA", "BBBB"], mode: .stitched)
-        XCTAssertNil(membership("AAAA"), "nothing plays yet")
+        let stitch = try h.group([FakeBoardIdentity.uuid("AAAA"), FakeBoardIdentity.uuid("BBBB")], mode: .stitched)
+        XCTAssertNil(membership(FakeBoardIdentity.uuid("AAAA")), "nothing plays yet")
         try await h.coordinator.play(group: stitch, text: "AB", fps: 10, loop: true)
-        XCTAssertEqual(membership("AAAA"), SettingsWorkspace.StitchedMembership(groupName: "测试组"))
-        XCTAssertEqual(membership("BBBB"), SettingsWorkspace.StitchedMembership(groupName: "测试组"))
-        XCTAssertNil(membership("CCCC"), "a board outside the stitch")
+        XCTAssertEqual(membership(FakeBoardIdentity.uuid("AAAA")), SettingsWorkspace.StitchedMembership(groupName: "测试组"))
+        XCTAssertEqual(membership(FakeBoardIdentity.uuid("BBBB")), SettingsWorkspace.StitchedMembership(groupName: "测试组"))
+        XCTAssertNil(membership(FakeBoardIdentity.uuid("CCCC")), "a board outside the stitch")
 
         var memberActed = 0
         var outsiderActed = 0
         for action: SettingsWorkspace.StitchBreakingAction in [.disconnect, .switchLink, .changeWiFi] {
-            workspace.breakingStitch(action, boardName: "B", membership: membership("BBBB")) { memberActed += 1 }
+            workspace.breakingStitch(action, boardName: "B", membership: membership(FakeBoardIdentity.uuid("BBBB"))) { memberActed += 1 }
             XCTAssertEqual(memberActed, 0, "\(action) waits for the stitch member")
             XCTAssertEqual(workspace.pendingStitchBreak?.groupName, "测试组")
             workspace.cancelStitchBreak()
-            workspace.breakingStitch(action, boardName: "C", membership: membership("CCCC")) { outsiderActed += 1 }
+            workspace.breakingStitch(action, boardName: "C", membership: membership(FakeBoardIdentity.uuid("CCCC"))) { outsiderActed += 1 }
         }
         XCTAssertEqual(memberActed, 0)
         XCTAssertEqual(outsiderActed, 3, "a board outside the stitch is acted on at once")
@@ -357,56 +357,56 @@ final class BoardRuntimeStoreTests: XCTestCase {
 
     func testAStitchedGroupScrollGivesEachMemberItsSlotAndThePhase() async throws {
         let h = Harness(defaults: makeIsolatedDefaults())
-        for id in ["AAAA", "BBBB", "CCCC"] { await h.connect(id) }
-        let group = try h.group(["AAAA", "BBBB"], mode: .stitched)
+        for id in [FakeBoardIdentity.uuid("AAAA"), FakeBoardIdentity.uuid("BBBB"), FakeBoardIdentity.uuid("CCCC")] { await h.connect(id) }
+        let group = try h.group([FakeBoardIdentity.uuid("AAAA"), FakeBoardIdentity.uuid("BBBB")], mode: .stitched)
 
         try await h.coordinator.play(group: group, text: "AB", fps: 10, loop: true)
-        XCTAssertEqual(h.runtimes.runtime(for: "AAAA"),
-                       BoardRuntime(physicalBoardID: "AAAA", mode: .stitched(slot: 0, phase: .playing), stitchSize: 2))
-        XCTAssertEqual(h.mode("BBBB"), .stitched(slot: 1, phase: .playing))
+        XCTAssertEqual(h.runtimes.runtime(for: FakeBoardIdentity.uuid("AAAA")),
+                       BoardRuntime(physicalBoardID: FakeBoardIdentity.uuid("AAAA"), mode: .stitched(slot: 0, phase: .playing), stitchSize: 2))
+        XCTAssertEqual(h.mode(FakeBoardIdentity.uuid("BBBB")), .stitched(slot: 1, phase: .playing))
         // A board outside the group is untouched.
-        XCTAssertEqual(h.mode("CCCC"), .idle)
+        XCTAssertEqual(h.mode(FakeBoardIdentity.uuid("CCCC")), .idle)
 
         await h.coordinator.pause(group: group)
-        XCTAssertEqual(h.mode("AAAA"), .stitched(slot: 0, phase: .paused))
-        XCTAssertEqual(h.mode("BBBB"), .stitched(slot: 1, phase: .paused))
+        XCTAssertEqual(h.mode(FakeBoardIdentity.uuid("AAAA")), .stitched(slot: 0, phase: .paused))
+        XCTAssertEqual(h.mode(FakeBoardIdentity.uuid("BBBB")), .stitched(slot: 1, phase: .paused))
 
         // Today a frame on a member takes that member out of the scroll.
-        _ = try await h.connection("BBBB").sendManualFrame(frame(5), reason: "manual")
-        XCTAssertEqual(h.mode("BBBB"), .manualFace)
+        _ = try await h.connection(FakeBoardIdentity.uuid("BBBB")).sendManualFrame(frame(5), reason: "manual")
+        XCTAssertEqual(h.mode(FakeBoardIdentity.uuid("BBBB")), .manualFace)
     }
 
     func testAMirrorGroupScrollIsSyncedTextOnEveryMember() async throws {
         let h = Harness(defaults: makeIsolatedDefaults())
-        for id in ["AAAA", "BBBB"] { await h.connect(id) }
-        let group = try h.group(["AAAA", "BBBB"], mode: .mirror)
+        for id in [FakeBoardIdentity.uuid("AAAA"), FakeBoardIdentity.uuid("BBBB")] { await h.connect(id) }
+        let group = try h.group([FakeBoardIdentity.uuid("AAAA"), FakeBoardIdentity.uuid("BBBB")], mode: .mirror)
 
         try await h.coordinator.play(group: group, text: "AB", fps: 10, loop: true)
-        XCTAssertEqual(h.mode("AAAA"), .syncedText)
-        XCTAssertEqual(h.mode("BBBB"), .syncedText)
-        XCTAssertNil(h.runtimes.runtime(for: "AAAA").stitchSize)
+        XCTAssertEqual(h.mode(FakeBoardIdentity.uuid("AAAA")), .syncedText)
+        XCTAssertEqual(h.mode(FakeBoardIdentity.uuid("BBBB")), .syncedText)
+        XCTAssertNil(h.runtimes.runtime(for: FakeBoardIdentity.uuid("AAAA")).stitchSize)
     }
 
     /// Each board of a multi-board output holds its own lease, so each
     /// shows its own mode: none is read off another.
     func testAFaceSentToSeveralBoardsShowsOnEachOfThem() async throws {
         let h = Harness(defaults: makeIsolatedDefaults())
-        for id in ["AAAA", "BBBB"] { await h.connect(id) }
-        let a = h.connection("AAAA"), b = h.connection("BBBB")
-        let members = ["AAAA", "BBBB"].map { id in OutputGroup.Member(id: id) { h.connection(id) } }
+        for id in [FakeBoardIdentity.uuid("AAAA"), FakeBoardIdentity.uuid("BBBB")] { await h.connect(id) }
+        let a = h.connection(FakeBoardIdentity.uuid("AAAA")), b = h.connection(FakeBoardIdentity.uuid("BBBB"))
+        let members = [FakeBoardIdentity.uuid("AAAA"), FakeBoardIdentity.uuid("BBBB")].map { id in OutputGroup.Member(id: id) { h.connection(id) } }
 
         let face = OutputGroup(source: .manual, initiator: .user, continuing: false, members: members) { _ in }
         try await face.send(frame(7), playback: .idle, reason: "manual")
-        XCTAssertEqual(h.mode("AAAA"), .manualFace)
-        XCTAssertEqual(h.mode("BBBB"), .manualFace)
+        XCTAssertEqual(h.mode(FakeBoardIdentity.uuid("AAAA")), .manualFace)
+        XCTAssertEqual(h.mode(FakeBoardIdentity.uuid("BBBB")), .manualFace)
 
         // The synced cycle is auto on the boards it holds, and only those.
         let cycle = OutputGroup(source: .automatic, initiator: .user, continuing: false,
                                 members: [OutputGroup.Member(b)]) { _ in }
         h.syncedAuto.isOn = true
         XCTAssertTrue(cycle.contains(b))
-        XCTAssertEqual(h.mode("BBBB"), .auto)
-        XCTAssertEqual(h.mode("AAAA"), .manualFace)
+        XCTAssertEqual(h.mode(FakeBoardIdentity.uuid("BBBB")), .auto)
+        XCTAssertEqual(h.mode(FakeBoardIdentity.uuid("AAAA")), .manualFace)
         XCTAssertEqual(a.output.source, .manual)
     }
 }

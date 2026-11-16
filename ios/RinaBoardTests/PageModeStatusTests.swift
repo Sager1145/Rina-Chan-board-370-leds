@@ -50,8 +50,8 @@ final class PageModeStatusTests: XCTestCase {
         let status = rig.scope.modeStatus(for: .text)
         XCTAssertEqual(status.summary, .mixed)
         XCTAssertEqual(status.units.count, 2)
-        XCTAssertEqual(Set(status.units.map(\.id)), ["AAAA", "BBBB"])
-        XCTAssertEqual(status.switching.map(\.id), ["AAAA"])
+        XCTAssertEqual(Set(status.units.map(\.id)), Set(["AAAA", "BBBB"].map(FakeBoardIdentity.uuid)))
+        XCTAssertEqual(status.switching.map(\.id), ["AAAA"].map(FakeBoardIdentity.uuid))
     }
 
     func testAStitchedSetIsOneUnit() async throws {
@@ -61,7 +61,7 @@ final class PageModeStatusTests: XCTestCase {
         let status = rig.scope.modeStatus(for: .text)
         XCTAssertEqual(status.units.count, 1)
         XCTAssertEqual(status.units.first?.name, group.name)
-        XCTAssertEqual(status.units.first?.boardIDs.sorted(), ["AAAA", "BBBB"])
+        XCTAssertEqual(status.units.first?.boardIDs.sorted(), ["AAAA", "BBBB"].map(FakeBoardIdentity.uuid))
     }
 
     func testWithTwoSavedBoardsAndOneConnectedNoPageActionAsks() async throws {

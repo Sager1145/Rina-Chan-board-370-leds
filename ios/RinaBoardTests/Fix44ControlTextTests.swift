@@ -225,6 +225,7 @@ private final class Fix44TextTransport: @MainActor RinaTransport {
 
     let kind: TransportKind = .bluetooth
     let preferredChunkBytes = 512
+    let uuid = UUID().uuidString
     var rejectBlobBegin = false
     private(set) var scrollCommands: [Command] = []
 
@@ -251,7 +252,7 @@ private final class Fix44TextTransport: @MainActor RinaTransport {
     func send(_ data: Data) async throws {
         for request in decoder.feed(data) {
             let messageType = RinaLinkMessageType(rawValue: request.type)
-            var reply = Data(#"{"ok":true}"#.utf8)
+            var reply = FakeBoardIdentity.okReply(uuid: uuid)
             var replyType = request.type | 0x80
             if messageType == .cmd,
                let fields = try? JSONSerialization.jsonObject(with: request.payload) as? [String: Any],

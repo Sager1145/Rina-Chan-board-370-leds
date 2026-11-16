@@ -96,12 +96,12 @@ final class AuditBehaviorRepairTests: XCTestCase {
         XCTAssertTrue(connected11)
         defer { a.connection.disconnect(); b.connection.disconnect() }
         let created = store.create(name: "Cancel")
-        try store.addMember(groupID: created.id, member: .init(physicalBoardID: "A", displayName: "A"))
-        try store.addMember(groupID: created.id, member: .init(physicalBoardID: "B", displayName: "B"))
+        try store.addMember(groupID: created.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("A"), displayName: "A"))
+        try store.addMember(groupID: created.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("B"), displayName: "B"))
         wireB.holdGroupStart = true
         let play = Task { try await coordinator.play(group: store.groups[0], text: "A", fps: 10, loop: true) }
         try await waitUntil { wireA.acceptedStarts == 1 && wireB.heldGroupStart != nil }
-        try await waitUntil { coordinator.memberStatus["A"] == .playing }
+        try await waitUntil { coordinator.memberStatus[FakeBoardIdentity.uuid("A")] == .playing }
         play.cancel()
         do { try await play.value; XCTFail("Cancelled play committed") }
         catch BoardGroupCoordinator.GroupPlayError.aborted { }
@@ -198,13 +198,14 @@ private final class AuditBehaviorTransport: RinaTransport {
         var json: [String: Any] = ["ok": true]
         switch RinaLinkMessageType(rawValue: request.type) {
         case .getStatus:
-            json["wifi"] = ["boardId": identity, "ip": "192.168.4.1"]
+            json["wifi"] = ["ip": "192.168.4.1"]
             json["renderer"] = ["mode": "manual", "reason": identity]
         case .getPower: json["batteryPercent"] = identity == "A" ? 31 : 72
         case .cmd:
             let command = ((try? JSONSerialization.jsonObject(with: request.payload)) as? [String: Any])?["cmd"] as? String
             if command == "get_info" {
                 json["fw"] = identity
+                json["uuid"] = FakeBoardIdentity.uuid(identity)
                 json["bootId"] = "aaaaaaaa"
                 json["caps"] = ["identify", "clock_sample", "scroll_viewport", "group_start"]
             } else if command == "clock_sample" {

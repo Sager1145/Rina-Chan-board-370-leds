@@ -5,7 +5,7 @@ import RinaCore
 
 @MainActor
 final class Fix44ConnectionTests: XCTestCase {
-    private let identity = "AAAAAAAAAAAA"
+    private let identity = FakeBoardIdentity.uuid("AAAAAAAAAAAA")
 
     // MARK: Keep-alive and output leases
 
@@ -183,12 +183,11 @@ private class Fix44Wire: RinaTransport {
     func disconnect() { stateContinuation?.yield(.disconnected) }
     func send(_ data: Data) async throws {
         for request in decoder.feed(data) {
-            var payload = Data(#"{"ok":true}"#.utf8)
+            var payload = FakeBoardIdentity.okReply(uuid: identity)
             if request.type == RinaLinkMessageType.getFrame.rawValue {
                 payload = PackedFrame().data
             } else if request.type == RinaLinkMessageType.getStatus.rawValue {
-                var reported = WifiStatus()
-                reported.boardId = identity
+                let reported = WifiStatus()
                 let object: [String: Any] = ["ok": true,
                     "wifi": try JSONSerialization.jsonObject(with: JSONEncoder().encode(reported))]
                 payload = try JSONSerialization.data(withJSONObject: object)
@@ -210,7 +209,7 @@ private final class Fix44BLECarrier: Fix44Wire, BLEConnecting {
     var isScanning = false
     var scanDidTimeOut = false
     var lastError: String?
-    init() { super.init(kind: .bluetooth, identity: "FFFFFFFFFFFF") }
+    init() { super.init(kind: .bluetooth, identity: FakeBoardIdentity.uuid("FFFFFFFFFFFF")) }
     func updateConnectedPeripheralName(_ name: String) {}
     func startScan() { isScanning = true }
     func stopScan() { isScanning = false }
