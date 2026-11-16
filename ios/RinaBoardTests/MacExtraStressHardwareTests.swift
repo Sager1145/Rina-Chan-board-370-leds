@@ -1167,7 +1167,7 @@ final class MacExtraStressHardwareTests: XCTestCase {
     private func groupThrash(_ bench: Bench, rounds: Int) async throws {
         let rigs = bench.rigs
         let coordinator = bench.coordinator
-        try require(rigs.allSatisfy { $0.connection.supports(.groupStart) && $0.connection.supports(.scrollViewport) &&
+        try require(rigs.allSatisfy { $0.connection.supports(.groupStart) && $0.connection.supports(.scrollView) &&
                                       $0.connection.supports(.clockSample) && $0.connection.supports(.group60Fps) },
                     "Both boards must advertise the board-group capabilities")
         let created = bench.groups.create(name: "Temporary extra stress group")
@@ -1262,7 +1262,7 @@ final class MacExtraStressHardwareTests: XCTestCase {
             let pausedIndex = coordinator.pausedFrame
             for (slot, member) in snapshot.memberOrder.enumerated() {
                 let rig = try XCTUnwrap(rigs.first { $0.id == member.physicalBoardID })
-                let expected = GroupScrollBitmap.frame(bitmap: snapshot.bitmap, viewportX: snapshot.viewportXs[slot], frameIndex: pausedIndex)
+                let expected = snapshot.playback.frame(of: snapshot.bitmap, at: pausedIndex, viewportX: snapshot.viewportXs[slot])
                 try await waitFrame(rig, equals: expected, "\(mode) round \(round) \(rig.id) paused group window \(pausedIndex)")
                 try require((try await rig.connection.getScrollMeta()).firmwareScrollPaused == true, "\(mode) round \(round) \(rig.id): group pause readback")
             }

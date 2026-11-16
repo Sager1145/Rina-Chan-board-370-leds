@@ -223,9 +223,8 @@ final class TextTransportTests: XCTestCase {
         model.suspendPreviewLoop()
         assertOutputGranted(.text, by: .user, on: connection)
 
-        // The recorder's bare `ok` fails the bitmap check, so both upload paths run.
         let begins = transport.blobBegins.filter { ($0["kind"] as? String)?.hasPrefix("scroll") == true }
-        XCTAssertEqual(begins.map { $0["kind"] as? String }, ["scroll_bitmap", "scroll"])
+        XCTAssertEqual(begins.map { $0["kind"] as? String }, ["scroll_bitmap"])
         for begin in begins {
             XCTAssertEqual(begin["fps"] as? Int, 30)
             XCTAssertEqual(begin["intervalMs"] as? Int, 33,
@@ -957,9 +956,7 @@ final class TextTransportTests: XCTestCase {
         transport.blobBeginReplyOverride = Data(#"{"ok":true,"offset":-1}"#.utf8)
 
         do {
-            _ = try await connection.startScrollUpload(
-                frames: [PackedFrame()], fps: 10, timelineId: "t", fontId: "f",
-                generatorVersion: "v", sourceText: "x")
+            _ = try await uploadTinyText(connection)
             XCTFail("expected invalidResponse")
         } catch RinaTransportError.invalidResponse {
             // expected
@@ -973,9 +970,7 @@ final class TextTransportTests: XCTestCase {
         transport.blobChunkReplyOverrides = [(data: errorPayload, isError: true)]
 
         do {
-            _ = try await connection.startScrollUpload(
-                frames: [PackedFrame()], fps: 10, timelineId: "t", fontId: "f",
-                generatorVersion: "v", sourceText: "x")
+            _ = try await uploadTinyText(connection)
             XCTFail("expected invalidResponse")
         } catch RinaTransportError.invalidResponse {
             // expected
@@ -984,16 +979,14 @@ final class TextTransportTests: XCTestCase {
 
     func testBlobChunkAckOffsetBeyondDataThrows() async throws {
         let (connection, transport) = try await connectedBoard()
-        // A single-frame upload's data is exactly `PackedFrame.byteCount` bytes;
-        // an ACK past that end is out of range no matter what firmware meant.
+        // An ACK past the end of the uploaded bitmap is out of range no matter
+        // what firmware meant.
         let ackPayload = try JSONEncoder().encode(
-            BlobChunkReply(ok: true, offset: PackedFrame.byteCount + 1, frames: nil))
+            BlobChunkReply(ok: true, offset: Self.tinyBitmap.packedBytes().count + 1, frames: nil))
         transport.blobChunkReplyOverrides = [(data: ackPayload, isError: false)]
 
         do {
-            _ = try await connection.startScrollUpload(
-                frames: [PackedFrame()], fps: 10, timelineId: "t", fontId: "f",
-                generatorVersion: "v", sourceText: "x")
+            _ = try await uploadTinyText(connection)
             XCTFail("expected invalidResponse")
         } catch RinaTransportError.invalidResponse {
             // expected
@@ -1104,6 +1097,16 @@ final class TextTransportTests: XCTestCase {
         return (connection, transport)
     }
 
+    private static let tinyBitmap = ScrollBitmap(
+        rows: [[Bool]](repeating: [Bool](repeating: true, count: 8), count: MatrixGeometry.rows), width: 8)
+
+    private func uploadTinyText(_ connection: BoardConnection) async throws -> ScrollUploadReply {
+        try await connection.uploadScrollBitmap(
+            bitmap: Self.tinyBitmap, packedBytes: Self.tinyBitmap.packedBytes(),
+            playback: ScrollPlayback(textWidth: 8, virtualWidth: 22), viewportX: 0,
+            fps: 10, intervalMs: 100, timelineId: "t", sourceText: "x", start: true)
+    }
+
     private func makeTimeline(text: String = "Rina", fps: Int = 10) throws -> ScrollTimeline {
         let url = try XCTUnwrap(Bundle.main.url(forResource: "ark12", withExtension: "json"),
                                 "Hosted tests need the app's bundled font")
@@ -1172,6 +1175,8 @@ private final class RecordingTextTransport: @MainActor RinaTransport {
     private(set) var scrollCommands: [Command] = []
     private(set) var requests: [RinaLinkMessageType] = []
     private(set) var blobBegins: [[String: Any]] = []
+    /// `get_info` capabilities; the text page refuses a board without `scroll_view`.
+    var caps = ["identify", "clock_sample", "scroll_view", "group_start"]
 
     // MARK: Holding a request in flight
     //
@@ -1269,6 +1274,9 @@ private final class RecordingTextTransport: @MainActor RinaTransport {
             }
             var reply = Data(#"{"ok":true}"#.utf8)
             var replyType = request.type | 0x80
+            if messageType == .blobEnd {
+                reply = ScrollBlobReply.endPayload(forBegin: blobBegins.last)
+            }
             if messageType == .getScrollMeta, let scrollMeta {
                 reply = try JSONEncoder().encode(scrollMeta)
             } else if messageType == .getPreviewSync, let previewSync {
@@ -1280,6 +1288,11 @@ private final class RecordingTextTransport: @MainActor RinaTransport {
                     scrollCommands.append(Command(name: name, fields: fields))
                 }
                 if name == "scroll_seek" { onScrollSeek?() }
+                if name == "get_info" {
+                    reply = try JSONSerialization.data(withJSONObject: [
+                        "ok": true, "proto": 1, "bootId": "aaaaaaaa", "caps": caps,
+                    ])
+                }
                 if rejectCommands { reply = Data(#"{"ok":false,"error":"denied"}"#.utf8) }
             } else if messageType == .blobBegin, let override = blobBeginReplyOverride {
                 reply = override

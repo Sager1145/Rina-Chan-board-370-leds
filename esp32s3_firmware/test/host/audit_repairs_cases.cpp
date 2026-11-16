@@ -4,6 +4,7 @@
 #include "scroll.cpp"
 #include "main.cpp"
 #include "stress_common.h"
+#include "scroll_fixture.h"
 #include <Preferences.h>
 #include <WiFi.h>
 #include <WebServer.h>
@@ -19,15 +20,16 @@ static void require(bool condition, const char* message) {
     if (!condition) { std::cerr << "FAIL: " << message << '\n'; std::exit(1); }
 }
 
+// The five-frame text of fiveFrameFixture(); `frames` of 2 gives a two-frame text.
+static TextFixture timelineFixture(uint16_t frames) {
+    TextFixture f = fiveFrameFixture();
+    if (frames == 2) { f.width = 1; f.lit = {{4, 0}}; }
+    return f;
+}
+
 static void loadTimeline(uint16_t frames = 5) {
-    ScrollUploadMeta meta;
-    meta.timelineId = "audit-timeline";
-    meta.totalFrames = frames;
-    const auto txn = scrollSessionBeginUpload(meta);
-    std::vector<uint8_t> bits(static_cast<size_t>(frames) * FRAME_BYTES);
-    for (uint16_t i = 0; i < frames; ++i) bits[static_cast<size_t>(i) * FRAME_BYTES] = 1U << i;
-    require(scrollSessionWriteFrames(txn, 0, bits.data(), frames), "write timeline");
-    require(scrollSessionCommitUpload(txn, frames, true, 100, 10).valid, "commit timeline");
+    require(publishFixture(timelineFixture(frames), "audit-timeline").valid, "publish text");
+    require(runtimeState().scrollFrameCount == frames, "fixture frame count");
 }
 
 static JsonObject wifiStatus(DynamicJsonDocument& doc) {
@@ -52,7 +54,7 @@ static void battery() {
 }
 
 static void groupEnd() {
-    for (const auto& fixture : {std::pair<uint16_t,uint16_t>{1,0}, {5,4}, {5,0}}) {
+    for (const auto& fixture : {std::pair<uint16_t,uint16_t>{2,1}, {5,4}, {5,0}}) {
         loadTimeline(fixture.first);
         const uint64_t at = fixture.second == 0 && fixture.first == 5 ? g_fakeMicros - 1000000 : g_fakeMicros;
         require(scrollSessionGroupStart(at, fixture.second, 100, false), "group_start accepted");
@@ -91,7 +93,7 @@ static void scrollPhase() {
         g_fakeMicros = static_cast<uint64_t>(origin + f.elapsed) * 1000;
         uint8_t bits[FRAME_BYTES];
         require(scrollSessionTickCursorLocked(millis(), bits), "overdue scroll presents newest frame once");
-        require(runtimeState().scrollFrameIndex == f.frame && bits[0] == (1U << f.frame), "scroll retains wall-clock frame phase");
+        require(runtimeState().scrollFrameIndex == f.frame && frameIs(bits, fiveFrameFixture(), f.frame), "scroll retains wall-clock frame phase");
         require(runtimeState().lastScrollFrameMs == origin + f.anchor, "scroll anchor preserves fractional interval");
         require(!scrollSessionTickCursorLocked(millis(), bits), "scroll does not burst-replay overdue frames");
     }
@@ -104,7 +106,7 @@ static void scrollEndStall() {
         g_fakeMicros = static_cast<uint64_t>(origin + elapsed) * 1000;
         uint8_t bits[FRAME_BYTES];
         require(scrollSessionTickCursorLocked(millis(), bits), "late nonloop tick latches final frame");
-        require(runtimeState().scrollFrameIndex == 4 && bits[0] == 16, "late nonloop cursor clamps to final frame");
+        require(runtimeState().scrollFrameIndex == 4 && frameIs(bits, fiveFrameFixture(), 4), "late nonloop cursor clamps to final frame");
         require(runtimeState().firmwareScrollPaused == (elapsed == 550), "final frame holds its full interval before end pause");
         g_fakeMicros = static_cast<uint64_t>(origin + 600) * 1000;
         require(!scrollSessionTickCursorLocked(millis(), bits), "ended nonloop timeline does not present again");
@@ -319,20 +321,24 @@ static void renderFallback() {
     uint8_t bits[FRAME_BYTES] = {1}; applyPackedFrameImmediate(bits, "fallback"); loop();
     require(g_fakeRefreshCount > before, "task creation failure renders queued main-loop changes");
     // A timeline must continue advancing under this same fallback.
-    loadTimeline(); scrollSessionStart(100, false, 10);
-    require(runtimeState().scrollFrameCount == 5, "fallback fixture has five distinguishable frames");
+    // One lit pixel on row 0 (forward-wired, logical LED == physical LED): frame f lights LED 4 - f.
+    TextFixture fallbackText;
+    fallbackText.width = 5; fallbackText.virtualWidth = 2; fallbackText.lit = {{0, 4}};
+    require(publishFixture(fallbackText, "audit-timeline").valid, "publish fallback text");
+    scrollSessionStart(100, false, 10);
+    require(runtimeState().scrollFrameCount == 8, "fallback fixture has distinguishable frames");
     const auto scrollRefreshes = g_fakeRefreshCount;
     const auto scrollAdvances = readLedPresentedSample().scrollAdvanceSeq;
     advanceMs(200); loop();
-    require(runtimeState().scrollFrameIndex == 2 && runtimeFrameBits()[0] == 4,
+    require(runtimeState().scrollFrameIndex == 2 && frameIs(runtimeFrameBits(), fallbackText, 2),
             "fallback selects the second due frame after two intervals");
     require(g_fakeRefreshCount == scrollRefreshes + 1, "fallback presents newest due frame once without catch-up burst");
     const auto presented = readLedPresentedSample();
     require(presented.valid && presented.source == LedPresentationSource::ScrollTick &&
-            presented.presentedFrameIndex == 2 && presented.presentedFrameCount == 5 &&
+            presented.presentedFrameIndex == 2 && presented.presentedFrameCount == 8 &&
             presented.scrollAdvanceSeq == scrollAdvances + 1,
             "fallback records actual successful latch of the second due frame");
-    // The fixture's bit 2 is in the forward-wired first row, physical LED 2.
+    // Frame 2 lights logical (and physical) LED 2 of the forward-wired first row.
     for (uint16_t physical = 0; physical < LED_COUNT; ++physical) {
         const auto* pixel = g_fakePixels[physical];
         require(pixel[0] == (physical == 2 ? runtimeState().colorR : 0) &&
@@ -483,13 +489,15 @@ static void scrollPublish() {
     oldMeta.generatorVersion = "old-gen";
     oldMeta.sourceText = "old-text";
     oldMeta.sourceTextBytes = 8;
-    oldMeta.totalFrames = 3;
     oldMeta.uiFps = 10;
-    std::vector<uint8_t> oldBits(static_cast<size_t>(3) * FRAME_BYTES, 0);
-    for (uint16_t i = 0; i < 3; ++i)
-        oldBits[static_cast<size_t>(i) * FRAME_BYTES] = static_cast<uint8_t>(0x10 + i);
-    const auto seeded = scrollSessionPublishReplace(oldMeta, oldBits.data(), 3, true, 100, 10);
-    require(seeded.valid && seeded.frameCount == 3, "seed publish");
+    TextFixture oldText;
+    oldText.width = 3; oldText.virtualWidth = 22; oldText.viewportX = 0;
+    oldText.lit = {{0, 0}, {1, 1}, {2, 2}};
+    const auto oldBitmap = fixtureBitmap(oldText);
+    const auto seeded = scrollSessionPublishReplace(oldMeta, oldBitmap.data(), 3, 22, 0, true, 100, 10, false);
+    require(seeded.valid && seeded.frameCount == 26 && seeded.uploadComplete, "seed publish");
+    require(runtimeState().scrollBitmapWidth == 3 && runtimeState().scrollBitmapStride == 1 &&
+            runtimeState().scrollVirtualWidth == 22 && runtimeState().scrollViewportX == 0, "seed geometry");
     require(std::string(runtimeScrollMeta().timelineId) == "old-timeline", "seed timeline id");
     require(std::string(runtimeScrollMeta().fontId) == "old-font", "seed font");
     require(runtimeScrollMeta().hasSourceText && std::string(runtimeScrollSourceText()) == "old-text", "seed source text");
@@ -504,27 +512,29 @@ static void scrollPublish() {
     ScrollUploadMeta rejectedMeta;
     rejectedMeta.timelineId = "should-not-land";
     rejectedMeta.fontId = "nope";
-    rejectedMeta.totalFrames = 1;
-    uint8_t junk[FRAME_BYTES] = {};
+    uint8_t junk[MATRIX_ROWS * 8] = {};
     junk[0] = 0x7F;
-    const auto rejected = scrollSessionPublishReplace(
-        rejectedMeta, junk, static_cast<uint16_t>(MAX_SCROLL_FRAMES + 1), true, 50, 20);
-    require(!rejected.valid, "invalid count rejected");
-    require(runtimeState().scrollFrameCount == 3, "rejected replace keeps count");
-    require(runtimeState().scrollFrameIndex == 2, "rejected replace keeps index");
-    require(runtimeState().groupTimed, "rejected replace keeps group timing");
-    require(runtimeState().firmwareScrollPaused && runtimeState().firmwareScrollUserPaused, "rejected replace keeps pause flags");
-    require(scrollSessionGeneration() == generation, "rejected replace keeps generation");
-    require(runtimeState().scrollIntervalMs == intervalBefore, "rejected replace keeps interval");
-    require(std::string(runtimeScrollMeta().timelineId) == "old-timeline", "rejected replace keeps timeline id");
-    require(std::string(runtimeScrollMeta().fontId) == "old-font", "rejected replace keeps font");
-    require(memcmp(runtimeScrollFrameBits(0), oldBits.data(), oldBits.size()) == 0, "rejected replace keeps frame bytes");
-
-    const auto rejectedNull = scrollSessionPublishReplace(rejectedMeta, nullptr, 1, false, 50, 0);
-    require(!rejectedNull.valid, "null source rejected");
-    require(runtimeState().scrollFrameCount == 3 &&
-            memcmp(runtimeScrollFrameBits(0), oldBits.data(), oldBits.size()) == 0,
-            "null source leaves count and frame bytes");
+    struct Bad { const uint8_t* bitmap; uint16_t width, virtualWidth; const char* why; };
+    const Bad bad[] = {
+        {junk, 0, 22, "zero width rejected"},
+        {junk, static_cast<uint16_t>(MAX_SCROLL_TEXT_COLUMNS + 1), 22, "oversized width rejected"},
+        {junk, MAX_SCROLL_TEXT_COLUMNS, 23, "frame count above MAX_SCROLL_FRAMES rejected"},
+        {nullptr, 4, 22, "null bitmap rejected"},
+    };
+    for (const auto& b : bad) {
+        const auto rejected = scrollSessionPublishReplace(
+            rejectedMeta, b.bitmap, b.width, b.virtualWidth, 0, true, 50, 20, false);
+        require(!rejected.valid, b.why);
+        require(runtimeState().scrollFrameCount == 26 && runtimeState().scrollBitmapWidth == 3, "rejected replace keeps count and width");
+        require(runtimeState().scrollFrameIndex == 2, "rejected replace keeps index");
+        require(runtimeState().groupTimed, "rejected replace keeps group timing");
+        require(runtimeState().firmwareScrollPaused && runtimeState().firmwareScrollUserPaused, "rejected replace keeps pause flags");
+        require(scrollSessionGeneration() == generation, "rejected replace keeps generation");
+        require(runtimeState().scrollIntervalMs == intervalBefore, "rejected replace keeps interval");
+        require(std::string(runtimeScrollMeta().timelineId) == "old-timeline", "rejected replace keeps timeline id");
+        require(std::string(runtimeScrollMeta().fontId) == "old-font", "rejected replace keeps font");
+        require(memcmp(runtimeScrollBitmap(), oldBitmap.data(), oldBitmap.size()) == 0, "rejected replace keeps bitmap bytes");
+    }
 
     ScrollUploadMeta next;
     next.timelineId = "new-timeline";
@@ -532,33 +542,115 @@ static void scrollPublish() {
     next.generatorVersion = "new-gen";
     next.sourceText = "new-text";
     next.sourceTextBytes = 8;
-    next.totalFrames = 2;
     next.uiFps = 12;
-    std::vector<uint8_t> nextBits(static_cast<size_t>(2) * FRAME_BYTES, 0);
-    nextBits[0] = 0x21;
-    nextBits[FRAME_BYTES] = 0x22;
-    const auto published = scrollSessionPublishReplace(next, nextBits.data(), 2, true, 80, 12);
-    require(published.valid && published.frameCount == 2, "replace publishes count");
-    require(runtimeState().scrollFrameCount == 2, "live count matches publish");
+    TextFixture nextText;
+    nextText.width = 9; nextText.virtualWidth = 44; nextText.viewportX = 22;
+    nextText.lit = {{3, 0}, {3, 8}};
+    const auto nextBitmap = fixtureBitmap(nextText);
+    const auto published = scrollSessionPublishReplace(next, nextBitmap.data(), 9, 44, 22, true, 80, 12, false);
+    require(published.valid && published.frameCount == 54, "replace publishes W + V + 1 frames");
+    require(runtimeState().scrollFrameCount == 54, "live count matches publish");
+    require(runtimeState().scrollBitmapWidth == 9 && runtimeState().scrollBitmapStride == 2 &&
+            runtimeState().scrollVirtualWidth == 44 && runtimeState().scrollViewportX == 22, "replace publishes geometry with count");
     require(std::string(runtimeScrollMeta().timelineId) == "new-timeline", "meta id published with count");
     require(std::string(runtimeScrollMeta().fontId) == "new-font", "meta font published with count");
     require(std::string(runtimeScrollMeta().generatorVersion) == "new-gen", "meta generator published with count");
     require(runtimeScrollMeta().hasSourceText && std::string(runtimeScrollSourceText()) == "new-text", "meta text published with count");
     require(runtimeScrollMeta().uploadComplete, "count and uploadComplete publish together");
-    require(memcmp(runtimeScrollFrameBits(0), nextBits.data(), nextBits.size()) == 0, "new frame bytes published with count");
+    require(memcmp(runtimeScrollBitmap(), nextBitmap.data(), nextBitmap.size()) == 0, "new bitmap bytes published with count");
     require(runtimeState().scrollFrameIndex == 0, "replace rewinds index");
     require(!runtimeState().groupTimed, "replace exits group timing");
     require(scrollSessionGeneration() == generation + 1, "replace bumps generation once");
     require(runtimeState().firmwareScrollPaused && runtimeState().firmwareScrollUserPaused, "pause flags unchanged");
     require(runtimeState().scrollIntervalMs == 80, "explicit timing applied with the publish");
 
-    ScrollUploadMeta cleared;
-    cleared.timelineId = "cleared";
-    cleared.totalFrames = 0;
-    const auto zero = scrollSessionPublishReplace(cleared, nullptr, 0, false, 80, 0);
-    require(zero.valid && zero.frameCount == 0 && runtimeState().scrollFrameCount == 0, "zero-frame replace clears count");
-    require(std::string(runtimeScrollMeta().timelineId) == "cleared", "zero-frame replace installs meta");
-    require(runtimeState().firmwareScrollPaused && runtimeState().firmwareScrollUserPaused, "zero-frame replace keeps pause flags");
+    // Frames come from the stored bitmap with this board's view.
+    uint8_t frame[FRAME_BYTES];
+    for (uint16_t f : {0, 21, 22, 44, 53}) {
+        require(withScrollLock([&]() { return scrollSessionRenderFrameLocked(f, frame); }), "frame rendered");
+        require(frameIs(frame, nextText, f), "rendered frame follows column = frame - V + X + x");
+    }
+}
+
+// holdIfPlaying latches a playing session paused on index 0 without presenting a frame.
+static void publishHold() {
+    loadTimeline(); scrollSessionStart(100, false, 10);
+    advanceMs(250); uint8_t bits[FRAME_BYTES];
+    require(scrollSessionTickCursorLocked(millis(), bits) && runtimeState().scrollFrameIndex == 2, "playing at frame 2");
+    const auto acceptedBefore = runtimeState().framesAccepted;
+    const auto text = fiveFrameFixture();
+    require(publishFixture(text, "held-timeline", /*holdIfPlaying=*/true).valid, "publish with hold");
+    require(runtimeState().firmwareScrollActive && runtimeState().firmwareScrollPaused &&
+            runtimeState().firmwareScrollUserPaused && runtimeState().paused &&
+            runtimeState().playback == "scroll_paused", "playing session latched user-paused");
+    require(runtimeState().scrollFrameIndex == 0, "held on index 0");
+    require(runtimeState().framesAccepted == acceptedBefore, "hold presents no frame");
+    advanceMs(1000);
+    require(!scrollSessionTickCursorLocked(millis(), bits) && runtimeState().scrollFrameIndex == 0, "old motion does not run over the new text");
+
+    // Not playing: the flags stay as they are, hold or not.
+    loadTimeline(); scrollSessionStart(100, false, 10); scrollSessionSetUserPaused(true);
+    require(publishFixture(text, "kept-timeline", true).valid, "publish with hold while paused");
+    require(runtimeState().firmwareScrollUserPaused && runtimeState().playback == "scroll_paused", "paused session unchanged");
+    scrollSessionStop(false, false, false);
+    require(publishFixture(text, "idle-timeline", true).valid, "publish with hold while stopped");
+    require(!runtimeState().firmwareScrollActive && !runtimeState().firmwareScrollPaused, "stopped session stays stopped");
+
+    // hold == false leaves a playing session playing.
+    loadTimeline(); scrollSessionStart(100, false, 10);
+    require(publishFixture(text, "playing-timeline", false).valid, "publish without hold");
+    require(runtimeState().firmwareScrollActive && !runtimeState().firmwareScrollPaused, "playing session keeps playing");
+}
+
+// scroll_seek: hold latches a playing session paused; viewportX moves the view.
+static void seekHold() {
+    TextFixture text; text.width = 6; text.virtualWidth = 44; text.lit = {{4, 0}, {4, 5}};
+    require(publishFixture(text, "seek-timeline").valid, "publish text");
+    scrollSessionStart(100, false, 10);
+    require(runtimeState().firmwareScrollActive && !runtimeState().firmwareScrollPaused, "playing");
+    require(scrollSessionSeek(44), "plain seek");
+    require(!runtimeState().firmwareScrollPaused && runtimeState().playback == "scroll", "seek without hold keeps playing");
+    require(scrollSessionSeek(44, -1, true), "seek with hold");
+    require(runtimeState().firmwareScrollActive && runtimeState().firmwareScrollPaused &&
+            runtimeState().firmwareScrollUserPaused && runtimeState().paused &&
+            runtimeState().playback == "scroll_step", "hold latches a playing session paused");
+    require(runtimeState().scrollFrameIndex == 44 && runtimeState().scrollViewportX == 0, "held on the sought frame");
+    require(scrollSessionSeek(44, 22, true), "seek with viewport");
+    require(runtimeState().scrollViewportX == 22, "seek sets the viewport");
+    uint8_t frame[FRAME_BYTES];
+    withScrollLock([&]() { scrollSessionRenderFrameLocked(44, frame); });
+    text.viewportX = 22;
+    require(frameIs(frame, text, 44), "frame rendered with the new viewport");
+}
+
+static void viewRange() {
+    FakeTransport carrier; TestClient client; require(client.connect(carrier), "client connected");
+    TextFixture text; text.width = 6; text.virtualWidth = 44; text.lit = {{4, 0}};
+    require(publishFixture(text, "range-timeline").valid, "publish text");
+    scrollSessionStart(100, false, 10);
+    const auto rejected = runtimeState().commandsRejected;
+    for (const char* body : {"{\"cmd\":\"scroll_seek\",\"frameIndex\":3,\"viewportX\":23}",
+                             "{\"cmd\":\"scroll_seek\",\"frameIndex\":3,\"viewportX\":-1}"}) {
+        const auto reply = client.cmd(1, body);
+        require(reply.first == msg::ERR, "out-of-range viewportX rejected");
+        auto doc = parse(reply.second);
+        require(doc["code"] == 400 && doc["error"] == "viewportX out of range", "seek viewportX error text");
+        require(runtimeState().scrollFrameIndex == 0 && runtimeState().scrollViewportX == 0 &&
+                !runtimeState().firmwareScrollPaused, "rejected seek does nothing");
+    }
+    require(runtimeState().commandsRejected == rejected + 2, "rejections counted");
+    require(client.cmd(2, "{\"cmd\":\"scroll_seek\",\"frameIndex\":3,\"viewportX\":22,\"hold\":true}").first == (msg::CMD | 0x80),
+            "viewportX 22 accepted for V=44");
+    require(runtimeState().scrollViewportX == 22 && runtimeState().scrollFrameIndex == 3 &&
+            runtimeState().firmwareScrollPaused, "seek applied viewportX and hold");
+    const std::string bootId = boardBootId();
+    const std::string base = "{\"cmd\":\"group_start\",\"bootId\":\"" + bootId + "\",\"atUs\":1,\"intervalMs\":100,\"startFrame\":0";
+    const auto badStart = client.cmd(3, (base + ",\"viewportX\":23}").c_str());
+    require(badStart.first == msg::ERR && parse(badStart.second)["error"] == "viewportX out of range", "group_start viewportX range");
+    require(runtimeState().scrollViewportX == 22 && !runtimeState().groupTimed, "rejected group_start does nothing");
+    const auto goodStart = client.cmd(4, (base + ",\"viewportX\":0}").c_str());
+    require(goodStart.first == (msg::CMD | 0x80), "group_start with viewportX accepted");
+    require(runtimeState().scrollViewportX == 0 && runtimeState().groupTimed, "group_start applied viewportX");
 }
 
 static void hintPriority() {
@@ -581,6 +673,9 @@ int main(int argc, char** argv) {
     else if (name == "scroll_pause_phase") scrollPausePhase();
     else if (name == "scroll_clock_wrap") scrollClockWrap();
     else if (name == "scroll_publish") scrollPublish();
+    else if (name == "publish_hold") publishHold();
+    else if (name == "seek_hold") seekHold();
+    else if (name == "view_range") viewRange();
     else if (name == "ap_validation") apValidation();
     else if (name == "ap_failure") apFailure();
     else if (name == "ap_initial_failure") apInitialFailure();

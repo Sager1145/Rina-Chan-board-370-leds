@@ -25,44 +25,32 @@ static Rep endb(TestClient& c, const std::string& j = "{}") { return req(c, 0x22
 static Rep abortb(TestClient& c) { return req(c, 0x23, {}); }
 static std::string S(const Rep& r) { return "type=" + std::to_string(r.type) + (r.type == 0xFF ? " code=" + std::to_string(r.code()) + " err=" + std::string(parse(r.body)["error"] | "") : ""); }
 
-static Bytes scrollFrames(size_t n, uint64_t seed) {
-    XorShift r(seed); Bytes b(n * FRAME_BYTES);
-    for (size_t i = 0; i < b.size(); ++i) b[i] = static_cast<uint8_t>(r.below(256));
-    for (size_t i = 0; i < n; ++i) b[i * FRAME_BYTES + 46] &= 0x03;
-    return b;
-}
-static uint64_t liveHash(uint16_t count) { return count ? fnv1a(runtimeScrollFrameBits(0), static_cast<size_t>(count) * FRAME_BYTES) : fnv1a(nullptr, 0); }
-static Rep uploadRaw(TestClient& c, const Bytes& fr, const std::string& extra = "", bool doEnd = true, std::string endJson = "{}") {
-    size_t n = fr.size() / FRAME_BYTES;
-    Rep b = begin(c, "{\"kind\":\"scroll\",\"totalBytes\":" + std::to_string(fr.size()) + ",\"totalFrames\":" + std::to_string(n) + ",\"timelineId\":\"t\"" + extra + "}");
-    if (!b.ok()) return b;
-    for (size_t off = 0; off < fr.size(); off += 85 * FRAME_BYTES) {
-        Rep r = chunk(c, static_cast<uint32_t>(off), fr.data() + off, std::min<size_t>(85 * FRAME_BYTES, fr.size() - off));
-        if (!r.ok()) return r;
-    }
-    return doEnd ? endb(c, endJson) : b;
-}
-// Independent reference of docs §7.1 scroll_bitmap expansion + rotation.
-static Bytes refBitmapExpand(const Bytes& bm, uint32_t W, uint16_t& rotation) {
-    const uint32_t stride = (W + 7) / 8, fc = (W > 22 ? W - 22 : 1) + 1;
-    auto lit = [&](uint32_t x, uint32_t y) { return x < W && ((bm[y * stride + (x >> 3)] >> (x & 7)) & 1); };
-    auto frame = [&](uint32_t o, uint8_t* out) { bool any = false; std::memset(out, 0, 47);
+// Independent reference of docs §7.1: frame f shows text column f - V + X + x at board cell x.
+static Bytes refFrames(const Bytes& bm, uint32_t W, uint32_t V = 22, uint32_t X = 0) {
+    const uint32_t stride = (W + 7) / 8, fc = W + V + 1;
+    auto lit = [&](int64_t x, uint32_t y) { return x >= 0 && x < static_cast<int64_t>(W) && ((bm[y * stride + (x >> 3)] >> (x & 7)) & 1); };
+    Bytes out(fc * 47, 0);
+    for (uint32_t f = 0; f < fc; ++f)
         for (uint32_t y = 0; y < 18; ++y) { const uint32_t rl = ROW_LENGTHS[y], xs = (22 - rl) / 2;
-            for (uint32_t lx = 0; lx < rl; ++lx) if (lit(o + xs + lx, y)) { uint32_t idx = ROW_OFFSETS[y] + lx; out[idx >> 3] |= static_cast<uint8_t>(1U << (idx & 7)); any = true; } }
-        return any; };
-    uint8_t tmp[47]; rotation = 0;
-    for (uint32_t o = 0; o < fc; ++o) if (frame(o, tmp)) { rotation = static_cast<uint16_t>(o); break; }
-    Bytes out(fc * 47);
-    for (uint32_t i = 0; i < fc; ++i) frame((i + rotation) % fc, out.data() + i * 47);
+            for (uint32_t lx = 0; lx < rl; ++lx)
+                if (lit(static_cast<int64_t>(f) - V + X + xs + lx, y)) { uint32_t idx = ROW_OFFSETS[y] + lx; out[f * 47 + (idx >> 3)] |= static_cast<uint8_t>(1U << (idx & 7)); } }
     return out;
 }
+// Every frame the board renders for the loaded text.
+static Bytes boardFrames() {
+    const uint16_t fc = runtimeState().scrollFrameCount; Bytes b(static_cast<size_t>(fc) * 47);
+    for (uint16_t i = 0; i < fc; ++i) withScrollLock([&]() { scrollSessionRenderFrameLocked(i, b.data() + static_cast<size_t>(i) * 47); });
+    return b;
+}
+static uint64_t liveHash() { Bytes b = boardFrames(); return fnv1a(b.data(), b.size()); }
+static bool boardMatches(const Bytes& bm, uint32_t W, uint32_t V = 22, uint32_t X = 0) { return boardFrames() == refFrames(bm, W, V, X); }
 static Bytes randomBitmap(uint32_t W, uint64_t seed, uint32_t darkLead) {
     XorShift r(seed); uint32_t stride = (W + 7) / 8; Bytes b(18 * stride, 0);
     for (uint32_t y = 0; y < 18; ++y) for (uint32_t x = darkLead; x < W; ++x) if (r.below(3) == 0) b[y * stride + (x >> 3)] |= static_cast<uint8_t>(1U << (x & 7));
     return b;
 }
-static Rep uploadBitmap(TestClient& c, const Bytes& bm, uint32_t W, bool doEnd = true, const std::string& endJson = "{}") {
-    Rep b = begin(c, "{\"kind\":\"scroll_bitmap\",\"width\":" + std::to_string(W) + ",\"rows\":18,\"totalBytes\":" + std::to_string(bm.size()) + ",\"intervalMs\":50,\"timelineId\":\"bm\"}");
+static Rep uploadBitmap(TestClient& c, const Bytes& bm, uint32_t W, bool doEnd = true, const std::string& endJson = "{}", const std::string& extra = "") {
+    Rep b = begin(c, "{\"kind\":\"scroll_bitmap\",\"width\":" + std::to_string(W) + ",\"rows\":18,\"totalBytes\":" + std::to_string(bm.size()) + ",\"intervalMs\":50,\"timelineId\":\"bm\"" + extra + "}");
     if (!b.ok()) return b;
     for (size_t off = 0; off < bm.size(); off += 2000) { Rep r = chunk(c, static_cast<uint32_t>(off), bm.data() + off, std::min<size_t>(2000, bm.size() - off)); if (!r.ok()) return r; }
     return doEnd ? endb(c, endJson) : b;
@@ -106,103 +94,92 @@ int main(int argc, char** argv) {
     L.check("F5-CONST", MAX_FACES_BLOB_BYTES == 262144 && MAX_AUTO_FACES == 128 && MAX_SCROLL_FRAMES == 3072 && MAX_SCROLL_TEXT_BYTES == 4096,
             "MAX_FACES_BLOB_BYTES=262144 MAX_AUTO_FACES=128 MAX_SCROLL_FRAMES=3072 MAX_SCROLL_TEXT_BYTES=4096 reclaim=30000ms");
 
-    // F5-RAW-HAPPY
-    const Bytes F300 = scrollFrames(300, 1);
-    { Rep e = uploadRaw(A, F300);
+    // F5-BITMAP-HAPPY
+    const Bytes B300 = randomBitmap(300, 1, 0);
+    { Rep e = uploadBitmap(A, B300, 300);
       auto d = parse(e.body);
-      L.check("F5-RAW-HAPPY-HASH", e.ok() && runtimeState().scrollFrameCount == 300 && liveHash(300) == fnv1a(F300.data(), F300.size()) && (d["uploadComplete"] | false),
-              S(e) + " frames=" + std::to_string(runtimeState().scrollFrameCount) + " liveHash=" + hex64(liveHash(300)) + " sentHash=" + hex64(fnv1a(F300.data(), F300.size()))); }
+      L.check("F5-BITMAP-HAPPY-HASH", e.ok() && runtimeState().scrollFrameCount == 323 && boardMatches(B300, 300) && (d["uploadComplete"] | false) && (d["frames"] | 0) == 323,
+              S(e) + " frames=" + std::to_string(runtimeState().scrollFrameCount) + " liveHash=" + hex64(liveHash())); }
     // F5-DUP-CHUNK / OUT-OF-ORDER
-    { const Bytes F = scrollFrames(200, 2);
-      Rep b = begin(A, "{\"kind\":\"scroll\",\"totalBytes\":9400,\"totalFrames\":200}");
-      Rep c0 = chunk(A, 0, F.data(), 3995), dup = chunk(A, 0, F.data(), 3995);
-      Rep c2early = chunk(A, 7990, F.data() + 7990, 1410);
-      Rep c1 = chunk(A, 3995, F.data() + 3995, 3995), c2 = chunk(A, 7990, F.data() + 7990, 1410);
+    { const Bytes bm = randomBitmap(1600, 2, 0); // 3600 bytes
+      Rep b = begin(A, "{\"kind\":\"scroll_bitmap\",\"width\":1600,\"rows\":18,\"totalBytes\":3600}");
+      Rep c0 = chunk(A, 0, bm.data(), 1000), dup = chunk(A, 0, bm.data(), 1000);
+      Rep c2early = chunk(A, 2500, bm.data() + 2500, 1100);
+      Rep c1 = chunk(A, 1000, bm.data() + 1000, 1500), c2 = chunk(A, 2500, bm.data() + 2500, 1100);
       Rep e = endb(A);
       int expOff = parse(dup.body)["expectedOffset"] | -1;
-      L.check("F5-DUP-CHUNK", b.ok() && c0.ok() && dup.code() == 400 && expOff == 3995, "dup=" + S(dup) + " expectedOffset=" + std::to_string(expOff));
-      L.check("F5-OUT-OF-ORDER-CHUNK", c2early.code() == 400 && c1.ok() && c2.ok() && e.ok() && liveHash(200) == fnv1a(F.data(), F.size()),
-              "early=" + S(c2early) + " end=" + S(e) + " hashMatch=" + std::to_string(liveHash(200) == fnv1a(F.data(), F.size()))); }
-    // F5-LEN-MISMATCH (non-multiple of 47) and short END
-    { Rep b = begin(A, "{\"kind\":\"scroll\",\"totalBytes\":470,\"totalFrames\":10}");
-      Rep bad = chunk(A, 0, F300.data(), 50);
-      Rep good = chunk(A, 0, F300.data(), 47 * 9);
+      L.check("F5-DUP-CHUNK", b.ok() && c0.ok() && dup.code() == 400 && expOff == 1000, "dup=" + S(dup) + " expectedOffset=" + std::to_string(expOff));
+      L.check("F5-OUT-OF-ORDER-CHUNK", c2early.code() == 400 && c1.ok() && c2.ok() && e.ok() && boardMatches(bm, 1600),
+              "early=" + S(c2early) + " end=" + S(e) + " hashMatch=" + std::to_string(boardMatches(bm, 1600))); }
+    // F5-SHORT-END: END before every byte arrived
+    { Rep b = begin(A, "{\"kind\":\"scroll_bitmap\",\"width\":80,\"rows\":18,\"totalBytes\":180}");
+      Rep good = chunk(A, 0, B300.data(), 100);
       Rep e = endb(A);
-      Rep after = chunk(A, 423, F300.data(), 47);
-      L.check("F5-LEN-MISMATCH", b.ok() && bad.code() == 400 && good.ok() && e.code() == 400 && after.code() == 400,
-              "bad=" + S(bad) + " endShort=" + S(e) + " chunkAfterEnd=" + S(after)); }
+      Rep after = chunk(A, 100, B300.data(), 80);
+      L.check("F5-SHORT-END", b.ok() && good.ok() && e.code() == 400 && after.code() == 400,
+              "endShort=" + S(e) + " chunkAfterEnd=" + S(after)); }
     // F5-OVER-LIMIT
-    { Rep a1 = begin(A, "{\"kind\":\"scroll\",\"totalBytes\":144431,\"totalFrames\":3073}");
-      Rep a2 = begin(A, "{\"kind\":\"scroll\",\"totalBytes\":144431}");
-      Rep a3 = begin(A, "{\"kind\":\"scroll\",\"totalBytes\":94,\"totalFrames\":2}");
-      Rep a4 = chunk(A, 0, F300.data(), 141);
+    { Rep a1 = begin(A, "{\"kind\":\"scroll_bitmap\",\"width\":3050,\"rows\":18,\"totalBytes\":6876}");
+      Rep a2 = begin(A, "{\"kind\":\"scroll_bitmap\",\"width\":3049,\"rows\":18,\"totalBytes\":6876,\"virtualWidth\":23,\"viewportX\":0}");
+      Rep a3 = begin(A, "{\"kind\":\"scroll_bitmap\",\"width\":30,\"rows\":18,\"totalBytes\":72}");
+      Rep a4 = chunk(A, 0, B300.data(), 100);
       abortb(A);
       Rep f1 = begin(A, "{\"kind\":\"faces\",\"totalBytes\":262145}");
       Rep f2 = begin(A, "{\"kind\":\"faces\",\"totalBytes\":262144}");
       abortb(A);
-      L.check("F5-OVER-LIMIT", a1.code() == 413 && a2.code() == 413 && a3.ok() && a4.code() == 413 && f1.code() == 413 && f2.ok(),
-              "frames3073=" + S(a1) + " implied3073=" + S(a2) + " chunkPastTotal=" + S(a4) + " faces262145=" + S(f1) + " faces262144=" + S(f2)); }
+      L.check("F5-OVER-LIMIT", a1.code() == 400 && a2.code() == 413 && a3.ok() && a4.code() == 413 && f1.code() == 413 && f2.ok(),
+              "width3050=" + S(a1) + " frames3073=" + S(a2) + " chunkPastTotal=" + S(a4) + " faces262145=" + S(f1) + " faces262144=" + S(f2)); }
 
-    // F5-ATOMICITY raw scroll: abort / missing chunk / disconnect after BEGIN
-    const Bytes A100 = scrollFrames(100, 3);
-    auto commitA = [&] { uploadRaw(A, A100, ",\"intervalMs\":50", true, "{\"start\":true}"); };
+    // F5-ATOMICITY: abort / missing chunk / disconnect after BEGIN keep the playing text
+    const Bytes B100 = randomBitmap(100, 3, 0);
+    auto commitA = [&] { uploadBitmap(A, B100, 100, true, "{\"start\":true}"); };
     { commitA();
-      const uint64_t h0 = liveHash(100); const bool active0 = runtimeState().firmwareScrollActive;
-      Rep b = begin(A, "{\"kind\":\"scroll\",\"totalBytes\":2350,\"totalFrames\":50}");
+      const uint64_t h0 = liveHash(); const bool active0 = runtimeState().firmwareScrollActive;
+      Rep b = begin(A, "{\"kind\":\"scroll_bitmap\",\"width\":200,\"rows\":18,\"totalBytes\":450}");
       const uint16_t countAfterBegin = runtimeState().scrollFrameCount;
-      chunk(A, 0, F300.data(), 470);
+      chunk(A, 0, B300.data(), 100);
       abortb(A);
       auto st = parse(A.request(0x02, nextSeq(), bytesOf("{\"lite\":true}")).second);
       const uint16_t count = runtimeState().scrollFrameCount;
-      const bool keep = count == 100 && liveHash(100) == h0;
-      L.check("F5-RAW-ABORT-ATOMICITY", keep,
-              "before: frames=100 active=" + std::to_string(active0) + " afterBEGIN frames=" + std::to_string(countAfterBegin) + " afterABORT frames=" + std::to_string(count) +
+      const bool keep = count == 123 && liveHash() == h0;
+      L.check("F5-ABORT-ATOMICITY", keep,
+              "before: frames=123 active=" + std::to_string(active0) + " afterBEGIN frames=" + std::to_string(countAfterBegin) + " afterABORT frames=" + std::to_string(count) +
                   " status.firmwareScrollActive=" + std::to_string(st["renderer"]["firmwareScrollActive"] | false) + " status.scrollFrameCount=" + std::to_string(st["renderer"]["scrollFrameCount"].as<long>()) +
                   " timelineId='" + std::string(st["renderer"]["scrollTimelineId"] | "") + "'"); }
-    { commitA(); const uint64_t h0 = liveHash(100);
-      begin(A, "{\"kind\":\"scroll\",\"totalBytes\":8000,\"totalFrames\":170}"); chunk(A, 0, F300.data(), 3995); chunk(A, 7990, F300.data(), 10);
+    { commitA(); const uint64_t h0 = liveHash();
+      begin(A, "{\"kind\":\"scroll_bitmap\",\"width\":400,\"rows\":18,\"totalBytes\":900}"); chunk(A, 0, B300.data(), 100); chunk(A, 890, B300.data(), 10);
       Rep e = endb(A);
-      L.check("F5-RAW-MISSING-CHUNK-ATOMICITY", runtimeState().scrollFrameCount == 100 && liveHash(100) == h0,
+      L.check("F5-MISSING-CHUNK-ATOMICITY", runtimeState().scrollFrameCount == 123 && liveHash() == h0,
               "end=" + S(e) + " framesAfter=" + std::to_string(runtimeState().scrollFrameCount)); }
-    { commitA(); const uint64_t h0 = liveHash(100);
-      TestClient D; D.connect(T); begin(D, "{\"kind\":\"scroll\",\"totalBytes\":470,\"totalFrames\":10}");
+    { commitA(); const uint64_t h0 = liveHash();
+      TestClient D; D.connect(T); begin(D, "{\"kind\":\"scroll_bitmap\",\"width\":30,\"rows\":18,\"totalBytes\":72}");
       rinalink::transportUnregisterClient(D.id); serviceProtocol();
-      Rep other = begin(B, "{\"kind\":\"scroll\",\"totalBytes\":47,\"totalFrames\":1}"); abortb(B);
-      L.check("F5-RAW-DISCONNECT-RELEASES-SLOT", other.ok() && g_activeScrollBlobSlot == -1, "otherClientBegin=" + S(other));
-      L.check("F5-RAW-DISCONNECT-ATOMICITY", runtimeState().scrollFrameCount != 0 && liveHash(100) == h0, "framesAfterDisconnect=" + std::to_string(runtimeState().scrollFrameCount)); }
+      Rep other = begin(B, "{\"kind\":\"scroll_bitmap\",\"width\":8,\"rows\":18,\"totalBytes\":18}"); abortb(B);
+      L.check("F5-DISCONNECT-RELEASES-SLOT", other.ok() && g_activeScrollBlobSlot == -1, "otherClientBegin=" + S(other));
+      L.check("F5-DISCONNECT-ATOMICITY", runtimeState().scrollFrameCount != 0 && liveHash() == h0, "framesAfterDisconnect=" + std::to_string(runtimeState().scrollFrameCount)); }
 
-    // F5-BITMAP happy + atomicity
-    { commitA(); const uint64_t h0 = liveHash(100);
+    // F5-BITMAP happy (with a view) + atomicity
+    { commitA(); const uint64_t h0 = liveHash();
       const uint32_t W = 400; Bytes bm = randomBitmap(W, 7, 30);
       uploadBitmap(A, bm, W, false); abortb(A);
-      L.check("F5-BITMAP-ABORT-ATOMICITY", runtimeState().scrollFrameCount == 100 && liveHash(100) == h0, "framesAfter=" + std::to_string(runtimeState().scrollFrameCount));
-      uint16_t rot = 0; Bytes ref = refBitmapExpand(bm, W, rot);
-      Rep e = uploadBitmap(A, bm, W);
+      L.check("F5-BITMAP-ABORT-ATOMICITY", runtimeState().scrollFrameCount == 123 && liveHash() == h0, "framesAfter=" + std::to_string(runtimeState().scrollFrameCount));
+      Rep e = uploadBitmap(A, bm, W, true, "{}", ",\"virtualWidth\":66,\"viewportX\":44");
       auto d = parse(e.body); const uint16_t fc = runtimeState().scrollFrameCount;
-      L.check("F5-BITMAP-HAPPY-REFERENCE-HASH", e.ok() && fc == ref.size() / 47 && (d["rotation"] | -1) == rot && liveHash(fc) == fnv1a(ref.data(), ref.size()),
-              S(e) + " frames=" + std::to_string(fc) + " rotation=" + std::to_string(d["rotation"] | -1) + " refRotation=" + std::to_string(rot) +
-                  " liveHash=" + hex64(liveHash(fc)) + " refHash=" + hex64(fnv1a(ref.data(), ref.size()))); }
-
-    // F5-APPEND
-    { const Bytes base = scrollFrames(100, 11), more = scrollFrames(50, 12);
-      uploadRaw(A, base);
-      Rep b = begin(A, "{\"kind\":\"scroll\",\"append\":true,\"totalBytes\":2350,\"totalFrames\":150}");
-      Rep c = chunk(A, 0, more.data(), more.size()); Rep e = endb(A);
-      Bytes all = base; all.insert(all.end(), more.begin(), more.end());
-      L.check("F5-APPEND-HASH", b.ok() && c.ok() && e.ok() && runtimeState().scrollFrameCount == 150 && liveHash(150) == fnv1a(all.data(), all.size()), S(e)); }
+      L.check("F5-BITMAP-HAPPY-REFERENCE-HASH", e.ok() && fc == W + 66 + 1 && boardMatches(bm, W, 66, 44) && (d["width"] | -1) == static_cast<int>(W) &&
+                  (d["virtualWidth"] | -1) == 66 && (d["viewportX"] | -1) == 44 && d["rotation"].isNull(),
+              S(e) + " frames=" + std::to_string(fc) + " liveHash=" + hex64(liveHash())); }
 
     // F5-INACTIVITY 30 s reclaim, before/after, per kind
-    for (const std::string& kind : {std::string("faces"), std::string("scroll_bitmap"), std::string("scroll")}) {
+    for (const std::string& kind : {std::string("faces"), std::string("scroll_bitmap")}) {
         Rep b = kind == "faces" ? begin(A, "{\"kind\":\"faces\",\"totalBytes\":100}")
-              : kind == "scroll" ? begin(A, "{\"kind\":\"scroll\",\"totalBytes\":470,\"totalFrames\":10}")
-                                 : begin(A, "{\"kind\":\"scroll_bitmap\",\"width\":30,\"rows\":18,\"totalBytes\":72}");
+                                : begin(A, "{\"kind\":\"scroll_bitmap\",\"width\":30,\"rows\":18,\"totalBytes\":72}");
         const uint8_t junk[47] = {0};
         advanceMs(29999); serviceProtocol();
-        Rep before = chunk(A, 0, junk, kind == "scroll_bitmap" ? 36 : (kind == "scroll" ? 47 : 10));
+        Rep before = chunk(A, 0, junk, kind == "scroll_bitmap" ? 36 : 10);
         advanceMs(29999); serviceProtocol();
-        Rep stillAlive = chunk(A, kind == "scroll_bitmap" ? 36 : (kind == "scroll" ? 47 : 10), junk, kind == "scroll" ? 47 : 10);
+        Rep stillAlive = chunk(A, kind == "scroll_bitmap" ? 36 : 10, junk, 10);
         advanceMs(30000); serviceProtocol();
-        Rep after = chunk(A, kind == "scroll_bitmap" ? 46 : (kind == "scroll" ? 94 : 20), junk, 10);
+        Rep after = chunk(A, kind == "scroll_bitmap" ? 46 : 20, junk, 10);
         L.check("F5-INACTIVITY-" + kind, b.ok() && before.ok() && stillAlive.ok() && after.code() == 400 && A.t && g_clients[A.id.slot].blob.kind == BlobKind::None,
                 "at29999=" + S(before) + " refreshedAt29999=" + S(stillAlive) + " at30000=" + S(after) + " (>= 30000 ms reclaims)");
     }
@@ -216,26 +193,25 @@ int main(int argc, char** argv) {
       Rep c2 = chunk(A, 100, bm.data() + 100, 100);
       Rep e = endb(A);
       L.check("F5-GENERATION-SETFRAME-INVALIDATES", c1.ok() && bs.ok() && c2.code() == 400 && e.code() == 400, "chunkAfterOtherSetFrame=" + S(c2) + " end=" + S(e)); }
-    { begin(A, "{\"kind\":\"scroll\",\"totalBytes\":470,\"totalFrames\":10}");
-      chunk(A, 0, F300.data(), 47);
+    { begin(A, "{\"kind\":\"scroll_bitmap\",\"width\":30,\"rows\":18,\"totalBytes\":72}");
+      chunk(A, 0, B300.data(), 24);
       Rep st = B.cmd(nextSeq(), "{\"cmd\":\"start_scroll\",\"intervalMs\":50}");
-      Rep c2 = chunk(A, 47, F300.data(), 47);
+      Rep c2 = chunk(A, 24, B300.data(), 24);
       Rep stop = B.cmd(nextSeq(), "{\"cmd\":\"stop_scroll\"}");
-      Rep c3 = chunk(A, 94, F300.data(), 47);
+      Rep c3 = chunk(A, 48, B300.data(), 24);
       L.check("F5-GENERATION-START-VS-STOP", c2.ok() && c3.code() == 400, "chunkAfterStartScroll=" + S(c2) + " chunkAfterStopScroll=" + S(c3) + " startReply=" + std::to_string(st.type) + " stopReply=" + std::to_string(stop.type)); }
 
     // F5-TWO-CLIENTS
-    { const Bytes F = scrollFrames(120, 21);
-      Rep ba = begin(A, "{\"kind\":\"scroll\",\"totalBytes\":5640,\"totalFrames\":120}");
-      Rep bb = begin(B, "{\"kind\":\"scroll\",\"totalBytes\":47,\"totalFrames\":1}");
-      Rep bbm = begin(B, "{\"kind\":\"scroll_bitmap\",\"width\":30,\"rows\":18,\"totalBytes\":72}");
+    { const Bytes bm = randomBitmap(1600, 21, 0); // 3600 bytes
+      Rep ba = begin(A, "{\"kind\":\"scroll_bitmap\",\"width\":1600,\"rows\":18,\"totalBytes\":3600}");
+      Rep bb = begin(B, "{\"kind\":\"scroll_bitmap\",\"width\":30,\"rows\":18,\"totalBytes\":72}");
       Rep ab = abortb(B);
       Rep eb = endb(B);
       Rep bf = begin(B, "{\"kind\":\"faces\",\"totalBytes\":10}"); abortb(B);
-      chunk(A, 0, F.data(), 3995); chunk(A, 3995, F.data() + 3995, 1645);
+      chunk(A, 0, bm.data(), 2000); chunk(A, 2000, bm.data() + 2000, 1600);
       Rep ea = endb(A);
-      L.check("F5-TWO-CLIENTS-EXCLUSIVE", ba.ok() && bb.code() == 409 && bbm.code() == 409 && ab.ok() && eb.code() == 400 && bf.ok() && ea.ok() && liveHash(120) == fnv1a(F.data(), F.size()),
-              "B.beginScroll=" + S(bb) + " B.beginBitmap=" + S(bbm) + " B.abort=" + S(ab) + " B.end=" + S(eb) + " B.beginFaces=" + S(bf) + " A.end=" + S(ea)); }
+      L.check("F5-TWO-CLIENTS-EXCLUSIVE", ba.ok() && bb.code() == 409 && ab.ok() && eb.code() == 400 && bf.ok() && ea.ok() && boardMatches(bm, 1600),
+              "B.beginBitmap=" + S(bb) + " B.abort=" + S(ab) + " B.end=" + S(eb) + " B.beginFaces=" + S(bf) + " A.end=" + S(ea)); }
 
     // F5-FACES happy + download + invalid docs keep previous
     { const std::string doc = facesDoc(10);
@@ -278,26 +254,23 @@ int main(int argc, char** argv) {
       } }
 
     // ---- F7 boundaries --------------------------------------------------------------
-    for (unsigned n : {0U, 1U, 3071U, 3072U}) {
-        const Bytes F = scrollFrames(n, 100 + n);
-        Rep e = uploadRaw(A, F);
-        L.check("F7-SCROLL-FRAMES-" + std::to_string(n), e.ok() && runtimeState().scrollFrameCount == n && liveHash(static_cast<uint16_t>(n)) == fnv1a(F.data(), F.size()),
-                S(e) + " frames=" + std::to_string(runtimeState().scrollFrameCount));
-    }
-    { Rep b = begin(A, "{\"kind\":\"scroll\",\"totalBytes\":144431,\"totalFrames\":3073}");
-      L.check("F7-SCROLL-FRAMES-3073", b.code() == 413, S(b)); }
-    { Rep b = begin(A, "{\"kind\":\"scroll\",\"totalBytes\":0,\"totalFrames\":0}"); Rep e = endb(A, "{\"start\":true}");
-      auto d = parse(e.body);
-      bool reported = d["started"] | false; bool active = runtimeState().firmwareScrollActive;
-      L.check("F7-SCROLL-0-FRAMES-START-REPLY", reported == active, S(e) + " reply.started=" + std::to_string(reported) + " actualActive=" + std::to_string(active)); }
-    for (uint32_t W : {22U, 23U, 3093U, 3094U}) {
+    for (uint32_t W : {1U, 22U, 23U, 3049U}) {
         Bytes bm = randomBitmap(W, W, 0);
         Rep e = uploadBitmap(A, bm, W);
-        if (W == 3094) { L.check("F7-BITMAP-WIDTH-3094", e.code() == 400 || e.code() == 413, S(e) + " (doc §7.1: width range 22..3093; >3072 frames -> 413)"); continue; }
-        uint16_t rot; Bytes ref = refBitmapExpand(bm, W, rot);
-        L.check("F7-BITMAP-WIDTH-" + std::to_string(W), e.ok() && runtimeState().scrollFrameCount == ref.size() / 47 && liveHash(runtimeState().scrollFrameCount) == fnv1a(ref.data(), ref.size()),
+        L.check("F7-BITMAP-WIDTH-" + std::to_string(W), e.ok() && runtimeState().scrollFrameCount == W + 23 && boardMatches(bm, W),
                 S(e) + " frames=" + std::to_string(runtimeState().scrollFrameCount));
     }
+    for (uint32_t W : {0U, 3050U}) {
+        const uint32_t stride = (W + 7) / 8;
+        Rep e = begin(A, "{\"kind\":\"scroll_bitmap\",\"width\":" + std::to_string(W) + ",\"rows\":18,\"totalBytes\":" + std::to_string(18 * stride) + "}");
+        L.check("F7-BITMAP-WIDTH-" + std::to_string(W), e.code() == 400, S(e) + " (doc §7.1: width range 1..3049)");
+    }
+    { // The widest virtual screen still fits 3072 frames up to W = 2871.
+      Bytes bm = randomBitmap(2871, 5, 0);
+      Rep e = uploadBitmap(A, bm, 2871, true, "{}", ",\"virtualWidth\":200,\"viewportX\":178");
+      L.check("F7-BITMAP-FRAMES-3072", e.ok() && runtimeState().scrollFrameCount == 3072 && boardMatches(bm, 2871, 200, 178), S(e));
+      Rep over = begin(A, "{\"kind\":\"scroll_bitmap\",\"width\":2872,\"rows\":18,\"totalBytes\":" + std::to_string(18 * 359) + ",\"virtualWidth\":200,\"viewportX\":0}");
+      L.check("F7-BITMAP-FRAMES-3073", over.code() == 413, S(over)); }
 
     // Text boundaries. (a) code limit via handleCmd directly (bypassing framing), (b) over the wire.
     struct Txt { std::string name; std::string unit; };
@@ -308,7 +281,7 @@ int main(int argc, char** argv) {
             std::string text = makeText(sc.unit, n);
             std::string json = "{\"cmd\":\"start_scroll\",\"payload\":{\"sourceText\":\"" + text + "\"}}";
             ClientSlot& cs = g_clients[A.id.slot];
-            uploadRaw(A, scrollFrames(30, 5));
+            uploadBitmap(A, randomBitmap(30, 5, 0), 30);
             uint8_t sq = nextSeq();
             handleCmd(cs, sq, reinterpret_cast<const uint8_t*>(json.data()), static_cast<uint16_t>(json.size()));
             auto rep = A.replyFor(sq);

@@ -74,24 +74,25 @@ inline bool groupCursorEndLatchDue(const GroupCursor& cursor, uint16_t currentFr
     return cursor.endedNoLoop && currentFrameIndex != static_cast<uint16_t>(cursor.frame);
 }
 
-// --- §1.4 scroll_bitmap viewport extension ------------------------------------
+// --- §1.4 scroll text rendering rule -------------------------------------------
 
-// frameCount = max(1, W - V) + 1 (caller applies the >3072 -> 413 limit).
-// V == 22 (the legacy single-board width) reproduces the existing
-// scroll_bitmap frame-count formula exactly.
-inline uint32_t viewportFrameCount(uint32_t width, uint32_t virtualWidth) {
-    const uint32_t base = width > virtualWidth ? (width - virtualWidth) : 1U;
-    return base + 1U;
+// A text of `textWidth` columns scrolled across a `virtualWidth`-wide virtual
+// screen shows frames 0...textWidth + virtualWidth: frame 0 and the last frame
+// are fully dark, frame `virtualWidth` shows text column 0 at the left edge of
+// the virtual screen. The caller applies the > MAX_SCROLL_FRAMES -> 413 limit.
+inline uint32_t scrollFrameCount(uint32_t textWidth, uint32_t virtualWidth) {
+    return textWidth + virtualWidth + 1U;
 }
 
-// Frame `frameIndex` at this board's viewport offset `viewportX`, board cell
-// column `boardX`, shows virtual-bitmap column `frameIndex + viewportX +
-// boardX`. Returns false (pixel is off) when that column is >= width, matching
-// "pixels with column >= W are off". No rotation is applied in viewport mode.
-inline bool viewportColumnFor(uint32_t frameIndex, uint32_t viewportX, uint16_t boardX,
-                              uint32_t width, uint32_t& outColumn) {
-    const uint64_t col = static_cast<uint64_t>(frameIndex) + viewportX + boardX;
-    if (col >= width)
+// Text column shown at board cell column `boardX` of frame `frameIndex` for a
+// board whose viewport starts at `viewportX`:
+// `frameIndex - virtualWidth + viewportX + boardX`. The column is signed; the
+// cell is dark (returns false) when it is < 0 or >= textWidth.
+inline bool scrollTextColumnFor(uint32_t frameIndex, uint32_t virtualWidth, uint32_t viewportX,
+                                uint16_t boardX, uint32_t textWidth, uint32_t& outColumn) {
+    const int64_t col = static_cast<int64_t>(frameIndex) - static_cast<int64_t>(virtualWidth) +
+                        static_cast<int64_t>(viewportX) + static_cast<int64_t>(boardX);
+    if (col < 0 || col >= static_cast<int64_t>(textWidth))
         return false;
     outColumn = static_cast<uint32_t>(col);
     return true;
@@ -147,7 +148,7 @@ inline bool identifyDigitPixelLit(uint8_t digit, uint16_t gx, uint16_t gy) {
 // --- shared: logical-grid -> logical LED index --------------------------------
 
 // Mirrors config.h's ROW_LENGTHS/ROW_OFFSETS centred-row mapping (and
-// MatrixGeometry.swift / protocol.cpp's scrollBitmapBuildFrame): row `y` of a
+// MatrixGeometry.swift / scroll_session.cpp's scrollSessionRenderFrameLocked): row `y` of a
 // `gridWidth`-wide grid is centred over the board's (possibly narrower)
 // physical row, xStart = (gridWidth - rowLength) / 2. Rows/columns outside the
 // valid range return false ("cells outside the board's valid range are

@@ -10,14 +10,14 @@ final class BoardGroupMessagesTests: XCTestCase {
     func testDeviceInfoDecodesBootIdAndCaps() throws {
         let json = """
         {"ok":true,"device":"rina","fw":"2.0.0","bootId":"a1b2c3d4",\
-        "caps":["identify","clock_sample","scroll_viewport","group_start"]}
+        "caps":["identify","clock_sample","scroll_view","group_start"]}
         """
         let info = try JSONDecoder().decode(DeviceInfo.self, from: Data(json.utf8))
         XCTAssertEqual(info.bootId, "a1b2c3d4")
-        XCTAssertEqual(info.caps, ["identify", "clock_sample", "scroll_viewport", "group_start"])
+        XCTAssertEqual(info.caps, ["identify", "clock_sample", "scroll_view", "group_start"])
         XCTAssertTrue(info.supports(.identify))
         XCTAssertTrue(info.supports(.clockSample))
-        XCTAssertTrue(info.supports(.scrollViewport))
+        XCTAssertTrue(info.supports(.scrollView))
         XCTAssertTrue(info.supports(.groupStart))
     }
 
@@ -33,7 +33,7 @@ final class BoardGroupMessagesTests: XCTestCase {
         XCTAssertNil(info.caps)
         XCTAssertFalse(info.supports(.identify))
         XCTAssertFalse(info.supports(.clockSample))
-        XCTAssertFalse(info.supports(.scrollViewport))
+        XCTAssertFalse(info.supports(.scrollView))
         XCTAssertFalse(info.supports(.groupStart))
     }
 
@@ -50,7 +50,7 @@ final class BoardGroupMessagesTests: XCTestCase {
     func testBoardCapabilityRawValuesMatchSpec() {
         XCTAssertEqual(BoardCapability.identify.rawValue, "identify")
         XCTAssertEqual(BoardCapability.clockSample.rawValue, "clock_sample")
-        XCTAssertEqual(BoardCapability.scrollViewport.rawValue, "scroll_viewport")
+        XCTAssertEqual(BoardCapability.scrollView.rawValue, "scroll_view")
         XCTAssertEqual(BoardCapability.groupStart.rawValue, "group_start")
         XCTAssertEqual(BoardCapability.group60Fps.rawValue, "group_60fps")
         XCTAssertEqual(BoardCapability.applyFaceFrame.rawValue, "apply_face_frame")
@@ -85,10 +85,10 @@ final class BoardGroupMessagesTests: XCTestCase {
 
     func testScrollUploadReplyDecodesViewportEchoes() throws {
         let json = """
-        {"ok":true,"frames":150,"width":250,"rotation":0,"virtualWidth":110,"viewportX":22}
+        {"ok":true,"frames":150,"width":250,"virtualWidth":110,"viewportX":22}
         """
         let reply = try JSONDecoder().decode(ScrollUploadReply.self, from: Data(json.utf8))
-        XCTAssertEqual(reply.rotation, 0)
+        XCTAssertEqual(reply.width, 250)
         XCTAssertEqual(reply.virtualWidth, 110)
         XCTAssertEqual(reply.viewportX, 22)
     }
@@ -96,10 +96,10 @@ final class BoardGroupMessagesTests: XCTestCase {
     /// Single-board (non-group) uploads never send the viewport fields.
     func testScrollUploadReplyDecodesWithoutViewportFields() throws {
         let json = """
-        {"ok":true,"frames":150,"width":250,"rotation":4}
+        {"ok":true,"frames":150,"width":250}
         """
         let reply = try JSONDecoder().decode(ScrollUploadReply.self, from: Data(json.utf8))
-        XCTAssertEqual(reply.rotation, 4)
+        XCTAssertEqual(reply.width, 250)
         XCTAssertNil(reply.virtualWidth)
         XCTAssertNil(reply.viewportX)
     }

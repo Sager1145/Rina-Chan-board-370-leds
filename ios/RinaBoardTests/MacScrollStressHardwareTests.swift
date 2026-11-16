@@ -319,7 +319,7 @@ final class MacScrollStressHardwareTests: XCTestCase {
                 let meta = try await rig.connection.getScrollMeta()
                 try require(meta.scrollIntervalMs == oldInterval && meta.firmwareScrollPaused == true && meta.scrollTimelineId == timeline,
                             "\(rig.id): paused group edits changed interval/timeline/pause")
-                let expected = GroupScrollBitmap.frame(bitmap: snapshot.bitmap, viewportX: snapshot.viewportXs[slot], frameIndex: pausedIndex)
+                let expected = snapshot.playback.frame(of: snapshot.bitmap, at: pausedIndex, viewportX: snapshot.viewportXs[slot])
                 try await heldFrame(rig, expected: expected, index: pausedIndex, timeline: timeline)
             }
             await coordinator.resume(group: group)

@@ -125,8 +125,14 @@ public final class BoardGroupPlayback {
 
     // MARK: Group actions
 
-    public func play(group: BoardGroup, text: String, fps: Int, loop: Bool) async throws {
-        try await engineForAction(group.id).play(group: group, text: text, fps: fps, loop: loop)
+    public func play(group: BoardGroup, text: String, fps: Int, loop: Bool,
+                     display: GroupTextDisplay = .scrolling) async throws {
+        try await engineForAction(group.id).play(group: group, text: text, fps: fps, loop: loop, display: display)
+    }
+
+    /// Holds the engaged group's text static; see `BoardGroupCoordinator.showStatic`.
+    public func showStatic(group: BoardGroup, ignoringGaps: Bool, move: StaticTextMove) async {
+        await engineForAction(group.id).showStatic(group: group, ignoringGaps: ignoringGaps, move: move)
     }
 
     public func stop(group: BoardGroup) async { await engineForAction(group.id).stop(group: group) }

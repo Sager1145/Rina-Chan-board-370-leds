@@ -4,8 +4,8 @@ import RinaCore
 @testable import RinaBoard
 
 /// J3: a source text whose own UTF-8 fits in 4096 bytes can still make the
-/// BLOB_BEGIN document exceed `RinaLinkFrameConstants.maxPayloadBytes`. All
-/// three upload paths omit `sourceText` in that case and still upload.
+/// BLOB_BEGIN document exceed `RinaLinkFrameConstants.maxPayloadBytes`. The
+/// upload omits `sourceText` in that case and still uploads.
 @MainActor
 final class BlobBeginSourceTextBudgetTests: XCTestCase {
     func testFourKilobyteSourceTextUploadsWithoutSourceTextKey() async throws {
@@ -25,43 +25,26 @@ final class BlobBeginSourceTextBudgetTests: XCTestCase {
         let connected = await connection.connect(using: transport)
         XCTAssertTrue(connected)
 
-        _ = try await connection.startScrollUpload(
-            frames: [PackedFrame()],
-            fps: 10,
-            timelineId: "raw",
-            fontId: ScrollRasterizer.fontId,
-            generatorVersion: ScrollRasterizer.generatorVersion,
-            sourceText: sourceText
-        )
-        try assertBegin(transport.lastBlobBegin, kind: "scroll", sourceText: expectText ? sourceText : nil, path: "raw")
-
-        transport.blobEndReply = [
-            "ok": true,
-            "frames": timeline.frameCount,
-            "rotation": timeline.rotation,
-        ]
-        _ = try await connection.startScrollBitmapUpload(timeline: timeline, fps: 10, sourceText: sourceText)
-        try assertBegin(transport.lastBlobBegin, kind: "scroll_bitmap", sourceText: expectText ? sourceText : nil, path: "bitmap")
-        let bitmapBegin = try XCTUnwrap(JSONSerialization.jsonObject(with: transport.lastBlobBegin) as? [String: Any])
-        XCTAssertNil(bitmapBegin["viewportX"], "bitmap begin is not a group viewport upload")
-
         let bitmap = timeline.bitmap
-        XCTAssertGreaterThanOrEqual(bitmap.width, 22)
-        _ = try await connection.uploadGroupScrollBitmap(
+        transport.blobEndReply = [
+            "ok": true, "frames": timeline.frameCount, "width": bitmap.width, "virtualWidth": 22, "viewportX": 0,
+        ]
+        _ = try await connection.uploadScrollBitmap(
             bitmap: bitmap,
             packedBytes: bitmap.packedBytes(),
+            playback: timeline.playback,
             viewportX: 0,
-            virtualWidth: 22,
             fps: 10,
             intervalMs: timeline.intervalMs,
             timelineId: timeline.timelineId,
             sourceText: sourceText,
-            start: false
+            start: true
         )
-        try assertBegin(transport.lastBlobBegin, kind: "scroll_bitmap", sourceText: expectText ? sourceText : nil, path: "group")
-        let groupBegin = try XCTUnwrap(JSONSerialization.jsonObject(with: transport.lastBlobBegin) as? [String: Any])
-        XCTAssertNotNil(groupBegin["viewportX"])
-        XCTAssertNotNil(groupBegin["virtualWidth"])
+        try assertBegin(transport.lastBlobBegin, kind: "scroll_bitmap", sourceText: expectText ? sourceText : nil, path: "bitmap")
+        let begin = try XCTUnwrap(JSONSerialization.jsonObject(with: transport.lastBlobBegin) as? [String: Any])
+        XCTAssertEqual(begin["width"] as? Int, bitmap.width)
+        XCTAssertEqual(begin["virtualWidth"] as? Int, 22)
+        XCTAssertEqual(begin["viewportX"] as? Int, 0)
     }
 
     private func assertBegin(_ payload: Data, kind: String, sourceText: String?, path: String,

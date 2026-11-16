@@ -80,14 +80,13 @@ final class RinaErrorTextTests: XCTestCase {
             "ids must list every face exactly once (bad id: local_1)", "too many faces on disk for reorder",
             "boot_mismatch", "no_timeline", "sourceText too large", "saved faces unavailable",
             "insufficient memory for scroll meta", "insufficient memory for scroll upload",
-            "insufficient memory for scroll_bitmap upload", "insufficient memory for scroll_bitmap expansion",
-            "scroll frame buffer unavailable", "too many scroll frames", "scroll upload was superseded",
-            "failed to write scroll frames", "insufficient memory for faces upload",
+            "insufficient memory for scroll_bitmap upload",
+            "scroll frame buffer unavailable", "too many scroll frames", "viewportX out of range",
+            "failed to store scroll bitmap", "insufficient memory for faces upload",
             "saved faces changed during upload", "saved_faces.json changed mid-transfer",
             "inbound overflow", "frame payload too large", "JSON response exceeds capacity",
             "unexpected chunk offset", "no active blob session", "incomplete blob upload",
             "face.frameHex must be 94 hex chars", "face.frameBytes must contain 47 bytes",
-            "invalid scroll frame: packed frame has non-zero unused bits",
             "color must be #RRGGBB or RRGGBB (hex)", "mirror must be -1 or 0..369",
         ]
         for text in texts {
@@ -373,10 +372,10 @@ final class RinaErrorTextTests: XCTestCase {
     // MARK: RinaLinkError
 
     func testRinaLinkErrorDescriptionIsTheBoardMessageAndRawTextStays() {
-        let error = RinaLinkError(error: "scroll upload was superseded", code: 409)
-        XCTAssertEqual(error.error, "scroll upload was superseded")
-        XCTAssertEqual(error.boardText, "scroll upload was superseded")
-        XCTAssertEqual(error.errorDescription, RinaErrorText.boardMessage("scroll upload was superseded", code: 409))
+        let error = RinaLinkError(error: "scroll upload already in progress", code: 409)
+        XCTAssertEqual(error.error, "scroll upload already in progress")
+        XCTAssertEqual(error.boardText, "scroll upload already in progress")
+        XCTAssertEqual(error.errorDescription, RinaErrorText.boardMessage("scroll upload already in progress", code: 409))
         XCTAssertEqual(error.localizedDescription, error.errorDescription)
         XCTAssertEqual(RinaErrorText.message(for: error), error.errorDescription)
         XCTAssertEqual((error as any Error).rinaUserMessage, error.errorDescription)

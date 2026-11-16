@@ -167,22 +167,18 @@ public final class BoardGroupStore {
 
     // MARK: - Played layout
 
-    /// The slice of the group bitmap each board was last uploaded, and for
-    /// which timeline. `GET_SCROLL_META` reports neither `viewportX` nor
-    /// `virtualWidth`, so after a relaunch this record is the only evidence
-    /// of what the boards are showing: `BoardGroupCoordinator` takes a
-    /// running scroll over without re-uploading only while the group's
-    /// current layout still gives every member the viewport recorded here.
+    /// The text this app last uploaded to a group and the display width it
+    /// was placed for. After a relaunch `BoardGroupCoordinator` takes a
+    /// running scroll over without re-uploading only while the timeline is
+    /// this one and the group's layout still has that width. Each board's
+    /// left edge is not recorded: every start and seek sends it.
     public struct PlayedLayout: Codable, Equatable, Sendable {
         public var timelineId: String
         public var virtualWidth: Int
-        /// `viewportX` by `physicalBoardID`.
-        public var viewportXs: [String: Int]
 
-        public init(timelineId: String, virtualWidth: Int, viewportXs: [String: Int]) {
+        public init(timelineId: String, virtualWidth: Int) {
             self.timelineId = timelineId
             self.virtualWidth = virtualWidth
-            self.viewportXs = viewportXs
         }
     }
 

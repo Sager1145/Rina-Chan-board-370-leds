@@ -47,7 +47,7 @@ final class Fix44GroupTests: XCTestCase {
         let store = BoardGroupStore(defaults: defaults)
         let kept = store.create(name: "保留")
         let removed = store.create(name: "删除")
-        let layout = BoardGroupStore.PlayedLayout(timelineId: "T1", virtualWidth: 44, viewportXs: ["A": 0, "B": 22])
+        let layout = BoardGroupStore.PlayedLayout(timelineId: "T1", virtualWidth: 44)
         store.recordPlayedLayout(layout, groupID: removed.id)
         XCTAssertEqual(BoardGroupStore(defaults: defaults).playedLayout(groupID: removed.id), layout)
         XCTAssertNil(store.playedLayout(groupID: kept.id))
@@ -61,9 +61,9 @@ final class Fix44GroupTests: XCTestCase {
     }
 
     /// A reorder while nothing drives the group changes neither the text nor
-    /// the frame count the boards report. Adoption must then upload the new
-    /// layout's viewports instead of silently keeping the old ones.
-    func testAdoptionAfterReorderWhileOrphanedReuploadsNewViewports() async throws {
+    /// the frame count the boards report. Adoption keeps the stored text and
+    /// every board is sent its new left edge with the `group_start`.
+    func testAdoptionAfterReorderWhileOrphanedKeepsTheTextAndSendsNewViewports() async throws {
         let sessions = BoardSessionStore()
         let defaults = makeIsolatedDefaults()
         let store = BoardGroupStore(defaults: defaults)
@@ -83,8 +83,7 @@ final class Fix44GroupTests: XCTestCase {
         let frameCount = try XCTUnwrap(first.playbackSnapshot?.frameCount)
         let timelineId = try XCTUnwrap(transports["A"]?.lastBlobBeginMeta?["timelineId"] as? String)
         XCTAssertEqual(store.playedLayout(groupID: group.id)?.timelineId, timelineId)
-        XCTAssertEqual(store.playedLayout(groupID: group.id)?.viewportXs,
-                       ["A": 0, "B": step, "C": 2 * step])
+        XCTAssertEqual(store.playedLayout(groupID: group.id)?.virtualWidth, first.playbackSnapshot?.playback.virtualWidth)
         for transport in transports.values {
             transport.scrollMeta = runningMeta(timelineId: timelineId, text: Self.longScrollText,
                                                frameCount: frameCount, frameIndex: 5, paused: false)
@@ -102,16 +101,14 @@ final class Fix44GroupTests: XCTestCase {
         XCTAssertTrue(adopted)
         XCTAssertTrue(relaunched.isPlaying)
         for id in ids {
-            XCTAssertEqual(transports[id]?.blobBeginCount, (uploadsBefore[id] ?? 0) + 1,
-                           "board \(id) must be uploaded the new layout")
+            XCTAssertEqual(transports[id]?.blobBeginCount, uploadsBefore[id],
+                           "board \(id) keeps its text: the order is sent with the start")
         }
-        XCTAssertEqual(transports["C"]?.lastBlobBeginMeta?["viewportX"] as? Int, 0)
-        XCTAssertEqual(transports["B"]?.lastBlobBeginMeta?["viewportX"] as? Int, step)
-        XCTAssertEqual(transports["A"]?.lastBlobBeginMeta?["viewportX"] as? Int, 2 * step)
+        XCTAssertEqual(transports["C"]?.sentGroupStartViewportXs.last, 0)
+        XCTAssertEqual(transports["B"]?.sentGroupStartViewportXs.last, step)
+        XCTAssertEqual(transports["A"]?.sentGroupStartViewportXs.last, 2 * step)
         XCTAssertEqual(relaunched.playbackSnapshot?.memberOrder.map(\.physicalBoardID), ["C", "B", "A"])
-        let newTimelineId = try XCTUnwrap(transports["A"]?.lastBlobBeginMeta?["timelineId"] as? String)
-        XCTAssertNotEqual(newTimelineId, timelineId)
-        XCTAssertEqual(relaunchedStore.playedLayout(groupID: group.id)?.timelineId, newTimelineId)
+        XCTAssertEqual(relaunchedStore.playedLayout(groupID: group.id)?.timelineId, timelineId)
         XCTAssertGreaterThanOrEqual(transports["A"]?.sentGroupStartFrames.last ?? -1, 5,
                                     "the restart continues from where the boards were")
         await relaunched.stop(group: relaunchedStore.groups[0])
@@ -327,7 +324,7 @@ private final class Fix44GroupTransport: RinaTransport {
     let kind: TransportKind = .bluetooth
     let preferredChunkBytes = 512
     var bootId = "aaaaaaaa"
-    var caps = ["identify", "clock_sample", "scroll_viewport", "group_start"]
+    var caps = ["identify", "clock_sample", "scroll_view", "group_start"]
     var wifiBoardId: String?
     /// Per-`cmd`-name reply delay.
     var cmdReplyDelay: [String: TimeInterval] = [:]
@@ -338,6 +335,7 @@ private final class Fix44GroupTransport: RinaTransport {
     private(set) var blobBeginCount = 0
     private(set) var lastBlobBeginMeta: [String: Any]?
     private(set) var sentGroupStartFrames: [Int] = []
+    private(set) var sentGroupStartViewportXs: [Int] = []
     private(set) var sentScrollSeekFrames: [Int] = []
 
     private let decoder = RinaLinkDecoder()
@@ -402,6 +400,8 @@ private final class Fix44GroupTransport: RinaTransport {
                 lastBlobBeginMeta = object
             }
             return Data(#"{"ok":true,"offset":0,"chunkMax":512}"#.utf8)
+        case .blobEnd:
+            return ScrollBlobReply.endPayload(forBegin: lastBlobBeginMeta)
         case .blobChunk:
             let offset = request.payload.prefix(4).withUnsafeBytes { $0.load(as: UInt32.self) }
             return json(["ok": true, "offset": Int(offset) + max(0, request.payload.count - 4)])
@@ -416,6 +416,7 @@ private final class Fix44GroupTransport: RinaTransport {
                 return json(["ok": true, "rxUs": 1_000, "txUs": 1_200, "bootId": bootId])
             case "group_start":
                 sentGroupStartFrames.append(object["startFrame"] as? Int ?? 0)
+                sentGroupStartViewportXs.append(object["viewportX"] as? Int ?? -1)
                 return json(["ok": true, "nowUs": 0, "frameCount": 10])
             case "scroll_seek":
                 sentScrollSeekFrames.append(object["frameIndex"] as? Int ?? -1)

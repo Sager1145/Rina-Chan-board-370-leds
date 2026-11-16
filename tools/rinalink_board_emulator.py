@@ -29,7 +29,8 @@ def stored_face_frame(index):
 FACES = [{"id": "face%d" % i, "frame": stored_face_frame(i)} for i in range(5)]
 DEFAULT_STATE = dict(brightness=80, color="#ec3fc7", mode="manual", autoIntervalMs=3000,
              autoFaceIndex=0, autoFaceCount=len(FACES), scrollActive=False, scrollIntervalMs=100, uiFps=10,
-             scrollPaused=False, groupTimed=False, frameIndex=0, frameCount=0, scrollLoop=True)
+             scrollPaused=False, groupTimed=False, frameIndex=0, frameCount=0, scrollLoop=True,
+             bitmapWidth=0, virtualWidth=22, viewportX=0)
 log = sys.stdout
 STATES = {}
 STATE_LOCK = threading.RLock()
@@ -90,6 +91,7 @@ def scroll_meta():
             "generatorVersion": meta.get("generatorVersion"),
             "hasSourceText": bool(meta.get("sourceText")), "uploadComplete": count > 0,
             "frameCount": count, "frameIndex": state["frameIndex"],
+            "bitmapWidth": state["bitmapWidth"], "virtualWidth": state["virtualWidth"], "viewportX": state["viewportX"],
             "scrollIntervalMs": state["scrollIntervalMs"], "uiFps": state["uiFps"],
             "firmwareScrollActive": state["scrollActive"], "firmwareScrollPaused": state["scrollPaused"],
             "groupTimed": state["groupTimed"], "scrollLoop": state["scrollLoop"]}
@@ -104,52 +106,64 @@ def preview_sync():
 def packed_frame():
     state = current_state()
     index = scroll_meta()["frameIndex"]
-    meta = state.get("scrollMeta", {})
-    frames = state.get("scrollFrames", b"")
-    if frames and state["scrollActive"]:
-        return frames[index * 47:(index + 1) * 47]
     bitmap = state.get("scrollBitmap", b"")
     if not bitmap or not state["scrollActive"]:
         return state.get("packedFrame", bytes(47))
     result = bytearray(47)
-    for led, lit in enumerate(bitmap_leds(bitmap, meta["width"], index, meta.get("viewportX", 0))):
+    for led, lit in enumerate(bitmap_leds(bitmap, state["bitmapWidth"], index, state["virtualWidth"], state["viewportX"])):
         if lit:
             result[led // 8] |= 1 << (led % 8)
     return bytes(result)
 
 # LEDs per matrix row, top to bottom; each row is centred in the 22-column grid.
 ROW_LENGTHS = (18, 20, 20, 20, 22, 22, 22, 22, 22, 22, 22, 22, 22, 20, 20, 20, 18, 16)
+MAX_SCROLL_FRAMES = 3072
+MAX_SCROLL_TEXT_COLUMNS = MAX_SCROLL_FRAMES - 22 - 1
 
-def bitmap_leds(bitmap, width, offset, viewport=0):
-    """Yield, in strip order, whether each LED is lit in frame `offset` of a scroll bitmap."""
+def bitmap_leds(bitmap, width, frame, virtual_width=22, viewport=0):
+    """Yield, in strip order, whether each LED is lit in `frame` of a text bitmap.
+
+    The text column at board cell x is frame - virtual_width + viewport + x; it is dark outside 0..width-1.
+    """
     stride = (width + 7) // 8
     for y, length in enumerate(ROW_LENGTHS):
         x_start = (22 - length) // 2
         for x in range(x_start, x_start + length):
-            source = offset + viewport + x
+            source = frame - virtual_width + viewport + x
             index = y * stride + source // 8
             yield 0 <= source < width and index < len(bitmap) and bool(bitmap[index] & (1 << (source % 8)))
 
-def bitmap_frame_lit(bitmap, width, offset, viewport=0):
-    """True when frame `offset` shows any lit LED, matching scrollBitmapFrameHasAnyLit."""
-    return any(bitmap_leds(bitmap, width, offset, viewport))
-
-def first_lit_rotation(bitmap, width, frame_count):
-    """handleBlobEnd: first lit frame, or 0 when the bitmap is dark. Viewport uploads skip this."""
-    for index in range(frame_count):
-        if bitmap_frame_lit(bitmap, width, index, 0):
-            return index
-    return 0
-
-def scroll_end_reply(meta, state, started, append):
-    """Keys handleBlobEnd writes for kind scroll and scroll_bitmap, before bitmap-only fields."""
+def scroll_end_reply(meta, state, started):
+    """Keys handleBlobEnd writes for kind scroll_bitmap."""
     timeline = meta.get("timelineId")
     if not isinstance(timeline, str):
         timeline = ""
-    return {"ok": True, "frames": state["frameCount"], "chunkFrames": state["frameCount"],
-            "append": bool(append), "started": bool(started), "timelineId": timeline,
-            "uploadComplete": True, "frameBytes": 47, "scrollIntervalMs": state["scrollIntervalMs"],
-            "uiFps": state["uiFps"], "scrollFps": state["uiFps"]}
+    return {"ok": True, "frames": state["frameCount"], "started": bool(started), "timelineId": timeline,
+            "uploadComplete": True, "scrollIntervalMs": state["scrollIntervalMs"],
+            "uiFps": state["uiFps"], "scrollFps": state["uiFps"],
+            "width": state["bitmapWidth"], "virtualWidth": state["virtualWidth"], "viewportX": state["viewportX"]}
+
+def scroll_bitmap_begin_error(meta):
+    """handleBlobBegin's scroll_bitmap validation: an error_reply, or None when the upload is accepted."""
+    width, rows = meta.get("width", 0), meta.get("rows", 0)
+    if not isinstance(width, int) or not 1 <= width <= MAX_SCROLL_TEXT_COLUMNS:
+        return error_reply(400, "scroll_bitmap width out of range")
+    if rows != 18:
+        return error_reply(400, "scroll_bitmap rows must be 18")
+    if meta.get("totalBytes") != 18 * ((width + 7) // 8):
+        return error_reply(400, "scroll_bitmap totalBytes mismatch")
+    virtual_width, viewport = 22, 0
+    if meta.get("virtualWidth") is not None or meta.get("viewportX") is not None:
+        if meta.get("virtualWidth") is None or meta.get("viewportX") is None:
+            return error_reply(400, "scroll_bitmap viewportX/virtualWidth must both be present")
+        virtual_width, viewport = meta["virtualWidth"], meta["viewportX"]
+        if not isinstance(virtual_width, int) or not 22 <= virtual_width <= 200:
+            return error_reply(400, "scroll_bitmap virtualWidth out of range")
+        if not isinstance(viewport, int) or not 0 <= viewport <= virtual_width - 22:
+            return error_reply(400, "scroll_bitmap viewportX out of range")
+    if width + virtual_width + 1 > MAX_SCROLL_FRAMES:
+        return error_reply(413, "too many scroll frames")
+    return None
 
 def generic_cmd_ok():
     """Mirror protocol.cpp reply(): ok + autoFaceIndex, autoFaceId only in range."""
@@ -168,13 +182,19 @@ def error_reply(code, message):
 def _json_uint(value):
     """JSON integer ArduinoJson accepts as uint64 / a non-negative cint."""
     return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+def viewport_out_of_range(obj):
+    """protocol.cpp: a present viewportX must be 0...virtualWidth-22 of the loaded text."""
+    if obj.get("viewportX") is None: return False
+    value = obj["viewportX"]
+    return not (isinstance(value, int) and not isinstance(value, bool)
+                and 0 <= value <= current_state()["virtualWidth"] - 22)
 def _handle_cmd(obj):
     c = obj.get("cmd"); changed = True
     if c == "get_info":
         changed = False
         ident = getattr(IDENT, "id", "EMU-1")
         return {"ok": True, "proto": 1, "name": BOARD_NAME or "模拟板 " + ident, "defaultName": "模拟板 " + ident, "bootId": "deadbeef",
-                "caps": ["identify", "clock_sample", "scroll_viewport", "group_start", "group_60fps", "apply_face_frame"]}, changed
+                "caps": ["identify", "clock_sample", "scroll_view", "group_start", "group_60fps", "apply_face_frame"]}, changed
     if c == "set_brightness": current_state()["brightness"] = int(obj.get("raw", current_state()["brightness"]))
     elif c == "set_color": current_state()["color"] = obj.get("hex", current_state()["color"])
     elif c == "set_mode": current_state()["mode"] = obj.get("mode", current_state()["mode"])
@@ -188,6 +208,8 @@ def _handle_cmd(obj):
         state = current_state()
         if obj.get("bootId") != "deadbeef":
             return error_reply(409, "boot_mismatch"), False
+        if state["frameCount"] and viewport_out_of_range(obj):
+            return error_reply(400, "viewportX out of range"), False
         interval = obj.get("intervalMs", -1)
         start = obj.get("startFrame", 0)
         # protocol.cpp checks the schedule before no_timeline, and startFrame's
@@ -202,12 +224,29 @@ def _handle_cmd(obj):
         state.update(scrollActive=True, scrollPaused=False, groupTimed=True, atUs=obj["atUs"],
                      startFrame=start, frameIndex=start, scrollIntervalMs=interval,
                      uiFps=round(1000 / interval), scrollLoop=obj.get("loop", True))
+        if "viewportX" in obj: state["viewportX"] = obj["viewportX"]
         return {"ok": True, "nowUs": now_us(), "frameCount": state["frameCount"]}, True
-    elif c in ("pause_scroll", "scroll_seek", "scroll_step"):
+    elif c == "scroll_seek":
+        state = current_state()
+        if not state["frameCount"]:
+            if obj.get("hold"):
+                return error_reply(409, "no_timeline"), False
+        elif viewport_out_of_range(obj):
+            return error_reply(400, "viewportX out of range"), False
+        scroll_meta()
+        if state["frameCount"]:
+            if "viewportX" in obj: state["viewportX"] = obj["viewportX"]
+            index = max(0, min(obj.get("frameIndex", 0), state["frameCount"] - 1))
+            state.update(frameIndex=index, groupTimed=False)
+            if obj.get("hold", False) or not state["scrollActive"]:
+                state.update(scrollActive=True, scrollPaused=True)
+            else:
+                # A playing scroll keeps playing from the sought frame.
+                state.update(atUs=now_us(), startFrame=index)
+    elif c in ("pause_scroll", "scroll_step"):
         state = current_state()
         scroll_meta()
         index = state["frameIndex"]
-        if c == "scroll_seek": index = obj.get("frameIndex", 0)
         if c == "scroll_step": index += -1 if obj.get("direction", 1) < 0 else 1
         state.update(frameIndex=max(0, min(index, max(0, state["frameCount"] - 1))),
                      scrollPaused=True, groupTimed=False)
@@ -311,6 +350,12 @@ def serve(conn):
             elif t == 0x11: send(frame(t | 0x80, seq, packed_frame()))
             elif t == 0x20:
                 upload_meta, upload_bytes = json.loads(payload), bytearray()
+                refusal = (error_reply(400, "unknown blob kind") if upload_meta.get("kind") != "scroll_bitmap"
+                           else scroll_bitmap_begin_error(upload_meta))
+                if refusal:
+                    upload_meta = {}
+                    send(frame(0xFF, seq, J(refusal)))
+                    continue
                 # protocol.cpp clamps preferredChunkBytes to 4032.
                 send(frame(t | 0x80, seq, J({"ok": True, "offset": 0, "chunkMax": 4032})))
             elif t == 0x21:
@@ -321,34 +366,28 @@ def serve(conn):
                 upload_bytes.extend(payload[4:])
                 send(frame(t | 0x80, seq, J({"ok": True, "offset": len(upload_bytes)})))
             elif t == 0x22:
+                if not upload_meta:
+                    send(frame(0xFF, seq, J(error_reply(400, "no active blob session"))))
+                    continue
                 state = current_state()
                 end = json.loads(payload or b"{}")
                 start = bool(end.get("start", True))
-                kind = upload_meta.get("kind")
-                reply = {"ok": True}
-                if kind == "scroll_bitmap":
-                    width = upload_meta["width"]
-                    count = max(1, width - upload_meta.get("virtualWidth", 22)) + 1
-                    has_viewport = "virtualWidth" in upload_meta and "viewportX" in upload_meta
-                    # Viewport uploads never rotate; every board must show frame f together.
-                    rotation = 0 if has_viewport else first_lit_rotation(upload_bytes, width, count)
-                    state.update(scrollMeta=upload_meta.copy(), scrollBitmap=bytes(upload_bytes), scrollFrames=b"", frameCount=count,
-                                 frameIndex=0, startFrame=0, atUs=now_us(), scrollActive=start,
-                                 scrollPaused=False, groupTimed=False,
-                                 scrollIntervalMs=upload_meta.get("intervalMs", 100), uiFps=upload_meta.get("fps", 10))
-                    reply = scroll_end_reply(upload_meta, state, start and count > 0, False)
-                    reply["width"] = width
-                    reply["rotation"] = rotation
-                    if has_viewport:
-                        reply["viewportX"] = upload_meta["viewportX"]
-                        reply["virtualWidth"] = upload_meta["virtualWidth"]
-                elif kind == "scroll":
-                    state.update(scrollMeta=upload_meta.copy(), scrollFrames=bytes(upload_bytes), scrollBitmap=b"",
-                                 frameCount=len(upload_bytes) // 47, frameIndex=0, startFrame=0,
-                                 atUs=now_us(), scrollActive=start, scrollPaused=False, groupTimed=False,
-                                 scrollIntervalMs=upload_meta.get("intervalMs", 100), uiFps=upload_meta.get("fps", 10))
-                    reply = scroll_end_reply(upload_meta, state, start and state["frameCount"] > 0,
-                                             upload_meta.get("append", False))
+                width = upload_meta["width"]
+                virtual_width = upload_meta.get("virtualWidth", 22)
+                count = width + virtual_width + 1
+                playing = state["scrollActive"] and not state["scrollPaused"]
+                state.update(scrollMeta=upload_meta.copy(), scrollBitmap=bytes(upload_bytes), frameCount=count,
+                             bitmapWidth=width, virtualWidth=virtual_width,
+                             viewportX=upload_meta.get("viewportX", 0),
+                             frameIndex=0, startFrame=0, atUs=now_us(), groupTimed=False,
+                             scrollIntervalMs=upload_meta.get("intervalMs", 100), uiFps=upload_meta.get("fps", 10))
+                if start:
+                    state.update(scrollActive=True, scrollPaused=False)
+                elif playing:
+                    # An upload that does not start never lets the old motion run over the new text.
+                    state["scrollPaused"] = True
+                reply = scroll_end_reply(upload_meta, state, start)
+                upload_meta = {}
                 send(frame(t | 0x80, seq, J(reply)))
                 send(frame(0x91, 0, J(status())))
             elif t == 0x23: send(frame(t | 0x80, seq, J({"ok": True})))

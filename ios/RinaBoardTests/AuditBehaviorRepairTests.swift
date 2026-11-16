@@ -164,6 +164,7 @@ private final class AuditBehaviorTransport: RinaTransport {
     var heldGroupStart: RinaLinkFrame?
     private(set) var acceptedStarts = 0
     private(set) var stopCount = 0
+    private var lastBlobBegin: [String: Any]?
     private let decoder = RinaLinkDecoder()
     private var incoming: AsyncStream<Data>.Continuation?
     private var states: AsyncStream<TransportState>.Continuation?
@@ -206,13 +207,17 @@ private final class AuditBehaviorTransport: RinaTransport {
             if command == "get_info" {
                 json["fw"] = identity
                 json["bootId"] = "aaaaaaaa"
-                json["caps"] = ["identify", "clock_sample", "scroll_viewport", "group_start"]
+                json["caps"] = ["identify", "clock_sample", "scroll_view", "group_start"]
             } else if command == "clock_sample" {
                 json["bootId"] = "aaaaaaaa"
                 json["rxUs"] = 1_000
                 json["txUs"] = 1_200
             }
-        case .blobBegin: json["offset"] = 0; json["chunkMax"] = 512
+        case .blobBegin:
+            json["offset"] = 0; json["chunkMax"] = 512
+            lastBlobBegin = (try? JSONSerialization.jsonObject(with: request.payload)) as? [String: Any]
+        case .blobEnd:
+            json = (try? JSONSerialization.jsonObject(with: ScrollBlobReply.endPayload(forBegin: lastBlobBegin))) as? [String: Any] ?? json
         case .blobChunk:
             let bytes = Array(request.payload.prefix(4))
             let offset = Int(bytes[0]) | Int(bytes[1]) << 8 | Int(bytes[2]) << 16 | Int(bytes[3]) << 24

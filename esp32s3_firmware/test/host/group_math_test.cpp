@@ -1,5 +1,5 @@
 // Board group v1 (docs/BOARD_GROUP_SPEC.md §1.6): pure-function tests for
-// group_math.h -- group-timed cursor math, viewport frame expansion, and
+// group_math.h -- group-timed cursor math, the scroll text rendering rule, and
 // identify digit placement. No Arduino dependency; compiles standalone.
 //
 // Run: c++ -std=c++17 -Wall -Wextra -Werror -Iesp32s3_firmware/src \
@@ -8,6 +8,7 @@
 
 #include <cassert>
 #include <cstdio>
+#include <initializer_list>
 
 using namespace group_math;
 
@@ -129,56 +130,133 @@ static void test_start_frame_offset_and_reanchor_replaces_atomically() {
     printf("test_start_frame_offset_and_reanchor_replaces_atomically: OK\n");
 }
 
-// --- §1.4 viewport frame expansion -------------------------------------------
+// --- §1.4 scroll text rendering rule -----------------------------------------
 
-static void test_viewport_frame_count_matches_legacy_formula_at_v22() {
-    // V=22 must reproduce the pre-existing scroll_bitmap frameCount formula
-    // exactly: (W > 22 ? W-22 : 1) + 1.
-    assert(viewportFrameCount(22, 22) == 2);
-    assert(viewportFrameCount(30, 22) == 9);
-    assert(viewportFrameCount(3093, 22) == 3072);
-    printf("test_viewport_frame_count_matches_legacy_formula_at_v22: OK\n");
+// True when the text column `col` is shown at virtual column `vcol` (= viewportX
+// + boardX) of frame f, i.e. column f - V + vcol, for the given board x range.
+static bool litAt(uint32_t f, uint32_t V, uint32_t X, uint16_t x, uint32_t W, uint32_t& col) {
+    return scrollTextColumnFor(f, V, X, x, W, col);
 }
 
-static void test_viewport_frame_count_general_v() {
-    // W == V -> max(1,0)+1 = 2.
-    assert(viewportFrameCount(100, 100) == 2);
-    // W > V.
-    assert(viewportFrameCount(150, 100) == 51);
-    printf("test_viewport_frame_count_general_v: OK\n");
+static void test_scroll_frame_count() {
+    assert(scrollFrameCount(1, 22) == 24);
+    assert(scrollFrameCount(100, 22) == 123);
+    assert(scrollFrameCount(3049, 22) == 3072);
+    assert(scrollFrameCount(10, 198) == 209);
+    printf("test_scroll_frame_count: OK\n");
 }
 
-static void test_viewport_column_frame_f_shows_f_plus_x_plus_boardx() {
+static void test_scroll_first_and_last_frame_dark() {
     uint32_t col = 0;
-    // frame 0, viewportX 5, boardX 3 -> column 8.
-    assert(viewportColumnFor(0, 5, 3, 200, col));
-    assert(col == 8);
-    // frame 10, viewportX 5, boardX 3 -> column 18.
-    assert(viewportColumnFor(10, 5, 3, 200, col));
-    assert(col == 18);
-    printf("test_viewport_column_frame_f_shows_f_plus_x_plus_boardx: OK\n");
-}
-
-static void test_viewport_column_off_when_ge_width() {
-    uint32_t col = 0;
-    // width 20: column 20 is off, column 19 is on.
-    assert(!viewportColumnFor(15, 5, 0, 20, col)); // col = 20
-    assert(viewportColumnFor(14, 5, 0, 20, col));  // col = 19
-    assert(col == 19);
-    printf("test_viewport_column_off_when_ge_width: OK\n");
-}
-
-static void test_viewport_frame_count_identical_for_all_viewport_x() {
-    // frameCount only depends on (width, virtualWidth), never viewportX -- every
-    // board in a group gets the same frameCount regardless of its slot.
-    const uint32_t width = 340;
-    const uint32_t virtualWidth = 66; // 3 boards, no gaps
-    const uint32_t fc = viewportFrameCount(width, virtualWidth);
-    for (uint32_t vx = 0; vx <= virtualWidth - 22; vx += 11) {
-        assert(viewportFrameCount(width, virtualWidth) == fc);
-        (void)vx;
+    const uint32_t W = 80;
+    for (uint32_t V : {22u, 44u, 66u, 198u}) {
+        for (uint32_t X : {0u, (V - 22u) / 2, V - 22u}) {
+            for (uint16_t x = 0; x < 22; ++x) {
+                assert(!litAt(0, V, X, x, W, col));
+                assert(!litAt(W + V, V, X, x, W, col));
+            }
+        }
     }
-    printf("test_viewport_frame_count_identical_for_all_viewport_x: OK\n");
+    printf("test_scroll_first_and_last_frame_dark: OK\n");
+}
+
+static void test_scroll_frame_one_shows_column_zero_at_last_virtual_column() {
+    uint32_t col = 99;
+    const uint32_t W = 50;
+    for (uint32_t V : {22u, 66u}) {
+        for (uint32_t X = 0; X + 22 <= V; X += 11) {
+            for (uint16_t x = 0; x < 22; ++x) {
+                const bool lit = litAt(1, V, X, x, W, col);
+                if (X + x == V - 1) {
+                    assert(lit && col == 0);
+                } else {
+                    assert(!lit);
+                }
+            }
+        }
+    }
+    printf("test_scroll_frame_one_shows_column_zero_at_last_virtual_column: OK\n");
+}
+
+static void test_scroll_home_frame_shows_text_start_per_viewport() {
+    uint32_t col = 0;
+    const uint32_t V = 44, W = 100;
+    for (uint16_t x = 0; x < 22; ++x) {
+        assert(litAt(V, V, 0, x, W, col) && col == x);
+        assert(litAt(V, V, 22, x, W, col) && col == 22u + x);
+    }
+    printf("test_scroll_home_frame_shows_text_start_per_viewport: OK\n");
+}
+
+static void test_scroll_last_but_one_frame_shows_last_column_at_virtual_column_zero() {
+    uint32_t col = 0;
+    const uint32_t V = 44, W = 100;
+    for (uint32_t X : {0u, 22u}) {
+        for (uint16_t x = 0; x < 22; ++x) {
+            const bool lit = litAt(W + V - 1, V, X, x, W, col);
+            if (X + x == 0) {
+                assert(lit && col == W - 1);
+            } else {
+                assert(!lit);
+            }
+        }
+    }
+    printf("test_scroll_last_but_one_frame_shows_last_column_at_virtual_column_zero: OK\n");
+}
+
+static void test_scroll_single_column_text() {
+    uint32_t col = 0;
+    const uint32_t V = 22, W = 1;
+    assert(scrollFrameCount(W, V) == 24);
+    int lit = 0;
+    for (uint32_t f = 0; f < scrollFrameCount(W, V); ++f)
+        for (uint16_t x = 0; x < 22; ++x)
+            if (litAt(f, V, 0, x, W, col)) {
+                assert(col == 0);
+                assert(f == V - x); // frame f puts column 0 at virtual column V - f
+                ++lit;
+            }
+    assert(lit == 22);
+    printf("test_scroll_single_column_text: OK\n");
+}
+
+static void test_scroll_text_narrower_than_board() {
+    uint32_t col = 0;
+    const uint32_t V = 22, W = 10;
+    for (uint16_t x = 0; x < 22; ++x) {
+        const bool lit = litAt(V, V, 0, x, W, col);
+        assert(lit == (x < W));
+        if (lit)
+            assert(col == x);
+    }
+    printf("test_scroll_text_narrower_than_board: OK\n");
+}
+
+static void test_scroll_widest_virtual_screen_last_board() {
+    uint32_t col = 0;
+    const uint32_t V = 198, X = 176, W = 300;
+    // Home frame: the last board shows text columns 176...197.
+    for (uint16_t x = 0; x < 22; ++x) {
+        assert(litAt(V, V, X, x, W, col));
+        assert(col == X + x);
+    }
+    // Frame 0: virtual column 176 + x is dark; the text enters from the right edge.
+    for (uint16_t x = 0; x < 22; ++x)
+        assert(!litAt(0, V, X, x, W, col));
+    assert(litAt(V - X - 21, V, X, 21, W, col) && col == 0);
+    printf("test_scroll_widest_virtual_screen_last_board: OK\n");
+}
+
+static void test_scroll_column_has_no_unsigned_wrap_before_home_frame() {
+    uint32_t col = 0xDEADBEEF;
+    // f < V - X - x gives a negative column; it must be dark, never a huge index.
+    assert(!scrollTextColumnFor(0, 198, 0, 0, 3049, col));
+    assert(!scrollTextColumnFor(10, 198, 0, 5, 3049, col));
+    assert(col == 0xDEADBEEF);
+    assert(!scrollTextColumnFor(0, 198, 0, 21, 1, col));
+    assert(scrollTextColumnFor(198, 198, 0, 0, 1, col) && col == 0);
+    assert(!scrollTextColumnFor(199, 198, 0, 0, 1, col));
+    printf("test_scroll_column_has_no_unsigned_wrap_before_home_frame: OK\n");
 }
 
 // --- §1.2 identify digit placement --------------------------------------------
@@ -250,10 +328,10 @@ static void test_identify_placement_stays_within_valid_led_cells() {
 
 // F6: mirrors GroupScrollBitmapTests.swift's
 // testGoldenFrameAtKnownViewportAndFrameIndex() -- same W=60 bitmap (one lit
-// pixel per row at column 27 + xStart(row)), same (V=46, X=24, f=3), same
-// hand-computed expected lit logical LED index list, but built here from
-// viewportColumnFor() + gridCellToLogicalIndex() instead of the Swift-side
-// GroupScrollBitmap.frame().
+// pixel per row at column 27 + xStart(row)), same (V=46, X=24), frame V+3, same
+// hand-computed expected lit logical LED index list, built here from
+// scrollTextColumnFor() + gridCellToLogicalIndex() where the Swift side uses
+// ScrollPlayback.frame().
 static void test_golden_frame_at_known_viewport_and_frame_index() {
     static const uint8_t rowLengths[18] = {
         18, 20, 20, 20, 22, 22, 22, 22, 22,
@@ -262,8 +340,10 @@ static void test_golden_frame_at_known_viewport_and_frame_index() {
         0, 18, 38, 58, 78, 100, 122, 144, 166,
         188, 210, 232, 254, 276, 296, 316, 336, 354};
     const uint32_t width = 60;
+    const uint32_t virtualWidth = 46;
     const uint32_t viewportX = 24;
-    const uint32_t frameIndex = 3;
+    // Frame V + 3: text column 3 + viewportX = 27 sits at board cell 0.
+    const uint32_t frameIndex = virtualWidth + 3;
 
     // xStart(row) = (22 - rowLength) / 2 (same centring rule as
     // gridCellToLogicalIndex()/MatrixGeometry.validXRange). One lit bitmap
@@ -281,7 +361,7 @@ static void test_golden_frame_at_known_viewport_and_frame_index() {
         bool foundLit = false;
         for (uint16_t gx = xStart; gx < xStart + rowLengths[row]; ++gx) {
             uint32_t col = 0;
-            const bool onScreen = viewportColumnFor(frameIndex, viewportX, gx, width, col);
+            const bool onScreen = scrollTextColumnFor(frameIndex, virtualWidth, viewportX, gx, width, col);
             const bool lit = onScreen && col == litColumn[row];
             if (!lit)
                 continue;
@@ -326,11 +406,15 @@ int main() {
     test_late_tick_jumps_no_catchup_replay();
     test_large_u64_values_near_wrap_are_irrelevant();
     test_start_frame_offset_and_reanchor_replaces_atomically();
-    test_viewport_frame_count_matches_legacy_formula_at_v22();
-    test_viewport_frame_count_general_v();
-    test_viewport_column_frame_f_shows_f_plus_x_plus_boardx();
-    test_viewport_column_off_when_ge_width();
-    test_viewport_frame_count_identical_for_all_viewport_x();
+    test_scroll_frame_count();
+    test_scroll_first_and_last_frame_dark();
+    test_scroll_frame_one_shows_column_zero_at_last_virtual_column();
+    test_scroll_home_frame_shows_text_start_per_viewport();
+    test_scroll_last_but_one_frame_shows_last_column_at_virtual_column_zero();
+    test_scroll_single_column_text();
+    test_scroll_text_narrower_than_board();
+    test_scroll_widest_virtual_screen_last_board();
+    test_scroll_column_has_no_unsigned_wrap_before_home_frame();
     test_identify_digit_stays_within_glyph_box();
     test_identify_digit_out_of_range_never_lit();
     test_identify_placement_stays_within_valid_led_cells();

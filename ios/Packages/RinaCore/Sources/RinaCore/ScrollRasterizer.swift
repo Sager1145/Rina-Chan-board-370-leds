@@ -29,40 +29,33 @@ public struct ScrollBitmap: Sendable {
     }
 }
 
-/// A fully rasterised, ready-to-upload scroll timeline. Windows are not stored;
-/// `frame(at:)` extracts bitmap offset `(index + rotation) % frameCount`, the
-/// same order `rotateScrollTimelineToFirstLitFrame` used to materialise.
+/// A rasterised text ready to upload to one board: the text bitmap alone and
+/// the playback rule that places it (`ScrollPlayback`, virtual width 22).
 public struct ScrollTimeline: Sendable {
+    /// The text itself, with no blank columns around it.
     public let bitmap: ScrollBitmap
-    public let bitmapWidth: Int
-    public let frameCount: Int
+    public let playback: ScrollPlayback
     public let text: String
     public let timelineId: String
     public let fps: Int
     public let intervalMs: Int
-    /// Number of leading dark frames the rasterizer moved to the end of the
-    /// sequence to make index 0 the first lit frame (0 if nothing lit). Must
-    /// match the firmware's `BLOB_END` reply `rotation` for `kind:"scroll_bitmap"`.
-    public let rotation: Int
 
-    /// Display index `index` is bitmap offset `(index + rotation) % frameCount`.
+    public var frameCount: Int { playback.frameCount }
+
+    /// What the board shows at frame `index`.
     public func frame(at index: Int) -> PackedFrame {
-        let offset = (index + rotation) % frameCount
-        return ScrollRasterizer.frame(from: bitmap, offset: offset)
-    }
-
-    /// Every window in rotated order. Raw upload is not rotated again on the device.
-    public func materializedFrames() -> [PackedFrame] {
-        (0..<frameCount).map { frame(at: $0) }
+        playback.frame(of: bitmap, at: index)
     }
 }
 
-/// Ports the WebUI scroll-text rasterizer (app.js `buildTextScrollBitmap`,
-/// `blitGlyphBitmap`, `extractFrameFromTextImage`, `prepareTextScrollTimeline`,
-/// `rotateScrollTimelineToFirstLitFrame`) to produce bit-identical output.
+/// Rasterises text into the bitmap that is uploaded. Glyph placement is the
+/// WebUI's (app.js `buildTextScrollBitmap`, `blitGlyphBitmap`); the blank
+/// run-in and run-out are not part of the bitmap, `ScrollPlayback` adds them
+/// at playback.
 public enum ScrollRasterizer {
     public static let fontId = "ark_pixel_12px_fusion_bitmap_v4"
-    public static let generatorVersion = "webui-scrollgen-6.4.3"
+    /// Names the uploaded content: the text bitmap alone, placed by `ScrollPlayback`.
+    public static let generatorVersion = "rina-textgen-7.0.0"
     public static let charSpacing = 0
     public static let spaceColumns = 6
     public static let maxTextChars = ScrollText.maxVisibleChars
@@ -75,13 +68,10 @@ public enum ScrollRasterizer {
         case textTooLong
     }
 
-    /// `leading = trailing = COLS + 4` (app.js ~12118).
-    public static func leadingBlank(geometry: MatrixGeometry.Type = MatrixGeometry.self) -> Int {
-        geometry.cols + 4
-    }
-
-    public static func trailingBlank(geometry: MatrixGeometry.Type = MatrixGeometry.self) -> Int {
-        geometry.cols + 4
+    /// Columns one character step moves static text: the advance of a Han
+    /// character in the font plus the spacing between characters.
+    public static func characterStepColumns(font: ArkPixelFont) -> Int {
+        max(1, font.glyph(for: "\u{4E2D}").advance + charSpacing)
     }
 
     /// `textScrollVerticalOffset()` (app.js ~4095).
@@ -114,48 +104,26 @@ public enum ScrollRasterizer {
         }
     }
 
-    /// `buildTextScrollBitmap(text)` (app.js ~12110).
-    public static func buildBitmap(
+    /// The text as a bitmap exactly as wide as its glyphs (app.js
+    /// `buildTextScrollBitmap` ~12110 without its blank padding).
+    public static func buildTextBitmap(
         text: String, font: ArkPixelFont, geometry: MatrixGeometry.Type = MatrixGeometry.self
-    ) -> ScrollBitmap {
-        buildBitmapCore(
-            text: text, font: font, geometry: geometry,
-            leading: leadingBlank(geometry: geometry), trailing: trailingBlank(geometry: geometry),
-            minWidth: geometry.cols * 2 + 8
-        )
-    }
-
-    /// Same glyph rasterization as `buildBitmap`, but without the single-board
-    /// leading/trailing blank padding — used by the group bitmap builder
-    /// (`GroupScrollBitmap`), which applies its own `[V dark][text][V dark]`
-    /// padding (BOARD_GROUP_SPEC.md §1.4/§2).
-    public static func buildRawTextBitmap(
-        text: String, font: ArkPixelFont, geometry: MatrixGeometry.Type = MatrixGeometry.self
-    ) -> ScrollBitmap {
-        buildBitmapCore(text: text, font: font, geometry: geometry, leading: 0, trailing: 0, minWidth: 0)
-    }
-
-    private static func buildBitmapCore(
-        text: String, font: ArkPixelFont, geometry: MatrixGeometry.Type,
-        leading: Int, trailing: Int, minWidth: Int
     ) -> ScrollBitmap {
         let raw = text.isEmpty ? " " : text
         let chars = Array(raw.unicodeScalars.filter { !ScrollText.isEmojiFormatControl($0) })
         let glyphs = chars.map { font.glyph(for: $0) }
 
-        var contentWidth = 0
+        var width = 0
         for i in 0..<glyphs.count {
-            contentWidth += glyphs[i].advance
+            width += glyphs[i].advance
             if i + 1 < glyphs.count, !glyphs[i].isSpace, !glyphs[i + 1].isSpace {
-                contentWidth += charSpacing
+                width += charSpacing
             }
         }
-
-        let width = max(minWidth, leading + contentWidth + trailing)
         var rows = [[Bool]](repeating: [Bool](repeating: false, count: width), count: geometry.rows)
 
         let vOffset = verticalOffset(font: font, geometry: geometry)
-        var x = leading
+        var x = 0
         for i in 0..<glyphs.count {
             let g = glyphs[i]
             if !g.isSpace {
@@ -194,57 +162,6 @@ public enum ScrollRasterizer {
         }
     }
 
-    /// `extractFrameFromTextImage(source, offset)` (app.js ~12255).
-    ///
-    /// Per-LED, this used to call `geometry.ledIndex(x:y:)`, which internally
-    /// re-derives `validXRange(row:)` and re-sums `rowLengths[0..<y]` on every
-    /// call (O(rows) work per LED, O(rows^2) per frame). `MatrixGeometry` itself
-    /// is out of scope for this change, so instead we hoist the row's valid
-    /// range (already done) and the row's cumulative LED-index base out of the
-    /// per-column loop, computing the same index MatrixGeometry.ledIndex would
-    /// return without calling it. See `ScrollRasterizerPR10Tests`
-    /// for the equality check against the original per-LED lookup.
-    public static func frame(
-        from bitmap: ScrollBitmap, offset: Int, geometry: MatrixGeometry.Type = MatrixGeometry.self
-    ) -> PackedFrame {
-        var frame = PackedFrame()
-        let start = max(0, offset)
-        var rowBase = 0
-        for y in 0..<geometry.rows {
-            defer { rowBase += geometry.rowLengths[y] }
-            guard let range = geometry.validXRange(row: y) else { continue }
-            let srcRow = bitmap.rows[y]
-            for x in range {
-                let idx = rowBase + (x - range.lowerBound)
-                let srcX = start + x
-                frame[idx] = srcX < bitmap.width && srcRow[srcX]
-            }
-        }
-        return frame
-    }
-
-    /// `maxOffset = max(1, width - COLS); frameCount = maxOffset + 1` (app.js ~11538).
-    public static func projectedFrameCount(
-        forBitmapWidth width: Int, geometry: MatrixGeometry.Type = MatrixGeometry.self
-    ) -> Int {
-        max(1, width - geometry.cols) + 1
-    }
-
-    /// Cheap pre-rasterisation guard (app.js ~11527): `scalarCount - COLS + 1`.
-    public static func cheapFrameEstimate(
-        text: String, geometry: MatrixGeometry.Type = MatrixGeometry.self
-    ) -> Int {
-        text.unicodeScalars.count - geometry.cols + 1
-    }
-
-    /// `rotateScrollTimelineToFirstLitFrame(frames)` (app.js ~4319).
-    static func rotatedToFirstLitFrame(_ frames: [PackedFrame]) -> [PackedFrame] {
-        guard let index = frames.firstIndex(where: { !$0.isEmpty }), index > 0 else {
-            return frames
-        }
-        return Array(frames[index...] + frames[..<index])
-    }
-
     /// `fps -> intervalMs`: `max(1, round(1000/fps))` (app.js ~10908).
     public static func intervalMs(forFps fps: Int) -> Int {
         guard fps > 0 else { return 1000 }
@@ -260,10 +177,8 @@ public enum ScrollRasterizer {
         return "scroll-\(timePart)-\(randPart)"
     }
 
-    /// Full pipeline: normalise -> truncate -> byte check -> build -> cap
-    /// check -> rotation to the first lit frame (app.js
-    /// `prepareTextScrollTimeline`, ~11494-11556). Windows stay in the bitmap
-    /// and are extracted by `ScrollTimeline.frame(at:)`.
+    /// Full pipeline for one board: normalise -> truncate -> byte check ->
+    /// build -> frame cap (app.js `prepareTextScrollTimeline`, ~11494-11556).
     public static func makeTimeline(
         text: String,
         font: ArkPixelFont,
@@ -281,37 +196,19 @@ public enum ScrollRasterizer {
             throw RasterizerError.textTooLong
         }
 
-        let cheapEstimate = cheapFrameEstimate(text: truncated, geometry: geometry)
-        guard cheapEstimate <= maxFrames else {
-            throw RasterizerError.tooManyFrames(projected: cheapEstimate)
-        }
-
-        let bitmap = buildBitmap(text: truncated, font: font, geometry: geometry)
-        let maxOffset = max(1, bitmap.width - geometry.cols)
-        let projected = maxOffset + 1
-        guard projected <= maxFrames else {
-            throw RasterizerError.tooManyFrames(projected: projected)
-        }
-
-        // Same predicate as the old stored array (`!frame.isEmpty`), but each
-        // window is dropped. Rotation does not change the frame count.
-        var rotation = 0
-        for offset in 0...maxOffset {
-            if !frame(from: bitmap, offset: offset, geometry: geometry).isEmpty {
-                rotation = offset
-                break
-            }
+        let bitmap = buildTextBitmap(text: truncated, font: font, geometry: geometry)
+        let playback = ScrollPlayback(textWidth: bitmap.width, virtualWidth: geometry.cols)
+        guard playback.frameCount <= maxFrames else {
+            throw RasterizerError.tooManyFrames(projected: playback.frameCount)
         }
 
         return ScrollTimeline(
             bitmap: bitmap,
-            bitmapWidth: bitmap.width,
-            frameCount: projected,
+            playback: playback,
             text: truncated,
             timelineId: makeTimelineId(),
             fps: fps,
-            intervalMs: intervalMs(forFps: fps),
-            rotation: rotation
+            intervalMs: intervalMs(forFps: fps)
         )
     }
 }

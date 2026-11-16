@@ -23,7 +23,7 @@ code = r'''
 #include <string>
 #include <algorithm>
 #include <iostream>
-constexpr unsigned FRAME_BYTES=2, MAX_SCROLL_FRAMES=4;
+constexpr unsigned FRAME_BYTES=2;
 constexpr unsigned MIN_SCROLL_INTERVAL_MS=1, MAX_SCROLL_INTERVAL_MS=1000;
 constexpr unsigned PACKED_FRAME_REASON_CHARS=40;
 constexpr unsigned PACKED_FRAME_MIN_INTERVAL_MS=20;
@@ -54,17 +54,16 @@ bool groupCursorEndLatchDue(const GroupCursor& c, uint16_t currentFrameIndex){
 uint64_t esp_timer_get_time(){return 0;}
 bool identifyOverlayExpiryDue(uint64_t){return false;}
 void scrollSessionExitGroupTimedLocked(){rs.groupTimed=false;}
-struct Meta { uint16_t framesReceived=0, nextChunkIndex=0, totalFramesExpected=0; uint8_t uiFps=0; bool uploadComplete=false; char timelineId[8]={}; } meta;
+struct Meta { uint8_t uiFps=0; bool uploadComplete=false; char timelineId[8]={}; } meta;
 using ScrollTimelineMeta=Meta;
-struct ScrollUploadTxn { uint32_t generation=0; uint16_t baseIndex=0,framesReceivedBase=0,nextChunkIndex=0; bool append=false; };
-struct ScrollUploadResult { bool valid=false; uint16_t frameCount=0; bool uploadComplete=false; char timelineId[8]={}; };
 uint32_t sScrollGeneration=5, nowMs=21;
 bool sScrollEndPausePending=false;
-uint8_t scrollBits[MAX_SCROLL_FRAMES][FRAME_BYTES]={{1,0},{2,0}}, frame[FRAME_BYTES]={};
+uint8_t frame[FRAME_BYTES]={};
 Runtime& runtimeState(){return rs;}
 Meta& runtimeScrollMeta(){return meta;}
-bool runtimeScrollFrameBufferReady(){return true;}
-uint8_t* runtimeScrollFrameBits(uint16_t i){return scrollBits[i];}
+bool runtimeScrollBitmapReady(){return true;}
+// Frame i renders as {i+1, 0}.
+bool scrollSessionRenderFrameLocked(uint16_t i, uint8_t* out){out[0]=uint8_t(i+1); out[1]=0; return true;}
 uint8_t* runtimeFrameBits(){return frame;}
 template<class T,class A,class B> T constrain(T v, A a, B b){return std::max(T(a),std::min(v,T(b)));}
 uint8_t normalizedUiFps(uint8_t v,uint16_t){return v;}
@@ -99,8 +98,6 @@ void publishPackedFrameNow(const uint8_t* bits,const char*){memcpy(frame,bits,FR
 for file, signature in [
     ('scroll_session.cpp','bool scrollSessionTickCursorLocked('),
     ('scroll_session.cpp','static bool setFirmwareScrollPauseFlag('),
-    ('scroll_session.cpp','bool scrollSessionWriteFrames('),
-    ('scroll_session.cpp','ScrollUploadResult scrollSessionCommitUpload('),
     ('scroll.cpp','void serviceScrollRender('),
     ('scroll.cpp','static void scrollRenderTask('),
     ('led_renderer.cpp','static bool packedFrameRateReady('),
@@ -123,19 +120,7 @@ int main(){
  assert(!scrollSessionTickCursorLocked(40,out));
  rs.firmwareScrollActive=true; rs.firmwareScrollPaused=true;
  assert(!scrollSessionTickCursorLocked(40,out));
- // A stopped upload may neither write memory nor revive frameCount on END.
- ScrollUploadTxn stale; stale.generation=4;
  uint8_t bits[FRAME_BYTES]={7,0};
- assert(!scrollSessionWriteFrames(stale,2,bits,1));
- assert(scrollBits[2][0]==0);
- assert(!scrollSessionCommitUpload(stale,3,false,10,0).valid);
- assert(rs.scrollFrameCount==2);
- // Current append is accepted and never overwrites the playable range.
- ScrollUploadTxn current; current.generation=5; current.append=true; current.baseIndex=2;
- assert(!scrollSessionWriteFrames(current,1,bits,1));
- assert(scrollSessionWriteFrames(current,2,bits,1));
- assert(scrollSessionCommitUpload(current,1,false,10,0).valid);
- assert(rs.scrollFrameCount==3 && scrollBits[2][0]==7);
  // An old overlay cannot start an uploaded-but-inactive session.
  rs.firmwareScrollActive=false; rs.firmwareScrollPaused=false;
  assert(!setFirmwareScrollPauseFlag(false,false));
@@ -152,7 +137,7 @@ int main(){
  assert(packedFrameQueueCount==1);
  assert(packedFrameSlot.bits[0]==100);
  assert(rs.framesDropped==99);
- std::cout << "PASS: tick takeover, inactive/paused ticks, stale upload write/commit, current append, overlay/user pause ownership, latest preview (100 frames)\n";
+ std::cout << "PASS: tick takeover, inactive/paused ticks, overlay/user pause ownership, latest preview (100 frames)\n";
 }
 '''
 with tempfile.TemporaryDirectory(prefix='rina-playback-test-') as d:

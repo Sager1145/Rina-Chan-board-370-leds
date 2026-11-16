@@ -142,6 +142,8 @@ constexpr uint8_t MAX_FACE_NAME_BYTES = 64;
 constexpr size_t MAX_FACES_DOCUMENT_BYTES = 256UL * 1024UL;
 
 constexpr uint16_t MAX_SCROLL_FRAMES = 3072;
+// frameCount = text width + virtual width + 1, with the narrowest (22) virtual screen.
+constexpr uint16_t MAX_SCROLL_TEXT_COLUMNS = MAX_SCROLL_FRAMES - 22 - 1;
 constexpr uint16_t MIN_SCROLL_INTERVAL_MS = 17; // 60 fps nominal scroll playback.
 constexpr uint16_t MAX_SCROLL_INTERVAL_MS = 1000;
 constexpr uint16_t DEFAULT_SCROLL_INTERVAL_MS = 100;

@@ -10,7 +10,7 @@ code = r'''
 #include <cassert>
 #include <cstdint>
 #include <cstdio>
-enum class BlobKind { None, Scroll, Faces, ScrollBitmap };
+enum class BlobKind { None, Faces, ScrollBitmap };
 struct Blob { BlobKind kind=BlobKind::None; uint32_t generation=0, lastActivityMs=0, expectedOffset=0, totalBytes=0; };
 enum class Carrier { None, Tcp, Ble };
 struct ClientSlot { Blob blob; Carrier carrier = Carrier::Ble; };
@@ -33,7 +33,7 @@ void resetBlob(ClientSlot& c) {
 }
 ''' + source[start:end] + r'''
 int main() {
-    for (auto kind : {BlobKind::Scroll, BlobKind::ScrollBitmap}) {
+    for (auto kind : {BlobKind::ScrollBitmap}) {
         for (int slot=0;slot<3;++slot) { // BLE and both TCP clients
             for(auto& c:g_clients) c.blob={};
             generation=10; now=100;
@@ -46,7 +46,7 @@ int main() {
             assert(g_clients[slot].blob.kind==BlobKind::None && g_activeScrollBlobSlot==-1);
         }
     }
-    for (auto kind : {BlobKind::Scroll, BlobKind::ScrollBitmap, BlobKind::Faces}) {
+    for (auto kind : {BlobKind::ScrollBitmap, BlobKind::Faces}) {
         g_clients[0].blob={kind,generation,UINT32_MAX-10};
         now=20;
         expireBlobSessions();
@@ -60,7 +60,7 @@ int main() {
     ++generation;
     expireBlobSessions();
     assert(g_clients[0].blob.kind==BlobKind::Faces); // display changes don't abort storage uploads
-    std::puts("Blob ownership: BLE + two TCP slots, raw/bitmap takeover, idle timeout/wrap and faces isolation passed");
+    std::puts("Blob ownership: BLE + two TCP slots, bitmap takeover, idle timeout/wrap and faces isolation passed");
 }
 '''
 code = '#include <initializer_list>\n' + code

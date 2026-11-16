@@ -558,7 +558,7 @@ final class GroupControlFakeTransport: @MainActor RinaTransport {
     let kind: TransportKind = .bluetooth
     let preferredChunkBytes = 512
     var bootId = "aaaaaaaa"
-    var caps = ["identify", "clock_sample", "scroll_viewport", "group_start"]
+    var caps = ["identify", "clock_sample", "scroll_view", "group_start"]
     var wifiBoardId: String?
     /// How many `GET_FRAME` replies this transport has built, including the
     /// handshake. Tests snapshot it around a face apply.
@@ -602,6 +602,7 @@ final class GroupControlFakeTransport: @MainActor RinaTransport {
     private(set) var receivedFrameBytes: [[UInt8]] = []
     /// How many uploads (a scroll bitmap, a face document) were started.
     private(set) var blobBeginCount = 0
+    private var lastBlobBegin: [String: Any]?
     /// How many uploads were finished and how many were given up.
     private(set) var blobEndCount = 0
     private(set) var blobAbortCount = 0
@@ -710,13 +711,14 @@ final class GroupControlFakeTransport: @MainActor RinaTransport {
             return Data(#"{"ok":true}"#.utf8)
         case .blobBegin:
             blobBeginCount += 1
+            lastBlobBegin = try? JSONSerialization.jsonObject(with: request.payload) as? [String: Any]
             return Data(#"{"ok":true,"offset":0,"chunkMax":512}"#.utf8)
         case .blobChunk:
             let offset = request.payload.prefix(4).withUnsafeBytes { $0.load(as: UInt32.self) }
             let newOffset = Int(offset) + max(0, request.payload.count - 4)
             return (try? JSONSerialization.data(withJSONObject: ["ok": true, "offset": newOffset])) ?? Data()
         case .blobEnd:
-            return Data(#"{"ok":true}"#.utf8)
+            return ScrollBlobReply.endPayload(forBegin: lastBlobBegin)
         case .cmd:
             guard let object = try? JSONSerialization.jsonObject(with: request.payload) as? [String: Any],
                   let cmd = object["cmd"] as? String else {

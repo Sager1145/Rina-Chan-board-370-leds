@@ -101,13 +101,14 @@ def test_cmd_identify_never_touches_scroll_frame_face_state():
     print("test_cmd_identify_never_touches_scroll_frame_face_state: OK")
 
 
-def test_scroll_bitmap_rotation_skipped_for_viewport_uploads():
-    SCROLL_TXT = PROTOCOL
-    check("bitmapHasViewport" in SCROLL_TXT and "rotation" in SCROLL_TXT,
-          "protocol.cpp must gate the rotation search on bitmapHasViewport")
-    idx = SCROLL_TXT.index("if (!c.blob.bitmapHasViewport) {")
-    check(idx > 0, "rotation search must be skipped when bitmapHasViewport is set (§1.4: no rotation)")
-    print("test_scroll_bitmap_rotation_skipped_for_viewport_uploads: OK")
+def test_scroll_bitmap_upload_publishes_text_without_rotation():
+    # The upload is the text bitmap alone: no rotation scan, no frame expansion;
+    # the board's view (virtualWidth/viewportX) travels into the publish call.
+    for gone in ("rotation", "bitmapHasViewport", "scrollBitmapBuildFrame"):
+        check(gone not in PROTOCOL, f"protocol.cpp must not contain {gone}")
+    check("c.blob.bitmapVirtualWidth,\n            c.blob.bitmapViewportX" in PROTOCOL,
+          "scroll_bitmap BLOB_END must publish the bitmap with virtualWidth/viewportX")
+    print("test_scroll_bitmap_upload_publishes_text_without_rotation: OK")
 
 
 def test_scroll_task_forces_render_on_identify_expiry():
@@ -127,7 +128,7 @@ def main():
     test_identify_drawn_only_in_render_pass()
     test_identify_marks_rate_ineligible()
     test_cmd_identify_never_touches_scroll_frame_face_state()
-    test_scroll_bitmap_rotation_skipped_for_viewport_uploads()
+    test_scroll_bitmap_upload_publishes_text_without_rotation()
     test_scroll_task_forces_render_on_identify_expiry()
     print("All group_identify pattern checks passed.")
 

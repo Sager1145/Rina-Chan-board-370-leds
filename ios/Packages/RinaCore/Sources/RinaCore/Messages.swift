@@ -653,15 +653,26 @@ public struct ScrollMeta: Codable, Equatable, Sendable {
     public var firmwareScrollPaused: Bool?
     /// Board is playing a `group_start` schedule (BOARD_GROUP_SPEC §1.5).
     public var groupTimed: Bool?
+    /// Width of the display the text runs across (22 for one board).
+    public var virtualWidth: Int?
+    /// This board's left edge inside that display, as last set by an upload,
+    /// `scroll_seek` or `group_start`.
+    public var viewportX: Int?
+    /// Width of the stored text bitmap.
+    public var bitmapWidth: Int?
 
     public init(ok: Bool? = nil, scrollTimelineId: String? = nil, hasSourceText: Bool? = nil,
                 sourceText: String? = nil, sourceTextBytes: Int? = nil, fontId: String? = nil,
                 generatorVersion: String? = nil, uiFps: Int? = nil, scrollIntervalMs: Int? = nil,
                 frameCount: Int? = nil, frameIndex: Int? = nil, uploadComplete: Bool? = nil,
                 firmwareScrollActive: Bool? = nil, firmwareScrollPaused: Bool? = nil, scrollLoop: Bool? = nil,
-                groupTimed: Bool? = nil) {
+                groupTimed: Bool? = nil, virtualWidth: Int? = nil, viewportX: Int? = nil,
+                bitmapWidth: Int? = nil) {
         self.scrollLoop = scrollLoop
         self.groupTimed = groupTimed
+        self.virtualWidth = virtualWidth
+        self.viewportX = viewportX
+        self.bitmapWidth = bitmapWidth
         self.ok = ok
         self.scrollTimelineId = scrollTimelineId
         self.hasSourceText = hasSourceText
@@ -837,49 +848,36 @@ public struct BlobChunkReply: Codable, Equatable, Sendable {
     }
 }
 
-/// Reply to `BLOB_END` for `kind: "scroll"`.
+/// Reply to `BLOB_END` for `kind: "scroll_bitmap"` (§7.1).
 public struct ScrollUploadReply: Codable, Equatable, Sendable {
     public var ok: Bool?
+    /// `width + virtualWidth + 1`: the frames the board plays this text in.
     public var frames: Int?
-    public var chunkFrames: Int?
-    public var append: Bool?
     public var started: Bool?
     public var timelineId: String?
     public var uploadComplete: Bool?
-    public var frameBytes: Int?
     public var scrollIntervalMs: Int?
     public var uiFps: Int?
     public var scrollFps: Int?
-    /// `kind:"scroll_bitmap"` only (§7.1): the bitmap width the firmware expanded.
+    /// Width of the text bitmap the board stored.
     public var width: Int?
-    /// `kind:"scroll_bitmap"` only (§7.1): leading dark frames rotated to the
-    /// end so index 0 is the first lit frame (0 when nothing lit).
-    public var rotation: Int?
-    /// Echoed back only when the upload used the group-viewport BEGIN meta
-    /// fields (BOARD_GROUP_SPEC §1.4): the stitched virtual screen width.
+    /// Width of the display the text runs across (22 for one board).
     public var virtualWidth: Int?
-    /// Echoed back only when the upload used the group-viewport BEGIN meta
-    /// fields (BOARD_GROUP_SPEC §1.4): this board's left edge inside the
-    /// virtual screen.
+    /// This board's left edge inside that display.
     public var viewportX: Int?
 
-    public init(ok: Bool? = nil, frames: Int? = nil, chunkFrames: Int? = nil, append: Bool? = nil,
-                started: Bool? = nil, timelineId: String? = nil, uploadComplete: Bool? = nil,
-                frameBytes: Int? = nil, scrollIntervalMs: Int? = nil, uiFps: Int? = nil, scrollFps: Int? = nil,
-                width: Int? = nil, rotation: Int? = nil, virtualWidth: Int? = nil, viewportX: Int? = nil) {
+    public init(ok: Bool? = nil, frames: Int? = nil, started: Bool? = nil, timelineId: String? = nil,
+                uploadComplete: Bool? = nil, scrollIntervalMs: Int? = nil, uiFps: Int? = nil,
+                scrollFps: Int? = nil, width: Int? = nil, virtualWidth: Int? = nil, viewportX: Int? = nil) {
         self.ok = ok
         self.frames = frames
-        self.chunkFrames = chunkFrames
-        self.append = append
         self.started = started
         self.timelineId = timelineId
         self.uploadComplete = uploadComplete
-        self.frameBytes = frameBytes
         self.scrollIntervalMs = scrollIntervalMs
         self.uiFps = uiFps
         self.scrollFps = scrollFps
         self.width = width
-        self.rotation = rotation
         self.virtualWidth = virtualWidth
         self.viewportX = viewportX
     }
@@ -978,7 +976,9 @@ public struct DeviceInfo: Codable, Equatable, Sendable {
 public enum BoardCapability: String, Sendable, CaseIterable {
     case identify
     case clockSample = "clock_sample"
-    case scrollViewport = "scroll_viewport"
+    /// Text is uploaded as the text bitmap alone and placed at playback
+    /// (`ScrollPlayback`); `scroll_seek`/`group_start` take `viewportX`.
+    case scrollView = "scroll_view"
     case groupStart = "group_start"
     /// Firmware `group_start` accepts `intervalMs` down to 17 (60 fps)
     /// instead of the legacy 20 ms (50 fps) floor. Optional — NOT required

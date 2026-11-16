@@ -11,20 +11,23 @@ public enum GroupSchedule {
     /// estimator's `bootId` doesn't match the board's current `bootId` — the
     /// caller must treat a missing entry as "cannot start this board yet",
     /// never silently skip it while claiming the group started.
+    /// `viewportXs` gives each board the left edge it shows from this start on.
     public static func startCommands<Key: Hashable & Sendable>(
         phoneStartUs: Int64,
         estimators: [Key: ClockOffsetEstimator],
         bootIds: [Key: String],
         intervalMs: Int,
         startFrame: Int? = nil,
-        loop: Bool? = nil
+        loop: Bool? = nil,
+        viewportXs: [Key: Int] = [:]
     ) -> [Key: RinaCommand] {
         var out: [Key: RinaCommand] = [:]
         for (key, estimator) in estimators {
             guard let bootId = bootIds[key], estimator.bootId == bootId,
                   let atUs = estimator.boardTime(forPhone: phoneStartUs) else { continue }
             out[key] = .groupStart(
-                atUs: atUs, bootId: bootId, intervalMs: intervalMs, startFrame: startFrame, loop: loop
+                atUs: atUs, bootId: bootId, intervalMs: intervalMs, startFrame: startFrame, loop: loop,
+                viewportX: viewportXs[key]
             )
         }
         return out
@@ -42,11 +45,12 @@ public enum GroupSchedule {
         intervalMs: Int,
         loop: Bool? = nil,
         estimators: [Key: ClockOffsetEstimator],
-        bootIds: [Key: String]
+        bootIds: [Key: String],
+        viewportXs: [Key: Int] = [:]
     ) -> [Key: RinaCommand] {
         startCommands(
             phoneStartUs: phoneAnchorUs, estimators: estimators, bootIds: bootIds,
-            intervalMs: intervalMs, startFrame: startFrame, loop: loop
+            intervalMs: intervalMs, startFrame: startFrame, loop: loop, viewportXs: viewportXs
         )
     }
 

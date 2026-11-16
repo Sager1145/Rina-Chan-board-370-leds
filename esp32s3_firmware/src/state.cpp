@@ -6,15 +6,15 @@
 #include <cctype>
 #include <charconv>
 
-static constexpr size_t SCROLL_FRAME_BUFFER_BYTES =
-    static_cast<size_t>(MAX_SCROLL_FRAMES) * static_cast<size_t>(FRAME_BYTES);
+static constexpr size_t SCROLL_BITMAP_BUFFER_BYTES =
+    static_cast<size_t>(MATRIX_ROWS) * ((static_cast<size_t>(MAX_SCROLL_TEXT_COLUMNS) + 7U) / 8U);
 
 // Trivial storage. Scroll pointers stay null until initRuntimeScrollFrameBuffer
-// allocates source text, then the frame buffer (that order is load-bearing).
+// allocates source text, then the text bitmap buffer (that order is load-bearing).
 static uint16_t sAutoFaceCount = 0;
 static uint8_t sFrameBits[FRAME_BYTES] = {};
-static uint8_t* sScrollFrameBits = nullptr;
-static bool sScrollFrameBitsInPsram = false;
+static uint8_t* sScrollBitmap = nullptr;
+static bool sScrollBitmapInPsram = false;
 static char* sScrollSourceText = nullptr;
 static bool sFsMounted = false;
 
@@ -54,42 +54,40 @@ bool initRuntimeScrollFrameBuffer() {
         }
     }
 
-    if (sScrollFrameBits != nullptr)
+    if (sScrollBitmap != nullptr)
         return true;
 
     if (ESP.getPsramSize() > 0) {
-        sScrollFrameBits = static_cast<uint8_t*>(
-            heap_caps_malloc(SCROLL_FRAME_BUFFER_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
-        sScrollFrameBitsInPsram = sScrollFrameBits != nullptr;
+        sScrollBitmap = static_cast<uint8_t*>(
+            heap_caps_malloc(SCROLL_BITMAP_BUFFER_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+        sScrollBitmapInPsram = sScrollBitmap != nullptr;
     }
 
-    if (sScrollFrameBits == nullptr) {
-        sScrollFrameBits = static_cast<uint8_t*>(
-            heap_caps_malloc(SCROLL_FRAME_BUFFER_BYTES, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
-        sScrollFrameBitsInPsram = false;
-        if (sScrollFrameBits == nullptr) {
+    if (sScrollBitmap == nullptr) {
+        sScrollBitmap = static_cast<uint8_t*>(
+            heap_caps_malloc(SCROLL_BITMAP_BUFFER_BYTES, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+        sScrollBitmapInPsram = false;
+        if (sScrollBitmap == nullptr) {
             RLOG_ERROR("SYS", "event=scroll_buffer ok=0 need=%u",
-                       static_cast<unsigned>(SCROLL_FRAME_BUFFER_BYTES));
+                       static_cast<unsigned>(SCROLL_BITMAP_BUFFER_BYTES));
             return false; // 说明文字滚动、帧缓存或播放状态处理。
         }
     }
 
-    memset(sScrollFrameBits, 0, SCROLL_FRAME_BUFFER_BYTES);
-    RLOG_AT(sScrollFrameBitsInPsram && sScrollSourceText ? RINA_LOG_INFO : RINA_LOG_WARN, "SYS",
+    memset(sScrollBitmap, 0, SCROLL_BITMAP_BUFFER_BYTES);
+    RLOG_AT(sScrollBitmapInPsram && sScrollSourceText ? RINA_LOG_INFO : RINA_LOG_WARN, "SYS",
             "event=scroll_buffer ok=1 bytes=%u where=%s text_buf=%d",
-            static_cast<unsigned>(SCROLL_FRAME_BUFFER_BYTES),
-            sScrollFrameBitsInPsram ? "psram" : "sram", sScrollSourceText ? 1 : 0);
+            static_cast<unsigned>(SCROLL_BITMAP_BUFFER_BYTES),
+            sScrollBitmapInPsram ? "psram" : "sram", sScrollSourceText ? 1 : 0);
     return true;
 }
 
-bool runtimeScrollFrameBufferReady() {
-    return sScrollFrameBits != nullptr;
+bool runtimeScrollBitmapReady() {
+    return sScrollBitmap != nullptr;
 }
 
-uint8_t* runtimeScrollFrameBits(uint16_t index) {
-    if (index >= MAX_SCROLL_FRAMES || sScrollFrameBits == nullptr)
-        return nullptr;
-    return sScrollFrameBits + (static_cast<size_t>(index) * FRAME_BYTES);
+uint8_t* runtimeScrollBitmap() {
+    return sScrollBitmap;
 }
 
 ScrollTimelineMeta& runtimeScrollMeta() {
@@ -110,9 +108,6 @@ void invalidateScrollUploadLocked() {
     // fontId / generatorVersion，恢复路径仍可从文本重建预览。
     ScrollTimelineMeta& meta = runtimeScrollMeta();
     meta.uploadComplete = false;
-    meta.framesReceived = 0;
-    meta.totalFramesExpected = 0;
-    meta.nextChunkIndex = 0;
 }
 
 void clearScrollTimelineMetaLocked() {

@@ -22,18 +22,7 @@ struct ScrollUploadMeta {
     const char* generatorVersion = nullptr;
     const char* sourceText = nullptr;
     uint16_t sourceTextBytes = 0;
-    uint16_t totalFrames = 0;
     uint8_t uiFps = 0;
-};
-
-struct ScrollUploadTxn {
-    uint32_t generation = 0;
-    bool append = false;
-    uint16_t baseIndex = 0;
-    uint16_t framesReceivedBase = 0;
-    uint16_t totalFramesExpected = 0;
-    uint16_t nextChunkIndex = 0;
-    char timelineId[MAX_SCROLL_TIMELINE_ID_CHARS + 1] = {0};
 };
 
 struct ScrollUploadResult {
@@ -48,6 +37,9 @@ struct ScrollMetaOut {
     uint16_t frameCount = 0;
     uint16_t frameIndex = 0;
     uint16_t scrollIntervalMs = DEFAULT_SCROLL_INTERVAL_MS;
+    uint16_t bitmapWidth = 0;
+    uint16_t virtualWidth = 22;
+    uint16_t viewportX = 0;
     bool active = false;
     bool paused = false;
     bool userPaused = false;
@@ -95,7 +87,9 @@ bool scrollSessionRewindIfEnded();
 bool scrollSessionStep(int8_t direction, uint8_t* outFrameBits);
 // Jump to an absolute frame (clamped to the timeline). An active scroll keeps playing from
 // there; an inactive one is latched paused on that frame, like a step. Presents the frame itself.
-bool scrollSessionSeek(uint16_t frameIndex);
+// viewportX >= 0 first sets this board's viewport (the caller validated 0...virtualWidth-22).
+// hold == true latches the session user-paused on that frame even when it was playing.
+bool scrollSessionSeek(uint16_t frameIndex, int32_t viewportX = -1, bool hold = false);
 void scrollSessionSetInterval(uint16_t intervalMs, uint8_t uiFps = 0);
 // Store the original source text into the current scroll session meta (RAM). Used when the
 // the app sends the text in the start_scroll command (or in the scroll blob meta).
@@ -104,24 +98,24 @@ void scrollSessionSetSourceText(const char* text, uint16_t bytes);
 bool scrollSessionGetRestoreAuto();
 void scrollSessionSetRestoreAuto(bool value);
 
-ScrollUploadTxn scrollSessionBeginUpload(const ScrollUploadMeta& meta);
-ScrollUploadTxn scrollSessionBeginAppend();
-// Copy `count` contiguous packed frames (count * FRAME_BYTES bytes) into the scroll
-// buffer starting at startIndex. Takes the scroll lock once for the whole chunk.
-bool scrollSessionWriteFrames(const ScrollUploadTxn& txn, uint16_t startIndex,
-                              const uint8_t* packedFrames, uint16_t count);
-ScrollUploadResult scrollSessionCommitUpload(const ScrollUploadTxn& txn, uint16_t count,
-                                             bool hasExplicitTiming, uint16_t intervalMs, uint8_t uiFps = 0);
-// Atomic non-append replace. Under one scroll lock: reject (buffer missing,
-// count > MAX_SCROLL_FRAMES, or a non-empty source that is null) without
-// touching the live timeline; otherwise memcpy staged frames into the existing
-// full-size buffer, then apply BeginUpload+Commit's success effects together
-// (generation bump, exit group timing, meta, count, index 0, explicit timing).
-// Pause flags stay as they are. A count of 0 still clears. Append does not use this.
+// Render frame `frameIndex` of the loaded text (rule in group_math.h
+// scrollTextColumnFor) into `outFrameBits` (FRAME_BYTES, packed logical LEDs).
+// The caller holds the scroll lock. False when no text is loaded or the bitmap
+// buffer is missing.
+bool scrollSessionRenderFrameLocked(uint16_t frameIndex, uint8_t* outFrameBits);
+// Atomic replace of the loaded text. Under one scroll lock: reject (valid=false,
+// nothing touched) when the bitmap buffer is missing, `bitmap` is null, `width` is 0 or
+// above MAX_SCROLL_TEXT_COLUMNS, or the frame count exceeds MAX_SCROLL_FRAMES; otherwise copy
+// MATRIX_ROWS * ceil(width / 8) bytes into the live buffer, then install meta, width, view
+// (virtualWidth/viewportX), frame count, index 0 and explicit timing together. Pause
+// flags stay as they are, except holdIfPlaying: a session that was playing is latched
+// user-paused on index 0 without presenting a frame, so the old motion cannot run over
+// the new text.
 ScrollUploadResult scrollSessionPublishReplace(const ScrollUploadMeta& meta,
-                                               const uint8_t* packedFrames, uint16_t count,
+                                               const uint8_t* bitmap, uint16_t width,
+                                               uint16_t virtualWidth, uint16_t viewportX,
                                                bool hasExplicitTiming, uint16_t intervalMs,
-                                               uint8_t uiFps = 0);
+                                               uint8_t uiFps, bool holdIfPlaying);
 bool scrollSessionCopyMeta(ScrollMetaOut& out, char* textBuf, size_t textBufSize);
 ScrollSessionSnapshot scrollSessionSnapshot();
 
@@ -131,8 +125,10 @@ bool scrollSessionTickCursorLocked(uint32_t now, uint8_t* outFrameBits);
 // loaded timeline (frameCount > 0); returns false (no-op) otherwise, so the
 // caller can reply ERR 409 "no_timeline". Re-anchoring (already in
 // group-timed mode on the same timeline) just replaces the schedule
-// atomically, with no restart flash.
-bool scrollSessionGroupStart(uint64_t atUs, uint16_t startFrame, uint16_t intervalMs, bool loop);
+// atomically, with no restart flash. viewportX >= 0 sets this board's viewport
+// first (the caller validated 0...virtualWidth-22); a changed viewport is presented.
+bool scrollSessionGroupStart(uint64_t atUs, uint16_t startFrame, uint16_t intervalMs, bool loop,
+                             int32_t viewportX = -1);
 
 // Leaves group-timed mode, back to legacy local timing. Call on every command
 // that already ends/changes a scroll today (start_scroll, pause_scroll,
