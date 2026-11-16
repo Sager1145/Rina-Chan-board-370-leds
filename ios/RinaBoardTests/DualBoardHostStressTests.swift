@@ -85,7 +85,7 @@ final class DualBoardHostStressTests: XCTestCase {
                     joinBoardHotspot: { _ in "" },
                     connectTransport: { session, _ in
                         let transport = StressTransport(kind: .bluetooth)
-                        transport.defaultName = "RinaBoard-\(rig.id.replacingOccurrences(of: "-", with: "").prefix(12))"
+                        transport.boardUUID = FakeBoardIdentity.uuid(rig.id)
                         transports[rig.id] = transport
                         return await session.connection.connect(using: transport)
                     }
@@ -312,21 +312,21 @@ final class DualBoardHostStressTests: XCTestCase {
     func testBoardIdentityFromHandshakeKeepsTheDraftAcrossBoards() async throws {
         // Two different "transport kinds" reporting the same physical board.
         let bleTransport = StressTransport(kind: .bluetooth)
-        bleTransport.defaultName = "RinaBoard-AABBCCDDEEFF" // BLE-like: identity via get_info
+        bleTransport.boardUUID = "00000000-0000-0000-0000-aabbccddeeff" // the board's uuid, any case
         let connA = BoardConnection()
         var identityAtReadyTime: String?
         let connectedA = await connA.connect(using: bleTransport) { identityAtReadyTime = connA.boardIdentity }
         XCTAssertTrue(connectedA)
         XCTAssertNotNil(identityAtReadyTime, "boardIdentity must be set before onReady/.connected")
-        XCTAssertEqual(connA.boardIdentity, "AABBCCDDEEFF")
+        XCTAssertEqual(connA.boardIdentity, FakeBoardIdentity.uuid("AABBCCDDEEFF"))
         let keyA = try XCTUnwrap(connA.boardKey)
 
         let wifiTransport = StressTransport(kind: .wifi(host: "10.0.0.5", port: RinaLinkConstants.tcpPort))
-        wifiTransport.wifiBoardId = "aabbccddeeff" // Wi-Fi-like: identity via wifi.boardId
+        wifiTransport.boardUUID = FakeBoardIdentity.uuid("AABBCCDDEEFF") // the same board over Wi-Fi
         let connA2 = BoardConnection()
         let connectedA2 = await connA2.connect(using: wifiTransport)
         XCTAssertTrue(connectedA2)
-        XCTAssertEqual(connA2.boardIdentity, "AABBCCDDEEFF")
+        XCTAssertEqual(connA2.boardIdentity, FakeBoardIdentity.uuid("AABBCCDDEEFF"))
         XCTAssertEqual(connA2.boardKey, keyA, "the same board must resolve to the same key over any transport")
 
         connA.disconnect()
@@ -334,7 +334,7 @@ final class DualBoardHostStressTests: XCTestCase {
 
         // A different board.
         let otherTransport = StressTransport(kind: .bluetooth)
-        otherTransport.defaultName = "RinaBoard-112233445566"
+        otherTransport.boardUUID = FakeBoardIdentity.uuid("112233445566")
         let connB = BoardConnection()
         let connectedB = await connB.connect(using: otherTransport)
         XCTAssertTrue(connectedB)
@@ -376,8 +376,8 @@ final class DualBoardHostStressTests: XCTestCase {
 
 // MARK: - Minimal shared fake transport
 
-/// A `RinaTransport` fake supporting the identity fields (`wifi.boardId`,
-/// `get_info.defaultName`) and configurable reply delay/connect stalls this
+/// A `RinaTransport` fake supporting the board uuid (`get_info.uuid`) and
+/// configurable reply delay/connect stalls this
 /// suite needs, which the existing per-file fakes (`FakeRinaTransport`,
 /// `SessionTransport`, `LifecycleTransport`) don't expose together.
 @MainActor
@@ -386,8 +386,8 @@ private final class StressTransport: RinaTransport {
     let preferredChunkBytes = 512
     /// Delay before a reply is emitted, simulating a slow board ACK.
     var replyDelay: TimeInterval = 0
-    var wifiBoardId: String?
-    var defaultName: String?
+    /// The uuid this fake board reports in `get_info`.
+    var boardUUID = UUID().uuidString
     var holdConnect = false
     var shouldFailConnect = false
     var commandCount = 0
@@ -446,8 +446,7 @@ private final class StressTransport: RinaTransport {
     private func replyPayload(for request: RinaLinkFrame) -> Data {
         switch RinaLinkMessageType(rawValue: request.type) {
         case .getStatus:
-            var wifi: [String: Any] = ["ip": "192.168.4.1"]
-            if let wifiBoardId { wifi["boardId"] = wifiBoardId }
+            let wifi: [String: Any] = ["ip": "192.168.4.1"]
             let object: [String: Any] = ["ok": true, "renderer": ["mode": "manual"], "power": [:], "wifi": wifi]
             return (try? JSONSerialization.data(withJSONObject: object)) ?? Data()
         case .getPreviewSync:
@@ -457,8 +456,7 @@ private final class StressTransport: RinaTransport {
         case .cmd:
             if let object = try? JSONSerialization.jsonObject(with: request.payload) as? [String: Any],
                object["cmd"] as? String == RinaCommand.getInfo.name {
-                var reply: [String: Any] = ["ok": true, "proto": 1]
-                if let defaultName { reply["defaultName"] = defaultName }
+                let reply: [String: Any] = ["ok": true, "proto": 1, "uuid": boardUUID]
                 return (try? JSONSerialization.data(withJSONObject: reply)) ?? Data()
             }
             return Data(#"{"ok":true}"#.utf8)

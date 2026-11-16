@@ -28,9 +28,9 @@ final class ScopeBeyondTheCurrentBoardTests: XCTestCase {
     func testEveryPageShowsTheGroupWhenTheCurrentBoardIsNotInIt() async throws {
         let rig = try await makeRig()
         rig.scope.refresh()
-        XCTAssertEqual(rig.scope.boards.map(\.id), ["BBBB", "CCCC"])
+        XCTAssertEqual(rig.scope.boards.map(\.id), ["BBBB", "CCCC"].map(FakeBoardIdentity.uuid))
         for page in [ContentPage.control, .text, .lipSync, .performance, .video] {
-            XCTAssertEqual(rig.scope.relation(for: page).boards.map(\.id), ["BBBB", "CCCC"], "\(page)")
+            XCTAssertEqual(rig.scope.relation(for: page).boards.map(\.id), ["BBBB", "CCCC"].map(FakeBoardIdentity.uuid), "\(page)")
         }
     }
 

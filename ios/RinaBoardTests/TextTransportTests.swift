@@ -1164,6 +1164,7 @@ private final class RecordingTextTransport: @MainActor RinaTransport {
 
     let kind: TransportKind = .bluetooth
     let preferredChunkBytes = 512
+    let uuid = UUID().uuidString
     var rejectCommands = false
     var onScrollSeek: (() -> Void)?
     var onBlobBegin: (() -> Void)?
@@ -1267,7 +1268,7 @@ private final class RecordingTextTransport: @MainActor RinaTransport {
                 blobBegins.append(fields)
                 onBlobBegin?()
             }
-            var reply = Data(#"{"ok":true}"#.utf8)
+            var reply = FakeBoardIdentity.okReply(uuid: uuid)
             var replyType = request.type | 0x80
             if messageType == .getScrollMeta, let scrollMeta {
                 reply = try JSONEncoder().encode(scrollMeta)

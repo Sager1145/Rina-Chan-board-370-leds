@@ -289,8 +289,8 @@ final class SettingsBoardStoreTests: XCTestCase {
         XCTAssertFalse(store.isControlled(boardB, target: .single, groups: []))
 
         let group = BoardGroup(name: "Stage", members: [
-            .init(physicalBoardID: "ID-X", displayName: "X", knownBoardIDs: ["x.local"]),
-            .init(physicalBoardID: "ID-B", displayName: "B", knownBoardIDs: ["b.local"]),
+            .init(physicalBoardID: FakeBoardIdentity.uuid("x.local"), displayName: "X"),
+            .init(physicalBoardID: FakeBoardIdentity.uuid("b.local"), displayName: "B"),
         ])
         XCTAssertEqual(boardB.slot(in: group), 1)
         XCTAssertNil(boardA.slot(in: group))
@@ -345,9 +345,12 @@ final class ConfigBoardWire: RinaTransport {
     private var stateContinuation: AsyncStream<TransportState>.Continuation?
     private var incomingContinuation: AsyncStream<Data>.Continuation?
     private(set) var sendCount = 0
+    /// The uuid this fake board reports: one per host.
+    let uuid: String
 
     init(host: String) {
         kind = .wifi(host: host, port: RinaLinkConstants.tcpPort)
+        uuid = FakeBoardIdentity.uuid(host)
     }
 
     func stateStream() -> AsyncStream<TransportState> { AsyncStream { stateContinuation = $0 } }
@@ -358,7 +361,7 @@ final class ConfigBoardWire: RinaTransport {
     func send(_ data: Data) async throws {
         sendCount += 1
         for request in decoder.feed(data) {
-            let payload = try! JSONSerialization.data(withJSONObject: ["ok": true])
+            let payload = FakeBoardIdentity.okReply(uuid: uuid)
             incomingContinuation?.yield(try! RinaLinkEncoder.encode(
                 RinaLinkFrame(type: request.type | 0x80, seq: request.seq, flags: 0, payload: payload)
             ))

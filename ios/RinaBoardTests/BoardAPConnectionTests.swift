@@ -5,10 +5,10 @@ import RinaCore
 
 @MainActor
 final class BoardAPConnectionTests: XCTestCase {
-    private let identityA = "80B54EF48E09"
-    private let identityB = "80B54EF74801"
-    private var ssidA: String { "RinaChanBoard-\(identityA)" }
-    private var ssidB: String { "RinaChanBoard-\(identityB)" }
+    private let identityA = FakeBoardIdentity.uuid("80B54EF48E09")
+    private let identityB = FakeBoardIdentity.uuid("80B54EF74801")
+    private let ssidA = "RinaChanBoard-80B54EF48E09"
+    private let ssidB = "RinaChanBoard-80B54EF74801"
 
     func testSavedAPAddressSurvivesColdLoadWithoutReplacingHomeWifiHost() throws {
         let (store, defaults, suite) = try makeStore()
@@ -166,7 +166,7 @@ final class BoardAPConnectionTests: XCTestCase {
         let rejected = await model.setAp(ssid: "", password: "", ip: "10.20.30.40", connection: connection, boardStore: boards)
         XCTAssertFalse(rejected)
         XCTAssertTrue(model.lastErrorMessage?.contains("Use Bluetooth to change IP") == true)
-        transport.commandReply = ["ok": true, "apIp": "10.244.142.9", "boardId": identityA]
+        transport.commandReply = ["ok": true, "apIp": "10.244.142.9", "uuid": identityA]
         let ignored = await model.setAp(ssid: "", password: "", ip: "10.20.30.40", connection: connection, boardStore: boards)
         XCTAssertFalse(ignored)
         XCTAssertEqual(boards.boards, [original, sibling])
@@ -202,7 +202,7 @@ final class BoardAPConnectionTests: XCTestCase {
         let oldWire = wire(identity: identityA, ssid: ssidA, ip: "10.244.142.9", kind: .hotspot)
         _ = await old.connection.connect(using: oldWire)
         let sibling = sessions.session(for: UUID().uuidString, name: "C")
-        let bleWire = wire(identity: "AAAAAAAAAAAA", ssid: "RinaChanBoard-AAAAAAAAAAAA", ip: "10.170.170.170")
+        let bleWire = wire(identity: FakeBoardIdentity.uuid("AAAAAAAAAAAA"), ssid: "RinaChanBoard-AAAAAAAAAAAA", ip: "10.170.170.170")
         _ = await sibling.connection.connect(using: bleWire)
         let boardB = KnownBoard(id: UUID().uuidString, name: "B", preferredTransport: "hotspot",
             hotspotSSID: ssidB, hotspotIP: "10.247.72.1", physicalBoardID: identityB)
@@ -223,64 +223,6 @@ final class BoardAPConnectionTests: XCTestCase {
         XCTAssertEqual(sessions.active.connection.boardIdentity, identityB)
     }
 
-    func testColdLegacyFactoryGatewayFallsBackOnceAfterFirmwareUpgradeAndPersistsNewGateway() async throws {
-        let (boards, defaults, suite) = try makeStore()
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let id = UUID().uuidString
-        let old = KnownBoard(id: id, name: "A", preferredTransport: "hotspot",
-            lastHost: "192.168.1.14", hotspotSSID: ssidA, physicalBoardID: identityA)
-        boards.upsert(old)
-        let cold = BoardStore(defaults: defaults)
-        let saved = try XCTUnwrap(cold.boards.first)
-        let sessions = makeSessions()
-        defer { sessions.sessions.forEach { $0.connection.disconnect() } }
-        let unavailable = wire(identity: identityA, ssid: ssidA, ip: "192.168.1.14", kind: .hotspot)
-        unavailable.connectFailure = "Legacy gateway is unreachable"
-        let upgraded = wire(identity: identityA, ssid: ssidA, ip: "10.244.142.9", kind: .hotspot)
-        var attempted: [String] = []
-        await ConnectionViewModel(startBonjourBrowsing: false).connectSavedBoard(saved,
-            sessions: sessions, boardStore: cold, joinBoardHotspot: { _ in self.ssidA },
-            connectTransport: { target, transport in
-                let host = try! XCTUnwrap((transport as? TCPTransport)?.host)
-                attempted.append(host)
-                return await target.connection.connect(using: host == "192.168.1.14" ? unavailable : upgraded,
-                    expectedBoardIdentity: self.identityA)
-            })
-        XCTAssertEqual(attempted, ["192.168.1.14", "10.244.142.9"])
-        XCTAssertEqual(sessions.active.connection.boardIdentity, identityA)
-        let restored = try XCTUnwrap(BoardStore(defaults: defaults).boards.first)
-        XCTAssertEqual(restored.id, id)
-        XCTAssertEqual(restored.hotspotIP, "10.244.142.9")
-        XCTAssertNil(restored.lastHost)
-        XCTAssertEqual(restored.connectionTarget, .boardHotspot(host: "10.244.142.9", ssid: ssidA))
-    }
-
-    func testColdAPUpgradeFallbackPreservesExplicitOverrideAndSuccessfulOldFirmware() async throws {
-        for useOverride in [false, true] {
-            let (boards, defaults, suite) = try makeStore()
-            defer { defaults.removePersistentDomain(forName: suite) }
-            let saved = KnownBoard(id: UUID().uuidString, name: "A", preferredTransport: "hotspot",
-                lastHost: "192.168.1.14", hotspotSSID: ssidA,
-                hotspotIP: useOverride ? "10.20.30.40" : nil, physicalBoardID: identityA)
-            boards.upsert(saved)
-            let sessions = makeSessions()
-            defer { sessions.sessions.forEach { $0.connection.disconnect() } }
-            let transport = wire(identity: identityA, ssid: ssidA,
-                ip: useOverride ? "10.20.30.40" : "192.168.1.14", kind: .hotspot)
-            if useOverride { transport.connectFailure = "Edited gateway is unreachable" }
-            var attempted: [String] = []
-            await ConnectionViewModel(startBonjourBrowsing: false).connectSavedBoard(saved,
-                sessions: sessions, boardStore: boards, joinBoardHotspot: { _ in self.ssidA },
-                connectTransport: { target, proposed in
-                    attempted.append((proposed as! TCPTransport).host)
-                    return await target.connection.connect(using: transport, expectedBoardIdentity: self.identityA)
-                })
-            XCTAssertEqual(attempted, [useOverride ? "10.20.30.40" : "192.168.1.14"])
-            if useOverride { XCTAssertEqual(boards.boards, [saved]) }
-            else { XCTAssertEqual(sessions.active.connection.boardIdentity, identityA) }
-        }
-    }
-
     func testSelectingBoardHotspotJoinsExactSSIDKeepsPhysicalSessionAndStopsOnlyPreviousAP() async throws {
         let (boards, defaults, suite) = try makeStore()
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -295,10 +237,10 @@ final class BoardAPConnectionTests: XCTestCase {
         let originalBLE = wire(identity: identityB, ssid: ssidB, ip: "10.20.30.40")
         _ = await targetB.connection.connect(using: originalBLE)
         let bleSibling = sessions.session(for: UUID().uuidString, name: "C")
-        let siblingBLE = wire(identity: "AAAAAAAAAAAA", ssid: "RinaChanBoard-AAAAAAAAAAAA", ip: "10.170.170.170")
+        let siblingBLE = wire(identity: FakeBoardIdentity.uuid("AAAAAAAAAAAA"), ssid: "RinaChanBoard-AAAAAAAAAAAA", ip: "10.170.170.170")
         _ = await bleSibling.connection.connect(using: siblingBLE)
         let lanSibling = sessions.session(for: "192.168.1.44", name: "D")
-        let siblingLAN = wire(identity: "BBBBBBBBBBBB", ssid: "RinaChanBoard-BBBBBBBBBBBB", ip: "10.187.187.187",
+        let siblingLAN = wire(identity: FakeBoardIdentity.uuid("BBBBBBBBBBBB"), ssid: "RinaChanBoard-BBBBBBBBBBBB", ip: "10.187.187.187",
             kind: .wifi(host: "192.168.1.44", port: RinaLinkConstants.tcpPort))
         _ = await lanSibling.connection.connect(using: siblingLAN)
         boards.upsert(KnownBoard(id: bleID, name: "B", preferredTransport: "bluetooth", lastHost: "192.168.1.22",
@@ -397,56 +339,7 @@ final class BoardAPConnectionTests: XCTestCase {
         XCTAssertEqual(boards.boards.count, 2)
     }
 
-    func testColdLegacyDirectAndSelectedAPDialsUseOneFactoryUpgradeFallback() async throws {
-        for useSelection in [false, true] {
-            let (boards, defaults, suite) = try makeStore()
-            defer { defaults.removePersistentDomain(forName: suite) }
-            let id = UUID().uuidString
-            boards.upsert(KnownBoard(id: id, name: "A", preferredTransport: "hotspot",
-                lastHost: "192.168.4.1", hotspotSSID: ssidA, physicalBoardID: identityA))
-            let cold = BoardStore(defaults: defaults)
-            let sessions = makeSessions()
-            defer { sessions.sessions.forEach { $0.connection.disconnect() } }
-            let unavailable = wire(identity: identityA, ssid: ssidA, ip: "192.168.4.1", kind: .hotspot)
-            unavailable.connectFailure = "Legacy gateway is unreachable"
-            let upgraded = wire(identity: identityA, ssid: ssidA, ip: "10.244.142.9", kind: .hotspot)
-            let model = ConnectionViewModel(startBonjourBrowsing: false)
-            var attempted: [String] = []
-            if useSelection {
-                let target = sessions.session(for: id, name: "A")
-                sessions.select(target)
-                XCTAssertTrue(model.canSelectTransport(.hotspot, session: target, boardStore: cold))
-                await model.selectTransport(.hotspot, sessions: sessions, boardStore: cold,
-                    joinBoardHotspot: { expected in XCTAssertEqual(expected, self.ssidA); return expected },
-                    connectTransport: { session, proposed, expectedIdentity in
-                        let host = (proposed as! TCPTransport).host
-                        attempted.append(host)
-                        XCTAssertEqual(expectedIdentity, self.identityA)
-                        return await session.connection.connect(using: host == "192.168.4.1" ? unavailable : upgraded,
-                            expectedBoardIdentity: expectedIdentity)
-                    })
-            } else {
-                await model.connectHotspot(sessions: sessions, boardStore: cold,
-                    joinBoardHotspot: { self.ssidA }, connectTransport: { target, proposed in
-                        let host = (proposed as! TCPTransport).host
-                        attempted.append(host)
-                        return await target.connection.connect(using: host == "192.168.4.1" ? unavailable : upgraded,
-                            expectedBoardIdentity: self.identityA)
-                    })
-                XCTAssertEqual(model.directAPStage, .connected)
-            }
-            XCTAssertEqual(attempted, ["192.168.4.1", "10.244.142.9"])
-            XCTAssertEqual(sessions.sessions.count, 1)
-            XCTAssertTrue(sessions.existingSession(for: id) === sessions.active)
-            XCTAssertEqual(sessions.active.connection.boardIdentity, identityA)
-            let saved = try XCTUnwrap(BoardStore(defaults: defaults).boards.first)
-            XCTAssertEqual(saved.id, id)
-            XCTAssertEqual(saved.hotspotIP, "10.244.142.9")
-            XCTAssertNil(saved.lastHost)
-        }
-    }
-
-    /// A manual-host connect must persist the handshake `boardId`. Restoring
+    /// A manual-host connect must persist the handshake `uuid`. Restoring
     /// that record against a host that now answers as a different board stops
     /// before the connection is published ready.
     func testManualHostSavesHandshakeIdentityAndRejectsDifferentBoardBeforeReady() async throws {
@@ -482,7 +375,7 @@ final class BoardAPConnectionTests: XCTestCase {
                     expectedBoardIdentity: saved.physicalBoardID,
                     onReady: { becameReady = true })
             })
-        XCTAssertFalse(becameReady, "a different boardId must be rejected before ready")
+        XCTAssertFalse(becameReady, "a different uuid must be rejected before ready")
         guard case .failed(let message) = sessions.active.connection.connectionState else {
             XCTFail("identity mismatch must fail the restore, state=\(sessions.active.connection.connectionState)")
             return
@@ -496,7 +389,8 @@ final class BoardAPConnectionTests: XCTestCase {
 
     private func wire(identity: String, ssid: String, ip: String, kind: TransportKind = .bluetooth) -> APTestWire {
         let wire = APTestWire(kind: kind)
-        wire.commandReply = ["ok": true, "boardId": identity, "defaultName": "RinaBoard-\(identity)", "apSsid": ssid, "apIp": ip]
+        wire.commandReply = ["ok": true, "uuid": identity, "defaultName": "Rina-\(identity.suffix(4))",
+                             "apSsid": ssid, "apIp": ip]
         return wire
     }
 

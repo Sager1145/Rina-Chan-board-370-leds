@@ -8,7 +8,7 @@ import XCTest
 /// Explicitly opted-in real hardware coverage of the shared iPad/Mac carrier.
 @MainActor
 final class MacBoardHardwareTests: XCTestCase {
-    private let boardIDs = ["80B54EF48E09", "80B54EF74801"]
+    private let boardIDs = HardwareBoards.uuids
 
     @MainActor
     private final class Rig {
@@ -48,20 +48,7 @@ final class MacBoardHardwareTests: XCTestCase {
                 }
                 try await Task.sleep(for: .milliseconds(100))
             }
-            var found: [String: UUID] = [:]
-            while found.count < rigs.count {
-                try Task.checkCancellation()
-                for rig in rigs {
-                    if let device = scanner.discoveredPeripherals.first(where: {
-                        $0.boardID == rig.id.uppercased()
-                    }) { found[rig.id] = device.id }
-                }
-                guard Date() < deadline else {
-                    throw HardwareFailure("Exact board advertisements missing: \(boardIDs.filter { found[$0] == nil })")
-                }
-                if found.count < rigs.count { try await Task.sleep(for: .milliseconds(100)) }
-            }
-            scanner.stopScan()
+            let found = try await HardwareBoards.peripherals(boardIDs, scanner: scanner, until: deadline)
             for rig in rigs {
                 rig.transport.peripheralIdentifier = found[rig.id]
                 guard await rig.connection.connect(using: rig.transport) else {
@@ -72,12 +59,12 @@ final class MacBoardHardwareTests: XCTestCase {
                     throw HardwareFailure("Hardware identity mismatch for \(rig.id)")
                 }
                 let info = try await rig.connection.command(.getInfo)
-                guard info.ok, (info.boardId?.uppercased() ?? BoardAdvertisement.boardID(fromLegacyName: info.defaultName)) == rig.id.uppercased() else {
+                guard info.ok, BoardUUID.canonical(info.uuid) == rig.id else {
                     throw HardwareFailure("GET_INFO identity mismatch for \(rig.id)")
                 }
                 let status = try await rig.connection.getStatus()
-                guard status.wifi?.boardId?.uppercased() == rig.id, status.power != nil else {
-                    throw HardwareFailure("Status identity/power missing for \(rig.id)")
+                guard status.power != nil else {
+                    throw HardwareFailure("Status power missing for \(rig.id)")
                 }
                 let powerFrame = try await rig.connection.send(type: .getPower, payload: Data())
                 let power = try JSONDecoder().decode(PowerStatus.self, from: powerFrame.payload)

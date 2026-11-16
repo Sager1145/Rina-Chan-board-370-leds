@@ -12,7 +12,7 @@ import XCTest
 /// concurrently with another hardware suite or the interactive app.
 @MainActor
 final class MacFeatureHardwareTests: XCTestCase {
-    private let boardIDs = ["80B54EF48E09", "80B54EF74801"]
+    private let boardIDs = HardwareBoards.uuids
     /// RINA_MAC_BLE_ONLY=1: the boards have no station Wi-Fi profile, so every
     /// TCP carrier step and station-association assertion is skipped.
     private let bleOnly: Bool = {
@@ -89,7 +89,7 @@ final class MacFeatureHardwareTests: XCTestCase {
         }
         let sessions = BoardSessionStore()
         let rigs = try boardIDs.map { id in
-            try Rig(id: id, session: sessions.session(for: id, name: "RinaBoard-\(id)"))
+            try Rig(id: id, session: sessions.session(for: id, name: "Board-\(id.prefix(8))"))
         }
         let scanner = try XCTUnwrap(sessions.scanner as? BLETransport)
         let groupStore = BoardGroupStore(defaults: defaults)
@@ -137,7 +137,7 @@ final class MacFeatureHardwareTests: XCTestCase {
             print("Full feature recovery snapshot: \(recoveryURL.path)")
             for rig in rigs {
                 let original = try XCTUnwrap(rig.original)
-                try require(original.status.wifi?.boardId?.uppercased() == rig.id, "\(rig.id): status identity")
+                try require(rig.connection.boardIdentity == rig.id, "\(rig.id): board uuid")
                 try require(bleOnly || original.status.wifi?.staConnected == true, "\(rig.id): provision test Wi-Fi before the BLE coexistence run")
                 try require(rig.connection.transportKind == .bluetooth, "\(rig.id): coexistence commands must use production BLE")
                 try require((original.scroll.frameCount ?? 0) == 0 && original.scroll.firmwareScrollActive != true,
@@ -298,15 +298,9 @@ final class MacFeatureHardwareTests: XCTestCase {
             if !scanner.isScanning { scanner.startScan() }
             return scanner.isScanning
         }
-        try await wait("Exact two advertisements", timeout: 35) {
-            rigs.allSatisfy { rig in scanner.discoveredPeripherals.contains { $0.boardID == rig.id.uppercased() } }
-        }
-        for rig in rigs {
-            rig.transport.peripheralIdentifier = try XCTUnwrap(scanner.discoveredPeripherals.first {
-                $0.boardID == rig.id.uppercased()
-            }?.id)
-        }
-        scanner.stopScan()
+        let found = try await HardwareBoards.peripherals(rigs.map(\.id), scanner: scanner,
+                                                         until: Date().addingTimeInterval(35))
+        for rig in rigs { rig.transport.peripheralIdentifier = found[rig.id] }
         for rig in rigs {
             try require(await rig.connection.connect(using: rig.transport), "\(rig.id): handshake \(rig.connection.lastError ?? "failed")")
             try require(rig.connection.boardIdentity == rig.id, "\(rig.id): physical identity mismatch")
@@ -742,7 +736,7 @@ final class MacFeatureHardwareTests: XCTestCase {
             try require(rig.connection.transportKind == .bluetooth, "\(rig.id): expected actual BLE carrier")
         }
         let switchedStatus = try await rig.connection.getStatus()
-        try require(switchedStatus.wifi?.staConnected == true && switchedStatus.wifi?.boardId?.uppercased() == rig.id,
+        try require(switchedStatus.wifi?.staConnected == true && rig.connection.boardIdentity == rig.id,
                     "\(rig.id): Wi-Fi association and physical identity survive carrier switch")
         _ = try await rig.connection.getFrame()
         for (index, other) in unchanged.enumerated() {
@@ -750,7 +744,7 @@ final class MacFeatureHardwareTests: XCTestCase {
                         other.connection.transportKind == kinds[index], "\(other.id): unrelated carrier interrupted by \(rig.id) switch")
             let status = try await other.connection.getStatus()
             let actualFrame = try await other.connection.getFrame()
-            try require(status.wifi?.boardId?.uppercased() == other.id && status.wifi?.staConnected == true && actualFrame == frames[index],
+            try require(other.connection.boardIdentity == other.id && status.wifi?.staConnected == true && actualFrame == frames[index],
                         "\(other.id): unrelated board status/frame changed during \(rig.id) switch")
         }
         print("[MacFeatureHardwareTests] \(rig.id) selectedCarrier=\(selection.rawValue) unrelatedBoardCarrierFramePreserved=true")

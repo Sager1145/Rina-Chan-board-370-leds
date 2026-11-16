@@ -521,6 +521,7 @@ final class BoardSyncCoordinatorTests: XCTestCase {
 private final class SyncTransport: RinaTransport {
     let kind: TransportKind = .bluetooth
     let preferredChunkBytes = 512
+    let uuid = UUID().uuidString
     var status = DeviceStatus(ok: true, renderer: RendererStatus(mode: "manual", playback: "idle"))
     var preview: PreviewSync?
     var scrollMeta: ScrollMeta?
@@ -584,7 +585,7 @@ private final class SyncTransport: RinaTransport {
         case .getFrame:
             return PackedFrame().data
         default:
-            return Data(#"{"ok":true}"#.utf8)
+            return FakeBoardIdentity.okReply(uuid: uuid)
         }
     }
 }

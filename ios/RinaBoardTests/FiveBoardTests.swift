@@ -26,7 +26,7 @@ final class FiveBoardTests: XCTestCase {
             let group = rig.groups.create(name: "组 \(ids.joined())")
             rig.groups.setMode(id: group.id, mode: mode)
             for id in ids {
-                try rig.groups.addMember(groupID: group.id, member: .init(physicalBoardID: id, displayName: id))
+                try rig.groups.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid(id), displayName: id))
             }
             return rig.groups.groups.first { $0.id == group.id }!
         }
@@ -37,7 +37,7 @@ final class FiveBoardTests: XCTestCase {
 
         func commands(_ id: String) -> [String] { rig.transport(id).receivedCmdNames }
         func stops(_ id: String) -> Int { commands(id).filter { $0 == "stop_scroll" }.count }
-        func mode(_ id: String) -> OutputArbitration.BoardMode { runtimes.runtime(for: id).mode }
+        func mode(_ id: String) -> OutputArbitration.BoardMode { runtimes.runtime(for: FakeBoardIdentity.uuid(id)).mode }
     }
 
     func testTwoStitchedSetsPlayAtOnceAndTheFirstIsNeverStopped() async throws {
@@ -59,8 +59,8 @@ final class FiveBoardTests: XCTestCase {
         XCTAssertEqual(five.mode("CCCC"), .stitched(slot: 2, phase: .playing))
         XCTAssertEqual(five.mode("DDDD"), .stitched(slot: 0, phase: .playing))
         XCTAssertEqual(five.mode("EEEE"), .stitched(slot: 1, phase: .playing))
-        XCTAssertEqual(five.runtimes.runtime(for: "AAAA").stitchSize, 3)
-        XCTAssertEqual(five.runtimes.runtime(for: "EEEE").stitchSize, 2)
+        XCTAssertEqual(five.runtimes.runtime(for: FakeBoardIdentity.uuid("AAAA")).stitchSize, 3)
+        XCTAssertEqual(five.runtimes.runtime(for: FakeBoardIdentity.uuid("EEEE")).stitchSize, 2)
         XCTAssertEqual(five.runtimes.engagedStitches().count, 2)
     }
 
@@ -141,9 +141,9 @@ final class FiveBoardTests: XCTestCase {
         try await five.play(first)
         try await five.play(second)
 
-        XCTAssertNil(five.rig.coordinator.joinOffer(boardID: "BBBB", in: first.id), "B plays in the second set")
+        XCTAssertNil(five.rig.coordinator.joinOffer(boardID: FakeBoardIdentity.uuid("BBBB"), in: first.id), "B plays in the second set")
         let bBefore = five.commands("BBBB")
-        await five.rig.coordinator.join(boardID: "BBBB")
+        await five.rig.coordinator.join(boardID: FakeBoardIdentity.uuid("BBBB"))
         XCTAssertEqual(five.commands("BBBB"), bBefore, "a join tap for B reaches nothing")
         XCTAssertEqual(five.mode("BBBB"), .stitched(slot: 0, phase: .playing))
     }
@@ -159,13 +159,13 @@ final class FiveBoardTests: XCTestCase {
             try await five.play(second)
             try await five.rig.connection("BBBB").sendManualFrame(ledFrame(7), reason: "test")
             let pool = five.rig.coordinator
-            let b = BoardGroup.Member(physicalBoardID: "BBBB", displayName: "BBBB")
-            XCTAssertEqual(pool.joinOffer(boardID: "BBBB", in: first.id), .rejoin)
-            XCTAssertEqual(pool.joinOffer(boardID: "BBBB", in: second.id), .rejoin)
+            let b = BoardGroup.Member(physicalBoardID: FakeBoardIdentity.uuid("BBBB"), displayName: "BBBB")
+            XCTAssertEqual(pool.joinOffer(boardID: FakeBoardIdentity.uuid("BBBB"), in: first.id), .rejoin)
+            XCTAssertEqual(pool.joinOffer(boardID: FakeBoardIdentity.uuid("BBBB"), in: second.id), .rejoin)
 
             let target = firstTapsFirst ? first : second
             let other = firstTapsFirst ? second : first
-            await pool.join(boardID: "BBBB", in: target.id)
+            await pool.join(boardID: FakeBoardIdentity.uuid("BBBB"), in: target.id)
             XCTAssertTrue(pool.engine(for: target.id).isLiveParticipant(b), "the tapped set got the board")
             XCTAssertFalse(pool.engine(for: other.id).isLiveParticipant(b), "the other set did not")
         }
@@ -180,8 +180,8 @@ final class FiveBoardTests: XCTestCase {
         try await five.play(first)
         try await five.play(second)
         let pool = five.rig.coordinator
-        let b = BoardGroup.Member(physicalBoardID: "BBBB", displayName: "BBBB")
-        let a = BoardGroup.Member(physicalBoardID: "AAAA", displayName: "AAAA")
+        let b = BoardGroup.Member(physicalBoardID: FakeBoardIdentity.uuid("BBBB"), displayName: "BBBB")
+        let a = BoardGroup.Member(physicalBoardID: FakeBoardIdentity.uuid("AAAA"), displayName: "AAAA")
 
         XCTAssertEqual(pool.status(for: b, in: second.id), .playing)
         XCTAssertEqual(pool.status(for: b, in: first.id), .playingInOtherSet(second.name))
@@ -315,7 +315,7 @@ final class FiveBoardTests: XCTestCase {
                 await engine.debugRejoinReconnectedNow()
             }
             for id in Self.ids {
-                XCTAssertTrue(engine.isLiveParticipant(.init(physicalBoardID: id, displayName: id)),
+                XCTAssertTrue(engine.isLiveParticipant(.init(physicalBoardID: FakeBoardIdentity.uuid(id), displayName: id)),
                               "\(id) plays again after the order \(order)")
             }
             for id in ["BBBB", "DDDD"] {
@@ -342,10 +342,10 @@ final class FiveBoardTests: XCTestCase {
         await engine.debugReanchorNow()
         await engine.debugRejoinReconnectedNow()
         XCTAssertEqual(five.rig.transport("CCCC").sentGroupStartAtUs.count, starts, "no group_start for a board that left")
-        XCTAssertEqual(five.rig.coordinator.joinOffer(boardID: "CCCC"), .rejoin)
+        XCTAssertEqual(five.rig.coordinator.joinOffer(boardID: FakeBoardIdentity.uuid("CCCC")), .rejoin)
 
-        await five.rig.coordinator.join(boardID: "CCCC")
-        XCTAssertTrue(engine.isLiveParticipant(.init(physicalBoardID: "CCCC", displayName: "CCCC")))
+        await five.rig.coordinator.join(boardID: FakeBoardIdentity.uuid("CCCC"))
+        XCTAssertTrue(engine.isLiveParticipant(.init(physicalBoardID: FakeBoardIdentity.uuid("CCCC"), displayName: "CCCC")))
         XCTAssertEqual(five.mode("CCCC"), .stitched(slot: 2, phase: .playing))
     }
 }

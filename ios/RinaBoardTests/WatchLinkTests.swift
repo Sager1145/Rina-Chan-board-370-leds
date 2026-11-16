@@ -375,7 +375,7 @@ final class WatchLinkTests: XCTestCase {
         let group: BoardGroup
 
         func session(_ id: String) -> BoardSession {
-            sessions.sessions.first { $0.connection.boardIdentity == id }!
+            sessions.sessions.first { $0.connection.boardIdentity == FakeBoardIdentity.uuid(id) }!
         }
     }
 
@@ -402,7 +402,7 @@ final class WatchLinkTests: XCTestCase {
         var first: BoardSession?
         for id in [activeOutsideGroup].compactMap({ $0 }) + memberIDs {
             let transport = WatchLinkFakeTransport()
-            transport.wifiBoardId = id
+            transport.boardUUID = FakeBoardIdentity.uuid(id)
             transport.name = id
             if let value = brightness[id] { transport.rendererBrightness = value }
             let session = sessions.session(for: "ble:\(UUID().uuidString)", name: id)
@@ -413,7 +413,7 @@ final class WatchLinkTests: XCTestCase {
         if let first { sessions.select(first) }
         let group = store.create(name: "测试组")
         for id in memberIDs {
-            try? store.addMember(groupID: group.id, member: .init(physicalBoardID: id, displayName: id))
+            try? store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid(id), displayName: id))
         }
         if mirrored { store.setMode(id: group.id, mode: .mirror) }
         // The phone's Control Center draft mirrors its own board's status.
@@ -456,7 +456,7 @@ final class WatchLinkTests: XCTestCase {
 private final class WatchLinkFakeTransport: RinaTransport {
     let kind: TransportKind = .bluetooth
     let preferredChunkBytes = 512
-    var wifiBoardId: String?
+    var boardUUID = UUID().uuidString
     var name = "rina"
     var caps = ["identify", "clock_sample", "scroll_viewport", "group_start"]
     var rendererScrollActive = false
@@ -489,8 +489,7 @@ private final class WatchLinkFakeTransport: RinaTransport {
     private func replyPayload(for request: RinaLinkFrame) -> Data {
         switch RinaLinkMessageType(rawValue: request.type) {
         case .getStatus:
-            var wifi: [String: Any] = ["ip": "192.168.4.1"]
-            if let wifiBoardId { wifi["boardId"] = wifiBoardId }
+            let wifi: [String: Any] = ["ip": "192.168.4.1"]
             let renderer: [String: Any] = [
                 "mode": "auto", "brightness": rendererBrightness, "color": "#112233", "autoIntervalMs": 3000,
                 "autoFaceCount": 4, "autoFaceIndex": 1,
@@ -522,7 +521,7 @@ private final class WatchLinkFakeTransport: RinaTransport {
             switch cmd {
             case "get_info":
                 return (try? JSONSerialization.data(withJSONObject: [
-                    "ok": true, "proto": 1, "name": name, "bootId": "aaaaaaaa", "caps": caps,
+                    "ok": true, "proto": 1, "name": name, "bootId": "aaaaaaaa", "caps": caps, "uuid": boardUUID,
                 ])) ?? Data()
             case "clock_sample":
                 return (try? JSONSerialization.data(withJSONObject: [

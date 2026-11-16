@@ -148,8 +148,8 @@ struct AddBoardView: View {
                                 .background(.quaternary, in: Capsule())
                         }
                     }
-                    // The identifier suffix is the only way to tell two boards
-                    // apart when neither advertises a name (older firmware).
+                    // The identifier suffix tells two boards apart before a
+                    // scan response has delivered their names.
                     Text("\(peripheral.shortID) · \(peripheral.rssi) dBm")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -185,13 +185,23 @@ struct AddBoardView: View {
                 Button {
                     workspace.runFromAddBoard {
                         guard board.isResolved else { return }
-                        let target = addedSession(id: board.serviceIdentity?.storageID ?? board.host ?? board.name, name: board.name)
+                        let target = addedSession(id: board.serviceIdentity?.storageID ?? board.host ?? board.name,
+                                                  name: board.displayName)
                         guard target.connection.connectionState != .connected else { return }
                         await viewModel.connectBonjour(board, connection: target.connection, boardStore: boardStore, sessions: sessions)
                     }
                 } label: {
-                    HStack {
-                        Text(board.name)
+                    HStack(spacing: 6) {
+                        Text(board.displayName)
+                            .lineLimit(1)
+                        if let uuid = BoardUUID.canonical(board.uuid),
+                           boardStore.boards.contains(where: { $0.physicalBoardID == uuid }) {
+                            Text("已保存")
+                                .font(.caption2)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1)
+                                .background(.quaternary, in: Capsule())
+                        }
                         Spacer()
                         if let host = board.host { Text(host).foregroundStyle(.secondary) }
                     }

@@ -46,11 +46,6 @@ public final class BoardSession: Identifiable {
 
     fileprivate func matches(_ boardID: String) -> Bool {
         rememberCurrentTransportIdentity()
-        if boardID.hasPrefix("hotspot:"),
-           let physicalID = BoardIdentity.boardID(fromAPSSID: String(boardID.dropFirst("hotspot:".count))),
-           (connection.boardIdentity ?? connection.lastKnownBoardIdentity) == physicalID {
-            return true
-        }
         return self.boardID == boardID || aliases.contains(boardID)
     }
 
@@ -63,9 +58,7 @@ public final class BoardSession: Identifiable {
     }
 
     /// Every `KnownBoard.id` spelling (BLE UUID/host/Bonjour storage id) this
-    /// session has ever been reached by, plus its own `boardID` — what
-    /// `BoardGroupEditorView.addMember` snapshots into a fresh member's
-    /// `knownBoardIDs` (BOARD_GROUP_SPEC.md §3 auto-connect addendum).
+    /// session has ever been reached by, plus its own `boardID`.
     public var knownIdentifiers: [String] {
         rememberCurrentTransportIdentity()
         var ids = aliases
@@ -91,7 +84,6 @@ public final class BoardSession: Identifiable {
             return [BoardReconnectCandidate(transport: bleTransport, expectedBoardIdentity: identity)]
         case .bluetooth:
             if wifi?.staConnected == true,
-               wifi?.boardId == nil || wifi?.boardId?.uppercased() == identity.uppercased(),
                let host = wifi?.ip?.trimmingCharacters(in: .whitespacesAndNewlines),
                Self.isUsableStationAddress(host) {
                 let reportedPort = wifi?.tcpPort ?? Int(RinaLinkConstants.tcpPort)
@@ -138,19 +130,16 @@ public final class BoardSession: Identifiable {
                 verifiedLocalEndpoint = (host: host, port: port, identity: identity)
             }
         }
-        // AP metadata arrives over BLE too. Register a renamed SSID against
-        // the same verified physical session without changing its BLE slot.
-        if connection.connectionState == .connected,
-           let ssid = connection.wifi?.apSsid,
-           let identity = connection.boardIdentity,
-           connection.wifi?.boardId?.uppercased() == identity.uppercased() {
-            aliases.insert(KnownBoard.hotspotStorageID(ssid: ssid))
-        }
-        if connection.connectionState == .connected,
-           connection.transportKind == .hotspot,
-           let ssid = connection.expectedHotspotSSID,
-           BoardIdentity.matches(expectedHotspotSSID: ssid, reported: connection.wifi) != false {
-            aliases.insert(KnownBoard.hotspotStorageID(ssid: ssid))
+        // AP metadata arrives over BLE too. Register the SSID against the
+        // same identified session without changing its BLE slot; the
+        // handshake already verified the board's uuid.
+        if connection.connectionState == .connected, connection.boardIdentity != nil {
+            if let ssid = connection.wifi?.apSsid {
+                aliases.insert(KnownBoard.hotspotStorageID(ssid: ssid))
+            }
+            if connection.transportKind == .hotspot, let ssid = connection.expectedHotspotSSID {
+                aliases.insert(KnownBoard.hotspotStorageID(ssid: ssid))
+            }
         }
     }
 }
@@ -250,9 +239,7 @@ public final class BoardSessionStore {
     public func canAdmit(board: KnownBoard) -> Bool {
         var ids: Set<String> = [board.id]
         if let ssid = board.hotspotSSID { ids.insert(KnownBoard.hotspotStorageID(ssid: ssid)) }
-        let physical = board.physicalBoardID
-            ?? board.hotspotSSID.flatMap { BoardIdentity.boardID(fromAPSSID: $0) }
-        return admits(ids: ids, identity: physical, excluding: nil, counting: Array(pendingAdmissions.values))
+        return admits(ids: ids, identity: board.physicalBoardID, excluding: nil, counting: Array(pendingAdmissions.values))
     }
 
     /// The gate `BoardConnection` consults before dialling: nil to proceed.
@@ -347,12 +334,7 @@ public final class BoardSessionStore {
     /// Returns a retained session without creating one; used by status and
     /// forget flows that should not create an empty board row.
     public func existingSession(for id: String) -> BoardSession? {
-        if id.hasPrefix("hotspot:"),
-           let physicalID = BoardIdentity.boardID(fromAPSSID: String(id.dropFirst("hotspot:".count))),
-           let live = sessions.first(where: {
-               $0.connection.connectionState == .connected && $0.connection.boardIdentity == physicalID
-           }) { return live }
-        return sessions.first { $0.matches(id) }
+        sessions.first { $0.matches(id) }
     }
 
     /// A legacy BLE UUID and AP row can start as separate slots until a

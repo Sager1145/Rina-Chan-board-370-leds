@@ -206,114 +206,102 @@ final class ConnectionLifecycleTests: XCTestCase {
         board.disconnect()
     }
 
-    // MARK: Hotspot identity (BoardIdentity)
+    // MARK: Board identity (uuid)
 
-    func testHotspotIdentityMismatchDisconnectsAndStopsReconnecting() async throws {
-        let wire = LifecycleTransport(kind: .hotspot)
-        wire.wifiApSsid = "RinaChanBoard-000000000000"
+    func testHandshakeWithoutUUIDFailsWithoutRetrying() async throws {
+        let wire = LifecycleTransport()
+        wire.boardUUID = nil
         let board = BoardConnection(reconnectDelay: { _ in 0.01 })
-        board.expectedHotspotSSID = "RinaChanBoard-80B54EF48E09"
         let connected = await board.connect(using: wire)
         XCTAssertFalse(connected)
-        XCTAssertTrue(wire.disconnects > 0)
-        let expectedMessage = String(
-            format: NSLocalizedString("已连接到另一块璃奈板（%@），而不是 %@", comment: ""),
-            "RinaChanBoard-000000000000", "RinaChanBoard-80B54EF48E09"
-        )
-        XCTAssertEqual(board.lastError, expectedMessage)
-        XCTAssertEqual(board.connectionState, .failed(expectedMessage))
-        // No further reconnect attempt: this transport is retired, not retried.
+        let message = Bundle(for: BoardConnection.self).localizedString(
+            forKey: "无法读取璃奈板 UUID，请更新固件", value: nil, table: nil)
+        XCTAssertEqual(board.connectionState, .failed(message))
+        XCTAssertNil(board.boardIdentity)
         try await Task.sleep(for: .milliseconds(60))
         XCTAssertEqual(wire.attempts, 1)
-        XCTAssertEqual(board.connectionState, .failed(expectedMessage))
         board.disconnect()
     }
 
-    /// A saved board that was connected as A drops its link and reconnects
-    /// onto a hotspot now reporting B (the phone's Wi-Fi silently roamed):
-    /// the reconnect attempt itself must fail closed with the mismatch
-    /// message, not keep retrying against a board we know isn't the one we
-    /// expect, and `onReady` must not fire again for the failed attempt.
-    func testReconnectHotspotIdentityMismatchFailsWithoutFurtherRetries() async throws {
-        let wire = LifecycleTransport(kind: .hotspot)
-        wire.wifiApSsid = "RinaChanBoard-80B54EF48E09"
+    func testHandshakeReportingAnotherUUIDThanExpectedFails() async throws {
+        let wire = LifecycleTransport()
+        wire.boardUUID = FakeBoardIdentity.uuid("B")
         let board = BoardConnection(reconnectDelay: { _ in 0.01 })
-        board.expectedHotspotSSID = "RinaChanBoard-80B54EF48E09"
+        var ready = false
+        let connected = await board.connect(using: wire, expectedBoardIdentity: FakeBoardIdentity.uuid("A"),
+                                            onReady: { ready = true })
+        XCTAssertFalse(connected)
+        XCTAssertFalse(ready)
+        XCTAssertNil(board.boardIdentity)
+        let message = Bundle(for: BoardConnection.self).localizedString(
+            forKey: "连接地址对应另一块璃奈板，已停止连接", value: nil, table: nil)
+        XCTAssertEqual(board.connectionState, .failed(message))
+        board.disconnect()
+    }
+
+    func testIdentityIsTheCanonicalReportedUUIDWhateverTheExpectationsCase() async throws {
+        let wire = LifecycleTransport()
+        wire.boardUUID = "5c56f1c7-f2fa-52e4-b174-eeae7faf4069"
+        let board = BoardConnection(reconnectDelay: { _ in 0.01 })
+        let connected = await board.connect(using: wire, expectedBoardIdentity: "5C56F1C7-f2fa-52e4-b174-eeae7faf4069")
+        XCTAssertTrue(connected)
+        XCTAssertEqual(board.boardIdentity, "5C56F1C7-F2FA-52E4-B174-EEAE7FAF4069")
+        XCTAssertEqual(board.boardKey, "board:5C56F1C7-F2FA-52E4-B174-EEAE7FAF4069")
+        board.disconnect()
+    }
+
+    /// A saved expectation from before the UUID (a 12-hex hardware id) is no
+    /// expectation: the first connect after the update goes through.
+    func testLegacyHardwareIdExpectationDoesNotBlockTheConnect() async throws {
+        let wire = LifecycleTransport()
+        wire.boardUUID = FakeBoardIdentity.uuid("80B54EF48E09")
+        let board = BoardConnection(reconnectDelay: { _ in 0.01 })
+        let connected = await board.connect(using: wire, expectedBoardIdentity: "80B54EF48E09")
+        XCTAssertTrue(connected)
+        XCTAssertEqual(board.boardIdentity, FakeBoardIdentity.uuid("80B54EF48E09"))
+        board.disconnect()
+    }
+
+    /// A link that drops and comes back as another board (the phone's Wi-Fi
+    /// roamed to another hotspot on the same address) fails closed, without
+    /// publishing ready again.
+    func testReconnectReportingAnotherUUIDFailsWithoutFurtherRetries() async throws {
+        let wire = LifecycleTransport(kind: .hotspot)
+        wire.boardUUID = FakeBoardIdentity.uuid("A")
+        let board = BoardConnection(reconnectDelay: { _ in 0.01 })
         var readyCount = 0
         let connected = await board.connect(using: wire) { readyCount += 1 }
         XCTAssertTrue(connected)
         XCTAssertEqual(readyCount, 1)
 
-        wire.wifiApSsid = "RinaChanBoard-000000000000"
+        wire.boardUUID = FakeBoardIdentity.uuid("B")
         wire.emit(.disconnected)
         await waitUntilTrue {
             if case .failed = board.connectionState { return true }
             return false
         }
-        let expectedMessage = String(
-            format: NSLocalizedString("已连接到另一块璃奈板（%@），而不是 %@", comment: ""),
-            "RinaChanBoard-000000000000", "RinaChanBoard-80B54EF48E09"
-        )
-        XCTAssertEqual(board.connectionState, .failed(expectedMessage))
+        let message = Bundle(for: BoardConnection.self).localizedString(
+            forKey: "连接地址对应另一块璃奈板，已停止连接", value: nil, table: nil)
+        XCTAssertEqual(board.connectionState, .failed(message))
         XCTAssertEqual(readyCount, 1)
         try await Task.sleep(for: .milliseconds(60))
-        XCTAssertEqual(board.connectionState, .failed(expectedMessage))
-        board.disconnect()
-    }
-
-    /// A `.hotspot` link whose expected SSID embeds a unique board id but
-    /// whose GET_STATUS read comes back with no `wifi` snapshot at all (as
-    /// opposed to one with no identity fields, which is old-firmware and
-    /// must be allowed) is a failed setup read, not a confirmed mismatch —
-    /// it should retry via the normal reconnect loop instead of "allowing".
-    func testHotspotUniqueExpectedButStatusReadFailsRetriesInsteadOfAllowing() async throws {
-        let wire = LifecycleTransport(kind: .hotspot)
-        wire.omitWifiFromStatus = true
-        let board = BoardConnection(reconnectDelay: { _ in 0.01 })
-        board.expectedHotspotSSID = "RinaChanBoard-80B54EF48E09"
-        let connected = await board.connect(using: wire)
-        XCTAssertFalse(connected)
-        XCTAssertNotEqual(board.connectionState, .connected)
-        await waitUntilTrue { wire.attempts >= 2 }
+        XCTAssertEqual(board.connectionState, .failed(message))
         board.disconnect()
     }
 
     /// A saved board's reconnect path must not carry over a stale hotspot
-    /// identity expectation onto a non-hotspot transport.
+    /// SSID onto a non-hotspot transport.
     func testNonHotspotConnectClearsExpectedHotspotSSID() async throws {
         let hotspotWire = LifecycleTransport(kind: .hotspot)
-        hotspotWire.wifiApSsid = "RinaChanBoard-80B54EF48E09"
         let board = BoardConnection(reconnectDelay: { _ in 0.01 })
         board.expectedHotspotSSID = "RinaChanBoard-80B54EF48E09"
         _ = await board.connect(using: hotspotWire)
         XCTAssertEqual(board.expectedHotspotSSID, "RinaChanBoard-80B54EF48E09")
 
         let wifiWire = LifecycleTransport(kind: .wifi(host: "192.168.1.14", port: 5000))
+        wifiWire.boardUUID = hotspotWire.boardUUID
         _ = await board.connect(using: wifiWire)
         XCTAssertNil(board.expectedHotspotSSID)
-        board.disconnect()
-    }
-
-    func testHotspotIdentityMatchStaysConnected() async throws {
-        let wire = LifecycleTransport(kind: .hotspot)
-        wire.wifiApSsid = "RinaChanBoard-80B54EF48E09"
-        let board = BoardConnection(reconnectDelay: { _ in 0.01 })
-        board.expectedHotspotSSID = "RinaChanBoard-80B54EF48E09"
-        let connected = await board.connect(using: wire)
-        XCTAssertTrue(connected)
-        XCTAssertEqual(board.connectionState, .connected)
-        board.disconnect()
-    }
-
-    func testHotspotIdentityUnknownStaysConnected() async throws {
-        let wire = LifecycleTransport(kind: .hotspot)
-        // wifiApSsid unset: the board's reply carries no identity, e.g. older
-        // firmware — unknown must be treated as "allow".
-        let board = BoardConnection(reconnectDelay: { _ in 0.01 })
-        board.expectedHotspotSSID = "RinaChanBoard-80B54EF48E09"
-        let connected = await board.connect(using: wire)
-        XCTAssertTrue(connected)
-        XCTAssertEqual(board.connectionState, .connected)
         board.disconnect()
     }
 }
@@ -334,14 +322,8 @@ private final class LifecycleTransport: RinaTransport {
     var heldStatus: Data?
     var holdGetInfo = false
     var heldGetInfo: Data?
-    /// Reported in `getStatus`'s `wifi.apSsid`, for hotspot-identity tests.
-    var wifiApSsid: String?
-    /// Reported in `getStatus`'s `wifi.boardId`, for hotspot-identity tests.
-    var wifiBoardId: String?
-    /// Drops the `wifi` object from `getStatus` entirely (as opposed to it
-    /// carrying no identity fields), simulating a GET_STATUS read that failed
-    /// to produce a Wi-Fi snapshot at all.
-    var omitWifiFromStatus = false
+    /// The uuid reported in `get_info`; `nil` leaves it out.
+    var boardUUID: String? = UUID().uuidString
     private let decoder = RinaLinkDecoder()
     private var states: AsyncStream<TransportState>.Continuation?
     private var incoming: AsyncStream<Data>.Continuation?
@@ -382,20 +364,17 @@ private final class LifecycleTransport: RinaTransport {
             let payload: Data
             switch RinaLinkMessageType(rawValue: frame.type) {
             case .getStatus:
-                var object: [String: Any] = ["ok": true, "renderer": ["mode": mode], "power": [:]]
-                if !omitWifiFromStatus {
-                    var wifi: [String: Any] = ["ip": "192.168.1.20"]
-                    if let wifiApSsid { wifi["apSsid"] = wifiApSsid }
-                    if let wifiBoardId { wifi["boardId"] = wifiBoardId }
-                    object["wifi"] = wifi
-                }
+                let object: [String: Any] = ["ok": true, "renderer": ["mode": mode], "power": [:],
+                                             "wifi": ["ip": "192.168.1.20"]]
                 payload = try JSONSerialization.data(withJSONObject: object)
             case .getPreviewSync:
                 payload = try JSONSerialization.data(withJSONObject: ["ok": true, "mode": mode])
             case .getFrame:
                 payload = displayFrame.data
             default:
-                payload = Data(#"{"ok":true}"#.utf8)
+                var object: [String: Any] = ["ok": true]
+                if let boardUUID { object["uuid"] = boardUUID }
+                payload = try JSONSerialization.data(withJSONObject: object)
             }
             let response = RinaLinkFrame(type: frame.type | 0x80, seq: frame.seq,
                                          flags: 0, payload: payload)

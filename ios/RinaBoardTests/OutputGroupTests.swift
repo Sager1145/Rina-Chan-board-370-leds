@@ -255,12 +255,12 @@ final class OutputGroupTests: XCTestCase {
         let a = rig.connection("AAAA")
 
         let whole = a.arbiter.begin(.video, by: .user, around: a)
-        XCTAssertEqual(whole.playingMemberIDs, ["AAAA", "BBBB", "CCCC"])
+        XCTAssertEqual(whole.playingMemberIDs, Set(["AAAA", "BBBB", "CCCC"].map(FakeBoardIdentity.uuid)))
         whole.end()
-        let part = BoardOutputContext.$memberLimit.withValue(["AAAA", "CCCC"]) {
+        let part = BoardOutputContext.$memberLimit.withValue([FakeBoardIdentity.uuid("AAAA"), FakeBoardIdentity.uuid("CCCC")]) {
             a.arbiter.begin(.video, by: .user, around: a)
         }
-        XCTAssertEqual(part.playingMemberIDs, ["AAAA", "CCCC"])
+        XCTAssertEqual(part.playingMemberIDs, Set(["AAAA", "CCCC"].map(FakeBoardIdentity.uuid)))
         part.end()
         XCTAssertNil(part.playingMemberIDs, "an ended activity plays on nothing")
     }
@@ -276,7 +276,7 @@ final class OutputGroupTests: XCTestCase {
         rig.drop("BBBB")
         await settle()
 
-        XCTAssertEqual(group.playingMemberIDs, ["AAAA", "BBBB"], "B is away, not gone")
+        XCTAssertEqual(group.playingMemberIDs, Set(["AAAA", "BBBB"].map(FakeBoardIdentity.uuid)), "B is away, not gone")
     }
 
     /// An activity none of whose boards is in the scope still restarts on
@@ -302,10 +302,10 @@ final class OutputGroupTests: XCTestCase {
         let a = rig.connection("AAAA")
 
         XCTAssertFalse(a.arbiter.goesToThisBoardAlone(a), "the whole scope")
-        BoardOutputContext.$memberLimit.withValue(["BBBB"]) {
+        BoardOutputContext.$memberLimit.withValue([FakeBoardIdentity.uuid("BBBB")]) {
             XCTAssertFalse(a.arbiter.goesToThisBoardAlone(a), "narrowed to B: not A's library")
         }
-        BoardOutputContext.$memberLimit.withValue(["AAAA"]) {
+        BoardOutputContext.$memberLimit.withValue([FakeBoardIdentity.uuid("AAAA")]) {
             XCTAssertTrue(a.arbiter.goesToThisBoardAlone(a), "narrowed to A")
         }
         let outsider = await self.rig(["DDDD"])
@@ -559,7 +559,8 @@ final class GroupControlFakeTransport: @MainActor RinaTransport {
     let preferredChunkBytes = 512
     var bootId = "aaaaaaaa"
     var caps = ["identify", "clock_sample", "scroll_viewport", "group_start"]
-    var wifiBoardId: String?
+    /// The uuid this fake board reports in `get_info`.
+    var boardUUID = UUID().uuidString
     /// How many `GET_FRAME` replies this transport has built, including the
     /// handshake. Tests snapshot it around a face apply.
     private(set) var getFrameCount = 0
@@ -688,9 +689,7 @@ final class GroupControlFakeTransport: @MainActor RinaTransport {
     private func replyPayload(for request: RinaLinkFrame) -> Data {
         switch RinaLinkMessageType(rawValue: request.type) {
         case .getStatus:
-            var wifi: [String: Any] = ["ip": "192.168.4.1"]
-            if let wifiBoardId { wifi["boardId"] = wifiBoardId }
-            var object: [String: Any] = ["ok": true, "power": [:], "wifi": wifi]
+            var object: [String: Any] = ["ok": true, "power": [:], "wifi": ["ip": "192.168.4.1"]]
             if let statusVersion { object["v"] = statusVersion }
             var renderer = rendererFields.merging(["mode": rendererMode]) { $1 }
             if let rendererBrightness { renderer["brightness"] = rendererBrightness }
@@ -732,7 +731,7 @@ final class GroupControlFakeTransport: @MainActor RinaTransport {
             }
             switch cmd {
             case "get_info":
-                return (try? JSONSerialization.data(withJSONObject: ["ok": true, "proto": 1, "bootId": bootId, "caps": caps])) ?? Data()
+                return (try? JSONSerialization.data(withJSONObject: ["ok": true, "proto": 1, "bootId": bootId, "caps": caps, "uuid": boardUUID])) ?? Data()
             case "clock_sample":
                 return (try? JSONSerialization.data(withJSONObject: ["ok": true, "rxUs": clockRxUs, "txUs": clockTxUs, "bootId": bootId])) ?? Data()
             case "group_start":

@@ -6,16 +6,11 @@ import RinaCore
 @Observable
 public final class DiscoveredPeripheral: Identifiable {
     public let id: UUID
-    /// The advertised local name, or nil when the board advertises anonymously
-    /// (firmware older than the scan-response fix). Kept optional rather than
-    /// defaulted so the UI can say "unnamed" instead of inventing a name that
-    /// looks real and makes two boards indistinguishable.
+    /// The board name from the scan-response manufacturer data
+    /// (`BoardAdvertisedName`), or nil until a scan response arrives. Display
+    /// only. Kept optional rather than defaulted so the UI can say "unnamed"
+    /// instead of inventing a name that looks real.
     public var advertisedName: String?
-    /// The board's 12-hex id, from the manufacturer data (current firmware) or
-    /// the legacy "RinaBoard-<id>" name (older firmware); nil when neither
-    /// carries it. Saved boards are still matched by UUID, then by the id the
-    /// board reports after connecting; this lets a scan tell boards apart by id.
-    public var boardID: String?
     public var rssi: Int
     /// Refreshed on every advertisement so the list can drop boards that have
     /// gone away; BLE has no "disappeared" callback while scanning.
@@ -27,18 +22,17 @@ public final class DiscoveredPeripheral: Identifiable {
     /// that tells two anonymous boards apart in the list.
     public var shortID: String { String(id.uuidString.suffix(4)) }
 
-    init(id: UUID, advertisedName: String?, boardID: String? = nil, rssi: Int, lastSeen: Date = Date()) {
+    init(id: UUID, advertisedName: String?, rssi: Int, lastSeen: Date = Date()) {
         self.id = id
         self.advertisedName = advertisedName
-        self.boardID = boardID
         self.rssi = rssi
         self.lastSeen = lastSeen
     }
 }
 
 /// Parsed contents of the INFO characteristic
-/// (`{"proto","device","name","fw","mtu","tcpPort"}`). `name` is the
-/// user-settable board name and is absent on firmware predating it.
+/// (`{"proto","device","name","fw","mtu","tcpPort","uuid"}`). `name` is the
+/// board's display name; `uuid` is its identity.
 public struct BLEInfo: Codable, Equatable, Sendable {
     public let proto: Int?
     public let device: String?
@@ -46,6 +40,7 @@ public struct BLEInfo: Codable, Equatable, Sendable {
     public let fw: String?
     public let mtu: Int?
     public let tcpPort: Int?
+    public let uuid: String?
 }
 
 /// CoreBluetooth transport: scans for the RinaLink service UUID, connects,
@@ -529,7 +524,6 @@ public final class BLETransport: NSObject, @MainActor RinaTransport, @MainActor 
 
     private func displayName(for identifier: UUID) -> String {
         discoveredPeripherals.first(where: { $0.id == identifier })?.name
-            ?? targetPeripheral?.name
             ?? String(format: NSLocalizedString("璃奈板（%@）", comment: "unnamed board with short identifier"), String(identifier.uuidString.suffix(4)))
     }
 
@@ -827,28 +821,13 @@ extension BLETransport: CBCentralManagerDelegate {
         }
     }
 
-    /// The display name (clamped; the legacy default shown as "Rina-XXXX") and
-    /// the board id of one advertisement. The id comes from the manufacturer
-    /// data first, then from a legacy "RinaBoard-<12 hex>" name; the short
-    /// "Rina-XXXX" default is never read as an id.
-    nonisolated static func advertisedIdentity(localName: String?, manufacturerData: Data?)
-        -> (name: String?, boardID: String?) {
-        let trimmed = localName?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let boardID = BoardAdvertisement.boardID(manufacturerData: manufacturerData, localName: trimmed)
-        guard let trimmed, !trimmed.isEmpty else { return (nil, boardID) }
-        let display = BoardName.display(trimmed)
-        return (display.isEmpty ? nil : display, boardID)
-    }
-
     public nonisolated func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral, advertisementData: [String: Any], rssi RSSI: NSNumber) {
         MainActor.assumeIsolated {
-            // iOS merges the advertisement and the scan response, so the local
-            // name arrives here even though the firmware puts it in the scan
-            // response. Deliberately NOT defaulted to a made-up "RinaBoard":
-            // an unnamed board must look unnamed, not like a named one.
-            let advertised = advertisementData[CBAdvertisementDataLocalNameKey] as? String ?? peripheral.name
-            let (resolved, boardID) = Self.advertisedIdentity(
-                localName: advertised,
+            // CoreBluetooth merges the scan response into this callback while
+            // actively scanning, so the manufacturer data carrying the name
+            // arrives here. The GAP name (`peripheral.name`) is a constant
+            // "RinaBoard" and may be a cached old name, so it is never read.
+            let resolved = BoardAdvertisedName.parse(
                 manufacturerData: advertisementData[CBAdvertisementDataManufacturerDataKey] as? Data)
             discoveredPeripheralObjects[peripheral.identifier] = peripheral
 
@@ -861,10 +840,9 @@ extension BLETransport: CBCentralManagerDelegate {
                 // Keep the last good name: some advertisement packets carry the
                 // service UUID only, and blanking the row would make it flicker.
                 if let resolved { existing.advertisedName = resolved }
-                if let boardID { existing.boardID = boardID }
             } else if let rssi {
                 discoveredPeripherals.append(
-                    DiscoveredPeripheral(id: peripheral.identifier, advertisedName: resolved, boardID: boardID, rssi: rssi))
+                    DiscoveredPeripheral(id: peripheral.identifier, advertisedName: resolved, rssi: rssi))
                 logger.info("Discovered Rina board \(peripheral.identifier.uuidString, privacy: .public) name=\(resolved ?? "unnamed", privacy: .public) RSSI=\(rssi)")
             }
             sortDiscovered()

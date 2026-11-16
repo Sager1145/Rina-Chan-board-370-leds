@@ -34,7 +34,7 @@ final class MacScrollStressHardwareTests: XCTestCase {
         init(id: String, peripheralID: String, sessions: BoardSessionStore) throws {
             self.id = id
             self.peripheralID = try XCTUnwrap(UUID(uuidString: peripheralID))
-            session = sessions.session(for: id, name: "RinaBoard-\(id)")
+            session = sessions.session(for: id, name: "Board-\(id.prefix(8))")
             ble = try XCTUnwrap(session.bleTransport as? BLETransport)
         }
         var connection: BoardConnection { session.connection }
@@ -60,8 +60,8 @@ final class MacScrollStressHardwareTests: XCTestCase {
         }
         let sessions = BoardSessionStore()
         let rigs = [
-            try Rig(id: "80B54EF48E09", peripheralID: "6F2161EE-AFE4-5C51-758C-B358FA08DDDE", sessions: sessions),
-            try Rig(id: "80B54EF74801", peripheralID: "3747C06D-B6B5-815B-9B46-B77CF2070CCE", sessions: sessions)
+            try Rig(id: HardwareBoards.uuids[1], peripheralID: "6F2161EE-AFE4-5C51-758C-B358FA08DDDE", sessions: sessions),
+            try Rig(id: HardwareBoards.uuids[0], peripheralID: "3747C06D-B6B5-815B-9B46-B77CF2070CCE", sessions: sessions)
         ]
         let scanner = try XCTUnwrap(sessions.scanner as? BLETransport)
         let store = BoardGroupStore(defaults: defaults)
@@ -171,13 +171,11 @@ final class MacScrollStressHardwareTests: XCTestCase {
             if !scanner.isScanning { scanner.startScan() }
             return scanner.isScanning
         }
-        try await wait("Exact two physical advertisements", timeout: 35) {
-            rigs.allSatisfy { rig in scanner.discoveredPeripherals.contains { $0.boardID == rig.id.uppercased() } }
-        }
-        scanner.stopScan()
+        let found = try await HardwareBoards.peripherals(rigs.map(\.id), scanner: scanner,
+                                                         until: Date().addingTimeInterval(35))
         for rig in rigs {
-            // CoreBluetooth peripheral UUIDs are per host/app identity, so resolve by the unique advertised name.
-            rig.ble.peripheralIdentifier = try XCTUnwrap(scanner.discoveredPeripherals.first { $0.boardID == rig.id.uppercased() }?.id)
+            // CoreBluetooth peripheral UUIDs are per host/app identity, so resolve by the uuid each board reports.
+            rig.ble.peripheralIdentifier = found[rig.id]
             try require(await rig.connection.connect(using: rig.ble), "\(rig.id): production BLE handshake: \(rig.connection.lastError ?? "failed")")
             try require(rig.connection.boardIdentity == rig.id && rig.connection.transportKind == .bluetooth, "\(rig.id): physical identity/carrier mismatch")
         }

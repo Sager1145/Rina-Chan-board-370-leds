@@ -37,7 +37,7 @@ final class LookingDoesNotRestoreTests: XCTestCase {
         await rig.synchronize(a)
         rig.router.selectedTab = .lipSync
         // The person chose "only the boards already in this mode".
-        await BoardOutputContext.$memberLimit.withValue(["AAAA"]) { await rig.lipSync.start(connection: a) }
+        await BoardOutputContext.$memberLimit.withValue([FakeBoardIdentity.uuid("AAAA")]) { await rig.lipSync.start(connection: a) }
         XCTAssertTrue(rig.lipSync.isRunning)
         let streamID = try XCTUnwrap(rig.defaults.string(forKey: "lipSyncStreamID"))
 

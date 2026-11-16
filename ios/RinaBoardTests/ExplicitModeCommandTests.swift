@@ -54,6 +54,7 @@ private final class ModeCommandTransport: RinaTransport {
                 if command["cmd"] as? String == "get_info" {
                     json["proto"] = 1
                     json["name"] = "Test Board"
+                    json["uuid"] = FakeBoardIdentity.uuid("E")
                 }
             } else if request.type == RinaLinkMessageType.getStatus.rawValue {
                 json["version"] = 944

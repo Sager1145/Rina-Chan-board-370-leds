@@ -115,6 +115,7 @@ final class TextViewModelGroupScrollTests: XCTestCase {
 private final class MinimalStatusPushTransport: @MainActor RinaTransport {
     let kind: TransportKind = .bluetooth
     let preferredChunkBytes = 512
+    let uuid = UUID().uuidString
 
     private let decoder = RinaLinkDecoder()
     private var stateContinuation: AsyncStream<TransportState>.Continuation?
@@ -140,7 +141,7 @@ private final class MinimalStatusPushTransport: @MainActor RinaTransport {
         for request in decoder.feed(data) {
             incomingContinuation?.yield(try! RinaLinkEncoder.encode(
                 RinaLinkFrame(type: request.type | 0x80, seq: request.seq, flags: 0,
-                              payload: Data(#"{"ok":true}"#.utf8))
+                              payload: FakeBoardIdentity.okReply(uuid: uuid))
             ))
         }
     }

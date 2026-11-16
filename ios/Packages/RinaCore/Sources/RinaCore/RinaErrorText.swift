@@ -254,11 +254,9 @@ public enum RinaErrorText {
         },
 
         // Device name, hint LED, colour
-        // "name too long (max 16 characters)" or "name too long (max 32 bytes)".
+        // "name too long (max 27 bytes)".
         BoardRule(.starts("name too long (max ")) { detail in
-            detail.hasSuffix(" characters)")
-                ? String(format: NSLocalizedString("面板名称过长，最多 %@ 个字符", comment: "board error: device name has too many characters; argument is the character limit"), leadingNumber(detail))
-                : String(format: NSLocalizedString("面板名称过长，最多 %@ 字节", comment: "board error: device name too long; argument is the byte limit"), leadingNumber(detail))
+            String(format: NSLocalizedString("面板名称过长，最多 %@ 字节", comment: "board error: device name too long; argument is the byte limit"), leadingNumber(detail))
         },
         BoardRule(.exact("name is not valid UTF-8")) { _ in
             NSLocalizedString("面板名称包含无效字符", comment: "board error: device name is not valid UTF-8")

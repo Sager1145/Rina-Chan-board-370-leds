@@ -28,15 +28,15 @@ public struct KnownBoard: Codable, Equatable, Identifiable, Sendable {
     /// Present for boards saved from Bonjour discovery. Optional so records
     /// written by older app versions continue to decode and reconnect by host.
     public var bonjourService: BonjourServiceIdentity?
-    /// The board's own SoftAP SSID (`RinaChanBoard-<12 uppercase hex>`),
-    /// present for boards saved from the "热点直连" flow. Optional so records
-    /// written before boards had unique SSIDs still decode; those legacy
-    /// records reconnect by joining any board's hotspot by prefix.
+    /// The board's own SoftAP SSID, present for boards saved from the
+    /// "热点直连" flow or read from the board. An address, never an identity.
     public var hotspotSSID: String?
     /// The board SoftAP gateway, independent of its home Wi-Fi address.
     public var hotspotIP: String?
-    /// Verified firmware identity shared by BLE and TCP; addresses alone do
-    /// not identify a physical board. Optional for existing saved records.
+    /// The board UUID (canonical, `BoardUUID.canonical`) verified by the last
+    /// handshake, shared by BLE and TCP; addresses alone do not identify a
+    /// physical board. A 12-hex hardware id saved before the UUID survives
+    /// only until this record's address next connects (`upsert` re-keys it).
     public var physicalBoardID: String?
     public var lastSeen: Date?
 
@@ -71,30 +71,13 @@ public enum SavedBoardConnectionTarget: Equatable, Sendable {
     /// SoftAP — that always goes through `.boardHotspot`, which owns the
     /// join-before-connect step every host on the shared SoftAP IP needs.
     case host(String)
-    /// A board reached over its own SoftAP. `ssid` is the board's specific
-    /// SSID when known; nil for legacy records saved before boards had
-    /// unique SSIDs, which join by prefix instead.
-    case boardHotspot(host: String, ssid: String?)
+    /// A board reached over its own SoftAP with this SSID.
+    case boardHotspot(host: String, ssid: String)
 }
 
 public extension KnownBoard {
     /// Resolves a saved record into one connection plan shared by manual
     /// reconnect and launch-time reconnect.
-    var lastHostForHomeWifi: String? {
-        // Legacy AP rows put their gateway in lastHost. Never dial it as STA.
-        if preferredTransport == "hotspot", hotspotIP == nil { return nil }
-        if hotspotSSID != nil, lastHost == (hotspotIP ?? RinaLinkConstants.apIP) { return nil }
-        return lastHost
-    }
-
-    var resolvedHotspotIP: String? {
-        if let hotspotIP, !hotspotIP.isEmpty { return hotspotIP }
-        // Before hotspotIP existed, hotspot records stored the AP in lastHost.
-        if preferredTransport == "hotspot", let lastHost, !lastHost.isEmpty { return lastHost }
-        return (physicalBoardID ?? hotspotSSID.flatMap(BoardIdentity.boardID(fromAPSSID:)))
-            .flatMap { BoardAPAddress.defaultAddress(boardID: $0) }
-    }
-
     var connectionTarget: SavedBoardConnectionTarget? {
         switch preferredTransport {
         case "bluetooth":
@@ -107,14 +90,11 @@ public extension KnownBoard {
             if let lastHost, !lastHost.isEmpty {
                 return .host(lastHost)
             }
-            // Older versions saved an endpoint-only Bonjour result with the
-            // service instance name in `id` and no host. Upgrade that shape
-            // in memory so it can resolve again on the current network.
-            guard !id.isEmpty else { return nil }
-            return .bonjour(BonjourServiceIdentity(name: id))
+            return nil
         case "hotspot":
-            guard let host = resolvedHotspotIP else { return nil }
-            return .boardHotspot(host: host, ssid: hotspotSSID)
+            guard let ssid = hotspotSSID, !ssid.isEmpty,
+                  let host = hotspotIP ?? BoardAPAddress.factoryAddress(forAPSSID: ssid) else { return nil }
+            return .boardHotspot(host: host, ssid: ssid)
         case "hotspot-tcp":
             guard let lastHost, !lastHost.isEmpty else { return nil }
             return .host(lastHost)
@@ -144,21 +124,7 @@ public final class BoardStore {
         // Keep the existing in-memory list (and the persisted key) untouched
         // on decode failure instead of silently wiping known boards.
         guard let decoded = try? JSONDecoder().decode([KnownBoard].self, from: data) else { return }
-        boards = decoded.map(Self.withDisplayName)
-    }
-
-    /// A saved name within the board-name limit. Older firmware's default
-    /// "RinaBoard-<12 hex>" shows as "Rina-XXXX"; its id is kept as
-    /// `physicalBoardID` (when none was verified yet) so group members still
-    /// resolve to this record. In memory only: the next connect stores the
-    /// board's current name.
-    nonisolated static func withDisplayName(_ board: KnownBoard) -> KnownBoard {
-        var board = board
-        if board.physicalBoardID == nil, let id = BoardAdvertisement.boardID(fromLegacyName: board.name) {
-            board.physicalBoardID = id
-        }
-        board.name = BoardName.display(board.name)
-        return board
+        boards = decoded
     }
 
     private func persist() {
@@ -166,25 +132,28 @@ public final class BoardStore {
         defaults.set(data, forKey: Self.defaultsKey)
     }
 
+    /// Called once per saved record whose address just connected and reported
+    /// its UUID while the record still held a pre-UUID id: `(old, uuid)`.
+    /// Groups re-key their members with it (`BoardGroupStore.rekeyMembers`).
+    @ObservationIgnored public var onIdentityRekey: (@MainActor (String, String) -> Void)?
+
     public func upsert(_ board: KnownBoard) {
         var keptID = board.id
+        // The single re-key step: the same saved address now reports a UUID.
+        let rekey: (old: String, new: String)? = BoardUUID.canonical(board.physicalBoardID).flatMap { uuid in
+            guard let old = boards.first(where: { $0.id == board.id })?.physicalBoardID,
+                  BoardUUID.canonical(old) == nil else { return nil }
+            return (old, uuid)
+        }
         let samePhysicalBoard: (KnownBoard) -> Bool = { existing in
             guard let identity = board.physicalBoardID else { return false }
-            let existingIdentity = existing.physicalBoardID
-                ?? existing.hotspotSSID.flatMap(BoardIdentity.boardID(fromAPSSID:))
-            return existingIdentity?.uppercased() == identity.uppercased()
+            return existing.physicalBoardID == identity
         }
         if let index = boards.firstIndex(where: { $0.id == board.id }) ?? boards.firstIndex(where: { existing in
             if existing.id == board.id { return true }
             if samePhysicalBoard(existing) { return true }
-            if let service = board.bonjourService {
-                if existing.bonjourService == service { return true }
-                // A legacy service-name record can acquire its service identity.
-                // Reused LAN/SoftAP addresses are not evidence of board identity.
-                if existing.bonjourService == nil, existing.id == service.name {
-                    return true
-                }
-            }
+            // Reused LAN/SoftAP addresses are not evidence of board identity.
+            if let service = board.bonjourService, existing.bonjourService == service { return true }
             return false
         }) {
             var merged = board
@@ -200,10 +169,7 @@ public final class BoardStore {
             merged.physicalBoardID = board.physicalBoardID ?? existing.physicalBoardID
             merged.hotspotSSID = board.hotspotSSID ?? existing.hotspotSSID ?? related.compactMap(\.hotspotSSID).first
             merged.hotspotIP = board.hotspotIP ?? existing.hotspotIP ?? related.compactMap(\.hotspotIP).first
-                ?? (existing.preferredTransport == "hotspot" ? existing.lastHost : nil)
-            merged.lastHost = board.lastHost
-                ?? (existing.preferredTransport == "hotspot" && existing.hotspotIP == nil ? nil : existing.lastHost)
-                ?? related.first(where: { $0.preferredTransport != "hotspot" })?.lastHost
+            merged.lastHost = board.lastHost ?? existing.lastHost ?? related.compactMap(\.lastHost).first
             merged.bonjourService = board.bonjourService ?? existing.bonjourService ?? related.compactMap(\.bonjourService).first
             boards[index] = merged
             boards = boards.enumerated().filter { offset, existing in
@@ -217,6 +183,7 @@ public final class BoardStore {
         // positively tied them together; keep unrelated SoftAP siblings.
         boards.removeAll { $0.id != keptID && samePhysicalBoard($0) }
         persist()
+        if let rekey { onIdentityRekey?(rekey.old, rekey.new) }
     }
 
 

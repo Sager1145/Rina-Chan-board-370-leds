@@ -9,7 +9,7 @@ import XCTest
 /// playback modes, brightness values, or other output controls are written.
 @MainActor
 final class MacSavedFacesHardwareTests: XCTestCase {
-    private let boardIDs = ["80B54EF48E09", "80B54EF74801"]
+    private let boardIDs = HardwareBoards.uuids
     private static let evidenceDirectory = FileManager.default.temporaryDirectory
         .appendingPathComponent("rina-transfer-acceptance", isDirectory: true)
 
@@ -221,7 +221,7 @@ final class MacSavedFacesHardwareTests: XCTestCase {
         let records = try XCTUnwrap(object["faces"] as? [[String: Any]])
         let frame = try await rig.connection.getFrame()
         let status = try await rig.connection.getStatus()
-        guard rig.connection.boardIdentity == rig.id, status.wifi?.boardId?.uppercased() == rig.id,
+        guard rig.connection.boardIdentity == rig.id, status.ok != false,
               records.count == document.faces.count, Set(document.faces.map(\.id)).count == document.faces.count,
               document.faces.allSatisfy({ $0.packedFrame != nil }) else {
             throw HardwareFailure("\(rig.id): exact physical identity or complete valid backup could not be established")
@@ -527,19 +527,7 @@ final class MacSavedFacesHardwareTests: XCTestCase {
             guard Date() < deadline else { throw HardwareFailure("Bluetooth unavailable: \(scanner.lastError ?? "unknown")") }
             try await Task.sleep(for: .milliseconds(100))
         }
-        var found: [String: UUID] = [:]
-        while found.count < boardIDs.count {
-            try Task.checkCancellation()
-            for id in boardIDs {
-                if let peripheral = scanner.discoveredPeripherals.first(where: { $0.boardID == id.uppercased() }) {
-                    found[id] = peripheral.id
-                }
-            }
-            guard Date() < deadline else { throw HardwareFailure("Missing exact board advertisements: \(boardIDs.filter { found[$0] == nil })") }
-            if found.count < boardIDs.count { try await Task.sleep(for: .milliseconds(100)) }
-        }
-        scanner.stopScan()
-        return found
+        return try await HardwareBoards.peripherals(boardIDs, scanner: scanner, until: deadline)
     }
 
     private func connect(_ rig: Rig) async throws {

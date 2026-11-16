@@ -380,6 +380,7 @@ final class ControlEventRefreshTests: XCTestCase {
 private final class ControlEventRefreshTransport: @MainActor RinaTransport {
     let kind: TransportKind = .bluetooth
     let preferredChunkBytes = 512
+    let uuid = UUID().uuidString
 
     var displayFrame = PackedFrame()
     var initialVersion: Int? = 1
@@ -449,7 +450,7 @@ private final class ControlEventRefreshTransport: @MainActor RinaTransport {
             case RinaLinkMessageType.getStatus.rawValue:
                 reply(to: request, payload: statusJSON(version: initialVersion, controlMode: initialControlMode))
             default:
-                reply(to: request, payload: Data(#"{"ok":true}"#.utf8))
+                reply(to: request, payload: FakeBoardIdentity.okReply(uuid: uuid))
             }
         }
     }

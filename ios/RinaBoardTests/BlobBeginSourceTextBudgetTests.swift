@@ -93,6 +93,7 @@ private final class BeginBudgetTransport: @MainActor RinaTransport {
     let kind: TransportKind = .bluetooth
     let preferredChunkBytes = 512
     var blobEndReply: [String: Any] = ["ok": true]
+    let uuid = UUID().uuidString
     private(set) var blobBegins: [Data] = []
     var lastBlobBegin: Data { blobBegins[blobBegins.count - 1] }
 
@@ -108,7 +109,7 @@ private final class BeginBudgetTransport: @MainActor RinaTransport {
     func send(_ data: Data) async throws {
         for request in decoder.feed(data) {
             let messageType = RinaLinkMessageType(rawValue: request.type)
-            var reply = Data(#"{"ok":true}"#.utf8)
+            var reply = FakeBoardIdentity.okReply(uuid: uuid)
             if messageType == .blobBegin {
                 blobBegins.append(request.payload)
                 reply = Data(#"{"ok":true,"offset":0,"chunkMax":512}"#.utf8)

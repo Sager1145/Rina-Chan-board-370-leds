@@ -26,7 +26,8 @@ final class PeerOutputRig {
     }
 
     /// The session key is a BLE-style id, never the firmware identity, as in
-    /// the real app.
+    /// the real app. `id` is a test label; the board reports
+    /// `FakeBoardIdentity.uuid(id)`.
     @discardableResult
     func connect(_ id: String) async -> BoardSession {
         let session = sessions.session(for: "ble:\(UUID().uuidString)", name: id)
@@ -56,7 +57,7 @@ final class PeerOutputRig {
     private func link(_ id: String, on session: BoardSession,
                       configure: (GroupControlFakeTransport) -> Void = { _ in }) async {
         let transport = GroupControlFakeTransport()
-        transport.wifiBoardId = id
+        transport.boardUUID = FakeBoardIdentity.uuid(id)
         configure(transport)
         _ = await session.connection.connect(using: transport)
         transports[id] = transport
@@ -68,14 +69,14 @@ final class PeerOutputRig {
         let group = groups.create(name: "测试组")
         groups.setMode(id: group.id, mode: mode)
         for id in ids {
-            try groups.addMember(groupID: group.id, member: .init(physicalBoardID: id, displayName: id))
+            try groups.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid(id), displayName: id))
         }
         selection.target = .group(group.id)
         return groups.groups.first { $0.id == group.id }!
     }
 
     func session(_ id: String) -> BoardSession {
-        sessions.sessions.first { $0.matchesGroupMember(physicalBoardID: id) }!
+        sessions.sessions.first { $0.matchesGroupMember(physicalBoardID: FakeBoardIdentity.uuid(id)) }!
     }
 
     func connection(_ id: String) -> BoardConnection { session(id).connection }

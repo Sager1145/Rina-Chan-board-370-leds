@@ -13,7 +13,7 @@ final class ConnectionTransportSelectionTests: XCTestCase {
         let other = sessions.session(for: UUID().uuidString, name: "B")
         sessions.select(selected)
         let initial = FakeRinaTransport()
-        initial.commandReply = ["ok": true, "defaultName": "RinaBoard-AAAAAAAAAAAA"]
+        initial.commandReply = ["ok": true, "uuid": FakeBoardIdentity.uuid("AAAAAAAAAAAA")]
         let otherWire = FakeRinaTransport()
         _ = await selected.connection.connect(using: initial)
         _ = await other.connection.connect(using: otherWire)
@@ -41,7 +41,7 @@ final class ConnectionTransportSelectionTests: XCTestCase {
         XCTAssertEqual(boards.boards.first { $0.id == boardID }?.lastHost, "192.168.1.42")
         XCTAssertEqual(otherWire.disconnectCount, untouched)
         XCTAssertEqual(other.connection.connectionState, .connected)
-        XCTAssertEqual(selected.connection.boardIdentity, "AAAAAAAAAAAA")
+        XCTAssertEqual(selected.connection.boardIdentity, FakeBoardIdentity.uuid("AAAAAAAAAAAA"))
 
         let bleWire = FakeRinaTransport()
         bleWire.commandReply = initial.commandReply
@@ -57,7 +57,7 @@ final class ConnectionTransportSelectionTests: XCTestCase {
         XCTAssertEqual(boards.boards.first { $0.id == boardID }?.preferredTransport, "bluetooth")
         XCTAssertEqual(otherWire.disconnectCount, untouched)
         XCTAssertEqual(other.connection.connectionState, .connected)
-        XCTAssertEqual(selected.connection.boardIdentity, "AAAAAAAAAAAA")
+        XCTAssertEqual(selected.connection.boardIdentity, FakeBoardIdentity.uuid("AAAAAAAAAAAA"))
     }
 
     func testSelectionChangeDuringTransportSwitchIsNotOverridden() async throws {
@@ -74,6 +74,7 @@ final class ConnectionTransportSelectionTests: XCTestCase {
         let boards = BoardStore(defaults: defaults)
         let model = ConnectionViewModel(startBonjourBrowsing: false)
         let newWire = FakeRinaTransport(connectImmediately: false)
+        newWire.boardUUID = oldWire.boardUUID
         let task = Task { @MainActor in
             await model.selectTransport(.bluetooth, sessions: sessions, boardStore: boards,
                                         connectTransport: { target, _, expected in
@@ -113,9 +114,9 @@ final class ConnectionTransportSelectionTests: XCTestCase {
         let other = sessions.session(for: UUID().uuidString, name: "B")
         sessions.select(selected)
         let originalWire = FakeRinaTransport()
-        originalWire.commandReply = ["ok": true, "name": "A", "defaultName": "RinaBoard-AAAAAAAAAAAA"]
+        originalWire.commandReply = ["ok": true, "name": "A", "uuid": FakeBoardIdentity.uuid("AAAAAAAAAAAA")]
         let otherWire = FakeRinaTransport()
-        otherWire.commandReply = ["ok": true, "name": "B", "defaultName": "RinaBoard-BBBBBBBBBBBB"]
+        otherWire.commandReply = ["ok": true, "name": "B", "uuid": FakeBoardIdentity.uuid("BBBBBBBBBBBB")]
         _ = await selected.connection.connect(using: originalWire)
         _ = await other.connection.connect(using: otherWire)
         defer { sessions.sessions.forEach { $0.connection.disconnect() } }
@@ -145,7 +146,7 @@ final class ConnectionTransportSelectionTests: XCTestCase {
         await switchTask.value
 
         XCTAssertTrue(sessions.active === selected)
-        XCTAssertEqual(selected.connection.lastKnownBoardIdentity, "AAAAAAAAAAAA")
+        XCTAssertEqual(selected.connection.lastKnownBoardIdentity, FakeBoardIdentity.uuid("AAAAAAAAAAAA"))
         XCTAssertNil(selected.connection.boardIdentity)
         XCTAssertFalse(selected.knownIdentifiers.contains("reused.local"))
         XCTAssertNil(sessions.existingSession(for: "reused.local"))
@@ -153,7 +154,7 @@ final class ConnectionTransportSelectionTests: XCTestCase {
         XCTAssertNotNil(model.lastErrorMessage)
         if case .failed = selected.connection.connectionState {} else { XCTFail("wrong identity must stop this dial") }
         XCTAssertGreaterThan(wrongWire.disconnectCount, 0)
-        XCTAssertEqual(other.connection.boardIdentity, "BBBBBBBBBBBB")
+        XCTAssertEqual(other.connection.boardIdentity, FakeBoardIdentity.uuid("BBBBBBBBBBBB"))
         XCTAssertEqual(other.connection.connectionState, .connected)
         XCTAssertEqual(otherWire.disconnectCount, siblingDisconnects)
     }

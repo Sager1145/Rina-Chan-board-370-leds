@@ -5,8 +5,8 @@ import RinaCore
 
 @MainActor
 final class BoardSessionReconnectTests: XCTestCase {
-    private let identityA = "AAAAAAAAAAAA"
-    private let identityB = "BBBBBBBBBBBB"
+    private let identityA = FakeBoardIdentity.uuid("AAAAAAAAAAAA")
+    private let identityB = FakeBoardIdentity.uuid("BBBBBBBBBBBB")
 
     private func makeStore() -> BoardSessionStore {
         BoardSessionStore(scanner: ReconnectBLECarrier(), makeBLETransport: { ReconnectBLECarrier() })
@@ -155,8 +155,8 @@ final class BoardSessionReconnectTests: XCTestCase {
         let store = makeStore()
         let a = store.session(for: UUID().uuidString, name: "A")
         let b = store.session(for: UUID().uuidString, name: "B")
-        let wifiA = WifiStatus(staConnected: true, ip: "192.168.2.10", boardId: identityA, tcpPort: 3333)
-        let wifiB = WifiStatus(staConnected: true, ip: "192.168.2.11", boardId: identityB, tcpPort: 4444)
+        let wifiA = WifiStatus(staConnected: true, ip: "192.168.2.10", tcpPort: 3333)
+        let wifiB = WifiStatus(staConnected: true, ip: "192.168.2.11", tcpPort: 4444)
         let wireA = ReconnectWire(kind: .bluetooth, identity: identityA, wifi: wifiA)
         let wireB = ReconnectWire(kind: .bluetooth, identity: identityB, wifi: wifiB)
         await connect(a, using: wireA)
@@ -181,13 +181,12 @@ final class BoardSessionReconnectTests: XCTestCase {
         defer { session.connection.disconnect() }
         let invalid: [WifiStatus?] = [
             nil,
-            WifiStatus(staConnected: false, ip: "192.168.2.10", boardId: identityA),
-            WifiStatus(staConnected: true, ip: "0.0.0.0", boardId: identityA),
-            WifiStatus(staConnected: true, ip: "192.168.2.999", boardId: identityA),
-            WifiStatus(staConnected: true, ip: "192.168.2.10", boardId: identityB),
-            WifiStatus(staConnected: true, ip: "192.168.2.10", boardId: identityA, tcpPort: 0),
-            WifiStatus(staConnected: true, ip: "192.168.2.10", boardId: identityA, tcpPort: 65536),
-            WifiStatus(mode: "ap", staConnected: false, apActive: true, apIp: "10.1.1.1", boardId: identityA)
+            WifiStatus(staConnected: false, ip: "192.168.2.10"),
+            WifiStatus(staConnected: true, ip: "0.0.0.0"),
+            WifiStatus(staConnected: true, ip: "192.168.2.999"),
+            WifiStatus(staConnected: true, ip: "192.168.2.10", tcpPort: 0),
+            WifiStatus(staConnected: true, ip: "192.168.2.10", tcpPort: 65536),
+            WifiStatus(mode: "ap", staConnected: false, apActive: true, apIp: "10.1.1.1")
         ]
         for wifi in invalid {
             XCTAssertTrue(try candidates(session, after: .bluetooth, wifi: wifi).isEmpty,
@@ -195,7 +194,7 @@ final class BoardSessionReconnectTests: XCTestCase {
         }
         let unknown = store.session(for: UUID().uuidString, name: "Unknown")
         XCTAssertTrue(try candidates(unknown, after: .bluetooth,
-            wifi: WifiStatus(staConnected: true, ip: "192.168.2.10", boardId: identityA)).isEmpty,
+            wifi: WifiStatus(staConnected: true, ip: "192.168.2.10")).isEmpty,
             "An unverified identity cannot authorize same-board TCP recovery")
     }
 
@@ -293,12 +292,11 @@ private class ReconnectWire: RinaTransport {
     func disconnect() { disconnectCount += 1; stateContinuation?.yield(.disconnected) }
     func send(_ data: Data) async throws {
         for request in decoder.feed(data) {
-            var payload = Data(#"{"ok":true}"#.utf8)
+            var payload = FakeBoardIdentity.okReply(uuid: identity)
             if request.type == RinaLinkMessageType.getFrame.rawValue {
                 payload = PackedFrame().data
             } else if request.type == RinaLinkMessageType.getStatus.rawValue {
-                var reported = wifi ?? WifiStatus()
-                reported.boardId = identity
+                let reported = wifi ?? WifiStatus()
                 let object: [String: Any] = ["ok": true,
                     "wifi": try JSONSerialization.jsonObject(with: JSONEncoder().encode(reported))]
                 payload = try JSONSerialization.data(withJSONObject: object)
@@ -320,7 +318,7 @@ private final class ReconnectBLECarrier: ReconnectWire, BLEConnecting {
     var isScanning = false
     var scanDidTimeOut = false
     var lastError: String?
-    init(identity: String = "FFFFFFFFFFFF") { super.init(kind: .bluetooth, identity: identity) }
+    init(identity: String = FakeBoardIdentity.uuid("FFFFFFFFFFFF")) { super.init(kind: .bluetooth, identity: identity) }
     func updateConnectedPeripheralName(_ name: String) {}
     func startScan() { isScanning = true }
     func stopScan() { isScanning = false }

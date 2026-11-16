@@ -11,10 +11,10 @@ import ApplicationServices
 /// fixture arguments, changes defaults, creates groups, or handles system alerts.
 @MainActor
 final class GroupDragHardwareUITests: XCTestCase {
-    // Default names as the app shows them (older firmware's
-    // "RinaBoard-<id>" is displayed in this short form too).
-    private let leftName = "Rina-4801"
-    private let rightName = "Rina-8E09"
+    // The preview tiles of the two boards, by board uuid (the accessibility
+    // identifier `group.preview.member.<uuid>`), never by name.
+    private let leftName = "group.preview.member.5C56F1C7-F2FA-52E4-B174-EEAE7FAF4069"
+    private let rightName = "group.preview.member.BD22B5CE-6CCD-5BE6-9A7F-9AFEFD322F78"
     private var app: XCUIApplication!
 
     /// B7 on the Mac: a plain click-and-drag (no hold) lifts the board, the
@@ -100,11 +100,11 @@ final class GroupDragHardwareUITests: XCTestCase {
 
     private var previewCells: XCUIElementQuery {
         app.descendants(matching: .any).matching(NSPredicate(
-            format: "label MATCHES %@", "^(Board|板)\\s*[12][,，].*Rina-.*"))
+            format: "identifier BEGINSWITH %@", "group.preview.member."))
     }
 
     private func cell(named name: String) throws -> XCUIElement {
-        let element = previewCells.matching(NSPredicate(format: "label CONTAINS %@", name)).firstMatch
+        let element = previewCells.matching(identifier: name).firstMatch
         XCTAssertTrue(element.waitForExistence(timeout: 10), "Physical preview missing: \(name)")
         XCTAssertTrue(element.isHittable, "Physical preview is not hittable: \(name)")
         return element
@@ -112,8 +112,8 @@ final class GroupDragHardwareUITests: XCTestCase {
 
     private func waitForOrder(left: String, right: String) {
         let expectation = XCTNSPredicateExpectation(predicate: NSPredicate { [self] _, _ in
-            let a = previewCells.matching(NSPredicate(format: "label CONTAINS %@", left)).firstMatch
-            let b = previewCells.matching(NSPredicate(format: "label CONTAINS %@", right)).firstMatch
+            let a = previewCells.matching(identifier: left).firstMatch
+            let b = previewCells.matching(identifier: right).firstMatch
             return a.exists && b.exists && a.isEnabled && b.isEnabled && a.frame.midX < b.frame.midX
                 && (a.label.hasPrefix("Board 1,") || a.label.hasPrefix("板 1，"))
                 && (b.label.hasPrefix("Board 2,") || b.label.hasPrefix("板 2，"))
@@ -185,6 +185,7 @@ private final class DragAXObserver: @unchecked Sendable {
         let description: String
     }
     private let pid: pid_t
+    /// The accessibility identifier of the board tile to follow.
     private let boardName: String
     /// Seconds after the mouse goes down to post Escape to the app, if any.
     private let escapeAfter: TimeInterval?
@@ -239,7 +240,8 @@ private final class DragAXObserver: @unchecked Sendable {
     private func findBoard(in element: AXUIElement, depth: Int) -> (String, CGFloat)? {
         guard depth < 20 else { return nil }
         let label = attribute(kAXDescriptionAttribute as CFString, from: element) as? String ?? ""
-        if (label.hasPrefix("Board ") || label.hasPrefix("板 ")), label.contains(boardName),
+        let identifier = attribute(kAXIdentifierAttribute as CFString, from: element) as? String
+        if identifier == boardName,
            let position = attribute(kAXPositionAttribute as CFString, from: element),
            let size = attribute(kAXSizeAttribute as CFString, from: element),
            CFGetTypeID(position) == AXValueGetTypeID(), CFGetTypeID(size) == AXValueGetTypeID() {

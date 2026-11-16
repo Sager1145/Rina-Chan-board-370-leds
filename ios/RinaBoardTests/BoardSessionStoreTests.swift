@@ -5,49 +5,6 @@ import RinaCore
 
 @MainActor
 final class BoardSessionStoreTests: XCTestCase {
-    func testLegacySavedBLEHandshakeConsolidatesPreviouslyKnownAPSession() async throws {
-        let store = BoardSessionStore(scanner: StubScanner(), makeBLETransport: { StubBLECarrier() })
-        let ssid = "RinaChanBoard-80B54EF48E09"
-        let apID = KnownBoard.hotspotStorageID(ssid: ssid)
-        let ap = store.session(for: apID, name: "A AP")
-        let apWire = SessionTransport(kind: .hotspot)
-        apWire.hotspotBoardID = "80B54EF48E09"
-        ap.connection.expectedHotspotSSID = ssid
-        _ = await ap.connection.connect(using: apWire)
-        let sibling = store.session(for: UUID().uuidString, name: "B")
-        let siblingWire = SessionTransport(kind: .bluetooth)
-        siblingWire.hotspotBoardID = "80B54EF74801"
-        _ = await sibling.connection.connect(using: siblingWire)
-        defer { store.sessions.forEach { $0.connection.disconnect() } }
-        let suite = "BoardSessionStoreTests.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let boards = BoardStore(defaults: defaults)
-        boards.upsert(KnownBoard(id: apID, name: "A AP", preferredTransport: "hotspot",
-            lastHost: RinaLinkConstants.apIP, hotspotSSID: ssid))
-        let bleBoard = KnownBoard(id: UUID().uuidString, name: "A BLE")
-        boards.upsert(bleBoard)
-        let bleWire = SessionTransport(kind: .bluetooth)
-        bleWire.hotspotBoardID = "80B54EF48E09"
-        await ConnectionViewModel(startBonjourBrowsing: false).connectSavedBoard(
-            bleBoard, sessions: store, boardStore: boards,
-            joinBoardHotspot: { _ in XCTFail("BLE must not join AP"); return ssid },
-            connectTransport: { target, _ in await target.connection.connect(using: bleWire) })
-        let retained = try XCTUnwrap(store.existingSession(for: bleBoard.id))
-        XCTAssertEqual(store.sessions.count, 2)
-        XCTAssertTrue(store.active === retained)
-        XCTAssertTrue(store.existingSession(for: apID) === retained)
-        XCTAssertFalse(store.sessions.contains { $0 === ap })
-        XCTAssertEqual(ap.connection.connectionState, .disconnected)
-        XCTAssertEqual(apWire.disconnectCount, 1)
-        XCTAssertEqual(retained.connection.transportKind, .bluetooth)
-        XCTAssertEqual(siblingWire.disconnectCount, 0)
-        XCTAssertEqual(boards.boards.count, 1)
-        XCTAssertEqual(boards.boards.first?.id, bleBoard.id)
-        XCTAssertEqual(boards.boards.first?.hotspotSSID, ssid)
-        XCTAssertEqual(boards.boards.first?.preferredTransport, "bluetooth")
-    }
-
     func testDirectHotspotJoinSwitchesSamePhysicalBLEBoardAndKeepsSibling() async throws {
         let store = BoardSessionStore(scanner: StubScanner(), makeBLETransport: { StubBLECarrier() })
         let bleID = "6F2161EE-AFE4-5C51-758C-B358FA08DDDE"
@@ -56,9 +13,12 @@ final class BoardSessionStoreTests: XCTestCase {
         board.bleTransport.peripheralIdentifier = UUID(uuidString: bleID)
         let sibling = store.session(for: UUID().uuidString, name: "B")
         let ble = SessionTransport(kind: .bluetooth)
-        ble.hotspotBoardID = "80B54EF48E09"
+        ble.boardUUID = FakeBoardIdentity.uuid("80B54EF48E09")
+        // The board reports its hotspot SSID over BLE: that is what ties the
+        // joined hotspot to this session before the TCP handshake.
+        ble.apSsid = ssid
         let siblingWire = SessionTransport(kind: .bluetooth)
-        siblingWire.hotspotBoardID = "80B54EF74801"
+        siblingWire.boardUUID = FakeBoardIdentity.uuid("80B54EF74801")
         _ = await board.connection.connect(using: ble)
         _ = await sibling.connection.connect(using: siblingWire)
         defer { store.sessions.forEach { $0.connection.disconnect() } }
@@ -68,7 +28,7 @@ final class BoardSessionStoreTests: XCTestCase {
         let boards = BoardStore(defaults: defaults)
         boards.upsert(KnownBoard(id: bleID, name: "A"))
         let tcp = SessionTransport(kind: .hotspot)
-        tcp.hotspotBoardID = "80B54EF48E09"
+        tcp.boardUUID = FakeBoardIdentity.uuid("80B54EF48E09")
         await ConnectionViewModel(startBonjourBrowsing: false).connectHotspot(
             sessions: store, boardStore: boards, joinBoardHotspot: { ssid },
             connectTransport: { target, _ in
@@ -93,7 +53,7 @@ final class BoardSessionStoreTests: XCTestCase {
         var bluetooth = saved
         bluetooth.preferredTransport = "bluetooth"
         XCTAssertEqual(bluetooth.connectionTarget, .bluetooth(try XCTUnwrap(UUID(uuidString: bleID))))
-        XCTAssertEqual(saved.physicalBoardID, "80B54EF48E09")
+        XCTAssertEqual(saved.physicalBoardID, FakeBoardIdentity.uuid("80B54EF48E09"))
     }
 
     func testFailedSameBoardHotspotHandshakeKeepsSavedIdentityAndSibling() async throws {
@@ -102,9 +62,10 @@ final class BoardSessionStoreTests: XCTestCase {
         let board = store.session(for: bleID, name: "A")
         let sibling = store.session(for: UUID().uuidString, name: "B")
         let ble = SessionTransport(kind: .bluetooth)
-        ble.hotspotBoardID = "AAAAAAAAAAAA"
+        ble.boardUUID = FakeBoardIdentity.uuid("AAAAAAAAAAAA")
+        ble.apSsid = "RinaChanBoard-AAAAAAAAAAAA"
         let other = SessionTransport(kind: .bluetooth)
-        other.hotspotBoardID = "BBBBBBBBBBBB"
+        other.boardUUID = FakeBoardIdentity.uuid("BBBBBBBBBBBB")
         _ = await board.connection.connect(using: ble)
         _ = await sibling.connection.connect(using: other)
         defer { store.sessions.forEach { $0.connection.disconnect() } }
@@ -115,7 +76,7 @@ final class BoardSessionStoreTests: XCTestCase {
         let saved = KnownBoard(id: bleID, name: "A")
         boards.upsert(saved)
         let wrongTCP = SessionTransport(kind: .hotspot)
-        wrongTCP.hotspotBoardID = "BBBBBBBBBBBB"
+        wrongTCP.boardUUID = FakeBoardIdentity.uuid("BBBBBBBBBBBB")
         let ssid = "RinaChanBoard-AAAAAAAAAAAA"
         let model = ConnectionViewModel(startBonjourBrowsing: false)
         await model.connectHotspot(sessions: store, boardStore: boards,
@@ -125,9 +86,8 @@ final class BoardSessionStoreTests: XCTestCase {
                     expectedBoardIdentity: target.connection.lastKnownBoardIdentity)
             })
         XCTAssertEqual(store.sessions.count, 2)
-        XCTAssertEqual(board.connection.lastKnownBoardIdentity, "AAAAAAAAAAAA")
+        XCTAssertEqual(board.connection.lastKnownBoardIdentity, FakeBoardIdentity.uuid("AAAAAAAAAAAA"))
         XCTAssertNil(board.connection.boardIdentity)
-        XCTAssertFalse(board.knownIdentifiers.contains(KnownBoard.hotspotStorageID(ssid: ssid)))
         XCTAssertEqual(boards.boards, [saved])
         XCTAssertEqual(other.disconnectCount, 0)
         XCTAssertEqual(sibling.connection.connectionState, .connected)
@@ -141,18 +101,18 @@ final class BoardSessionStoreTests: XCTestCase {
         let bleID = UUID().uuidString
         let ssid = "RinaChanBoard-80B54EF48E09"
         BoardStore(defaults: defaults).upsert(KnownBoard(id: bleID, name: "A",
-            preferredTransport: "bluetooth", lastHost: RinaLinkConstants.apIP,
-            hotspotSSID: ssid, physicalBoardID: "80B54EF48E09"))
+            preferredTransport: "bluetooth", lastHost: "192.168.4.1",
+            hotspotSSID: ssid, physicalBoardID: FakeBoardIdentity.uuid("80B54EF48E09")))
         let boards = BoardStore(defaults: defaults)
         let sessions = BoardSessionStore(scanner: StubScanner(), makeBLETransport: { StubBLECarrier() })
         let tcp = SessionTransport(kind: .hotspot)
-        tcp.hotspotBoardID = "80B54EF48E09"
+        tcp.boardUUID = FakeBoardIdentity.uuid("80B54EF48E09")
         defer { sessions.sessions.forEach { $0.connection.disconnect() } }
         await ConnectionViewModel(startBonjourBrowsing: false).connectHotspot(
             sessions: sessions, boardStore: boards, joinBoardHotspot: { ssid },
             connectTransport: { target, _ in
                 XCTAssertEqual(target.boardID, bleID)
-                return await target.connection.connect(using: tcp, expectedBoardIdentity: "80B54EF48E09")
+                return await target.connection.connect(using: tcp, expectedBoardIdentity: FakeBoardIdentity.uuid("80B54EF48E09"))
             })
         XCTAssertEqual(sessions.sessions.count, 1)
         XCTAssertTrue(sessions.existingSession(for: bleID) === sessions.active)
@@ -172,17 +132,17 @@ final class BoardSessionStoreTests: XCTestCase {
         let sessions = BoardSessionStore(scanner: StubScanner(), makeBLETransport: { StubBLECarrier() })
         let shown = sessions.session(for: UUID().uuidString, name: "A")
         let shownWire = SessionTransport(kind: .bluetooth)
-        shownWire.hotspotBoardID = "AAAAAAAAAAAA"
+        shownWire.boardUUID = FakeBoardIdentity.uuid("AAAAAAAAAAAA")
         _ = await shown.connection.connect(using: shownWire)
         defer { sessions.sessions.forEach { $0.connection.disconnect() } }
         let ssid = "RinaChanBoard-BBBBBBBBBBBB"
         let tcp = SessionTransport(kind: .hotspot)
-        tcp.hotspotBoardID = "BBBBBBBBBBBB"
+        tcp.boardUUID = FakeBoardIdentity.uuid("BBBBBBBBBBBB")
         await ConnectionViewModel(startBonjourBrowsing: false).connectHotspot(
             sessions: sessions, boardStore: boards, selects: false, joinBoardHotspot: { ssid },
             connectTransport: { target, _ in
                 XCTAssertFalse(target === shown)
-                return await target.connection.connect(using: tcp, expectedBoardIdentity: "BBBBBBBBBBBB")
+                return await target.connection.connect(using: tcp, expectedBoardIdentity: FakeBoardIdentity.uuid("BBBBBBBBBBBB"))
             })
         XCTAssertEqual(sessions.sessions.count, 2)
         XCTAssertTrue(sessions.active === shown, "adding a board changed the shown board")
@@ -290,9 +250,9 @@ final class BoardSessionStoreTests: XCTestCase {
 
     func testSavedHotspotSwitchReusesDirectJoinSessionBySSID() async throws {
         let store = BoardSessionStore()
-        let direct = store.session(for: RinaLinkConstants.apIP, name: "Direct hotspot")
+        let direct = store.session(for: "192.168.4.1", name: "Direct hotspot")
         let transport = SessionTransport(kind: .hotspot)
-        transport.hotspotBoardID = "AABBCCDDEEFF"
+        transport.boardUUID = FakeBoardIdentity.uuid("AABBCCDDEEFF")
         defer { direct.connection.disconnect() }
         let ssid = "RinaChanBoard-AABBCCDDEEFF"
         direct.connection.expectedHotspotSSID = ssid
@@ -305,8 +265,8 @@ final class BoardSessionStoreTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suiteName) }
         let boards = BoardStore(defaults: defaults)
         let board = KnownBoard(id: KnownBoard.hotspotStorageID(ssid: ssid), name: "Hotspot",
-                               preferredTransport: "hotspot", lastHost: RinaLinkConstants.apIP,
-                               hotspotSSID: ssid)
+                               preferredTransport: "hotspot", hotspotSSID: ssid,
+                               physicalBoardID: FakeBoardIdentity.uuid("AABBCCDDEEFF"))
         boards.upsert(board)
 
         await ConnectionViewModel().connectSavedBoard(
@@ -330,7 +290,7 @@ final class BoardSessionStoreTests: XCTestCase {
         let idB = KnownBoard.hotspotStorageID(ssid: ssidB)
         let sessionA = store.session(for: idA, name: "A")
         let transportA = SessionTransport(kind: .hotspot)
-        transportA.hotspotBoardID = "AAAAAAAAAAAA"
+        transportA.boardUUID = FakeBoardIdentity.uuid("AAAAAAAAAAAA")
         sessionA.connection.expectedHotspotSSID = ssidA
         let connectedA = await sessionA.connection.connect(using: transportA)
         XCTAssertTrue(connectedA)
@@ -342,9 +302,9 @@ final class BoardSessionStoreTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suiteName) }
         let boards = BoardStore(defaults: defaults)
         boards.upsert(KnownBoard(id: idA, name: "A", preferredTransport: "hotspot",
-                                 lastHost: RinaLinkConstants.apIP, hotspotSSID: ssidA))
+                                 lastHost: "192.168.4.1", hotspotSSID: ssidA))
         let transportB = SessionTransport(kind: .hotspot)
-        transportB.hotspotBoardID = "BBBBBBBBBBBB"
+        transportB.boardUUID = FakeBoardIdentity.uuid("BBBBBBBBBBBB")
         let model = ConnectionViewModel()
 
         await model.connectHotspot(
@@ -397,7 +357,7 @@ final class BoardSessionStoreTests: XCTestCase {
         let hotspotSSID = "RinaChanBoard-BBBBBBBBBBBB"
         let hotspotID = KnownBoard.hotspotStorageID(ssid: hotspotSSID)
         let hotspotTransport = SessionTransport(kind: .hotspot)
-        hotspotTransport.hotspotBoardID = "BBBBBBBBBBBB"
+        hotspotTransport.boardUUID = FakeBoardIdentity.uuid("BBBBBBBBBBBB")
 
         await ConnectionViewModel().connectHotspot(
             sessions: store,
@@ -428,56 +388,13 @@ final class BoardSessionStoreTests: XCTestCase {
         XCTAssertEqual(hotspotTransport.commandCount, hotspotCommands + 1)
     }
 
-    func testDirectHotspotJoinDoesNotReuseLegacySharedIPSessionForUniqueBoard() async throws {
-        let store = BoardSessionStore()
-        let legacy = store.session(for: RinaLinkConstants.apIP, name: "Legacy hotspot")
-        let legacyTransport = SessionTransport(kind: .hotspot)
-        legacy.connection.expectedHotspotSSID = RinaLinkConstants.apSSID
-        let legacyConnected = await legacy.connection.connect(using: legacyTransport)
-        XCTAssertTrue(legacyConnected)
-        legacy.connection.disconnect()
-        XCTAssertEqual(legacy.connection.transportKind, .hotspot)
-        defer { store.sessions.forEach { $0.connection.disconnect() } }
-
-        let suiteName = "BoardSessionStoreTests.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
-        defer { defaults.removePersistentDomain(forName: suiteName) }
-        let boards = BoardStore(defaults: defaults)
-        let joinedSSID = "RinaChanBoard-CCCCCCCCCCCC"
-        let joinedID = KnownBoard.hotspotStorageID(ssid: joinedSSID)
-        let joinedTransport = SessionTransport(kind: .hotspot)
-        joinedTransport.hotspotBoardID = "CCCCCCCCCCCC"
-
-        await ConnectionViewModel().connectHotspot(
-            sessions: store,
-            boardStore: boards,
-            joinBoardHotspot: { joinedSSID },
-            connectTransport: { target, _ in
-                XCTAssertFalse(target === legacy)
-                return await target.connection.connect(using: joinedTransport)
-            }
-        )
-
-        let joined = try XCTUnwrap(store.existingSession(for: joinedID))
-        XCTAssertFalse(joined === legacy)
-        XCTAssertEqual(store.sessions.count, 2)
-        XCTAssertEqual(legacy.boardID, RinaLinkConstants.apIP)
-        XCTAssertEqual(legacy.connection.expectedHotspotSSID, RinaLinkConstants.apSSID)
-        XCTAssertEqual(legacy.connection.connectionState, .disconnected)
-        XCTAssertTrue(store.existingSession(for: RinaLinkConstants.apIP) === legacy)
-        XCTAssertTrue(store.active === joined)
-        XCTAssertEqual(joined.boardID, joinedID)
-        XCTAssertEqual(joined.connection.expectedHotspotSSID, joinedSSID)
-        XCTAssertEqual(joined.connection.connectionState, .connected)
-    }
-
     func testDirectHotspotJoinOnSameBoardReusesOfflineSession() async throws {
         let store = BoardSessionStore()
         let ssid = "RinaChanBoard-AAAAAAAAAAAA"
         let id = KnownBoard.hotspotStorageID(ssid: ssid)
         let session = store.session(for: id, name: "A")
         let first = SessionTransport(kind: .hotspot)
-        first.hotspotBoardID = "AAAAAAAAAAAA"
+        first.boardUUID = FakeBoardIdentity.uuid("AAAAAAAAAAAA")
         session.connection.expectedHotspotSSID = ssid
         _ = await session.connection.connect(using: first)
         session.connection.disconnect()
@@ -487,7 +404,7 @@ final class BoardSessionStoreTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suiteName) }
         let boards = BoardStore(defaults: defaults)
         let second = SessionTransport(kind: .hotspot)
-        second.hotspotBoardID = "AAAAAAAAAAAA"
+        second.boardUUID = FakeBoardIdentity.uuid("AAAAAAAAAAAA")
 
         await ConnectionViewModel().connectHotspot(
             sessions: store, boardStore: boards,
@@ -669,13 +586,13 @@ final class BoardSessionStoreTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
         let boards = BoardStore(defaults: defaults)
         let model = ConnectionViewModel(startBonjourBrowsing: false)
-        let identity = "80B54EF48E09"
+        let identity = FakeBoardIdentity.uuid("80B54EF48E09")
         let bleID = UUID().uuidString
         let host = "192.168.1.50"
 
         let ble = store.session(for: bleID, name: "A")
         let bleWire = SessionTransport(kind: .bluetooth)
-        bleWire.hotspotBoardID = identity
+        bleWire.boardUUID = identity
         let bleConnected = await ble.connection.connect(using: bleWire)
         XCTAssertTrue(bleConnected)
         XCTAssertEqual(ble.connection.boardIdentity, identity)
@@ -684,7 +601,7 @@ final class BoardSessionStoreTests: XCTestCase {
         store.select(lan)
         model.manualHost = host
         let lanWire = SessionTransport(host: host)
-        lanWire.hotspotBoardID = identity
+        lanWire.boardUUID = identity
         await model.connectManualHost(connection: lan.connection, boardStore: boards,
                                       transportFactory: { _ in lanWire }, sessions: store)
 
@@ -731,7 +648,10 @@ private final class SessionTransport: RinaTransport {
     private let decoder = RinaLinkDecoder()
     private var stateContinuation: AsyncStream<TransportState>.Continuation?
     private var incomingContinuation: AsyncStream<Data>.Continuation?
-    var hotspotBoardID: String?
+    /// The uuid this fake board reports in `get_info`.
+    var boardUUID = UUID().uuidString
+    /// The hotspot SSID this fake board reports in `get_status`, if any.
+    var apSsid: String?
     private(set) var commandCount = 0
     private(set) var disconnectCount = 0
 
@@ -763,9 +683,9 @@ private final class SessionTransport: RinaTransport {
     func send(_ data: Data) async throws {
         for request in decoder.feed(data) {
             if request.type == RinaLinkMessageType.cmd.rawValue { commandCount += 1 }
-            var reply: [String: Any] = ["ok": true]
-            if request.type == RinaLinkMessageType.getStatus.rawValue, let hotspotBoardID {
-                reply["wifi"] = ["boardId": hotspotBoardID]
+            var reply: [String: Any] = ["ok": true, "uuid": boardUUID]
+            if request.type == RinaLinkMessageType.getStatus.rawValue, let apSsid {
+                reply["wifi"] = ["apSsid": apSsid]
             }
             let payload = try! JSONSerialization.data(withJSONObject: reply)
             incomingContinuation?.yield(try! RinaLinkEncoder.encode(
@@ -822,7 +742,7 @@ extension BoardSessionStoreTests {
         for i in 1...5 {
             let s = store.session(for: UUID().uuidString, name: "B\(i)")
             let wire = SessionTransport(kind: i.isMultiple(of: 2) ? .bluetooth : .wifi(host: "10.0.0.\(i)", port: RinaLinkConstants.tcpPort))
-            wire.hotspotBoardID = String(format: "80B54EF4%04X", i)
+            wire.boardUUID = FakeBoardIdentity.uuid(String(format: "80B54EF4%04X", i))
             _ = await s.connection.connect(using: wire)
             out.append(s)
         }
@@ -870,7 +790,7 @@ extension BoardSessionStoreTests {
         let identity = try XCTUnwrap(five[0].connection.boardIdentity)
         let otherRow = KnownBoard(id: "another-row-of-b1", name: "B1", physicalBoardID: identity)
         XCTAssertTrue(store.canAdmit(board: otherRow))
-        XCTAssertFalse(store.canAdmit(board: KnownBoard(id: "x", name: "X", physicalBoardID: "80B54EF4FFFF")))
+        XCTAssertFalse(store.canAdmit(board: KnownBoard(id: "x", name: "X", physicalBoardID: FakeBoardIdentity.uuid("80B54EF4FFFF"))))
     }
 
     func testReservedSlotCountsUntilReleased() async throws {
@@ -894,8 +814,8 @@ extension BoardSessionStoreTests {
         defer { store.sessions.forEach { $0.connection.disconnect() } }
         let sixth = store.session(for: UUID().uuidString, name: "Sixth")
         let wire = SessionTransport(kind: .wifi(host: "10.0.0.9", port: RinaLinkConstants.tcpPort))
-        wire.hotspotBoardID = "80B54EF40009"
-        let ok = await sixth.connection.connect(using: wire, expectedBoardIdentity: "80B54EF40009")
+        wire.boardUUID = FakeBoardIdentity.uuid("80B54EF40009")
+        let ok = await sixth.connection.connect(using: wire, expectedBoardIdentity: FakeBoardIdentity.uuid("80B54EF40009"))
         XCTAssertFalse(ok)
         XCTAssertEqual(sixth.connection.connectionState, .disconnected)
         XCTAssertEqual(sixth.connection.lastError, BoardSessionStore.tooManyBoardsMessage(name: "Sixth"))
@@ -904,7 +824,7 @@ extension BoardSessionStoreTests {
         five[0].connection.disconnect()
         let replacement = store.session(for: UUID().uuidString, name: "Replacement")
         let wire2 = SessionTransport(kind: .wifi(host: "10.0.0.8", port: RinaLinkConstants.tcpPort))
-        wire2.hotspotBoardID = "80B54EF40008"
+        wire2.boardUUID = FakeBoardIdentity.uuid("80B54EF40008")
         let replaced = await replacement.connection.connect(using: wire2)
         XCTAssertTrue(replaced)
         XCTAssertEqual(store.liveBoardCount, 5)
@@ -930,7 +850,7 @@ extension BoardSessionStoreTests {
         let target = store.session(for: "10.0.0.99", name: "10.0.0.99")
         vm.manualHost = "10.0.0.99"
         let wire = SessionTransport(kind: .wifi(host: "10.0.0.99", port: RinaLinkConstants.tcpPort))
-        wire.hotspotBoardID = "80B54EF40099"
+        wire.boardUUID = FakeBoardIdentity.uuid("80B54EF40099")
         await vm.connectManualHost(connection: target.connection, boardStore: boards,
                                    transportFactory: { _ in wire }, sessions: store)
         XCTAssertEqual(vm.lastErrorMessage, BoardSessionStore.tooManyBoardsMessage(name: "10.0.0.99"))
@@ -945,7 +865,7 @@ extension BoardSessionStoreTests {
         let id = UUID()
         let target = store.session(for: id.uuidString, name: "Sixth")
         let wire = SessionTransport(kind: .bluetooth)
-        wire.hotspotBoardID = "80B54EF40098"
+        wire.boardUUID = FakeBoardIdentity.uuid("80B54EF40098")
         await vm.connectBLE(DiscoveredPeripheral(id: id, advertisedName: "Sixth", rssi: -50),
                             ble: target.bleTransport, connection: target.connection, boardStore: boards,
                             sessions: store,
@@ -977,7 +897,7 @@ extension BoardSessionStoreTests {
         five[0].connection.disconnect()
         let replacement = store.session(for: UUID().uuidString, name: "Replacement")
         let wire = SessionTransport(kind: .wifi(host: "10.0.0.8", port: RinaLinkConstants.tcpPort))
-        wire.hotspotBoardID = "80B54EF40008"
+        wire.boardUUID = FakeBoardIdentity.uuid("80B54EF40008")
         _ = await replacement.connection.connect(using: wire)
         let workspace = SettingsWorkspace(initialSelection: .connection)
         workspace.retry(five[0], from: .connection)
@@ -991,20 +911,20 @@ extension BoardSessionStoreTests {
         let five = await connectFive(store)
         defer { store.sessions.forEach { $0.connection.disconnect() } }
         five[4].connection.disconnect()
-        let e = KnownBoard(id: "e-board", name: "E", physicalBoardID: "80B54EF40010")
+        let e = KnownBoard(id: "e-board", name: "E", physicalBoardID: FakeBoardIdentity.uuid("80B54EF40010"))
         let token = store.reserveSlot(for: e)
 
         let f = store.session(for: "f-board", name: "F")
         let fWire = SessionTransport(kind: .wifi(host: "10.0.0.20", port: RinaLinkConstants.tcpPort))
-        fWire.hotspotBoardID = "80B54EF40011"
-        let fOK = await f.connection.connect(using: fWire, expectedBoardIdentity: "80B54EF40011")
+        fWire.boardUUID = FakeBoardIdentity.uuid("80B54EF40011")
+        let fOK = await f.connection.connect(using: fWire, expectedBoardIdentity: FakeBoardIdentity.uuid("80B54EF40011"))
         XCTAssertFalse(fOK, "E's pending join holds the fifth slot against a gate-only dial")
         XCTAssertEqual(f.connection.lastError, BoardSessionStore.tooManyBoardsMessage(name: "F"))
 
         let eSession = store.session(for: e.id, name: "E")
         let eWire = SessionTransport(kind: .wifi(host: "10.0.0.21", port: RinaLinkConstants.tcpPort))
-        eWire.hotspotBoardID = "80B54EF40010"
-        let eOK = await eSession.connection.connect(using: eWire, expectedBoardIdentity: "80B54EF40010")
+        eWire.boardUUID = FakeBoardIdentity.uuid("80B54EF40010")
+        let eOK = await eSession.connection.connect(using: eWire, expectedBoardIdentity: FakeBoardIdentity.uuid("80B54EF40010"))
         XCTAssertTrue(eOK, "the reserving board is admitted into its own slot")
         store.releaseSlot(token)
     }
@@ -1016,7 +936,7 @@ extension BoardSessionStoreTests {
         for i in 1...count {
             let s = store.session(for: UUID().uuidString, name: "B\(i)")
             let wire = SessionTransport(kind: .wifi(host: "10.0.0.\(i)", port: RinaLinkConstants.tcpPort))
-            wire.hotspotBoardID = String(format: "80B54EF4%04X", i)
+            wire.boardUUID = FakeBoardIdentity.uuid(String(format: "80B54EF4%04X", i))
             _ = await s.connection.connect(using: wire)
             out.append(s)
         }
@@ -1025,7 +945,7 @@ extension BoardSessionStoreTests {
 
     /// D is dialling (no identity yet) and holds a reservation under its saved row.
     private func dialD(_ store: BoardSessionStore) async -> (KnownBoard, UUID, Task<Bool, Never>) {
-        let d = KnownBoard(id: "d-board", name: "D", physicalBoardID: "80B54EF4000D")
+        let d = KnownBoard(id: "d-board", name: "D", physicalBoardID: FakeBoardIdentity.uuid("80B54EF4000D"))
         let token = store.reserveSlot(for: d)
         let session = store.session(for: d.id, name: "D")
         let task = Task { await session.connection.connect(using: HoldingTransport()) }
@@ -1040,10 +960,10 @@ extension BoardSessionStoreTests {
         let (_, token, task) = await dialD(store)
         defer { store.releaseSlot(token); task.cancel(); store.sessions.forEach { $0.connection.disconnect() } }
         XCTAssertEqual(store.liveBoardCount, 4)
-        let e = KnownBoard(id: "e-board", name: "E", physicalBoardID: "80B54EF4000E")
+        let e = KnownBoard(id: "e-board", name: "E", physicalBoardID: FakeBoardIdentity.uuid("80B54EF4000E"))
         XCTAssertTrue(store.canAdmit(board: e), "D counts once, so a fifth board fits")
         let eSession = store.session(for: e.id, name: "E")
-        XCTAssertNil(store.admissionRefusal(for: eSession.connection, expectedIdentity: "80B54EF4000E"))
+        XCTAssertNil(store.admissionRefusal(for: eSession.connection, expectedIdentity: FakeBoardIdentity.uuid("80B54EF4000E")))
     }
 
     func testFourLivePlusADialInProgressRefusesTheSixth() async throws {
@@ -1051,7 +971,7 @@ extension BoardSessionStoreTests {
         _ = await connectLive(store, count: 4)
         let (_, token, task) = await dialD(store)
         defer { store.releaseSlot(token); task.cancel(); store.sessions.forEach { $0.connection.disconnect() } }
-        XCTAssertFalse(store.canAdmit(board: KnownBoard(id: "e-board", name: "E", physicalBoardID: "80B54EF4000E")))
+        XCTAssertFalse(store.canAdmit(board: KnownBoard(id: "e-board", name: "E", physicalBoardID: FakeBoardIdentity.uuid("80B54EF4000E"))))
     }
 
     func testHasFreeSlotCountsReservations() async throws {
@@ -1078,9 +998,9 @@ extension BoardSessionStoreTests {
         five[4].connection.disconnect()
         let sixth = store.session(for: "f-board", name: "F")
         let wire = SessionTransport(kind: .wifi(host: "10.0.0.50", port: RinaLinkConstants.tcpPort))
-        wire.hotspotBoardID = "80B54EF40050"
+        wire.boardUUID = FakeBoardIdentity.uuid("80B54EF40050")
         _ = await store.session(for: "g-board", name: "G").connection.connect(using: wire)
-        boards.upsert(hotspotBoard("f-board", identity: "80B54EF4000F"))
+        boards.upsert(hotspotBoard("f-board", identity: FakeBoardIdentity.uuid("80B54EF4000F")))
         var joined = false
         await vm.selectTransport(.hotspot, session: sixth, sessions: store, boardStore: boards,
             joinBoardHotspot: { _ in joined = true; return "RinaChanBoard-80B54EF4000F" },
@@ -1107,10 +1027,10 @@ extension BoardSessionStoreTests {
         defer { cleanup() }
         five[4].connection.disconnect()
         let wire = SessionTransport(kind: .wifi(host: "10.0.0.50", port: RinaLinkConstants.tcpPort))
-        wire.hotspotBoardID = "80B54EF40050"
+        wire.boardUUID = FakeBoardIdentity.uuid("80B54EF40050")
         _ = await store.session(for: "g-board", name: "G").connection.connect(using: wire)
         let f = store.session(for: "f-board", name: "F")
-        let record = hotspotBoard("f-board", identity: "80B54EF4000F")
+        let record = hotspotBoard("f-board", identity: FakeBoardIdentity.uuid("80B54EF4000F"))
         boards.upsert(record)
         var joined = false
         var others = false

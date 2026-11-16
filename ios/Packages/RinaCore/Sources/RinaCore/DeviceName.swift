@@ -1,28 +1,27 @@
 import Foundation
 
-/// Validation for the board's custom display name (`set_device_name`,
-/// `RINALINK_PROTOCOL_V1` §3.4). The firmware enforces at most
-/// `MAX_DEVICE_NAME_CHARS` Unicode code points and `MAX_DEVICE_NAME_BYTES`
-/// UTF-8 bytes (mirrored in `RinaLinkConstants`); an empty (or
-/// whitespace-only) name is legal and means "reset to the default".
+/// Validation for the board's display name (`set_device_name`,
+/// `docs/CONNECTION_API.md`). A name is at most `maxDeviceNameBytes` UTF-8
+/// bytes, the most the BLE scan response carries whole, so the broadcast copy
+/// is never cut. An empty (or whitespace-only) name is legal and means
+/// "reset to the default". The name is display-only: it never identifies a
+/// board.
 public enum DeviceNameValidation: Sendable, Equatable {
     case valid
-    case tooManyCharacters(count: Int)
-    case tooLong(bytes: Int)
     case empty
+    case tooLong(bytes: Int)
+    case invalidCharacters
 }
 
 public enum DeviceNameValidator {
-    /// Trims leading/trailing whitespace, then classifies the result. The
-    /// character limit is checked first, matching the firmware.
+    /// Trims leading/trailing whitespace, then classifies the result.
     public static func validateDeviceName(_ name: String) -> DeviceNameValidation {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty {
             return .empty
         }
-        let characterCount = BoardName.characterCount(trimmed)
-        if characterCount > RinaLinkConstants.maxDeviceNameChars {
-            return .tooManyCharacters(count: characterCount)
+        if trimmed.unicodeScalars.contains(where: BoardName.isControl) {
+            return .invalidCharacters
         }
         let byteCount = trimmed.utf8.count
         if byteCount > RinaLinkConstants.maxDeviceNameBytes {
@@ -32,73 +31,40 @@ public enum DeviceNameValidator {
     }
 }
 
-public enum BoardName {
-    /// The count the name limit applies to: Unicode scalars, which is what the
-    /// firmware counts. Never fewer than the characters the user sees.
-    public static func characterCount(_ name: String) -> Int {
-        name.unicodeScalars.count
-    }
-
-    /// Trims, then keeps the longest scalar prefix within both limits (never
-    /// splitting a scalar), then trims again.
-    public static func clamp(_ name: String,
-                             maxCharacters: Int = RinaLinkConstants.maxDeviceNameChars,
-                             maxBytes: Int = RinaLinkConstants.maxDeviceNameBytes) -> String {
-        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        var scalars = String.UnicodeScalarView()
-        var bytes = 0
-        for scalar in trimmed.unicodeScalars {
-            let size = String(scalar).utf8.count
-            guard scalars.count < maxCharacters, bytes + size <= maxBytes else { break }
-            scalars.append(scalar)
-            bytes += size
-        }
-        return String(scalars).trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    /// A board name as the app shows it: older firmware's default
-    /// "RinaBoard-<12 hex>" becomes the current default "Rina-<last 4>", and
-    /// anything else is clamped to the name limit.
-    public static func display(_ name: String) -> String {
-        if let id = BoardAdvertisement.boardID(fromLegacyName: name) {
-            return defaultName(boardID: id)
-        }
-        return clamp(name)
-    }
-
-    /// The firmware's default name for a 12-hex board id: "Rina-" + last 4.
-    public static func defaultName(boardID: String) -> String {
-        RinaLinkConstants.bleDefaultNamePrefix + String(boardID.uppercased().suffix(4))
+enum BoardName {
+    static func isControl(_ scalar: Unicode.Scalar) -> Bool {
+        scalar.value < 0x20 || scalar.value == 0x7F
     }
 }
 
-/// Reads the board id from what a board advertises over BLE.
-public enum BoardAdvertisement {
-    /// Current firmware: manufacturer data is exactly the company id
-    /// 0xFFFF (little-endian `FF FF`) followed by the six id bytes in MAC
-    /// order. Anything else returns `nil`.
-    public static func boardID(fromManufacturerData data: Data?) -> String? {
-        guard let data, data.count == 8 else { return nil }
+/// Reads the board's display name from its BLE scan response.
+public enum BoardAdvertisedName {
+    /// The scan response carries one manufacturer-data field: company id
+    /// `nameCompanyID` little-endian (`FF FF`) followed by the whole name,
+    /// 1 to `maxDeviceNameBytes` bytes of UTF-8 without control characters.
+    /// Anything else returns `nil`.
+    public static func parse(manufacturerData data: Data?) -> String? {
+        guard let data, data.count >= 3 else { return nil }
         let bytes = [UInt8](data)
         let company = UInt16(bytes[0]) | (UInt16(bytes[1]) << 8)
-        guard company == RinaLinkConstants.boardIdCompanyID else { return nil }
-        return bytes[2...].map { String(format: "%02X", $0) }.joined()
+        guard company == RinaLinkConstants.nameCompanyID else { return nil }
+        let nameBytes = bytes[2...]
+        guard nameBytes.count <= RinaLinkConstants.maxDeviceNameBytes,
+              let name = String(bytes: nameBytes, encoding: .utf8),
+              !name.unicodeScalars.contains(where: BoardName.isControl) else { return nil }
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
     }
+}
 
-    /// Older firmware: the default name "RinaBoard-<12 hex>". The short
-    /// "Rina-XXXX" default is never treated as an id.
-    public static func boardID(fromLegacyName name: String?) -> String? {
-        guard let name, name.hasPrefix(RinaLinkConstants.legacyBoardNamePrefix) else { return nil }
-        return twelveHex(String(name.dropFirst(RinaLinkConstants.legacyBoardNamePrefix.count)))
-    }
-
-    /// Manufacturer data first (current firmware), then the legacy name.
-    public static func boardID(manufacturerData: Data?, localName: String?) -> String? {
-        boardID(fromManufacturerData: manufacturerData) ?? boardID(fromLegacyName: localName)
-    }
-
-    static func twelveHex(_ text: String) -> String? {
-        guard text.count == 12, text.allSatisfy({ $0.isASCII && $0.isHexDigit }) else { return nil }
-        return text.uppercased()
+/// The board UUID (`docs/CONNECTION_API.md`, "Identity"): the only identity a
+/// board has. The firmware derives it; the app only parses what the board
+/// reports.
+public enum BoardUUID {
+    /// The canonical spelling (`UUID.uuidString`, uppercase) of a reported or
+    /// saved uuid, or `nil` when the text is not a UUID (including a saved
+    /// 12-hex hardware id from before the UUID).
+    public static func canonical(_ text: String?) -> String? {
+        text.flatMap { UUID(uuidString: $0)?.uuidString }
     }
 }

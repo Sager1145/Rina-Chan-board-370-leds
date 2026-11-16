@@ -88,7 +88,7 @@ final class MultiBoardFaceSaveTests: XCTestCase {
         let stableID = try XCTUnwrap(coordinator.operation?.targets.first?.payload.id)
         board.disconnect()
         let newTransport = FakeRinaTransport(kind: .wifi(host: "same.local", port: RinaLinkConstants.tcpPort))
-        newTransport.commandReply = ["ok": true, "bootId": "1234abcd", "caps": ["faces_conditional_v1"], "defaultName": "RinaBoard-AABBCCDDEEFF"]
+        newTransport.commandReply = ["ok": true, "bootId": "1234abcd", "caps": ["faces_conditional_v1"], "uuid": FakeBoardIdentity.uuid("AABBCCDDEEFF")]
         let connected = await board.connect(using: newTransport)
         XCTAssertTrue(connected)
         newTransport.resetRecordedFrames(); otherTransport.resetRecordedFrames(); oldTransport.resetRecordedFrames()
@@ -260,31 +260,6 @@ final class MultiBoardFaceSaveTests: XCTestCase {
         let prepared = await coordinator.prepare(name: "New", snapshot: .init(frameHex: PackedFrame().hex94, type: "custom"),
                                                   destinations: [destination])
         XCTAssertTrue(prepared)
-    }
-
-    func testUnidentifiedSameHostnameReconnectCannotRebindEvenOnExplicitRetry() async throws {
-        let (connection, _) = await connected("reused-address.local")
-        defer { connection.disconnect() }
-        let original = try XCTUnwrap(FrozenFaceSaveDestination(name: "Old board", connection: connection))
-        XCTAssertNil(original.physicalID)
-        let coordinator = MultiBoardFaceSaveCoordinator(storage: DraftStorage(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)))
-        let prepared = await coordinator.prepare(name: "Do not redirect", snapshot: .init(frameHex: PackedFrame().hex94, type: "custom"),
-                                                  destinations: [original])
-        XCTAssertTrue(prepared)
-        let id = coordinator.operation?.targets.first?.payload.id
-        connection.disconnect()
-        let replacement = FakeRinaTransport(kind: .wifi(host: "reused-address.local", port: RinaLinkConstants.tcpPort))
-        replacement.commandReply = ["ok": true, "bootId": "otherboot", "caps": ["faces_conditional_v1"]]
-        let connected = await connection.connect(using: replacement)
-        XCTAssertTrue(connected)
-        replacement.resetRecordedFrames()
-        let reused = try XCTUnwrap(FrozenFaceSaveDestination(name: "Unidentified replacement", connection: connection))
-        XCTAssertEqual(reused.id, original.id, "The ambiguous address deliberately matches")
-        await coordinator.retry(using: [reused])
-        XCTAssertEqual(coordinator.operation?.targets.first?.status, .unavailable)
-        XCTAssertEqual(coordinator.operation?.targets.first?.payload.id, id)
-        XCTAssertEqual(replacement.sentCount(type: .getFaces), 0)
-        XCTAssertEqual(replacement.sentCount(type: .cmd), 0)
     }
 
     func testPendingSingleSaveBlocksNewMultiBoardOperationAndPreservesItsID() async throws {
@@ -506,7 +481,7 @@ final class MultiBoardFaceSaveTests: XCTestCase {
     private func connected(_ host: String, physicalID: String? = nil) async -> (BoardConnection, FakeRinaTransport) {
         let transport = FakeRinaTransport(kind: .wifi(host: host, port: RinaLinkConstants.tcpPort))
         transport.commandReply = ["ok": true, "bootId": "1234abcd", "caps": ["faces_conditional_v1"]]
-        if let physicalID { transport.commandReply["defaultName"] = "RinaBoard-" + physicalID }
+        if let physicalID { transport.commandReply["uuid"] = FakeBoardIdentity.uuid(physicalID) }
         let connection = BoardConnection()
         let connected = await connection.connect(using: transport)
         XCTAssertTrue(connected)

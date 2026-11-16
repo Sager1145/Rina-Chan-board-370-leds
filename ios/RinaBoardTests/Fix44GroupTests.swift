@@ -13,7 +13,7 @@ final class Fix44GroupTests: XCTestCase {
         sessions: BoardSessionStore, identity: String, transport: Fix44GroupTransport
     ) async -> BoardSession {
         let session = sessions.session(for: "ble:\(UUID().uuidString)", name: identity)
-        transport.wifiBoardId = identity
+        transport.boardUUID = FakeBoardIdentity.uuid(identity)
         _ = await session.connection.connect(using: transport)
         return session
     }
@@ -75,7 +75,7 @@ final class Fix44GroupTests: XCTestCase {
             let transport = Fix44GroupTransport()
             transports[id] = transport
             _ = await connectedSession(sessions: sessions, identity: id, transport: transport)
-            try store.addMember(groupID: group.id, member: .init(physicalBoardID: id, displayName: id))
+            try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid(id), displayName: id))
         }
         // A board and its default gap (10 columns) apart.
         let step = MatrixGeometry.cols + BoardGroup.defaultGap
@@ -84,7 +84,8 @@ final class Fix44GroupTests: XCTestCase {
         let timelineId = try XCTUnwrap(transports["A"]?.lastBlobBeginMeta?["timelineId"] as? String)
         XCTAssertEqual(store.playedLayout(groupID: group.id)?.timelineId, timelineId)
         XCTAssertEqual(store.playedLayout(groupID: group.id)?.viewportXs,
-                       ["A": 0, "B": step, "C": 2 * step])
+                       [FakeBoardIdentity.uuid("A"): 0, FakeBoardIdentity.uuid("B"): step,
+                        FakeBoardIdentity.uuid("C"): 2 * step])
         for transport in transports.values {
             transport.scrollMeta = runningMeta(timelineId: timelineId, text: Self.longScrollText,
                                                frameCount: frameCount, frameIndex: 5, paused: false)
@@ -108,7 +109,7 @@ final class Fix44GroupTests: XCTestCase {
         XCTAssertEqual(transports["C"]?.lastBlobBeginMeta?["viewportX"] as? Int, 0)
         XCTAssertEqual(transports["B"]?.lastBlobBeginMeta?["viewportX"] as? Int, step)
         XCTAssertEqual(transports["A"]?.lastBlobBeginMeta?["viewportX"] as? Int, 2 * step)
-        XCTAssertEqual(relaunched.playbackSnapshot?.memberOrder.map(\.physicalBoardID), ["C", "B", "A"])
+        XCTAssertEqual(relaunched.playbackSnapshot?.memberOrder.map(\.physicalBoardID), ["C", "B", "A"].map(FakeBoardIdentity.uuid))
         let newTimelineId = try XCTUnwrap(transports["A"]?.lastBlobBeginMeta?["timelineId"] as? String)
         XCTAssertNotEqual(newTimelineId, timelineId)
         XCTAssertEqual(relaunchedStore.playedLayout(groupID: group.id)?.timelineId, newTimelineId)
@@ -130,7 +131,7 @@ final class Fix44GroupTests: XCTestCase {
         let group = store.create(name: "自动接管组")
         for id in ["A", "B"] {
             _ = await connectedSession(sessions: sessions, identity: id, transport: transports[id]!)
-            try store.addMember(groupID: group.id, member: .init(physicalBoardID: id, displayName: id))
+            try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid(id), displayName: id))
         }
         try await first.play(group: store.groups[0], text: Self.longScrollText, fps: 10, loop: true)
         let frameCount = try XCTUnwrap(first.playbackSnapshot?.frameCount)
@@ -150,7 +151,7 @@ final class Fix44GroupTests: XCTestCase {
                                       "scrollTimelineId": timeline, "scrollLoop": true, "groupTimed": true]
                 transport.scrollMeta = runningMeta(timelineId: timeline, text: Self.longScrollText,
                                                    frameCount: frameCount, frameIndex: 5, paused: false)
-                let session = try XCTUnwrap(sessions.session(matchingGroupMember: id))
+                let session = try XCTUnwrap(sessions.session(matchingGroupMember: FakeBoardIdentity.uuid(id)))
                 _ = try await session.connection.getStatus()
             }
         }
@@ -166,7 +167,7 @@ final class Fix44GroupTests: XCTestCase {
         await waitUntilTrue("the speed control was never told the rate") { adoptedFps == [10] }
         XCTAssertEqual(transports.values.reduce(0) { $0 + $1.blobBeginCount }, uploadsBefore, "nothing is uploaded")
         for id in ["A", "B"] {
-            let connection = try XCTUnwrap(sessions.session(matchingGroupMember: id)).connection
+            let connection = try XCTUnwrap(sessions.session(matchingGroupMember: FakeBoardIdentity.uuid(id))).connection
             assertOutputGranted(.group, by: .automatic, on: connection)
         }
         await relaunched.stop(group: relaunchedStore.groups[0])
@@ -184,13 +185,13 @@ final class Fix44GroupTests: XCTestCase {
         let group = store.create(name: "有输出的接管组")
         for id in ["A", "B"] {
             _ = await connectedSession(sessions: sessions, identity: id, transport: transports[id]!)
-            try store.addMember(groupID: group.id, member: .init(physicalBoardID: id, displayName: id))
+            try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid(id), displayName: id))
         }
         try await first.play(group: store.groups[0], text: Self.longScrollText, fps: 10, loop: true)
         let frameCount = try XCTUnwrap(first.playbackSnapshot?.frameCount)
         let timelineId = try XCTUnwrap(transports["A"]?.lastBlobBeginMeta?["timelineId"] as? String)
         first.markSupersededByControl()
-        let b = try XCTUnwrap(sessions.session(matchingGroupMember: "B")).connection
+        let b = try XCTUnwrap(sessions.session(matchingGroupMember: FakeBoardIdentity.uuid("B"))).connection
         b.arbiter.request(.manual, on: b, by: .user)
 
         let relaunchedStore = BoardGroupStore(defaults: defaults)
@@ -201,7 +202,7 @@ final class Fix44GroupTests: XCTestCase {
                                   "scrollTimelineId": timelineId, "scrollLoop": true, "groupTimed": true]
             transport.scrollMeta = runningMeta(timelineId: timelineId, text: Self.longScrollText,
                                                frameCount: frameCount, frameIndex: 5, paused: false)
-            _ = try await XCTUnwrap(sessions.session(matchingGroupMember: id)).connection.getStatus()
+            _ = try await XCTUnwrap(sessions.session(matchingGroupMember: FakeBoardIdentity.uuid(id))).connection.getStatus()
         }
         try? await Task.sleep(for: .milliseconds(200))
 
@@ -221,8 +222,8 @@ final class Fix44GroupTests: XCTestCase {
         _ = await connectedSession(sessions: sessions, identity: "A", transport: transportA)
         _ = await connectedSession(sessions: sessions, identity: "B", transport: transportB)
         let group = store.create(name: "原样接管组")
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "A", displayName: "A"))
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "B", displayName: "B"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("A"), displayName: "A"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("B"), displayName: "B"))
         try await first.play(group: store.groups[0], text: Self.longScrollText, fps: 10, loop: true)
         let frameCount = try XCTUnwrap(first.playbackSnapshot?.frameCount)
         let timelineId = try XCTUnwrap(transportA.lastBlobBeginMeta?["timelineId"] as? String)
@@ -257,8 +258,8 @@ final class Fix44GroupTests: XCTestCase {
         _ = await connectedSession(sessions: sessions, identity: "A", transport: transportA)
         let sessionB = await connectedSession(sessions: sessions, identity: "B", transport: transportB)
         let group = store.create(name: "慢回复逐帧组")
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "A", displayName: "A"))
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "B", displayName: "B"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("A"), displayName: "A"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("B"), displayName: "B"))
         try await coordinator.play(group: store.groups[0], text: Self.longScrollText, fps: 10, loop: true)
         await coordinator.pause(group: store.groups[0])
         XCTAssertTrue(coordinator.isPaused)
@@ -267,7 +268,7 @@ final class Fix44GroupTests: XCTestCase {
         let target = (coordinator.pausedFrame + 1) % frameCount
 
         let newTransportB = Fix44GroupTransport()
-        newTransportB.wifiBoardId = "B"
+        newTransportB.boardUUID = FakeBoardIdentity.uuid("B")
         // Well past the 400 ms start margin, at 100 ms per frame.
         newTransportB.cmdReplyDelay["group_start"] = 0.9
         _ = await sessionB.connection.connect(using: newTransportB)
@@ -292,8 +293,8 @@ final class Fix44GroupTests: XCTestCase {
         _ = await connectedSession(sessions: sessions, identity: "A", transport: transportA)
         _ = await connectedSession(sessions: sessions, identity: "B", transport: transportB)
         let group = store.create(name: "慢回复暂停接管组")
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "A", displayName: "A"))
-        try store.addMember(groupID: group.id, member: .init(physicalBoardID: "B", displayName: "B"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("A"), displayName: "A"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("B"), displayName: "B"))
         try await first.play(group: store.groups[0], text: Self.longScrollText, fps: 10, loop: true)
         let frameCount = try XCTUnwrap(first.playbackSnapshot?.frameCount)
         XCTAssertGreaterThan(frameCount, 30)
@@ -328,7 +329,7 @@ private final class Fix44GroupTransport: RinaTransport {
     let preferredChunkBytes = 512
     var bootId = "aaaaaaaa"
     var caps = ["identify", "clock_sample", "scroll_viewport", "group_start"]
-    var wifiBoardId: String?
+    var boardUUID = UUID().uuidString
     /// Per-`cmd`-name reply delay.
     var cmdReplyDelay: [String: TimeInterval] = [:]
     /// `GET_SCROLL_META` reply; `nil` replies with an empty meta.
@@ -387,8 +388,7 @@ private final class Fix44GroupTransport: RinaTransport {
     private func replyPayload(for request: RinaLinkFrame) -> Data {
         switch RinaLinkMessageType(rawValue: request.type) {
         case .getStatus:
-            var wifi: [String: Any] = ["ip": "192.168.4.1"]
-            if let wifiBoardId { wifi["boardId"] = wifiBoardId }
+            let wifi: [String: Any] = ["ip": "192.168.4.1"]
             return json(["ok": true, "renderer": renderer, "power": [String: Any](), "wifi": wifi])
         case .getPreviewSync:
             return json(["ok": true, "mode": "manual"])
@@ -411,7 +411,7 @@ private final class Fix44GroupTransport: RinaTransport {
             }
             switch cmd {
             case "get_info":
-                return json(["ok": true, "proto": 1, "bootId": bootId, "caps": caps])
+                return json(["ok": true, "proto": 1, "bootId": bootId, "caps": caps, "uuid": boardUUID])
             case "clock_sample":
                 return json(["ok": true, "rxUs": 1_000, "txUs": 1_200, "bootId": bootId])
             case "group_start":

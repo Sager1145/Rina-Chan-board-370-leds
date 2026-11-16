@@ -28,7 +28,7 @@ final class FacesTransferTests: XCTestCase {
 
     func testUnchangedLibraryUsesBoardConfirmedCachedDocument() async throws {
         let transport = FakeRinaTransport()
-        transport.commandReply = ["ok": true, "defaultName": "RinaBoard-80B54EF74801", "bootId": "same-boot", "caps": ["faces_conditional_read_v1"]]
+        transport.commandReply = ["ok": true, "uuid": FakeBoardIdentity.uuid("80B54EF74801"), "bootId": "same-boot", "caps": ["faces_conditional_read_v1"]]
         let connection = BoardConnection()
         let connected = await connection.connect(using: transport)
         XCTAssertTrue(connected)

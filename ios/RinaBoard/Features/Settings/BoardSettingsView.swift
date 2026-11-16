@@ -120,13 +120,14 @@ private struct BoardNameSection: View {
         viewModel.boardNameInput.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private var nameCount: Int { BoardName.characterCount(trimmedName) }
+    /// UTF-8 bytes: the unit of the limit (what the scan response carries).
+    private var nameBytes: Int { trimmedName.utf8.count }
 
     /// Empty is valid: saving it restores the default name.
     private var nameIsValid: Bool {
         switch DeviceNameValidator.validateDeviceName(trimmedName) {
         case .valid, .empty: return true
-        case .tooManyCharacters, .tooLong: return false
+        case .tooLong, .invalidCharacters: return false
         }
     }
 
@@ -140,12 +141,13 @@ private struct BoardNameSection: View {
                 // Not cut while typing (that would break pinyin and other
                 // marked-text input); over the limit, the count turns red and
                 // Save is disabled, so no name over the limit is ever sent.
-                Text(verbatim: "\(nameCount)/\(RinaLinkConstants.maxDeviceNameChars)")
+                Text(verbatim: "\(nameBytes)/\(RinaLinkConstants.maxDeviceNameBytes)")
                     .font(.footnote.monospacedDigit())
                     .foregroundStyle(nameIsValid ? Color.secondary : Color.red)
+                    .lineLimit(1)
                     .accessibilityLabel(Text(String(
-                        format: NSLocalizedString("已输入 %1$lld 个字符，上限 %2$lld 个", comment: "board name length counter, spoken"),
-                        Int64(nameCount), Int64(RinaLinkConstants.maxDeviceNameChars))))
+                        format: NSLocalizedString("已输入 %1$lld 字节，上限 %2$lld 字节", comment: "board name length counter in UTF-8 bytes, spoken"),
+                        Int64(nameBytes), Int64(RinaLinkConstants.maxDeviceNameBytes))))
             }
 
             Button {
@@ -172,6 +174,10 @@ private struct BoardNameSection: View {
             }
         } header: {
             Text("璃奈板名称").smallSectionHeading()
+        } footer: {
+            Text("名称最多 27 字节：约 9 个中文字或 27 个英文字符")
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
         }
     }
 }

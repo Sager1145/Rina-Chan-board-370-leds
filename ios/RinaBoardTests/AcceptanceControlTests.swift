@@ -433,6 +433,7 @@ private final class AcceptanceControlTransport: @MainActor RinaTransport {
     let preferredChunkBytes = 512
 
     var displayFrame = PackedFrame()
+    let uuid = UUID().uuidString
     /// When set, `send(_:)` suspends before replying to a `setFrame` request
     /// until the test calls `ControlSendGate.release()` — lets a test edit
     /// the draft while a send's round trip is still in flight.
@@ -467,7 +468,7 @@ private final class AcceptanceControlTransport: @MainActor RinaTransport {
                               seq: request.seq,
                               flags: 0,
                               payload: request.type == RinaLinkMessageType.getFrame.rawValue
-                                ? Data(displayFrame.bytes) : Data(#"{"ok":true}"#.utf8))
+                                ? Data(displayFrame.bytes) : FakeBoardIdentity.okReply(uuid: uuid))
             ))
         }
     }

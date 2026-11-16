@@ -58,15 +58,15 @@ final class ControlDraftBoardSwitchTests: XCTestCase {
     private func makeRig(boardBMode: String? = nil) async throws -> PageRig {
         let rig = PageRig(defaults: makeIsolatedDefaults())
         self.rig = rig
-        await rig.boards.connect("AAAA")
-        let b = rig.boards.sessions.session(for: "ble:\(UUID().uuidString)", name: "BBBB")
+        await rig.boards.connect(FakeBoardIdentity.uuid("AAAA"))
+        let b = rig.boards.sessions.session(for: "ble:\(UUID().uuidString)", name: FakeBoardIdentity.uuid("BBBB"))
         let wire = GroupControlFakeTransport()
-        wire.wifiBoardId = "BBBB"
+        wire.boardUUID = FakeBoardIdentity.uuid("BBBB")
         _ = await b.connection.connect(using: wire)
-        rig.boards.adopt(wire, as: "BBBB")
-        try await rig.boards.connection("AAAA").sendManualFrame(ledFrame(3), reason: "test")
-        try await rig.boards.connection("BBBB").sendManualFrame(ledFrame(5), reason: "test")
-        rig.look(at: "AAAA")
+        rig.boards.adopt(wire, as: FakeBoardIdentity.uuid("BBBB"))
+        try await rig.boards.connection(FakeBoardIdentity.uuid("AAAA")).sendManualFrame(ledFrame(3), reason: "test")
+        try await rig.boards.connection(FakeBoardIdentity.uuid("BBBB")).sendManualFrame(ledFrame(5), reason: "test")
+        rig.look(at: FakeBoardIdentity.uuid("AAAA"))
         rig.editor.livePreview = false
         return rig
     }
@@ -86,7 +86,7 @@ final class ControlDraftBoardSwitchTests: XCTestCase {
 
     func testRealSyncOfAnotherBoardKeepsTheDraftUndoAndSaveTarget() async throws {
         let rig = try await makeRig()
-        await rig.lookAndSync(at: "AAAA")
+        await rig.lookAndSync(at: FakeBoardIdentity.uuid("AAAA"))
         rig.editor.toggle(led: 0, connection: rig.current)
         rig.editor.saveName = "unsaved"
         rig.editor.editingFaceId = "face_on_A"
@@ -96,13 +96,13 @@ final class ControlDraftBoardSwitchTests: XCTestCase {
         let kept = state(of: rig.editor)
         XCTAssertEqual(kept.owner, ownerA, "the explicit send claimed the draft for A")
         XCTAssertTrue(kept.canUndo)
-        let writesOfB = rig.writes("BBBB")
+        let writesOfB = rig.writes(FakeBoardIdentity.uuid("BBBB"))
 
-        await rig.lookAndSync(at: "BBBB")
+        await rig.lookAndSync(at: FakeBoardIdentity.uuid("BBBB"))
 
-        XCTAssertTrue(rig.current === rig.boards.connection("BBBB"), "the pages moved to B")
+        XCTAssertTrue(rig.current === rig.boards.connection(FakeBoardIdentity.uuid("BBBB")), "the pages moved to B")
         XCTAssertEqual(state(of: rig.editor), kept, "the draft keeps its board, undo and save target")
-        XCTAssertEqual(rig.writes("BBBB"), writesOfB, "viewing B wrote nothing to it")
+        XCTAssertEqual(rig.writes(FakeBoardIdentity.uuid("BBBB")), writesOfB, "viewing B wrote nothing to it")
 
         // Touched, so B's display does not replace it either.
         var boardFrame = PackedFrame()
@@ -112,7 +112,7 @@ final class ControlDraftBoardSwitchTests: XCTestCase {
 
         // An explicit send puts the kept draft on B, once.
         await rig.editor.send(connection: rig.current)
-        XCTAssertEqual(rig.writes("BBBB").count, writesOfB.count + 1)
+        XCTAssertEqual(rig.writes(FakeBoardIdentity.uuid("BBBB")).count, writesOfB.count + 1)
     }
 
     func testRealSyncNeverClaimsAnUnsentDraftForTheBoardLookedAt() async throws {
@@ -121,57 +121,34 @@ final class ControlDraftBoardSwitchTests: XCTestCase {
         rig.editor.saveName = "unsent"
         XCTAssertNil(rig.editor.draftBoardID, "nothing claimed it yet")
         let drawn = rig.editor.draftFrame
-        let writes = ["AAAA", "BBBB"].map(rig.writes)
+        let writes = [FakeBoardIdentity.uuid("AAAA"), FakeBoardIdentity.uuid("BBBB")].map(rig.writes)
 
-        await rig.lookAndSync(at: "AAAA")
-        await rig.lookAndSync(at: "BBBB")
+        await rig.lookAndSync(at: FakeBoardIdentity.uuid("AAAA"))
+        await rig.lookAndSync(at: FakeBoardIdentity.uuid("BBBB"))
 
         XCTAssertNil(rig.editor.draftBoardID, "looking at a board does not claim the draft for it")
         XCTAssertEqual(rig.editor.draftFrame, drawn)
         XCTAssertEqual(rig.editor.saveName, "unsent")
-        XCTAssertEqual(["AAAA", "BBBB"].map(rig.writes), writes, "looking wrote nothing")
+        XCTAssertEqual([FakeBoardIdentity.uuid("AAAA"), FakeBoardIdentity.uuid("BBBB")].map(rig.writes), writes, "looking wrote nothing")
     }
 
     func testRealSyncOfABoardInAnotherModeKeepsTheDraft() async throws {
         let rig = try await makeRig()
-        await rig.lookAndSync(at: "AAAA")
+        await rig.lookAndSync(at: FakeBoardIdentity.uuid("AAAA"))
         rig.editor.toggle(led: 0, connection: rig.current)
         rig.editor.saveName = "unsaved"
         await rig.editor.send(connection: rig.current)
         rig.editor.toggle(led: 1, connection: rig.current)
         let kept = state(of: rig.editor)
-        try await rig.scrollText(on: "BBBB")
-        let writesOfB = rig.writes("BBBB")
+        try await rig.scrollText(on: FakeBoardIdentity.uuid("BBBB"))
+        let writesOfB = rig.writes(FakeBoardIdentity.uuid("BBBB"))
 
-        await rig.lookAndSync(at: "BBBB")
-        await rig.lookAndSync(at: "AAAA")
-        await rig.lookAndSync(at: "BBBB")
+        await rig.lookAndSync(at: FakeBoardIdentity.uuid("BBBB"))
+        await rig.lookAndSync(at: FakeBoardIdentity.uuid("AAAA"))
+        await rig.lookAndSync(at: FakeBoardIdentity.uuid("BBBB"))
 
         XCTAssertEqual(state(of: rig.editor), kept)
-        XCTAssertEqual(rig.writes("BBBB"), writesOfB)
-    }
-
-    func testBoardKeyUsesTheBoardsOwnIdOverEveryTransport() {
-        let viaWifiStatus = BoardConnection.normalizedBoardIdentity(infoBoardID: nil, wifiBoardID: "80b54ef48e09",
-                                                                    defaultName: nil)
-        let viaInfo = BoardConnection.normalizedBoardIdentity(infoBoardID: nil, wifiBoardID: nil,
-                                                              defaultName: "RinaBoard-80B54EF48E09")
-        XCTAssertEqual(viaWifiStatus, "80B54EF48E09")
-        XCTAssertEqual(viaInfo, "80B54EF48E09")
-        XCTAssertNil(BoardConnection.normalizedBoardIdentity(infoBoardID: nil, wifiBoardID: " ", defaultName: "RinaBoard-"))
-        // Current firmware: the short default "Rina-XXXX" is never an id;
-        // get_info.boardId carries it and wins.
-        XCTAssertNil(BoardConnection.normalizedBoardIdentity(infoBoardID: nil, wifiBoardID: nil, defaultName: "Rina-8E09"))
-        XCTAssertEqual(BoardConnection.normalizedBoardIdentity(infoBoardID: "80b54ef48e09", wifiBoardID: nil,
-                                                               defaultName: "Rina-8E09"), "80B54EF48E09")
-
-        let peripheral = UUID()
-        XCTAssertEqual(BoardConnection.boardKey(identity: viaInfo, transportKind: .bluetooth, peripheralID: peripheral),
-                       BoardConnection.boardKey(identity: viaWifiStatus, transportKind: .wifi(host: "10.0.0.5", port: 5370),
-                                                peripheralID: nil))
-        XCTAssertEqual(BoardConnection.boardKey(identity: nil, transportKind: .bluetooth, peripheralID: peripheral),
-                       "ble:\(peripheral.uuidString)")
-        XCTAssertNil(BoardConnection.boardKey(identity: nil, transportKind: .hotspot, peripheralID: nil))
+        XCTAssertEqual(rig.writes(FakeBoardIdentity.uuid("BBBB")), writesOfB)
     }
 
     func testClaimedDraftIsRestoredAfterRelaunch() async throws {
@@ -204,7 +181,7 @@ final class ControlDraftBoardSwitchTests: XCTestCase {
 
     func testRestoredDraftKeepsItsBoardWhenAnotherBoardIsLookedAtThroughTheRealSync() async throws {
         let rig = try await makeRig()
-        await rig.lookAndSync(at: "AAAA")
+        await rig.lookAndSync(at: FakeBoardIdentity.uuid("AAAA"))
         rig.editor.toggle(led: 0, connection: rig.current)
         rig.editor.saveName = "unsaved"
         await rig.editor.send(connection: rig.current)
@@ -216,14 +193,14 @@ final class ControlDraftBoardSwitchTests: XCTestCase {
         await rig.editor.restoreDraft()
         XCTAssertEqual(rig.editor.draftBoardID, owner)
         XCTAssertEqual(rig.editor.saveName, "unsaved")
-        let writesOfB = rig.writes("BBBB")
+        let writesOfB = rig.writes(FakeBoardIdentity.uuid("BBBB"))
 
-        await rig.lookAndSync(at: "BBBB")
+        await rig.lookAndSync(at: FakeBoardIdentity.uuid("BBBB"))
 
         XCTAssertEqual(rig.editor.draftBoardID, owner)
         XCTAssertEqual(rig.editor.saveName, "unsaved")
         XCTAssertTrue(rig.editor.hasUnsentChanges)
-        XCTAssertEqual(rig.writes("BBBB"), writesOfB)
+        XCTAssertEqual(rig.writes(FakeBoardIdentity.uuid("BBBB")), writesOfB)
     }
 
     // MARK: Edit-baseline guard (face_upsert `expect`)

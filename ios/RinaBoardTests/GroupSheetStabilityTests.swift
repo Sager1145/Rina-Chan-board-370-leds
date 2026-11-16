@@ -148,7 +148,7 @@ final class GroupSheetStabilityTests: XCTestCase {
         rig = PageRig(defaults: makeIsolatedDefaults())
         await rig.boards.connect("AAAA")
         let group = try await openNewGroupSheet()
-        try rig.boards.groups.addMember(groupID: group.id, member: .init(physicalBoardID: "AAAA", displayName: "A"))
+        try rig.boards.groups.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("AAAA"), displayName: "A"))
         await closeNewGroupSheet()
         XCTAssertTrue(rig.boards.groups.groups.contains { $0.id == group.id })
     }

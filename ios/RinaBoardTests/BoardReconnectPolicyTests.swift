@@ -5,7 +5,7 @@ import RinaCore
 
 @MainActor
 final class BoardReconnectPolicyTests: XCTestCase {
-    private let boardID = "80B54EF48E09"
+    private let boardID = FakeBoardIdentity.uuid("80B54EF48E09")
 
     func testDroppedCarrierUsesSameBoardAlternativeBeforeOriginal() async {
         let board = BoardConnection(reconnectDelay: { _ in 0.001 })
@@ -25,14 +25,14 @@ final class BoardReconnectPolicyTests: XCTestCase {
         XCTAssertEqual(original.attempts, 1)
         XCTAssertEqual(board.transportKind, alternative.kind)
         XCTAssertEqual(board.boardIdentity, boardID)
-        XCTAssertEqual(providerSnapshot?.boardId, boardID)
+        XCTAssertNotNil(providerSnapshot, "the provider sees the status read before the drop")
         board.disconnect()
     }
 
     func testWrongBoardAlternativeNeverPublishesConnectedAndTriesOriginal() async {
         let board = BoardConnection(reconnectDelay: { _ in 0.001 })
         let original = ReconnectPolicyTransport(kind: .bluetooth, boardID: boardID)
-        let wrong = ReconnectPolicyTransport(kind: .wifi(host: "192.168.1.20", port: 5000), boardID: "AAAAAAAAAAAA")
+        let wrong = ReconnectPolicyTransport(kind: .wifi(host: "192.168.1.20", port: 5000), boardID: FakeBoardIdentity.uuid("AAAAAAAAAAAA"))
         let initialConnected = await board.connect(using: original, expectedBoardIdentity: boardID)
         XCTAssertTrue(initialConnected)
         board.reconnectCandidatesProvider = { _, _ in
@@ -110,7 +110,7 @@ final class BoardReconnectPolicyTests: XCTestCase {
         let connected = await board.connect(using: ble, expectedBoardIdentity: boardID)
         XCTAssertTrue(connected)
         board.reconnectCandidatesProvider = { _, snapshot in
-            guard snapshot?.boardId == self.boardID else { return [] }
+            guard snapshot != nil else { return [] }
             return [BoardReconnectCandidate(transport: wifi, expectedBoardIdentity: self.boardID)]
         }
         ble.failuresRemaining = 100
@@ -156,7 +156,7 @@ final class BoardReconnectPolicyTests: XCTestCase {
     func testStoppedManualRetryRejectsWrongBoardAlternateWithoutBackgroundRetry() async throws {
         let board = BoardConnection(reconnectDelay: { _ in 0.01 })
         let wifi = ReconnectPolicyTransport(kind: .wifi(host: "192.168.2.10", port: 5000), boardID: boardID)
-        let wrongBLE = ReconnectPolicyTransport(kind: .bluetooth, boardID: "AAAAAAAAAAAA")
+        let wrongBLE = ReconnectPolicyTransport(kind: .bluetooth, boardID: FakeBoardIdentity.uuid("AAAAAAAAAAAA"))
         let first = await board.connect(using: wifi, expectedBoardIdentity: boardID)
         XCTAssertTrue(first)
         board.reconnectCandidatesProvider = { _, _ in
@@ -355,13 +355,13 @@ private final class ReconnectPolicyTransport: RinaTransport {
             let payload: Data
             switch RinaLinkMessageType(rawValue: frame.type) {
             case .getStatus:
-                payload = Data("{\"ok\":true,\"wifi\":{\"boardId\":\"\(boardID)\"},\"power\":{}}".utf8)
+                payload = Data(#"{"ok":true,"wifi":{},"power":{}}"#.utf8)
             case .getFrame:
                 payload = PackedFrame().data
             case .getPreviewSync:
                 payload = Data(#"{"ok":true,"mode":"manual"}"#.utf8)
             default:
-                payload = Data(#"{"ok":true}"#.utf8)
+                payload = FakeBoardIdentity.okReply(uuid: boardID)
             }
             incoming?.yield(try RinaLinkEncoder.encode(RinaLinkFrame(
                 type: frame.type | 0x80, seq: frame.seq, flags: 0, payload: payload

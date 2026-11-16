@@ -11,12 +11,15 @@ final class BoardAPAddressTests: XCTestCase {
             "000000FFFF00": "172.18.4.7", "000000FFFFFF": "172.18.4.8"
         ]
         for (identity, expected) in vectors {
-            XCTAssertEqual(BoardAPAddress.defaultAddress(boardID: identity), expected, identity)
-            XCTAssertEqual(BoardAPAddress.defaultAddress(boardID: identity.lowercased()), expected)
+            XCTAssertEqual(BoardAPAddress.factoryAddress(forAPSSID: "RinaChanBoard-" + identity), expected, identity)
+            XCTAssertEqual(BoardAPAddress.factoryAddress(forAPSSID: "RinaChanBoard-" + identity.lowercased()), expected)
             XCTAssertEqual(BoardAPAddress.canonicalPrivateAddress(expected), expected)
         }
         for identity in ["", "F48E09", "80B54EF48E0G", " 80B54EF48E09", "80B54EF48E099"] {
-            XCTAssertNil(BoardAPAddress.defaultAddress(boardID: identity))
+            XCTAssertNil(BoardAPAddress.factoryAddress(forAPSSID: "RinaChanBoard-" + identity))
+        }
+        for ssid in ["80B54EF48E09", "Stage-Left", "RinaChanBoard-V2", "MyBoard-80B54EF48E09"] {
+            XCTAssertNil(BoardAPAddress.factoryAddress(forAPSSID: ssid), ssid)
         }
     }
 

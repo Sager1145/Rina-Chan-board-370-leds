@@ -29,7 +29,7 @@ final class OutputRequestSiteTests: XCTestCase {
     /// Wired the way `RinaBoardApp` wires the same four objects. The group
     /// is saved but not targeted: one board is in scope until a test
     /// targets it.
-    private func harness(_ memberIDs: [String] = ["AAAA"], mode: BoardGroup.Mode = .stitched,
+    private func harness(_ memberIDs: [String] = [FakeBoardIdentity.uuid("AAAA")], mode: BoardGroup.Mode = .stitched,
                          configure: (GroupControlFakeTransport) -> Void = { _ in }) async throws -> Harness {
         let sessions = BoardSessionStore()
         let defaults = makeIsolatedDefaults()
@@ -41,7 +41,7 @@ final class OutputRequestSiteTests: XCTestCase {
         var transports: [String: GroupControlFakeTransport] = [:]
         for id in memberIDs {
             let transport = GroupControlFakeTransport()
-            transport.wifiBoardId = id
+            transport.boardUUID = id
             configure(transport)
             let session = sessions.session(for: "ble:\(UUID().uuidString)", name: id)
             _ = await session.connection.connect(using: transport)
@@ -76,7 +76,7 @@ final class OutputRequestSiteTests: XCTestCase {
 
     func testEditorSend() async throws {
         let h = try await harness()
-        let board = h.connection("AAAA")
+        let board = h.connection(FakeBoardIdentity.uuid("AAAA"))
         let editor = ControlViewModel()
         editor.livePreview = false
 
@@ -85,13 +85,13 @@ final class OutputRequestSiteTests: XCTestCase {
         await editor.send(connection: board)
 
         assertOutputGranted(.manual, by: .user, on: board)
-        XCTAssertEqual(h.transports["AAAA"]!.receivedFrameBytes.last, editor.draftFrame.bytes)
+        XCTAssertEqual(h.transports[FakeBoardIdentity.uuid("AAAA")]!.receivedFrameBytes.last, editor.draftFrame.bytes)
     }
 
     func testEditorLivePreview() async throws {
         let h = try await harness()
-        let board = h.connection("AAAA")
-        let wire = h.transports["AAAA"]!
+        let board = h.connection(FakeBoardIdentity.uuid("AAAA"))
+        let wire = h.transports[FakeBoardIdentity.uuid("AAAA")]!
         let editor = ControlViewModel()
         XCTAssertTrue(editor.livePreview)
         XCTAssertNil(board.output.source)
@@ -126,19 +126,19 @@ final class OutputRequestSiteTests: XCTestCase {
 
     func testApplyingASavedFace() async throws {
         let h = try await harness()
-        let board = h.connection("AAAA")
+        let board = h.connection(FakeBoardIdentity.uuid("AAAA"))
         let library = FaceLibraryModel()
 
         let applied = await library.apply(faces()[1], from: .local, connection: board)
 
         XCTAssertTrue(applied)
         assertOutputGranted(.manual, by: .user, on: board)
-        XCTAssertEqual(h.transports["AAAA"]!.receivedFrameBytes.last, faces()[1].packedFrame?.bytes)
+        XCTAssertEqual(h.transports[FakeBoardIdentity.uuid("AAAA")]!.receivedFrameBytes.last, faces()[1].packedFrame?.bytes)
     }
 
     func testControlCenterAutoAndFaceStep() async throws {
         let h = try await harness()
-        let board = h.connection("AAAA")
+        let board = h.connection(FakeBoardIdentity.uuid("AAAA"))
         let controlCenter = BoardControlCenterModel()
 
         await controlCenter.toggleAutoMode(connection: board)
@@ -152,7 +152,7 @@ final class OutputRequestSiteTests: XCTestCase {
 
     func testLipSyncStartAndResume() async throws {
         let h = try await harness()
-        let board = h.connection("AAAA")
+        let board = h.connection(FakeBoardIdentity.uuid("AAAA"))
         let defaults = makeIsolatedDefaults()
         let lipSync = LipSyncModel(defaults: defaults, capture: SiteTestCapture(), permissionRequest: { .granted })
 
@@ -170,7 +170,7 @@ final class OutputRequestSiteTests: XCTestCase {
 
     func testVideoOutput() async throws {
         let h = try await harness()
-        let board = h.connection("AAAA")
+        let board = h.connection(FakeBoardIdentity.uuid("AAAA"))
         let video = VideoPlayerModel()
 
         video.beginBoardOutputForTesting(connection: board)
@@ -180,7 +180,7 @@ final class OutputRequestSiteTests: XCTestCase {
 
     func testDebugOutput() async throws {
         let h = try await harness()
-        let board = h.connection("AAAA")
+        let board = h.connection(FakeBoardIdentity.uuid("AAAA"))
         let debug = DebugViewModel()
 
         await debug.sendPattern(.checker, connection: board)
@@ -196,8 +196,8 @@ final class OutputRequestSiteTests: XCTestCase {
     /// must take the board as a new debug activity of the user's.
     func testDebugPackedLabAndMonitorTakeTheBoardAsDebugActivities() async throws {
         let h = try await harness()
-        let board = h.connection("AAAA")
-        let wire = h.transports["AAAA"]!
+        let board = h.connection(FakeBoardIdentity.uuid("AAAA"))
+        let wire = h.transports[FakeBoardIdentity.uuid("AAAA")]!
         let debug = DebugViewModel()
         var last: OutputActivity?
         func takesTheBoard(_ name: String, _ action: () async -> Void) async throws {
@@ -225,9 +225,9 @@ final class OutputRequestSiteTests: XCTestCase {
     /// user's on that board, even over another feature's hold, and a board
     /// the settings page did not pick keeps what it was doing.
     func testClearingUserFacesTakesTheConfigBoardOnly() async throws {
-        let h = try await harness(["AAAA", "BBBB"])
-        let config = h.connection("BBBB")
-        let other = h.connection("AAAA")
+        let h = try await harness([FakeBoardIdentity.uuid("AAAA"), FakeBoardIdentity.uuid("BBBB")])
+        let config = h.connection(FakeBoardIdentity.uuid("BBBB"))
+        let other = h.connection(FakeBoardIdentity.uuid("AAAA"))
         let workspace = SettingsWorkspace(initialSelection: .board)
         _ = try await config.sendManualFrame(PackedFrame(), reason: "before_clear")
         _ = try await other.sendManualFrame(PackedFrame(), reason: "before_clear")
@@ -239,14 +239,14 @@ final class OutputRequestSiteTests: XCTestCase {
         assertOutputGranted(.manual, by: .user, on: config)
         XCTAssertNotEqual(config.arbiter.activity(on: config), held, "a new activity, not the one another feature held")
         XCTAssertEqual(other.arbiter.activity(on: other), othersActivity, "a board outside the pick is untouched")
-        XCTAssertEqual(h.transports["BBBB"]!.receivedCmdNames.last, "faces_clear_user")
-        XCTAssertFalse(h.transports["AAAA"]!.receivedCmdNames.contains("faces_clear_user"))
+        XCTAssertEqual(h.transports[FakeBoardIdentity.uuid("BBBB")]!.receivedCmdNames.last, "faces_clear_user")
+        XCTAssertFalse(h.transports[FakeBoardIdentity.uuid("AAAA")]!.receivedCmdNames.contains("faces_clear_user"))
     }
 
     // MARK: - Watch
 
     func testWatchCommandsOnABoardTheWatchPicked() async throws {
-        let h = try await harness(["AAAA", "BBBB"])
+        let h = try await harness([FakeBoardIdentity.uuid("AAAA"), FakeBoardIdentity.uuid("BBBB")])
         let controlCenter = BoardControlCenterModel()
         let library = FaceLibraryModel()
         let cycle = SyncedAutoCycle(faceLibrary: library, intervalProvider: { 3 })
@@ -257,7 +257,7 @@ final class OutputRequestSiteTests: XCTestCase {
             text: TextViewModel(), groupStore: h.store, groupAutoCycle: cycle,
             groupCoordinator: h.coordinator, controlTarget: { .single }
         ))
-        let b = h.session("BBBB")
+        let b = h.session(FakeBoardIdentity.uuid("BBBB"))
         await service.handle(.selectTarget(id: "board:\(b.id.uuidString)"))
 
         await service.handle(.stepFace(direction: 1))
@@ -272,9 +272,9 @@ final class OutputRequestSiteTests: XCTestCase {
     /// With a group targeted, a page's output is one activity granted on
     /// every member alike, whichever member it was asked of.
     func testOutputAskedWithAGroupTargetedIsOneActivityOnEveryMember() async throws {
-        let h = try await harness(["AAAA", "BBBB", "CCCC"])
+        let h = try await harness([FakeBoardIdentity.uuid("AAAA"), FakeBoardIdentity.uuid("BBBB"), FakeBoardIdentity.uuid("CCCC")])
         h.selection.target = .group(h.group.id)
-        let boards = ["AAAA", "BBBB", "CCCC"].map(h.connection)
+        let boards = [FakeBoardIdentity.uuid("AAAA"), FakeBoardIdentity.uuid("BBBB"), FakeBoardIdentity.uuid("CCCC")].map(h.connection)
 
         let applied = await FaceLibraryModel().apply(faces()[1], from: .local, connection: boards[1])
 
@@ -287,12 +287,12 @@ final class OutputRequestSiteTests: XCTestCase {
     }
 
     func testSyncedAutoCycleAndItsManualStep() async throws {
-        let h = try await harness(["AAAA", "BBBB"])
+        let h = try await harness([FakeBoardIdentity.uuid("AAAA"), FakeBoardIdentity.uuid("BBBB")])
         let library = FaceLibraryModel()
         library.faceDocument = FaceDocument(faces: faces())
         let cycle = SyncedAutoCycle(faceLibrary: library, intervalProvider: { 30 })
         h.selection.target = .group(h.group.id)
-        let a = h.connection("AAAA"), b = h.connection("BBBB")
+        let a = h.connection(FakeBoardIdentity.uuid("AAAA")), b = h.connection(FakeBoardIdentity.uuid("BBBB"))
 
         XCTAssertTrue(cycle.start(by: .user, around: a))
         assertOutputGranted(.automatic, by: .user, on: a)
@@ -312,19 +312,19 @@ final class OutputRequestSiteTests: XCTestCase {
     /// A member that returns to a stream is granted it again by the app,
     /// in the activity the others are still in.
     func testABoardThatReturnsRejoinsItsActivityAutomatically() async throws {
-        let h = try await harness(["AAAA", "BBBB", "CCCC"])
+        let h = try await harness([FakeBoardIdentity.uuid("AAAA"), FakeBoardIdentity.uuid("BBBB"), FakeBoardIdentity.uuid("CCCC")])
         h.selection.target = .group(h.group.id)
-        let a = h.connection("AAAA"), b = h.connection("BBBB")
+        let a = h.connection(FakeBoardIdentity.uuid("AAAA")), b = h.connection(FakeBoardIdentity.uuid("BBBB"))
         let video = VideoPlayerModel()
         video.beginBoardOutputForTesting(connection: a)
         let stream = try XCTUnwrap(h.arbiter.activity(on: a))
         assertOutputGranted(.video, by: .user, on: b)
 
-        h.transports["BBBB"]!.disconnect()
+        h.transports[FakeBoardIdentity.uuid("BBBB")]!.disconnect()
         await waitUntil { b.connectionState != .connected }
         XCTAssertNil(h.arbiter.activity(on: b))
         let returned = GroupControlFakeTransport()
-        returned.wifiBoardId = "BBBB"
+        returned.boardUUID = FakeBoardIdentity.uuid("BBBB")
         _ = await b.connect(using: returned)
 
         await waitUntil { h.arbiter.activity(on: b) != nil }
@@ -336,15 +336,15 @@ final class OutputRequestSiteTests: XCTestCase {
     /// the board it left is given up, and is not handed the video again when
     /// its link comes back.
     func testAVideoStartedAgainOnASmallerScopeGivesUpTheBoardItLeft() async throws {
-        let h = try await harness(["AAAA", "BBBB"])
+        let h = try await harness([FakeBoardIdentity.uuid("AAAA"), FakeBoardIdentity.uuid("BBBB")])
         h.selection.target = .group(h.group.id)
-        let a = h.connection("AAAA"), b = h.connection("BBBB")
+        let a = h.connection(FakeBoardIdentity.uuid("AAAA")), b = h.connection(FakeBoardIdentity.uuid("BBBB"))
         let video = VideoPlayerModel()
         video.beginBoardOutputForTesting(connection: a)
         assertOutputGranted(.video, by: .user, on: b)
 
         h.selection.target = .single
-        h.sessions.select(h.session("AAAA"))
+        h.sessions.select(h.session(FakeBoardIdentity.uuid("AAAA")))
         video.beginBoardOutputForTesting(connection: a)
 
         assertOutputGranted(.video, by: .user, on: a)
@@ -352,10 +352,10 @@ final class OutputRequestSiteTests: XCTestCase {
         XCTAssertNil(h.arbiter.activity(on: b))
         XCTAssertEqual(h.arbiter.activities.count, 1, "the earlier activity is over")
 
-        h.transports["BBBB"]!.disconnect()
+        h.transports[FakeBoardIdentity.uuid("BBBB")]!.disconnect()
         await waitUntil { b.connectionState != .connected }
         let returned = GroupControlFakeTransport()
-        returned.wifiBoardId = "BBBB"
+        returned.boardUUID = FakeBoardIdentity.uuid("BBBB")
         _ = await b.connect(using: returned)
         try? await Task.sleep(for: .milliseconds(100))
         XCTAssertNil(b.output.source, "an output that moved away does not come back by itself")
@@ -365,8 +365,8 @@ final class OutputRequestSiteTests: XCTestCase {
     // MARK: - Group scroll
 
     func testGroupScrollMembersShareOneActivityUntilItStops() async throws {
-        let h = try await harness(["AAAA", "BBBB"])
-        let a = h.connection("AAAA"), b = h.connection("BBBB")
+        let h = try await harness([FakeBoardIdentity.uuid("AAAA"), FakeBoardIdentity.uuid("BBBB")])
+        let a = h.connection(FakeBoardIdentity.uuid("AAAA")), b = h.connection(FakeBoardIdentity.uuid("BBBB"))
 
         try await h.coordinator.play(group: h.group, text: "AB", fps: 10, loop: true)
 
@@ -391,8 +391,8 @@ final class OutputRequestSiteTests: XCTestCase {
     }
 
     func testAFaceOnOneMemberLeavesTheScrollActivityToTheOther() async throws {
-        let h = try await harness(["AAAA", "BBBB"])
-        let a = h.connection("AAAA"), b = h.connection("BBBB")
+        let h = try await harness([FakeBoardIdentity.uuid("AAAA"), FakeBoardIdentity.uuid("BBBB")])
+        let a = h.connection(FakeBoardIdentity.uuid("AAAA")), b = h.connection(FakeBoardIdentity.uuid("BBBB"))
         try await h.coordinator.play(group: h.group, text: "AB", fps: 10, loop: true)
         let scroll = try XCTUnwrap(h.arbiter.activity(on: a))
 
@@ -404,18 +404,18 @@ final class OutputRequestSiteTests: XCTestCase {
     }
 
     func testAMemberThatReconnectsRejoinsTheScrollActivity() async throws {
-        let h = try await harness(["AAAA", "BBBB"])
-        let a = h.connection("AAAA"), b = h.connection("BBBB")
+        let h = try await harness([FakeBoardIdentity.uuid("AAAA"), FakeBoardIdentity.uuid("BBBB")])
+        let a = h.connection(FakeBoardIdentity.uuid("AAAA")), b = h.connection(FakeBoardIdentity.uuid("BBBB"))
         try await h.coordinator.play(group: h.group, text: "AB", fps: 10, loop: true)
         let scroll = try XCTUnwrap(h.arbiter.activity(on: a))
 
-        h.transports["BBBB"]!.disconnect()
+        h.transports[FakeBoardIdentity.uuid("BBBB")]!.disconnect()
         await waitUntil { b.connectionState != .connected }
         XCTAssertNil(h.arbiter.activity(on: b))
         XCTAssertEqual(h.arbiter.activity(on: a), scroll)
 
         let returned = GroupControlFakeTransport()
-        returned.wifiBoardId = "BBBB"
+        returned.boardUUID = FakeBoardIdentity.uuid("BBBB")
         _ = await b.connect(using: returned)
         await h.coordinator.debugReanchorNow()
         await waitUntil { b.output.source == .group }
@@ -426,18 +426,18 @@ final class OutputRequestSiteTests: XCTestCase {
     }
 
     func testTheFirstMemberBackAfterAllDroppedRejoinsTheUsersPlayback() async throws {
-        let h = try await harness(["AAAA", "BBBB"])
-        let a = h.connection("AAAA"), b = h.connection("BBBB")
+        let h = try await harness([FakeBoardIdentity.uuid("AAAA"), FakeBoardIdentity.uuid("BBBB")])
+        let a = h.connection(FakeBoardIdentity.uuid("AAAA")), b = h.connection(FakeBoardIdentity.uuid("BBBB"))
         try await h.coordinator.play(group: h.group, text: "AB", fps: 10, loop: true)
         let scroll = try XCTUnwrap(h.arbiter.activity(on: a))
 
-        h.transports["AAAA"]!.disconnect()
-        h.transports["BBBB"]!.disconnect()
+        h.transports[FakeBoardIdentity.uuid("AAAA")]!.disconnect()
+        h.transports[FakeBoardIdentity.uuid("BBBB")]!.disconnect()
         await waitUntil { a.connectionState != .connected && b.connectionState != .connected }
         XCTAssertTrue(h.arbiter.activities.isEmpty, "no board holds the playback while every link is down")
 
         let returned = GroupControlFakeTransport()
-        returned.wifiBoardId = "BBBB"
+        returned.boardUUID = FakeBoardIdentity.uuid("BBBB")
         _ = await b.connect(using: returned)
         await h.coordinator.debugReanchorNow()
         await waitUntil { b.output.source == .group }
@@ -454,15 +454,15 @@ final class OutputRequestSiteTests: XCTestCase {
     /// holds the reply and looks at the board in between.
 
     func testStoppingTheActiveGroupKeepsEachMembersLeaseUntilItsStopReplies() async throws {
-        let h = try await harness(["AAAA", "BBBB"])
-        let a = h.connection("AAAA"), b = h.connection("BBBB")
+        let h = try await harness([FakeBoardIdentity.uuid("AAAA"), FakeBoardIdentity.uuid("BBBB")])
+        let a = h.connection(FakeBoardIdentity.uuid("AAAA")), b = h.connection(FakeBoardIdentity.uuid("BBBB"))
         try await h.coordinator.play(group: h.group, text: "AB", fps: 10, loop: true)
         let scroll = try XCTUnwrap(h.arbiter.activity(on: a))
         let tokens = [a.output.session, b.output.session]
         for wire in h.transports.values { wire.holdCmds = ["stop_scroll"] }
 
         let stopping = Task { await h.coordinator.stop(group: h.group) }
-        for (index, id) in ["AAAA", "BBBB"].enumerated() {
+        for (index, id) in [FakeBoardIdentity.uuid("AAAA"), FakeBoardIdentity.uuid("BBBB")].enumerated() {
             let board = h.connection(id)
             await waitUntil { h.transports[id]!.heldCount("stop_scroll") == 1 }
             XCTAssertEqual(h.transports[id]!.heldCount("stop_scroll"), 1)
@@ -480,16 +480,16 @@ final class OutputRequestSiteTests: XCTestCase {
     /// Another set playing takes only the boards it shares: the board it left out keeps
     /// playing its own set, with nothing sent to it.
     func testPlayingAnotherGroupLeavesTheBoardItLeftOutPlaying() async throws {
-        let h = try await harness(["AAAA", "BBBB", "CCCC"])
-        let a = h.connection("AAAA")
+        let h = try await harness([FakeBoardIdentity.uuid("AAAA"), FakeBoardIdentity.uuid("BBBB"), FakeBoardIdentity.uuid("CCCC")])
+        let a = h.connection(FakeBoardIdentity.uuid("AAAA"))
         let second = h.store.create(name: "第二组")
         h.store.setMode(id: second.id, mode: .stitched)
-        h.store.removeMember(groupID: h.group.id, physicalBoardID: "CCCC")
-        for id in ["BBBB", "CCCC"] {
+        h.store.removeMember(groupID: h.group.id, physicalBoardID: FakeBoardIdentity.uuid("CCCC"))
+        for id in [FakeBoardIdentity.uuid("BBBB"), FakeBoardIdentity.uuid("CCCC")] {
             try h.store.addMember(groupID: second.id, member: .init(physicalBoardID: id, displayName: id))
         }
         let first = try XCTUnwrap(h.store.groups.first { $0.id == h.group.id })
-        XCTAssertEqual(first.members.map(\.physicalBoardID), ["AAAA", "BBBB"])
+        XCTAssertEqual(first.members.map(\.physicalBoardID), [FakeBoardIdentity.uuid("AAAA"), FakeBoardIdentity.uuid("BBBB")])
         try await h.coordinator.play(group: first, text: "AB", fps: 10, loop: true)
         let scroll = try XCTUnwrap(h.arbiter.activity(on: a))
         let token = a.output.session
@@ -497,10 +497,10 @@ final class OutputRequestSiteTests: XCTestCase {
         try await h.coordinator.play(group: try XCTUnwrap(h.store.groups.first { $0.id == second.id }),
                                      text: "CD", fps: 10, loop: true)
 
-        XCTAssertFalse(h.transports["AAAA"]!.receivedCmdNames.contains("stop_scroll"))
+        XCTAssertFalse(h.transports[FakeBoardIdentity.uuid("AAAA")]!.receivedCmdNames.contains("stop_scroll"))
         XCTAssertEqual(a.output.session, token, "the board left out keeps its lease")
         XCTAssertEqual(h.arbiter.activity(on: a), scroll)
-        XCTAssertNotEqual(h.arbiter.activity(on: h.connection("BBBB")), scroll)
+        XCTAssertNotEqual(h.arbiter.activity(on: h.connection(FakeBoardIdentity.uuid("BBBB"))), scroll)
         XCTAssertTrue(h.coordinator.isActive(first.id))
         XCTAssertTrue(h.coordinator.isActive(second.id))
     }
@@ -508,21 +508,21 @@ final class OutputRequestSiteTests: XCTestCase {
     /// A board found scrolling with no lease (the app relaunched, or its
     /// link came back) is taken as the user's group output to be stopped.
     func testStoppingAGroupTheAppIsNotDrivingTakesItsScrollingBoardsForTheUser() async throws {
-        let h = try await harness(["AAAA", "BBBB"]) { $0.rendererFields = ["scrollFrameCount": 10] }
-        let a = h.connection("AAAA")
+        let h = try await harness([FakeBoardIdentity.uuid("AAAA"), FakeBoardIdentity.uuid("BBBB")]) { $0.rendererFields = ["scrollFrameCount": 10] }
+        let a = h.connection(FakeBoardIdentity.uuid("AAAA"))
         XCTAssertNil(a.output.source)
         XCTAssertTrue(h.arbiter.activities.isEmpty)
-        h.transports["AAAA"]!.holdCmds = ["stop_scroll"]
+        h.transports[FakeBoardIdentity.uuid("AAAA")]!.holdCmds = ["stop_scroll"]
 
         let stopping = Task { await h.coordinator.stop(group: h.group) }
-        await waitUntil { h.transports["AAAA"]!.heldCount("stop_scroll") == 1 }
+        await waitUntil { h.transports[FakeBoardIdentity.uuid("AAAA")]!.heldCount("stop_scroll") == 1 }
 
-        XCTAssertEqual(h.transports["AAAA"]!.heldCount("stop_scroll"), 1)
+        XCTAssertEqual(h.transports[FakeBoardIdentity.uuid("AAAA")]!.heldCount("stop_scroll"), 1)
         assertOutputGranted(.group, by: .user, on: a)
 
-        h.transports["AAAA"]!.releaseHeld("stop_scroll")
+        h.transports[FakeBoardIdentity.uuid("AAAA")]!.releaseHeld("stop_scroll")
         await stopping.value
-        XCTAssertEqual(h.transports["BBBB"]!.receivedCmdNames.last, "stop_scroll")
+        XCTAssertEqual(h.transports[FakeBoardIdentity.uuid("BBBB")]!.receivedCmdNames.last, "stop_scroll")
         XCTAssertTrue(h.arbiter.activities.isEmpty)
     }
 
@@ -531,8 +531,8 @@ final class OutputRequestSiteTests: XCTestCase {
     /// Showing another board is not a request: the board left behind keeps
     /// its grant and its activity.
     func testShowingAnotherBoardLeavesTheOneLeftInItsActivity() async throws {
-        let h = try await harness(["AAAA", "BBBB"])
-        let a = h.session("AAAA"), b = h.session("BBBB")
+        let h = try await harness([FakeBoardIdentity.uuid("AAAA"), FakeBoardIdentity.uuid("BBBB")])
+        let a = h.session(FakeBoardIdentity.uuid("AAAA")), b = h.session(FakeBoardIdentity.uuid("BBBB"))
         h.sessions.select(a)
         _ = try await a.connection.sendManualFrame(PackedFrame(), reason: "before_switch")
         let face = try XCTUnwrap(h.arbiter.activity(on: a.connection))

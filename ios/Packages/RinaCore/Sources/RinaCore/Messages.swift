@@ -384,10 +384,6 @@ public struct WifiStatus: Codable, Equatable, Sendable {
     public var apSsid: String?
     public var apIp: String?
     public var hostname: String?
-    /// Board identity (RINALINK_PROTOCOL_V1 §"Board identity"): the 12-hex-char
-    /// suffix also embedded in `apSsid`/`hostname`, reported separately so
-    /// callers don't need to parse it back out of those strings.
-    public var boardId: String?
     public var tcpPort: Int?
     public var clients: Int?
     // iPhone Personal Hotspot profile (RINALINK_PROTOCOL_V1 §8): the board
@@ -400,7 +396,7 @@ public struct WifiStatus: Codable, Equatable, Sendable {
 
     public init(ok: Bool? = nil, mode: String? = nil, staConnected: Bool? = nil, ssid: String? = nil,
                 ip: String? = nil, rssi: Int? = nil, apActive: Bool? = nil, apSsid: String? = nil,
-                apIp: String? = nil, hostname: String? = nil, boardId: String? = nil, tcpPort: Int? = nil,
+                apIp: String? = nil, hostname: String? = nil, tcpPort: Int? = nil,
                 clients: Int? = nil, homeSsid: String? = nil, hotspotSsid: String? = nil,
                 activeProfile: String? = nil, scanPending: Bool? = nil) {
         self.ok = ok
@@ -413,72 +409,12 @@ public struct WifiStatus: Codable, Equatable, Sendable {
         self.apSsid = apSsid
         self.apIp = apIp
         self.hostname = hostname
-        self.boardId = boardId
         self.tcpPort = tcpPort
         self.clients = clients
         self.homeSsid = homeSsid
         self.hotspotSsid = hotspotSsid
         self.activeProfile = activeProfile
         self.scanPending = scanPending
-    }
-}
-
-/// Reconciles a saved board's expected hotspot SSID against what the board
-/// itself reports over the just-established link (RINALINK_PROTOCOL_V1
-/// "Board identity"): every board's SoftAP shares one IP, so a TCP link that
-/// answers is not by itself proof it's the *expected* board.
-public enum BoardIdentity {
-    /// Extracts the `<12 hex>` board id from a SoftAP SSID of the form
-    /// `RinaChanBoard-<12 hex>`. Returns `nil` for anything else, including
-    /// the retired shared default `RinaChanBoard-V2`.
-    public static func boardID(fromAPSSID ssid: String) -> String? {
-        guard ssid.hasPrefix(RinaLinkConstants.apSSIDPrefix) else { return nil }
-        let suffix = String(ssid.dropFirst(RinaLinkConstants.apSSIDPrefix.count))
-        guard suffix.count == 12,
-              suffix.allSatisfy({ ("0"..."9").contains($0) || ("A"..."F").contains($0) || ("a"..."f").contains($0) })
-        else { return nil }
-        return suffix.uppercased()
-    }
-
-    /// `nil` means "unknown" — either side lacks data, or `expectedHotspotSSID`
-    /// is the legacy shared SSID that can't distinguish between boards — and
-    /// callers should treat that as "allow" (old-firmware compatibility),
-    /// unless the reported side turns out to carry a unique identity of its
-    /// own, in which case it's provably a different board.
-    ///
-    /// Comparison precedence: if the board reports a `boardId` and the
-    /// expected SSID embeds an id, compare ids (case-insensitive) — the
-    /// board's own `apSsid` may have been renamed since, so it's ignored
-    /// here. Otherwise, if the expected SSID is a unique (non-legacy) SSID
-    /// and the reported `apSsid` embeds an id, compare ids. Otherwise, if
-    /// the expected SSID is unique and `apSsid` is present, compare the
-    /// strings directly.
-    public static func matches(expectedHotspotSSID: String?, reported: WifiStatus?) -> Bool? {
-        guard let expectedHotspotSSID else { return nil }
-        guard let reported else { return nil }
-        let expectedIsLegacy = expectedHotspotSSID == RinaLinkConstants.apSSID
-        let expectedID = expectedIsLegacy ? nil : boardID(fromAPSSID: expectedHotspotSSID)
-
-        if expectedIsLegacy {
-            // The phone joined the legacy shared SoftAP; a board that reports
-            // a unique identity is provably not "the" board the phone joined
-            // (unique-identity boards never present the legacy SSID/no-id
-            // combination the phone expects), so treat that as a mismatch.
-            let reportedID = reported.boardId ?? reported.apSsid.flatMap(boardID(fromAPSSID:))
-            return reportedID != nil ? false : nil
-        }
-
-        guard let expectedID else { return nil }
-        if let reportedID = reported.boardId {
-            return reportedID.uppercased() == expectedID
-        }
-        if let apSsid = reported.apSsid {
-            if let reportedID = boardID(fromAPSSID: apSsid) {
-                return reportedID == expectedID
-            }
-            return apSsid == expectedHotspotSSID
-        }
-        return nil
     }
 }
 
@@ -725,9 +661,9 @@ public struct CommandReply: Codable, Equatable, Sendable {
     public var defaultName: String?
     public var customName: Bool?
     public var persisted: Bool?
-    /// `get_info` only: the board's 12-hex identity. `nil` on firmware that
-    /// predates it (identity then comes from `get_status` `wifi.boardId`).
-    public var boardId: String?
+    /// `get_info` (and full `GET_STATUS`): the board UUID, the board's only
+    /// identity (`BoardUUID.canonical`).
+    public var uuid: String?
     /// RinaLink protocol version returned by `get_info`.
     public var proto: Int?
     /// `get_info` only: firmware version and build stamp.
@@ -755,9 +691,9 @@ public struct CommandReply: Codable, Equatable, Sendable {
                 scrollHasSourceText: Bool? = nil, name: String? = nil, defaultName: String? = nil,
                 customName: Bool? = nil, persisted: Bool? = nil, proto: Int? = nil,
                 bootId: String? = nil, caps: [String]? = nil, fw: String? = nil, build: String? = nil,
-                boardId: String? = nil) {
+                uuid: String? = nil) {
         self.ok = ok
-        self.boardId = boardId
+        self.uuid = uuid
         self.fw = fw
         self.build = build
         self.error = error

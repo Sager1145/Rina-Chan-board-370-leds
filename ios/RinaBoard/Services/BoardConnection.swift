@@ -75,10 +75,9 @@ public final class BoardConnection {
     /// The active board's effective advertised name, read from `get_info`.
     /// It is deliberately scoped to the current connection generation.
     public private(set) var deviceName: String?
-    /// The board's MAC-derived id (`wifi.boardId`, or the suffix of
-    /// `get_info.defaultName`), fixed when the handshake completes. Unlike a
-    /// name or an address it is the same over every transport and unique per
-    /// board. Nil for firmware that reports neither.
+    /// The board UUID (`get_info.uuid`, canonical uppercase), fixed when the
+    /// handshake completes. Unlike a name or an address it is the same over
+    /// every transport and unique per board. A handshake without it fails.
     public private(set) var boardIdentity: String? {
         didSet {
             if let boardIdentity { lastKnownBoardIdentity = boardIdentity }
@@ -91,29 +90,11 @@ public final class BoardConnection {
     /// against this, not `boardIdentity`, so a just-disconnected member
     /// doesn't momentarily look like a different board.
     public private(set) var lastKnownBoardIdentity: String?
-    private var setupDefaultName: String?
-    /// Setup `get_info.boardId` (absent on firmware that predates it).
-    private var setupInfoBoardID: String?
+    /// Setup `get_info.uuid`, canonical; `nil` until that reply decodes.
+    private var setupUUID: String?
     /// Setup `get_info` fields, kept only when that reply decoded. `generation`
     /// is the connection generation of the handshake that produced them.
     private(set) var handshakeDeviceInfo: HandshakeDeviceInfo?
-    /// Remembers, per transport fallback key (the `ble:<uuid>` / `wifi:<host>`
-    /// key `boardKey` would fall back to without an identity), the last
-    /// `board:<id>`-worthy identity this connection object obtained on that
-    /// same fallback key. A same-board reconnect whose handshake reads
-    /// (`wifi.boardId` / `get_info.defaultName`) both time out reuses it
-    /// instead of falling back to the transport-derived key, which would look
-    /// like a different board to the editor's draft identity. Never consulted across a different
-    /// fallback key (a genuinely different board over the same transport kind).
-    private var rememberedIdentityByFallbackKey: [String: String] = [:]
-    /// Set true this `establish()` attempt when `GET_STATUS` itself failed to
-    /// reply (or didn't decode) — as opposed to replying without a `wifi`/
-    /// `boardId` field, which is a legitimate "this board has no id" answer
-    /// and must never trigger reuse (fix for board-identity-flip §a).
-    private var setupStatusReadFailed = false
-    /// Same as `setupStatusReadFailed`, for the `get_info` round trip that
-    /// reads `defaultName`.
-    private var setupGetInfoReadFailed = false
     /// RinaLink protocol version reported by `CMD get_info` for this connection.
     public private(set) var protocolVersion: Int?
     /// This board's `get_info.bootId` (BOARD_GROUP_SPEC §1.1): 8 lowercase hex
@@ -160,13 +141,11 @@ public final class BoardConnection {
     @ObservationIgnored var admissionGate: (@MainActor (BoardConnection, String?) -> String?)?
     public private(set) var lastLog: RinaLogEvent?
     public private(set) var lastWifiScan: WifiScanReply?
-    /// The SoftAP SSID this session expects to be talking to over a `.hotspot`
-    /// transport, set by the connect path (`ConnectionViewModel.connectHotspot`
-    /// / `connectSavedBoard`). Every board's SoftAP shares one IP, so after
-    /// each hotspot connect/reconnect this is checked against the board's own
-    /// reported identity (`BoardIdentity.matches`) — a mismatch means the
-    /// phone's Wi-Fi silently moved to a *different* board's hotspot. `nil`
-    /// (unset, or cleared on a non-hotspot connect) skips the check.
+    /// The SoftAP SSID this session joined over a `.hotspot` transport, set by
+    /// the connect path (`ConnectionViewModel.connectHotspot` /
+    /// `connectSavedBoard`). An address only: the board is identified by the
+    /// uuid every handshake verifies against `expectedBoardIdentity`. `nil`
+    /// on a non-hotspot connect.
     public var expectedHotspotSSID: String?
 
     /// `true` once a `disconnect(userInitiated: true)` call has torn this
@@ -353,7 +332,7 @@ public final class BoardConnection {
         self.transport = transport
         originalReconnectTransport = transport
         originalHotspotSSID = transport.kind == .hotspot ? expectedHotspotSSID : nil
-        self.expectedBoardIdentity = expectedBoardIdentity?.uppercased()
+        self.expectedBoardIdentity = BoardUUID.canonical(expectedBoardIdentity)
         originalReconnectIdentity = self.expectedBoardIdentity
         transportKind = transport.kind
         wasUserDisconnected = false
@@ -378,8 +357,6 @@ public final class BoardConnection {
         broker.resetQuarantine()
         isEstablishing = true
         establishmentError = nil
-        setupStatusReadFailed = false
-        setupGetInfoReadFailed = false
         connectionState = .connecting
         decoder.reset()
         let states = transport.stateStream()
@@ -404,41 +381,28 @@ public final class BoardConnection {
             try Task.checkCancellation()
             guard transportSessionID == session else { return false }
             if let establishmentError { throw RinaTransportError.underlying(establishmentError) }
-            if transport.kind == .hotspot, let expected = expectedHotspotSSID,
-               BoardIdentity.boardID(fromAPSSID: expected) != nil, wifi == nil {
-                // A unique expected identity but no `wifi` snapshot at all means
-                // GET_STATUS itself failed/timed out here — unlike old firmware
-                // that legitimately reports no identity, this is a setup
-                // failure we can't clear by "allowing" and should retry, not a
-                // confirmed different-board mismatch.
-                throw RinaTransportError.underlying(
-                    NSLocalizedString("无法读取璃奈板的 Wi-Fi 状态", comment: "hotspot setup failed to read wifi status")
-                )
+            // A get_info that never came back is a failed read: retry like any
+            // other setup failure.
+            guard handshakeDeviceInfo?.generation == connectionGeneration else {
+                throw RinaTransportError.timeout
             }
-            let fallbackKey = Self.boardKey(identity: nil, transportKind: transport.kind,
-                                            peripheralID: (transport as? BLETransport)?.connectedPeripheralID)
-            // Only a `ble:` fallback key is safe to remember/reuse across a
-            // connect: a peripheral UUID is per physical device. A `wifi:`
-            // (or hotspot) key can be the same literal address/SSID for two
-            // different boards in sequence (SoftAP's shared IP, DHCP reuse,
-            // the same host a person retyped for a different board), so
-            // reusing a remembered identity there would attach one board's
-            // saved-face/draft identity to a different board that happens to
-            // share the address.
-            let reuseEligibleKey = fallbackKey?.hasPrefix("ble:") == true ? fallbackKey : nil
-            let freshIdentity = Self.normalizedBoardIdentity(infoBoardID: setupInfoBoardID,
-                                                             wifiBoardID: wifi?.boardId,
-                                                             defaultName: setupDefaultName)
-            let candidateIdentity = freshIdentity
-                ?? (setupStatusReadFailed && setupGetInfoReadFailed
-                    ? reuseEligibleKey.flatMap { rememberedIdentityByFallbackKey[$0] } : nil)
-            if let expectedBoardIdentity, candidateIdentity != expectedBoardIdentity {
+            guard let uuid = setupUUID else {
+                // Firmware without a uuid cannot be identified.
+                let message = NSLocalizedString("无法读取璃奈板 UUID，请更新固件", comment: "handshake: board did not report its uuid")
+                stopCarrier()
+                self.transport = nil
+                connectionReadyHandler = nil
+                reconnectTask?.cancel()
+                reconnectTask = nil
+                lastError = message
+                connectionState = .failed(message)
+                return false
+            }
+            if let expectedBoardIdentity, uuid != expectedBoardIdentity {
                 // Carrier handshakes prove reachability, not physical identity.
-                // A reused DHCP address must not replace this session's board,
+                // A reused address must not replace this session's board,
                 // including its remembered identity, before readiness is published.
-                let message = candidateIdentity == nil
-                    ? NSLocalizedString("无法确认正在连接的璃奈板身份", comment: "carrier switch board identity unavailable")
-                    : NSLocalizedString("连接地址对应另一块璃奈板，已停止连接", comment: "carrier switch board identity mismatch")
+                let message = NSLocalizedString("连接地址对应另一块璃奈板，已停止连接", comment: "carrier switch board identity mismatch")
                 if isReconnectAttempt && !currentReconnectIsOriginal {
                     connectionFailed(message)
                 } else {
@@ -452,32 +416,7 @@ public final class BoardConnection {
                 }
                 return false
             }
-            if let freshIdentity {
-                boardIdentity = freshIdentity
-                if let reuseEligibleKey { rememberedIdentityByFallbackKey[reuseEligibleKey] = freshIdentity }
-            } else if setupStatusReadFailed, setupGetInfoReadFailed {
-                // Reuse only when both identity reads actually failed to come
-                // back (timeout/decode failure) — never when the board
-                // positively answered without an id, which is a legitimate
-                // "this board has no id" reply.
-                boardIdentity = reuseEligibleKey.flatMap { rememberedIdentityByFallbackKey[$0] }
-            } else {
-                boardIdentity = nil
-            }
-            if let mismatch = hotspotIdentityMismatchMessage(transport) {
-                if isReconnectAttempt && !currentReconnectIsOriginal {
-                    connectionFailed(mismatch)
-                } else {
-                    stopCarrier()
-                    self.transport = nil
-                    connectionReadyHandler = nil
-                    reconnectTask?.cancel()
-                    reconnectTask = nil
-                    lastError = mismatch
-                    connectionState = .failed(mismatch)
-                }
-                return false
-            }
+            boardIdentity = uuid
             isEstablishing = false
             reconnectAttempts = 0
             reconnectCandidates.removeAll()
@@ -528,21 +467,6 @@ public final class BoardConnection {
                 }
             }
         }
-    }
-
-    /// Non-nil (a ready-to-show zh-Hans message) exactly when this is a
-    /// `.hotspot` connect/reconnect with a known `expectedHotspotSSID` and the
-    /// board's freshly-refreshed `wifi` snapshot positively disagrees with it.
-    /// `nil` from `BoardIdentity.matches` (unknown — old firmware, or no
-    /// expectation set) always allows the connection through.
-    private func hotspotIdentityMismatchMessage(_ transport: RinaTransport) -> String? {
-        guard transport.kind == .hotspot, let expected = expectedHotspotSSID else { return nil }
-        guard BoardIdentity.matches(expectedHotspotSSID: expected, reported: wifi) == false else { return nil }
-        let reportedName = wifi?.apSsid ?? NSLocalizedString("另一块璃奈板", comment: "unknown board identity in hotspot mismatch message")
-        return String(
-            format: NSLocalizedString("已连接到另一块璃奈板（%@），而不是 %@", comment: "hotspot session connected to the wrong board"),
-            reportedName, expected
-        )
     }
 
     private func stopCarrier() {
@@ -615,7 +539,7 @@ public final class BoardConnection {
         if reconnectAttempts == 0, isAutomaticReconnectEnabled, !isManualRetryInProgress {
             let expected = originalReconnectIdentity
             reconnectCandidates = (reconnectCandidatesProvider?(transportKind, wifi) ?? []).filter {
-                let candidateID = $0.expectedBoardIdentity?.uppercased()
+                let candidateID = BoardUUID.canonical($0.expectedBoardIdentity)
                 return candidateID != nil && (expected == nil || candidateID == expected)
             }
             reconnectCandidateIndex = 0
@@ -661,7 +585,7 @@ public final class BoardConnection {
                 self.reconnectTask = nil
                 self.transport = candidate.transport
                 self.transportKind = candidate.transport.kind
-                self.expectedBoardIdentity = candidate.expectedBoardIdentity?.uppercased()
+                self.expectedBoardIdentity = BoardUUID.canonical(candidate.expectedBoardIdentity)
                 self.expectedHotspotSSID = candidate.transport.kind == .hotspot ? self.originalHotspotSSID : nil
                 self.isReconnectAttempt = true
                 _ = await self.establish(candidate.transport)
@@ -710,7 +634,7 @@ public final class BoardConnection {
         var alternatives: [BoardReconnectCandidate] = []
         for candidate in available {
             if alternatives.count == maxReconnectAttempts - 1 { break }
-            guard let identity, let candidateID = candidate.expectedBoardIdentity?.uppercased() else { continue }
+            guard let identity, let candidateID = BoardUUID.canonical(candidate.expectedBoardIdentity) else { continue }
             guard candidateID == identity, candidate.transport !== original,
                   seen.insert(ObjectIdentifier(candidate.transport)).inserted else { continue }
             // Providers may create a fresh TCP object for an already learned
@@ -737,7 +661,7 @@ public final class BoardConnection {
             guard manualRetryEpoch == epoch, !Task.isCancelled else { return false }
             self.transport = candidate.transport
             self.transportKind = candidate.transport.kind
-            self.expectedBoardIdentity = candidate.expectedBoardIdentity?.uppercased()
+            self.expectedBoardIdentity = BoardUUID.canonical(candidate.expectedBoardIdentity)
             self.expectedHotspotSSID = candidate.transport.kind == .hotspot ? originalHotspotSSID : nil
             isReconnectAttempt = true
             currentReconnectIsOriginal = false
@@ -850,8 +774,7 @@ public final class BoardConnection {
         deviceName = nil
         protocolVersion = nil
         boardIdentity = nil
-        setupDefaultName = nil
-        setupInfoBoardID = nil
+        setupUUID = nil
         handshakeDeviceInfo = nil
         bootId = nil
         deviceInfoCaps = []
@@ -871,7 +794,6 @@ public final class BoardConnection {
             guard let frame = try? await sendUnqueued(type: type, payload: Data(),
                                                       timeout: handshakeTimeout, aggregateMore: true,
                                                       duringSetup: true) else {
-                if type == .getStatus { setupStatusReadFailed = true }
                 continue
             }
             guard !Task.isCancelled, transportSessionID == session else { return }
@@ -879,8 +801,6 @@ public final class BoardConnection {
             case .getStatus:
                 if let decoded = try? JSONDecoder().decode(DeviceStatus.self, from: frame.payload) {
                     applyStatus(decoded)
-                } else {
-                    setupStatusReadFailed = true
                 }
             case .getFrame:
                 if let packed = PackedFrame(data: frame.payload) { currentFrame = packed }
@@ -920,24 +840,6 @@ public final class BoardConnection {
         if let value = decoded.wifi { wifi = value }
         emit(.status(merged))
         arbiter.boardReported(self)
-        checkHotspotIdentityWhileConnected()
-    }
-
-    /// Re-runs the `.hotspot` identity check (see `hotspotIdentityMismatchMessage`)
-    /// against a freshly received `wifi` snapshot while already `.connected` —
-    /// e.g. the phone's Wi-Fi silently roamed to a different board's SoftAP
-    /// mid-session. A positive mismatch tears the carrier down without
-    /// scheduling a reconnect, same as a mismatch caught during `establish()`.
-    private func checkHotspotIdentityWhileConnected() {
-        guard connectionState == .connected, let transport,
-              let mismatch = hotspotIdentityMismatchMessage(transport) else { return }
-        stopCarrier()
-        self.transport = nil
-        connectionReadyHandler = nil
-        reconnectTask?.cancel()
-        reconnectTask = nil
-        lastError = mismatch
-        connectionState = .failed(mismatch)
     }
 
     private func subscribeToDefaultEvents(duringSetup: Bool = false) async -> Bool {
@@ -1004,7 +906,6 @@ public final class BoardConnection {
                 if let decoded = try? JSONDecoder().decode(WifiStatus.self, from: frame.payload) {
                     wifi = decoded
                     emit(.wifi(decoded))
-                    checkHotspotIdentityWhileConnected()
                 }
                 return
             case .evLog:
@@ -1208,10 +1109,6 @@ public final class BoardConnection {
               let frame = try? await sendUnqueued(type: .cmd, payload: payload, timeout: 5,
                                                   aggregateMore: true, duringSetup: true),
               let reply = try? JSONDecoder().decode(CommandReply.self, from: frame.payload) else {
-            // The round trip itself never came back (or didn't decode) — as
-            // opposed to a board that answered without a `defaultName`, which
-            // is a legitimate "no id" reply and must not set this.
-            setupGetInfoReadFailed = true
             return
         }
         guard reply.ok,
@@ -1231,9 +1128,7 @@ public final class BoardConnection {
         case .getInfo, .setDeviceName:
             guard self.transport === transport,
                   connectionGeneration == generation else { return }
-            // Clamped for display; older firmware's "RinaBoard-<id>" default
-            // shows as the current short default.
-            deviceName = reply.name.map(BoardName.display)
+            deviceName = reply.name.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             // A rename or a later get_info supersedes the setup snapshot.
             if !isEstablishing { handshakeDeviceInfo = nil }
             if case .getInfo = command {
@@ -1241,8 +1136,7 @@ public final class BoardConnection {
                 bootId = reply.bootId
                 deviceInfoCaps = reply.caps ?? []
                 if isEstablishing {
-                    setupDefaultName = reply.defaultName
-                    setupInfoBoardID = reply.boardId
+                    setupUUID = BoardUUID.canonical(reply.uuid)
                     handshakeDeviceInfo = HandshakeDeviceInfo(
                         generation: generation,
                         name: reply.name,
@@ -1258,36 +1152,10 @@ public final class BoardConnection {
         }
     }
 
-    /// Which physical board this link reaches, for tying local drafts to a
-    /// board. Prefers the board's own id; without one, falls back to the link
-    /// itself, where the same board over another transport looks different.
+    /// Which physical board this link reaches (its uuid), for tying local
+    /// drafts to a board.
     public var boardKey: String? {
-        Self.boardKey(identity: boardIdentity, transportKind: transportKind,
-                      peripheralID: (transport as? BLETransport)?.connectedPeripheralID)
-    }
-
-    nonisolated static func boardKey(identity: String?, transportKind: TransportKind?,
-                                     peripheralID: UUID?) -> String? {
-        if let identity { return "board:\(identity)" }
-        switch transportKind {
-        case .bluetooth: return peripheralID.map { "ble:\($0.uuidString)" }
-        case .wifi(let host, _): return "wifi:\(host)"
-        // Every board's SoftAP shares one address; nothing else tells them apart.
-        case .hotspot, nil: return nil
-        }
-    }
-
-    /// `get_info.boardId` and `wifi.boardId` are the bare id. `defaultName`
-    /// carries it only on older firmware ("RinaBoard-<12 hex>"); the current
-    /// default "Rina-XXXX" holds just 4 hex and is never read as an id.
-    nonisolated static func normalizedBoardIdentity(infoBoardID: String?, wifiBoardID: String?,
-                                                    defaultName: String?) -> String? {
-        for candidate in [infoBoardID, wifiBoardID] {
-            if let id = candidate?.trimmingCharacters(in: .whitespaces), !id.isEmpty {
-                return id.uppercased()
-            }
-        }
-        return BoardAdvertisement.boardID(fromLegacyName: defaultName?.trimmingCharacters(in: .whitespaces))
+        boardIdentity.map { "board:\($0)" }
     }
 
     public func getStatus(lite: Bool = false) async throws -> DeviceStatus {

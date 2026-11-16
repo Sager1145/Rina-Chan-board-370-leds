@@ -4,20 +4,35 @@ import RinaCore
 
 public struct DiscoveredBoard: Identifiable, Equatable, Sendable {
     public let id: String
+    /// The Bonjour service instance name: a connection address only.
     public let name: String
     public var host: String?
     public var port: UInt16?
     public var endpoint: NWEndpoint?
     public var serviceIdentity: BonjourServiceIdentity?
+    /// TXT `uuid`: the board's identity, as advertised.
+    public var uuid: String?
+    /// TXT `name`: the board's display name.
+    public var txtName: String?
 
     public init(id: String, name: String, host: String? = nil, port: UInt16? = nil,
-                endpoint: NWEndpoint? = nil, serviceIdentity: BonjourServiceIdentity? = nil) {
+                endpoint: NWEndpoint? = nil, serviceIdentity: BonjourServiceIdentity? = nil,
+                uuid: String? = nil, txtName: String? = nil) {
         self.id = id
         self.name = name
         self.host = host
         self.port = port
         self.endpoint = endpoint
         self.serviceIdentity = serviceIdentity
+        self.uuid = uuid
+        self.txtName = txtName
+    }
+
+    /// The board name from the TXT record, else "unnamed". Never the
+    /// instance name.
+    public var displayName: String {
+        let trimmed = txtName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return trimmed.isEmpty ? NSLocalizedString("璃奈板（未命名）", comment: "Bluetooth connection status or error") : trimmed
     }
 
     /// Whether this entry has a usable connection target yet. `name` is a
@@ -51,14 +66,18 @@ public final class BonjourBrowser {
         guard browser == nil else { return }
         let params = NWParameters()
         params.includePeerToPeer = true
-        let browser = NWBrowser(for: .bonjour(type: RinaLinkConstants.bonjourType, domain: nil), using: params)
+        let browser = NWBrowser(for: .bonjourWithTXTRecord(type: RinaLinkConstants.bonjourType, domain: nil),
+                                using: params)
         self.browser = browser
         let revision = UUID()
         browseRevision = revision
         browser.browseResultsChangedHandler = { [weak self] results, _ in
-            let entries: [(BonjourServiceIdentity, NWEndpoint)] = results.compactMap { result in
+            let entries: [BrowseEntry] = results.compactMap { result in
                 guard case let .service(name, type, domain, _) = result.endpoint else { return nil }
-                return (BonjourServiceIdentity(name: name, type: type, domain: domain), result.endpoint)
+                var txt: NWTXTRecord?
+                if case let .bonjour(record) = result.metadata { txt = record }
+                return BrowseEntry(identity: BonjourServiceIdentity(name: name, type: type, domain: domain),
+                                   endpoint: result.endpoint, uuid: txt?["uuid"], name: txt?["name"])
             }
             Task { @MainActor [weak self] in
                 guard let self, self.browseRevision == revision, self.browser != nil else { return }
@@ -81,21 +100,31 @@ public final class BonjourBrowser {
         boards = []
     }
 
-    private func merge(_ entries: [(BonjourServiceIdentity, NWEndpoint)]) {
-        let identities = Set(entries.map { $0.0.storageID })
+    private struct BrowseEntry: Sendable {
+        let identity: BonjourServiceIdentity
+        let endpoint: NWEndpoint
+        let uuid: String?
+        let name: String?
+    }
+
+    private func merge(_ entries: [BrowseEntry]) {
+        let identities = Set(entries.map { $0.identity.storageID })
         for id in resolveConnections.keys.filter({ !identities.contains($0) }) {
             resolverRevisions.removeValue(forKey: id)
             resolveConnections.removeValue(forKey: id)?.cancel()
         }
         boards.removeAll { !identities.contains($0.id) }
-        for (identity, endpoint) in entries {
-            let id = identity.storageID
+        for entry in entries {
+            let id = entry.identity.storageID
             if let index = boards.firstIndex(where: { $0.id == id }) {
-                boards[index].endpoint = endpoint
+                boards[index].endpoint = entry.endpoint
+                boards[index].uuid = entry.uuid
+                boards[index].txtName = entry.name
             } else {
-                boards.append(DiscoveredBoard(id: id, name: identity.name, endpoint: endpoint,
-                                              serviceIdentity: identity))
-                resolve(id: id, endpoint: endpoint)
+                boards.append(DiscoveredBoard(id: id, name: entry.identity.name, endpoint: entry.endpoint,
+                                              serviceIdentity: entry.identity, uuid: entry.uuid,
+                                              txtName: entry.name))
+                resolve(id: id, endpoint: entry.endpoint)
             }
         }
     }

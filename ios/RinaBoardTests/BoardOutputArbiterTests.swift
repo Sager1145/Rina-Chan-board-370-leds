@@ -13,7 +13,7 @@ final class BoardOutputArbiterTests: XCTestCase {
 
     private func connectedBoard(_ id: String) async -> (BoardConnection, GroupControlFakeTransport) {
         let transport = GroupControlFakeTransport()
-        transport.wifiBoardId = id
+        transport.boardUUID = id
         let connection = board()
         _ = await connection.connect(using: transport)
         return (connection, transport)
@@ -220,7 +220,7 @@ final class BoardOutputArbiterTests: XCTestCase {
     }
 
     func testALostLinkReleasesTheBoard() async {
-        let (a, transport) = await connectedBoard("AAAA")
+        let (a, transport) = await connectedBoard(FakeBoardIdentity.uuid("AAAA"))
         let grant = arbiter.request(.video, on: a, by: .user)
 
         transport.disconnect()
@@ -247,7 +247,7 @@ final class BoardOutputArbiterTests: XCTestCase {
     // MARK: - Frames need a grant
 
     func testAFrameWithoutAGrantIsRefusedAndNotSent() async throws {
-        let (a, transport) = await connectedBoard("AAAA")
+        let (a, transport) = await connectedBoard(FakeBoardIdentity.uuid("AAAA"))
         let framesBefore = transport.receivedFrameBytes.count
 
         do {
@@ -261,7 +261,7 @@ final class BoardOutputArbiterTests: XCTestCase {
     }
 
     func testAFrameIsSentUnderItsGrant() async throws {
-        let (a, transport) = await connectedBoard("AAAA")
+        let (a, transport) = await connectedBoard(FakeBoardIdentity.uuid("AAAA"))
         var frame = PackedFrame()
         frame.set(5)
         let grant = arbiter.request(.manual, on: a, by: .user)
@@ -278,7 +278,7 @@ final class BoardOutputArbiterTests: XCTestCase {
     }
 
     func testAFrameUnderAReplacedGrantIsNotSent() async {
-        let (a, transport) = await connectedBoard("AAAA")
+        let (a, transport) = await connectedBoard(FakeBoardIdentity.uuid("AAAA"))
         let old = arbiter.request(.manual, on: a, by: .user)
         arbiter.request(.video, on: a, by: .user)
         let framesBefore = transport.receivedFrameBytes.count

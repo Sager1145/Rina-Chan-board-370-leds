@@ -30,15 +30,12 @@ struct BoardGroupLabel: Equatable, Sendable {
         return nil
     }
 
-    /// The same for a saved board known by its records: its verified identity,
-    /// or a record id the group remembers it by.
+    /// The same for a saved board known by its records' board UUID.
     static func membership(ofRecords records: [KnownBoard], target: BoardGroup?, engaged: [BoardGroup]) -> BoardGroupLabel? {
-        let identities = Set(records.compactMap { $0.physicalBoardID?.uppercased() })
-        let ids = Set(records.map(\.id))
+        let identities = Set(records.compactMap(\.physicalBoardID))
         for group in ([target].compactMap { $0 } + engaged) {
-            guard let index = group.members.firstIndex(where: {
-                identities.contains($0.physicalBoardID.uppercased()) || !ids.isDisjoint(with: $0.knownBoardIDs)
-            }) else { continue }
+            guard let index = group.members.firstIndex(where: { identities.contains($0.physicalBoardID) })
+            else { continue }
             return BoardGroupLabel(groupName: group.name, slot: index + 1, size: group.members.count,
                                    isStitched: group.mode == .stitched)
         }

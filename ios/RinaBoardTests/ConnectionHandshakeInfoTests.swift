@@ -4,8 +4,9 @@ import RinaCore
 @testable import RinaBoard
 
 /// Connection-page reads of the setup `get_info` snapshot. Refreshing the
-/// name reuses a decoded handshake. Opening Settings (`loadBoardDetails`)
-/// always sends `get_info`. A failed setup read is still sent from refresh.
+/// name reuses a decoded handshake (a handshake without one fails: it carries
+/// the board uuid). Opening Settings (`loadBoardDetails`) always sends
+/// `get_info`.
 @MainActor
 final class ConnectionHandshakeInfoTests: XCTestCase {
     func testRefreshBoardNameSendsNoGetInfoWhenHandshakeTagIsPresent() async throws {
@@ -23,7 +24,7 @@ final class ConnectionHandshakeInfoTests: XCTestCase {
         XCTAssertEqual(transport.getInfoCount, sentDuringHandshake,
                        "a decoded setup get_info must not be sent again")
         XCTAssertEqual(model.boardNameInput, "Rina")
-        XCTAssertEqual(model.boardDefaultName, "RinaBoard-AABBCCDDEEFF")
+        XCTAssertEqual(model.boardDefaultName, "Rina-EEFF")
         XCTAssertTrue(model.boardHasCustomName)
 
         let key = ConnectionViewModel.BoardDetailsKey(
@@ -36,38 +37,14 @@ final class ConnectionHandshakeInfoTests: XCTestCase {
         XCTAssertEqual(model.boardBuild, "2026-10-15")
         connection.disconnect()
     }
-
-    func testRefreshBoardNameSendsOneGetInfoWhenSetupGetInfoFailed() async throws {
-        let transport = InfoTransport()
-        transport.failSetupGetInfo = true
-        let connection = BoardConnection()
-        let connected = await connection.connect(using: transport)
-        XCTAssertTrue(connected)
-        XCTAssertNil(connection.handshakeDeviceInfo)
-        let sentDuringHandshake = transport.getInfoCount
-        XCTAssertEqual(sentDuringHandshake, 1)
-
-        let model = ConnectionViewModel(startBonjourBrowsing: false)
-        await model.refreshBoardName(connection: connection)
-
-        XCTAssertEqual(transport.getInfoCount, sentDuringHandshake + 1,
-                       "a failed setup get_info must still be sent from the connection page")
-        XCTAssertEqual(model.boardNameInput, "Rina")
-        XCTAssertEqual(model.boardDefaultName, "RinaBoard-AABBCCDDEEFF")
-        XCTAssertTrue(model.boardHasCustomName)
-        connection.disconnect()
-    }
 }
 
-/// Replies to the handshake and counts `get_info`. The first `get_info` can
-/// be undecodable so the setup snapshot stays empty.
+/// Replies to the handshake and counts `get_info`.
 @MainActor
 private final class InfoTransport: RinaTransport {
     let kind: TransportKind = .bluetooth
     let preferredChunkBytes = 512
-    var failSetupGetInfo = false
     private(set) var getInfoCount = 0
-    private var didFailSetupGetInfo = false
 
     private let decoder = RinaLinkDecoder()
     private var stateContinuation: AsyncStream<TransportState>.Continuation?
@@ -102,14 +79,11 @@ private final class InfoTransport: RinaTransport {
                 return Data(#"{"ok":true}"#.utf8)
             }
             getInfoCount += 1
-            if failSetupGetInfo, !didFailSetupGetInfo {
-                didFailSetupGetInfo = true
-                return Data("not json".utf8)
-            }
             let reply: [String: Any] = [
                 "ok": true,
                 "name": "Rina",
-                "defaultName": "RinaBoard-AABBCCDDEEFF",
+                "defaultName": "Rina-EEFF",
+                "uuid": FakeBoardIdentity.uuid("AABBCCDDEEFF"),
                 "customName": true,
                 "fw": "1.2.3",
                 "build": "2026-10-15",
