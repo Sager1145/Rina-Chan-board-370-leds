@@ -42,7 +42,7 @@ need(config, 'MAX_DEVICE_NAME_BYTES = device_name::kMaxBytes', 'BLE_GAP_DEVICE_N
 absent(everything, 'MAX_DEVICE_NAME_CHARS', 'kMaxChars', 'TooManyChars', where='src')
 # Advertising: no discoverable flag, service UUID only; the whole name as
 # scan-response manufacturer data; no Local Name, no id, constant GAP name.
-need(ble, 'advData.setFlags(BLE_HS_ADV_F_BREDR_UNSUP)', 'advData.setCompleteServices(NimBLEUUID(SERVICE_UUID))',
+need(ble, 'constexpr uint8_t kAdvertisingFlags = BLE_HS_ADV_F_BREDR_UNSUP;', 'advData.setFlags(kAdvertisingFlags)', 'advData.setCompleteServices(NimBLEUUID(SERVICE_UUID))',
      'device_name::encodeNameManufacturerData(deviceName, mfg)', 'scanData.setManufacturerData(mfg, mfgLen)',
      'return uuidOk && mfgOk && advOk && scanOk;', 'NimBLEDevice::init(BLE_GAP_DEVICE_NAME)',
      'NimBLEDevice::setSecurityAuth(false, false, false)', 'onAuthenticationComplete',

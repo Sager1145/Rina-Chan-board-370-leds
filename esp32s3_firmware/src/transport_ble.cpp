@@ -573,9 +573,14 @@ void buildDefaultDeviceName(char* out, size_t outLen) {
     device_name::buildDefaultName(boardId(), out, outLen);
 }
 
+// Advertising flags. 0x04 = BR/EDR not supported, no discoverable bit (keeps
+// the board out of system Bluetooth settings; based on forum reports, not yet
+// confirmed on hardware). Fallback if the hardware check shows apps can no
+// longer find the board: 0x06 (add the LE General Discoverable bit).
+constexpr uint8_t kAdvertisingFlags = BLE_HS_ADV_F_BREDR_UNSUP;
+
 // Apply the current name to advertising (docs/CONNECTION_API.md "BLE"):
-//   advertisement  = flags 0x04 (BR/EDR not supported, no discoverable bit,
-//                    so system Bluetooth settings do not list the board) +
+//   advertisement  = kAdvertisingFlags (above) +
 //                    the complete 128-bit service UUID: 21 of 31 bytes.
 //   scan response  = manufacturer data FF FF + the whole name (<= 27 bytes).
 // No Local Name field and no identity anywhere in the advertisement.
@@ -587,7 +592,7 @@ bool applyAdvertisingName(const char* deviceName) {
         return false;
 
     NimBLEAdvertisementData advData;
-    advData.setFlags(BLE_HS_ADV_F_BREDR_UNSUP);
+    advData.setFlags(kAdvertisingFlags);
     const bool uuidOk = advData.setCompleteServices(NimBLEUUID(SERVICE_UUID));
 
     uint8_t mfg[device_name::kMfgDataMaxBytes];
@@ -601,8 +606,8 @@ bool applyAdvertisingName(const char* deviceName) {
     char nameTok[MAX_DEVICE_NAME_BYTES + 1];
     rinaLogToken(nameTok, sizeof(nameTok), deviceName);
     RLOG_INFO("BLE",
-              "event=advertise_data name=%.27s nameBytes=%u flags=0x04 mfgSet=%d advSet=%d scanRspSet=%d",
-              nameTok, static_cast<unsigned>(strlen(deviceName)), mfgOk ? 1 : 0, advOk ? 1 : 0,
+              "event=advertise_data name=%.27s nameBytes=%u flags=0x%02x mfgSet=%d advSet=%d scanRspSet=%d",
+              nameTok, static_cast<unsigned>(strlen(deviceName)), static_cast<unsigned>(kAdvertisingFlags), mfgOk ? 1 : 0, advOk ? 1 : 0,
               scanOk ? 1 : 0);
 
     if (!uuidOk || !mfgOk || !advOk || !scanOk) {

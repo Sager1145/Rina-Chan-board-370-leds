@@ -1582,7 +1582,7 @@ static void handleCmd(ClientSlot& c, uint8_t seq, const uint8_t* payload, uint16
     }
 
     if (strcmp(cmd, "set_device_name") == 0) {
-        // Absent/null `name` clears the override and restores the MAC default.
+        // Absent/null `name` clears the override and restores the default "Rina-XXXX".
         const char* requested = cstr(d, p, "name", "");
         String nameErr;
         if (!bleTransportSetDeviceName(requested, nameErr)) {

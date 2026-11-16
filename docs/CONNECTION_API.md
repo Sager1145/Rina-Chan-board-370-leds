@@ -14,8 +14,9 @@ once connected) are in [RINALINK_PROTOCOL_V1.md](RINALINK_PROTOCOL_V1.md).
 - A board is identified **only by its `uuid`** (§6). The board name is display
   only and may change at any time; addresses (CoreBluetooth peripheral id, IP,
   hostname, SSID) are how you reach a board, never who it is.
-- Up to 1 BLE central and 2 TCP clients at the same time
-  (`inbound_frame.h` `MAX_CLIENTS`, `transport_tcp.cpp` `MAX_TCP_SLOTS`). Every
+- Up to 1 BLE central and 2 TCP clients at the same time (`transport_ble.cpp`
+  stops advertising while a central is connected; `transport_tcp.cpp`
+  `MAX_TCP_SLOTS`). Every
   client gets every event; the board is the single source of truth.
 - The board never pairs or bonds. Do not request pairing.
 
@@ -87,7 +88,9 @@ The board advertises with legacy, connectable, scannable PDUs
   into the same discovery callback when scanning in the foreground.
 - No discoverable flag, no Local Name, no SIG services, no appearance and no
   pairing keep the board out of iOS Settings > Bluetooth and macOS System
-  Settings > Bluetooth; only apps that scan for the service see it.
+  Settings > Bluetooth; only apps that scan for the service see it. (Based on
+  public reports; not yet confirmed on the boards. If a scanner cannot find the
+  board, the firmware fallback is flags `06`, general discoverable.)
 - The GAP Device Name is the constant `RinaBoard` (`config.h`
   `BLE_GAP_DEVICE_NAME`). Systems may cache it as the peripheral name; do not
   use it for display or identity.
