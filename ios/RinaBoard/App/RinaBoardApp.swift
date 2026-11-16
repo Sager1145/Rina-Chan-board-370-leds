@@ -163,9 +163,9 @@ struct RinaBoardApp: App {
         }
         let group = store.create(name: name)
         let members: [(id: String, displayName: String)] = [
-            ("DEMO-A", "璃奈板 A"),
-            ("DEMO-B", "璃奈板 B"),
-            ("DEMO-C", "璃奈板 C"),
+            ("DE000000-0000-0000-0000-00000000000A", "璃奈板 A"),
+            ("DE000000-0000-0000-0000-00000000000B", "璃奈板 B"),
+            ("DE000000-0000-0000-0000-00000000000C", "璃奈板 C"),
         ]
         for member in members {
             try? store.addMember(

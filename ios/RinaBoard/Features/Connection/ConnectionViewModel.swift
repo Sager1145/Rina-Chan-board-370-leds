@@ -321,34 +321,15 @@ public final class ConnectionViewModel {
                 }
             }
             // Keep the saved-board list in step so the name shown before
-            // connecting matches what the board now advertises.
-            let currentBoardID: String?
-            switch connection.transportKind {
-            case .bluetooth: currentBoardID = ble.connectedPeripheralID?.uuidString
-            case .wifi(let host, _):
-                currentBoardID = boardStore.boards.first(where: { $0.lastHost == host || $0.id == host })?.id
-            case .hotspot:
-                // Identify from what the connected board itself just reported
-                // (RINALINK_PROTOCOL_V1 "Board identity"), not the cache: every
-                // board's SoftAP shares one IP, so a stale `lastJoinedSSID`
-                // could otherwise write this rename into a different board's
-                // saved record. Fall back to a fresh, positive read of the
-                // phone's actual current SSID (never the cache alone) for
-                // older firmware that doesn't report `apSsid`.
-                if let reportedSSID = connection.wifi?.apSsid {
-                    currentBoardID = KnownBoard.hotspotStorageID(ssid: reportedSSID)
-                } else if let liveSSID = await HotspotJoiner.currentSSID() {
-                    currentBoardID = KnownBoard.hotspotStorageID(ssid: liveSSID)
-                } else {
-                    currentBoardID = nil
+            // connecting matches what the board now advertises: every saved
+            // record of this board (by UUID, the only identity) takes the name.
+            if let physicalBoardID = connection.boardIdentity {
+                for id in boardStore.boards.filter({ $0.physicalBoardID == physicalBoardID }).map(\.id) {
+                    guard var known = boardStore.boards.first(where: { $0.id == id }) else { continue }
+                    known.name = effective
+                    known.lastSeen = Date()
+                    boardStore.upsert(known)
                 }
-            case nil: currentBoardID = nil
-            }
-            if let id = currentBoardID,
-               var known = boardStore.boards.first(where: { $0.id == id }) {
-                known.name = effective
-                known.lastSeen = Date()
-                boardStore.upsert(known)
             }
             if let physicalBoardID = connection.boardIdentity {
                 groupStore.updateMemberName(physicalBoardID: physicalBoardID, name: effective)

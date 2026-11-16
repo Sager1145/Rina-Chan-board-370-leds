@@ -386,6 +386,10 @@ final class DualBoardStressUITests: XCTestCase {
 
         // By name, not position: the scan list re-sorts by RSSI while it
         // runs, so an index can land on the same board twice.
+        // KNOWN GAP: the visible name is display-only and need not be unique;
+        // two boards with the same name collapse into one entry here. The
+        // scan rows carry no identifier keyed on peripheral id or uuid yet,
+        // so this test needs boards with distinct names.
         let names = Array(Set(scanResultRows().map { scanRowName($0.label) })).sorted()
         for name in names {
             guard let row = scanRow(named: name), !row.label.contains("已连接") else { continue }

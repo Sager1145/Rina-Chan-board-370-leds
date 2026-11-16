@@ -120,6 +120,27 @@ final class BoardGroupStoreTests: XCTestCase {
         XCTAssertEqual(store.groups.map(\.layoutRevision), revisions)
         XCTAssertEqual(BoardGroupStore(defaults: defaults).groups, store.groups, "persisted")
     }
+
+    /// A group that already holds the board under its UUID (added again after
+    /// a BLE connect) drops the old-id member instead of holding the UUID twice.
+    func testRekeyMembersDropsTheOldMemberWhenTheGroupAlreadyHasTheUUID() {
+        let (defaults, suite) = freshDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = BoardGroupStore(defaults: defaults)
+        let group = store.create(name: "组")
+        let uuid = "5C56F1C7-F2FA-52E4-B174-EEAE7FAF4069"
+        try? store.addMember(groupID: group.id, member: .init(physicalBoardID: "80B54EF74801", displayName: "A"))
+        try? store.addMember(groupID: group.id, member: .init(physicalBoardID: "80B54EF48E09", displayName: "B"))
+        try? store.addMember(groupID: group.id, member: .init(physicalBoardID: uuid, displayName: "A"))
+        let revision = store.groups[0].layoutRevision
+
+        store.rekeyMembers(from: "80B54EF74801", to: uuid)
+
+        XCTAssertEqual(store.groups[0].members.map(\.physicalBoardID), ["80B54EF48E09", uuid])
+        XCTAssertEqual(store.groups[0].gapsAfter.count, 1)
+        XCTAssertEqual(store.groups[0].layoutRevision, revision + 1)
+        XCTAssertEqual(BoardGroupStore(defaults: defaults).groups, store.groups, "persisted")
+    }
 }
 
 // MARK: - Coordinator tests

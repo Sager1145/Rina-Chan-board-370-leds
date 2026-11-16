@@ -399,15 +399,27 @@ public final class BoardGroupStore {
     }
 
     /// The single re-key step (`BoardStore.onIdentityRekey`): every member
-    /// saved with the pre-UUID id `old` now holds the board's `uuid`. Persists
-    /// once; the layout revision does not change.
+    /// saved with the pre-UUID id `old` now holds the board's `uuid`. In a
+    /// group that already holds `uuid`, the old member is removed instead (with
+    /// its gap, bumping the layout revision), so no group ever holds one board
+    /// twice. Persists once; a plain re-key keeps the layout revision.
     public func rekeyMembers(from old: String, to uuid: String) {
         var changed = false
         for groupIndex in groups.indices {
-            for memberIndex in groups[groupIndex].members.indices
-            where groups[groupIndex].members[memberIndex].physicalBoardID == old {
+            guard let memberIndex = groups[groupIndex].members.firstIndex(where: {
+                $0.physicalBoardID == old
+            }) else { continue }
+            changed = true
+            if groups[groupIndex].members.contains(where: { $0.physicalBoardID == uuid }) {
+                groups[groupIndex].members.remove(at: memberIndex)
+                if !groups[groupIndex].gapsAfter.isEmpty {
+                    groups[groupIndex].gapsAfter.remove(
+                        at: min(memberIndex, groups[groupIndex].gapsAfter.count - 1)
+                    )
+                }
+                groups[groupIndex].layoutRevision += 1
+            } else {
                 groups[groupIndex].members[memberIndex].physicalBoardID = uuid
-                changed = true
             }
         }
         if changed { persist() }

@@ -4,54 +4,24 @@ import RinaCore
 
 @MainActor
 final class BoardFaceSaveIdentityTests: XCTestCase {
-    /// A `wifi:` key is only an address: an update ID taken against it must
-    /// not reach the board that now answers on that host (the multi-board
-    /// save applies the same rule). The board-uuid case is covered by
-    /// `testBoardUUIDKeepsFaceUpdateAcrossReconnectAndTransport`.
-    func testAddressKeyedSourceRejectsStaleUpdateWithoutSending() async throws {
-        let oldGeneration = UUID()
-        let newGeneration = UUID()
-        let editor = ControlViewModel()
-        editor.connectionChanged(generation: oldGeneration)
-        editor.boardDidChange(to: "wifi:rina.local")
-        editor.loadForEditing(editableFace())
-
-        editor.connectionChanged(generation: newGeneration)
-        editor.boardDidChange(to: "wifi:rina.local")
-
-        let library = FaceLibraryModel()
-        let payload = editor.upsertPayload(using: library)
-        XCTAssertEqual(editor.boardFaceSaveSource,
-                       BoardFaceSaveSource(boardID: "wifi:rina.local", generation: oldGeneration))
-
-        let (connection, transport) = await connectedBoard(host: "rina.local")
-        XCTAssertEqual(connection.boardKey, "board:\(transport.boardUUID)")
-        transport.resetRecordedFrames()
-        let outcome = await library.save(payload, source: editor.boardFaceSaveSource, connection: connection)
-
-        XCTAssertEqual(outcome, .failed)
-        XCTAssertEqual(transport.sentCount(type: .cmd), 0,
-                       "A reused host without a board identity must not receive the old update ID")
-        connection.disconnect()
-    }
-
-    func testSameBoardRuleTreatsOnlyWifiKeysAsAddresses() {
+    func testSameBoardRuleComparesBoardKeysAndFallsBackToTheSession() {
         let a = UUID(), b = UUID()
-        XCTAssertFalse(FaceLibraryModel.sameBoard(sourceBoardID: "wifi:reused.local", sourceGeneration: a,
-                                                  currentBoardID: "wifi:reused.local", currentGeneration: b))
-        XCTAssertTrue(FaceLibraryModel.sameBoard(sourceBoardID: "wifi:reused.local", sourceGeneration: a,
-                                                 currentBoardID: "wifi:reused.local", currentGeneration: a))
-        XCTAssertFalse(FaceLibraryModel.sameBoard(sourceBoardID: "wifi:a.local", sourceGeneration: a,
-                                                  currentBoardID: "wifi:b.local", currentGeneration: a))
-        XCTAssertTrue(FaceLibraryModel.sameBoard(sourceBoardID: "board:AABBCCDDEEFF", sourceGeneration: a,
-                                                 currentBoardID: "board:AABBCCDDEEFF", currentGeneration: b))
-        XCTAssertFalse(FaceLibraryModel.sameBoard(sourceBoardID: "board:AABBCCDDEEFF", sourceGeneration: a,
-                                                  currentBoardID: "board:112233445566", currentGeneration: a))
-        let peripheral = "ble:" + UUID().uuidString
-        XCTAssertTrue(FaceLibraryModel.sameBoard(sourceBoardID: peripheral, sourceGeneration: a,
-                                                 currentBoardID: peripheral, currentGeneration: b))
+        let boardA = "board:5C56F1C7-F2FA-52E4-B174-EEAE7FAF4069"
+        let boardB = "board:BD22B5CE-6CCD-5BE6-9A7F-9AFEFD322F78"
+        XCTAssertTrue(FaceLibraryModel.sameBoard(sourceBoardID: boardA, sourceGeneration: a,
+                                                 currentBoardID: boardA, currentGeneration: b))
+        XCTAssertFalse(FaceLibraryModel.sameBoard(sourceBoardID: boardA, sourceGeneration: a,
+                                                  currentBoardID: boardB, currentGeneration: a))
+        XCTAssertFalse(FaceLibraryModel.sameBoard(sourceBoardID: nil, sourceGeneration: a,
+                                                  currentBoardID: boardA, currentGeneration: a))
+        XCTAssertFalse(FaceLibraryModel.sameBoard(sourceBoardID: boardA, sourceGeneration: a,
+                                                  currentBoardID: nil, currentGeneration: a))
+        XCTAssertTrue(FaceLibraryModel.sameBoard(sourceBoardID: nil, sourceGeneration: a,
+                                                 currentBoardID: nil, currentGeneration: a))
         XCTAssertFalse(FaceLibraryModel.sameBoard(sourceBoardID: nil, sourceGeneration: a,
                                                   currentBoardID: nil, currentGeneration: b))
+        XCTAssertFalse(FaceLibraryModel.sameBoard(sourceBoardID: nil, sourceGeneration: nil,
+                                                  currentBoardID: nil, currentGeneration: a))
     }
 
     func testDifferentBoardRejectsStaleUpdateWithoutSending() async {
@@ -59,7 +29,7 @@ final class BoardFaceSaveIdentityTests: XCTestCase {
         let payload = library.boardUpsertPayload(editingFaceId: "face-1", canOverwrite: true,
                                                  name: "Edited", frame: PackedFrame(),
                                                  fromParts: false, call: .defaultCall)
-        let source = BoardFaceSaveSource(boardID: "wifi:board-a.local", generation: UUID())
+        let source = BoardFaceSaveSource(boardID: "board:BD22B5CE-6CCD-5BE6-9A7F-9AFEFD322F78", generation: UUID())
         let (connection, transport) = await connectedBoard(host: "board-b.local")
         transport.resetRecordedFrames()
 
@@ -76,7 +46,7 @@ final class BoardFaceSaveIdentityTests: XCTestCase {
         let generation = UUID()
         let editor = ControlViewModel()
         editor.connectionChanged(generation: generation)
-        editor.boardDidChange(to: "wifi:rina.local")
+        editor.boardDidChange(to: "board:5C56F1C7-F2FA-52E4-B174-EEAE7FAF4069")
         editor.loadForEditing(FaceEditRequest(id: 1, face: editableFace(),
                                               location: .local, asCopy: false,
                                               boardID: nil, boardGeneration: nil))
@@ -85,7 +55,7 @@ final class BoardFaceSaveIdentityTests: XCTestCase {
         let copy = editor.upsertPayload(using: library)
         XCTAssertNil(copy.id, "A local face must be created as a board copy")
 
-        let destination = BoardFaceSaveSource(boardID: "wifi:rina.local",
+        let destination = BoardFaceSaveSource(boardID: "board:5C56F1C7-F2FA-52E4-B174-EEAE7FAF4069",
                                               generation: generation)
         editor.didSave(as: "board-copy-1", on: destination)
         let secondSave = editor.upsertPayload(using: library)
