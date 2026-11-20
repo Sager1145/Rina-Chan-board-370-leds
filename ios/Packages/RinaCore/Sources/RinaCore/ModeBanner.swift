@@ -115,11 +115,12 @@ public struct ModeBanner: Equatable, Sendable {
     /// Switching would take over another device's run (the blue state).
     public var takesOver: Bool { switching.contains { $0.activity == .otherDeviceTimeline } }
 
-    /// Whether the banner names each board on a line of its own: several
-    /// boards that differ, or one of them away or inside a stitch.
+    /// Whether the banner names each board on a line of its own: whenever
+    /// several boards are in scope, whatever their modes. Decided from how
+    /// many boards there are, never from what they do, so the rows of a
+    /// target do not come and go when a board changes mode (N1 result (b)).
     public var listsEachBoard: Bool {
         lines.count > 1 && tone != .notConnected
-            && (tone == .mixed || (tone == .neutral && activity == nil) || lines.contains { $0.relation == .offline || $0.activity.kind == .stitched })
     }
 
     public static func resolve(page: ContentPage, boards: [PageModeStatus.Board]) -> ModeBanner {

@@ -165,9 +165,7 @@ struct BoardStateCard: View {
                 // The notice itself is on the preview; the boards' own lines
                 // and their join / rejoin actions stay reachable here.
                 if noticeIsOnPreview, listsBoards {
-                    ForEach(banner.lines) { line in
-                        BoardModeBannerLine(line: line) { JoinStitchButton(boardID: line.id) }
-                    }
+                    BoardModeBannerLines(lines: banner.lines) { JoinStitchButton(boardID: $0) }
                 }
                 // The narrow Mac's list keeps only the mode line for what is not a notice.
                 // An offline board is stated here too: the control centre's
@@ -183,6 +181,31 @@ struct BoardStateCard: View {
             }
             }
         }
+    }
+}
+
+/// The boards' lines, drawn one way on every page: packed in one row, no
+/// separators between them. In the notice's own row and in the page's list
+/// alike (a page that drew them as rows of their own looked different).
+struct BoardModeBannerLines<Trailing: View>: View {
+    let lines: [ModeBanner.Line]
+    /// False inside a row that already pads its content.
+    var padsRow = true
+    private let trailing: (String) -> Trailing
+
+    init(lines: [ModeBanner.Line], padsRow: Bool = true, @ViewBuilder trailing: @escaping (String) -> Trailing) {
+        self.lines = lines
+        self.padsRow = padsRow
+        self.trailing = trailing
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(lines) { line in
+                BoardModeBannerLine(line: line) { trailing(line.id) }
+            }
+        }
+        .padding(.vertical, padsRow ? 4 : 0)
     }
 }
 
@@ -277,9 +300,7 @@ private struct BoardModeBanner: View {
                 // its board: a headline over them would say it again.
                 if !(listsBoards && !banner.lines.isEmpty) { headline }
                 if listsBoards {
-                    ForEach(banner.lines) { line in
-                        BoardModeBannerLine(line: line) { joinButton(line.id) }
-                    }
+                    BoardModeBannerLines(lines: banner.lines, padsRow: false) { joinButton($0) }
                 }
                 if presentation.showsConnect, let open = launcher.map({ launcher in BoardConnectEntry { launcher.open() } }) ?? connectEntry {
                     Button("连接面板") { open.open() }
@@ -323,9 +344,7 @@ private struct BoardModeBanner: View {
             // above the notice already say which, so a headline would too.
             if !repeatsStatusAbove { headline }
             if listsBoards {
-                ForEach(banner.lines) { line in
-                    BoardModeBannerLine(line: line) { joinButton(line.id) }
-                }
+                BoardModeBannerLines(lines: banner.lines, padsRow: false) { joinButton($0) }
             }
             if repeatsStatusAbove {
                 Label { Text(verbatim: consequence) } icon: { Image(systemName: icon) }
@@ -337,14 +356,44 @@ private struct BoardModeBanner: View {
             }
             BoardNoticeButtons(page: page, banner: banner, scope: scope, isEnabled: isEnabled, action: action)
             if action != nil, presentation.switchTitle != nil {
-                if let disabledReason, !isEnabled {
-                    Text(verbatim: disabledReason)
+                if let reason = NoticeActionText.text(for: NoticeLayoutRules.actionLine(
+                    hasAction: true, isEnabled: isEnabled, isReading: scope.isReading(for: page),
+                    disabledReason: disabledReason)) {
+                    Text(verbatim: reason)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .accessibilityIdentifier("board.stateCard.reason")
                 }
                 BoardNoticeGoToLink(banner: banner)
             }
+        }
+    }
+}
+
+/// The words for a notice action that cannot run now (`NoticeLayoutRules.ActionLine`);
+/// nil while it can, when the notice says what it would do instead.
+enum NoticeActionText {
+    static func text(for line: NoticeLayoutRules.ActionLine) -> String? {
+        switch line {
+        case .consequence: return nil
+        case .reason(let reason): return reason
+        case .unavailable: return String(localized: "现在不能在本页操作")
+        case .reading: return String(localized: "正在读取面板状态…")
+        }
+    }
+
+    /// Why `page`'s action is off, in the page's words.
+    static func text(for block: PageActionBlock?, page: ContentPage) -> String? {
+        guard let block else { return nil }
+        switch block {
+        case .running: return page == .lipSync ? String(localized: "正在同步") : String(localized: "正在播放")
+        case .nothingToPlay: return String(localized: "请先选择一首歌曲")
+        case .noVideo: return String(localized: "请先选择一个视频")
+        case .loadingVideo: return String(localized: "正在载入视频…")
+        case .notConnected: return String(localized: "请先连接面板")
+        case .starting: return String(localized: "正在启动口型同步…")
+        case .calibrating: return String(localized: "正在校准，请先完成校准")
+        case .noFaceLibrary: return String(localized: "表情库还没有载入")
         }
     }
 }
@@ -365,7 +414,7 @@ struct BoardNoticeButtons: View {
 
     @Environment(ConfirmationPresenter.self) private var confirmations: ConfirmationPresenter?
     @Environment(TextViewModel.self) private var textModel: TextViewModel?
-    @Environment(BoardConnection.self) private var viewedConnection: BoardConnection?
+    @Environment(BoardSessionStore.self) private var sessions: BoardSessionStore?
 
     private var presentation: ModeBannerPresentation {
         scope.presentation(for: page, hasAction: action != nil)
@@ -375,8 +424,11 @@ struct BoardNoticeButtons: View {
         // On the text page another device's timeline counts as the page's own
         // mode, so no switch button exists; taking it over is its own
         // question, asked through the same confirmation.
-        if presentation.showsTakeOver, let textModel, let viewedConnection {
+        if presentation.showsTakeOver, let textModel, let sessions {
             Button("接管…") {
+                // The board viewed when the button was pressed: a switch to
+                // another board while the confirmation waits cannot move it.
+                let viewedConnection = sessions.active.connection
                 let ids = banner.lines.filter { $0.activity == .otherDeviceTimeline }.map(\.id)
                 confirmations.requestTakeOver(boards: ids) {
                     // Every listed board is claimed; the viewed one last, so the
@@ -403,7 +455,8 @@ struct BoardNoticeButtons: View {
                 .frame(maxHeight: compact ? PillMetrics.height : nil)
                 .accessibilityLabel(Text(verbatim: title))
                 .accessibilityInputLabels([short, title])
-                .disabled(!isEnabled || scope.isReading(for: page))
+                .disabled(!NoticeLayoutRules.actionIsAvailable(hasAction: true, isEnabled: isEnabled,
+                                                               isReading: scope.isReading(for: page)))
                 .accessibilityIdentifier("board.stateCard.switch")
         }
     }
@@ -536,6 +589,8 @@ struct BoardNoticeOverlay: View {
         let tint: Color = banner.tone == .lockedByOtherDevice ? .blue : .orange
         let icon = banner.tone == .lockedByOtherDevice ? "lock.fill" : "exclamationmark.triangle.fill"
         let hasAction = action != nil && presentation.switchTitle != nil
+        let actionLine = NoticeLayoutRules.actionLine(hasAction: hasAction, isEnabled: isEnabled,
+                                                      isReading: scope.isReading(for: page), disabledReason: disabledReason)
         let height = Double(previewHeight)
         let layout = NoticeLayoutRules.stripLayout(previewHeight: height)
         let showsReason = layout == .twoLine
@@ -545,11 +600,12 @@ struct BoardNoticeOverlay: View {
             VStack(alignment: .leading, spacing: 1) {
                 // Dark text on the light strip; only the icon carries the tint
                 // (orange text on the tinted strip was hard to read).
-                Label { Text(verbatim: presentation.headline).lineLimit(1).foregroundStyle(.primary) }
+                // The whole headline is the details' title when this one runs out of room.
+                Label { Text(verbatim: presentation.headline).lineLimit(1).minimumScaleFactor(0.75).foregroundStyle(.primary) }
                     icon: { Image(systemName: icon).foregroundStyle(tint) }
                     .font(minimal ? .caption.weight(.semibold) : .subheadline.weight(.semibold))
                 if showsReason {
-                    Text(verbatim: shortReason(banner: banner, hasAction: hasAction))
+                    Text(verbatim: shortReason(banner: banner, line: actionLine))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -567,7 +623,7 @@ struct BoardNoticeOverlay: View {
                 // side (O2); attached to the whole strip it opened as a box
                 // over the middle of the preview.
                 .popover(isPresented: $showsDetails, arrowEdge: .top) {
-                    details(banner: banner, presentation: presentation, hasAction: hasAction)
+                    details(banner: banner, presentation: presentation, hasAction: hasAction, line: actionLine)
                         // The strip is drawn light; the popover follows the app.
                         .environment(\.colorScheme, appColorScheme)
                         .presentationCompactAdaptation(.popover)
@@ -595,8 +651,9 @@ struct BoardNoticeOverlay: View {
 
     /// The strip's one short reason: why the action is off while it is, else
     /// what the page's action would do.
-    private func shortReason(banner: ModeBanner, hasAction: Bool) -> String {
-        if hasAction, !isEnabled, let disabledReason { return disabledReason }
+    private func shortReason(banner: ModeBanner, line: NoticeLayoutRules.ActionLine) -> String {
+        // A disabled action is never promised: its reason stands in.
+        if let reason = NoticeActionText.text(for: line) { return reason }
         if banner.tone == .lockedByOtherDevice || banner.takesOver {
             return String(localized: "需要先接管才能在本页操作")
         }
@@ -604,32 +661,36 @@ struct BoardNoticeOverlay: View {
         return String(localized: "本页操作会切换到\(ModeSwitchText.modeName(page))")
     }
 
-    private func details(banner: ModeBanner, presentation: ModeBannerPresentation, hasAction: Bool) -> some View {
+    private func details(banner: ModeBanner, presentation: ModeBannerPresentation, hasAction: Bool,
+                         line: NoticeLayoutRules.ActionLine) -> some View {
         VStack(spacing: 6) {
-            // The strip's button says only "Switch"; the whole title is here.
-            if hasAction, let title = presentation.switchTitle {
-                Text(verbatim: title)
-                    .font(.caption.weight(.semibold))
+            // The notice's own whole headline, no ellipsis (the strip's may
+            // be cut short, and the button's title ends in one).
+            Text(verbatim: NoticeLayoutRules.detailsTitle(headline: presentation.headline))
+                .font(.caption.weight(.semibold))
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("board.notice.detailsTitle")
+            // What the action would do, or, while it is off, why: the
+            // promise is never shown beside a button that cannot be pressed.
+            if let reason = NoticeActionText.text(for: line) {
+                Text(verbatim: reason)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("board.stateCard.reason")
+            } else {
+                Text(verbatim: presentation.consequence)
+                    .font(.caption)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Text(verbatim: presentation.consequence)
-                .font(.caption)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
             // What the dark placeholder said: how far along the board is.
             if let progress = OnBoardPlaceholderText.progress(of: PagePreviewChoice.connectedBoards(scope).first.flatMap { scope?.connection(of: $0.id) }) {
                 Text(verbatim: progress)
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
-            }
-            // Why the action is off (a draft with nothing on it is never sent, A6).
-            if let disabledReason, !isEnabled, hasAction {
-                Text(verbatim: disabledReason)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .accessibilityIdentifier("board.stateCard.reason")
             }
             if hasAction { BoardNoticeGoToLink(banner: banner) }
         }
@@ -937,6 +998,20 @@ struct OnBoardPlaceholder: View {
                     OnBoardPlaceholderText(board: board, connection: connection)
                         .background(Color.white.opacity(0.85), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                         .environment(\.colorScheme, .light)
+                } else if NoticeLayoutRules.onBoardCaption(mode: board.mode, placeholderTextShown: showsText) == .stitchedText {
+                    // The notice over the picture does not say what this board
+                    // shows; an empty grid with no words read as broken. On a
+                    // light card, never a dark layer.
+                    Text("这块面板正在显示“文字滚动”页的滚动文字")
+                        .font(.caption)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(Color.white.opacity(0.85), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .environment(\.colorScheme, .light)
+                        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+                        .padding(.horizontal, 16)
+                        .accessibilityIdentifier("board.onBoardCaption")
                 }
             }
             .accessibilityIdentifier("board.onBoardPlaceholder")

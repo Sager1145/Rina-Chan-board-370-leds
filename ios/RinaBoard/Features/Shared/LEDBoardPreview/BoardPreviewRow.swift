@@ -306,9 +306,19 @@ struct BoardPreviewDetailOnly<Detail: View>: View {
 /// more detail than this generic view does); this is only for the case where
 /// some other feature owns output, so a tab like 口型同步 stops claiming
 /// "未启动" while 演出 is actually playing on the board.
-struct BoardOwnerStatus: View {
+struct BoardOwnerStatus<PageDetail: View>: View {
     var source: BoardOutputSource
+    /// The page's own state ("未启动 · 灵敏度 -42 dB"), kept beside what the
+    /// boards do while a group's output drives them: the group source's name
+    /// alone ("多板组") said nothing and hid it.
+    private let pageDetail: PageDetail
 
+    init(source: BoardOutputSource, @ViewBuilder pageDetail: () -> PageDetail) {
+        self.source = source
+        self.pageDetail = pageDetail()
+    }
+
+    @Environment(PageScope.self) private var scope: PageScope?
     @Environment(BoardSessionStore.self) private var sessions
     private var connection: BoardConnection { sessions.active.connection }
     @Environment(PresetLiveModel.self) private var presetLiveModel
@@ -359,9 +369,23 @@ struct BoardOwnerStatus: View {
             BoardPreviewStatus(Text(verbatim: source.title), systemImage: "face.smiling", tone: .live) { EmptyView() }
         case .manual:
             BoardPreviewStatus(Text(verbatim: source.title), systemImage: "face.smiling", tone: .neutral) { EmptyView() }
-        case .group, .debug:
+        case .group:
+            BoardPreviewStatus(Text(verbatim: Self.groupActivityText(boards: scope?.boards ?? []) ?? source.title),
+                               systemImage: "rectangle.on.rectangle", tone: .live) { pageDetail }
+        case .debug:
             BoardPreviewStatus(Text(verbatim: source.title), systemImage: "rectangle.on.rectangle", tone: .live) { EmptyView() }
         }
+    }
+
+    /// What the boards of a group are doing, in the words of the board lines
+    /// ("正在拼接滚动文字"), from the first board in scope that has said what it
+    /// does. A stitch is named without its size: the line is one caption.
+    /// nil while no board has said, so the source's own name stands in.
+    static func groupActivityText(boards: [PageScope.Board]) -> String? {
+        guard let board = boards.first(where: { $0.mode != .offline && $0.mode != .unknown }) else { return nil }
+        let activity = BoardActivity(mode: board.mode, isSyncedCycle: board.isSyncedCycle, stitchSize: nil,
+                                     autoIntervalMs: board.autoIntervalMs)
+        return ModeSwitchText.sentence(activity)
     }
 
     /// `"<owner> · <state>"`, e.g. "演出 · 播放中".
@@ -374,6 +398,10 @@ struct BoardOwnerStatus: View {
     private var livePlayingLabel: String { TextViewModel.phaseLabel("ACTIVE") }
     /// Reuses the Text tab's own "已暂停" scroll-phase key.
     private var pausedLabel: String { TextViewModel.phaseLabel("PAUSED") }
+}
+
+extension BoardOwnerStatus where PageDetail == EmptyView {
+    init(source: BoardOutputSource) { self.init(source: source) { EmptyView() } }
 }
 
 // MARK: - Row sizing

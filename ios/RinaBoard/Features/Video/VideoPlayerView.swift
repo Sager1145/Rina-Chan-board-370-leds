@@ -105,6 +105,10 @@ struct VideoPlayerView: View {
     @ViewBuilder
     private var previewBoard: some View {
         BoardPagePreview(page: .video, isEnabled: !model.isPlaying && model.hasVideo && !model.isLoading,
+                         disabledReason: NoticeActionText.text(
+                            for: PageActionBlock.video(isPlaying: model.isPlaying, hasVideo: model.hasVideo,
+                                                       isLoading: model.isLoading),
+                            page: .video),
                          action: requestPlay) {
             #if DEBUG
             BoardPreviewRow(
@@ -146,7 +150,12 @@ struct VideoPlayerView: View {
         } else if isConnected, let source = connection.output.source, source != .video {
             // Some other feature owns board output right now: show the
             // board's real mode instead of "已暂停" or "未播放".
-            BoardOwnerStatus(source: source)
+            BoardOwnerStatus(source: source) {
+                HStack(spacing: 4) {
+                    Text(model.hasPlaybackProgress ? "已暂停" : "未播放")
+                    VideoPositionCounterView()
+                }
+            }
         } else if model.hasPlaybackProgress {
             BoardPreviewStatus("已暂停", systemImage: "pause.circle", tone: .neutral) {
                 VideoPositionCounterView()

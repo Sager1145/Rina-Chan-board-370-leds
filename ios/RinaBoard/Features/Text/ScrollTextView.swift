@@ -298,7 +298,7 @@ struct ScrollTextView: View {
             )
             }
             if playing && engine.allMembersOffline {
-                Text("所有板子均已离线，重新连接后会自动继续")
+                Text("所有板子都未连接，重新连接后会自动继续")
                     .font(.caption)
                     .foregroundStyle(.orange)
             }

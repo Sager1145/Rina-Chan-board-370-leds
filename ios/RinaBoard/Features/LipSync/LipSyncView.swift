@@ -61,7 +61,13 @@ struct LipSyncView: View {
 
     @ViewBuilder
     private var previewBoard: some View {
-        BoardPagePreview(page: .lipSync, isEnabled: canStart, action: requestStart) {
+        BoardPagePreview(page: .lipSync, isEnabled: canStart,
+                         disabledReason: NoticeActionText.text(
+                            for: PageActionBlock.lipSync(isConnected: isConnected, isRunning: model.isRunning,
+                                                         isCalibrating: model.isCalibrating, isStarting: model.isStarting,
+                                                         hasLibrary: model.library != nil),
+                            page: .lipSync),
+                         action: requestStart) {
             BoardPreviewRow(frame: model.previewFrame,
                             accessibilityDescription: previewAccessibilityDescription)
         }
@@ -113,7 +119,13 @@ struct LipSyncView: View {
         } else if isConnected, let source = connection.output.source, source != .lipSync {
             // Some other feature owns board output right now (e.g. 演出 is
             // playing): show the board's real mode instead of "未启动".
-            BoardOwnerStatus(source: source)
+            BoardOwnerStatus(source: source) {
+                // While a group's output drives the boards, the page's own
+                // state stays beside what they do.
+                (Text("未启动") + Text(verbatim: " · ") + Text(String(
+                    format: NSLocalizedString("灵敏度 %.0f dB", comment: "lip sync microphone threshold"),
+                    Double(model.sensitivityDb))))
+            }
         } else {
             // Idle: the threshold a voice has to clear, so it can be tuned
             // before starting.

@@ -66,7 +66,7 @@ public final class BoardGroupCoordinator {
             switch self {
             case .tooFewMembers: return String(localized: "至少需要 2 块板")
             case .offlineMembers(let names):
-                return String(localized: "有板子离线：\(names.joined(separator: "、"))")
+                return String(localized: "有板子未连接：\(names.joined(separator: "、"))")
             case .unsupportedMembers(let names):
                 return String(localized: "以下面板固件过旧，不支持多板组：\(names.joined(separator: "、"))")
             case .aborted: return String(localized: "多板组已变化，播放已取消")

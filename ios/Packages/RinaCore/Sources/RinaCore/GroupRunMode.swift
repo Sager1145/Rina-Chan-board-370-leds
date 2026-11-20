@@ -37,10 +37,11 @@ public struct GroupRunMode: Equatable, Sendable {
         if page == .text {
             return GroupRunMode(label: savedAsStitch ? .stitched : .synced, note: nil, warning: nil)
         }
-        // While the stitch is running the boards are stitched; using this page
-        // is what would take them out of it, so the label says how they run now.
+        // The block is titled for what this page does: it runs the group
+        // synced. While the stitch is running, the warning says the boards are
+        // stitched now and that using this page takes them out of it; a
+        // "stitched" title over a first line saying "runs synced" contradicted it.
         let engaged = savedAsStitch && stitchEngaged
-        return GroupRunMode(label: engaged ? .stitched : .synced, note: .syncedOnly,
-                            warning: engaged ? .leavesStitch : nil)
+        return GroupRunMode(label: .synced, note: .syncedOnly, warning: engaged ? .leavesStitch : nil)
     }
 }
