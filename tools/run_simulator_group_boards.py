@@ -14,8 +14,9 @@ def main():
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     try:
         for index in range(1, 6):
+            # Each uuid is the one SimulatorBoardGroupFixtures.emulatorUUID(index) expects.
             env = dict(os.environ, RINA_EMU_HOST="127.0.0.1", RINA_EMU_PORT=str(15369 + index),
-                       RINA_EMU_BOARD_UUID=f"00000000-0000-5000-8000-{index:012d}", RINA_EMU_BOARD_NAME=f"Test board {index}",
+                       RINA_EMU_BOARD_UUID=f"00000000-0000-0000-0000-{index:012X}", RINA_EMU_BOARD_NAME=f"Test board {index}",
                        RINA_EMU_SCROLL_FLAG="/tmp/rina-simulator-group-scroll.flag")
             children.append(subprocess.Popen([sys.executable, str(emulator),
                 f"/tmp/rina-simulator-board-{index}.log"], env=env))
