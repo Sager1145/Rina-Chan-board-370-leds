@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 import RinaCore
 @testable import RinaBoard
@@ -84,5 +85,72 @@ final class ControlCenterCardTests: XCTestCase {
         let rows = BoardSwitchList.rows(entries: []) { _ in true }
         XCTAssertTrue(rows.boards.isEmpty)
         XCTAssertTrue(rows.groups.isEmpty)
+    }
+
+    // MARK: One line per board
+
+    @MainActor
+    func testABoardInAGroupIsOneLineOfNameWithTheGroupAndPlaceUnderIt() {
+        let store = BoardGroupStore(defaults: makeIsolatedDefaults())
+        let group = store.create(name: "Test")
+        store.setMode(id: group.id, mode: .stitched)
+        for id in ["P1", "P2", "P3"] { try? store.addMember(groupID: group.id, member: .init(physicalBoardID: id, displayName: id)) }
+        let targeted = store.groups[0]
+        let rows = [ControlTargetBoardRow(id: "a", records: [KnownBoard(id: "a", name: "Test board 1", physicalBoardID: "P1")], sessionID: nil),
+                    ControlTargetBoardRow(id: "b", records: [KnownBoard(id: "b", name: "Test board 2", physicalBoardID: "P2")], sessionID: nil),
+                    ControlTargetBoardRow(id: "z", records: [KnownBoard(id: "z", name: "Other", physicalBoardID: "Q9")], sessionID: nil)]
+        let names = ["a": "Test board 1", "b": "Test board 2", "z": "Other"]
+        let entries = ControlTargetSwitcher.entries(rows: rows, groups: [targeted], checked: .group(group.id),
+                                                    labelGroups: [targeted])
+        let list = BoardSwitchList.rows(entries: entries, isBoardOnline: { _ in true }, boardName: { names[$0] })
+        // Every saved board is a line, its title only the name.
+        XCTAssertEqual(list.boards.map(\.title), ["Test board 1", "Test board 2", "Other"])
+        XCTAssertEqual(list.boards.map(\.membership), ["Test 1/3", "Test 2/3", nil])
+        XCTAssertEqual(list.boards.map(\.subtitle), ["Test 1/3", "Test 2/3", nil])
+        XCTAssertEqual(list.groups.map(\.title), ["Test"])
+    }
+
+    func testSplitKeepsATitleThatDoesNotStartWithTheName() {
+        XCTAssertEqual(BoardSwitchList.split("A · G 1/2", name: "A").title, "A")
+        XCTAssertEqual(BoardSwitchList.split("A · G 1/2", name: "A").membership, "G 1/2")
+        XCTAssertEqual(BoardSwitchList.split("A", name: "A").membership, nil)
+        XCTAssertEqual(BoardSwitchList.split("G · A", name: "A").title, "G · A")
+        XCTAssertEqual(BoardSwitchList.split("A", name: nil).title, "A")
+    }
+
+    func testAnOfflineBoardInAGroupSaysBothUnderItsName() {
+        let entries = [entry(.board("a"), "A · G 1/2")]
+        let list = BoardSwitchList.rows(entries: entries, isBoardOnline: { _ in false }, boardName: { _ in "A" })
+        XCTAssertEqual(list.boards[0].subtitle, "G 1/2 · " + String(localized: "未连接"))
+    }
+
+    // MARK: Row actions
+
+    @MainActor
+    private func height(of view: some View, width: CGFloat = 320) -> CGSize {
+        let host = UIHostingController(rootView: view)
+        return host.sizeThatFits(in: CGSize(width: width, height: .infinity))
+    }
+
+    @MainActor
+    func testARowActionHasAStandardSizeTapTarget() {
+        let size = height(of: RowActionButton("断开") {})
+        XCTAssertGreaterThanOrEqual(size.height, AppLayout.minimumTapTarget)
+        XCTAssertGreaterThanOrEqual(size.width, AppLayout.minimumTapTarget)
+        XCTAssertEqual(RowActionButton.minimumSize, AppLayout.minimumTapTarget)
+    }
+
+    /// Beside a row's lines the action uses the row's height: a row taller than
+    /// the target stays as tall as its content, a shorter one is the target.
+    @MainActor
+    func testARowActionBesideTheLinesDoesNotMakeTheRowTaller() {
+        func row(contentHeight: CGFloat) -> CGFloat {
+            height(of: HStack(spacing: 8) {
+                Color.clear.frame(height: contentHeight)
+                RowActionButton("连接") {}
+            }).height
+        }
+        XCTAssertEqual(row(contentHeight: 60), 60, accuracy: 0.5)
+        XCTAssertEqual(row(contentHeight: 20), AppLayout.minimumTapTarget, accuracy: 0.5)
     }
 }

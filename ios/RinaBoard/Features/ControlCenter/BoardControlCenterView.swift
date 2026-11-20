@@ -58,7 +58,6 @@ enum ControlTargetBoardRows {
 /// another page's list, which is where the two-column iPad layout puts it
 /// (under every page's board preview, `BoardSplitPage`).
 struct BoardControlCenterView: View {
-    @Environment(BoardConnection.self) private var connection
     @Environment(AppRouter.self) private var router
     @Environment(BoardControlCenterModel.self) private var model
     @Environment(FaceLibraryModel.self) private var faceLibrary
@@ -68,7 +67,6 @@ struct BoardControlCenterView: View {
     @Environment(BoardGroupPlayback.self) private var groupCoordinator
     @Environment(SyncedAutoCycle.self) private var groupAutoCycler
     @Environment(PeerSettingsDispatcher.self) private var peerSettings
-    @Environment(BoardRuntimeStore.self) private var runtimes: BoardRuntimeStore?
     /// Optional, like every object a preview or a test host may leave out.
     @Environment(ConfirmationPresenter.self) private var confirmations: ConfirmationPresenter?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -115,6 +113,11 @@ struct BoardControlCenterView: View {
     /// that is still being typed.
     @FocusState private var hexFieldFocused: Bool
 
+    /// The viewed board, read through the store rather than injected, so a
+    /// board-to-board switch does not re-run every reader of the environment.
+    /// A closure that outlives the tap captures it first (`let viewed = connection`).
+    private var connection: BoardConnection { sessions.active.connection }
+
     private var isConnected: Bool { connection.connectionState == .connected }
     /// The mode row and prev/next go to the whole scope, so they work while
     /// any one of its boards is connected.
@@ -157,8 +160,9 @@ struct BoardControlCenterView: View {
     /// boards are controlled, so every one receives the identical frame. Falls back to the ordinary single-board path otherwise (H1).
     /// Like the mode control, it asks before taking boards out of another mode.
     private func stepFace(direction: Int) async {
+        let viewed = connection
         confirmations.request(.stepFace) {
-            Task { await model.step(face: direction, connection: connection, groupSynced: groupControlSynced, cycler: groupAutoCycler) }
+            Task { await model.step(face: direction, connection: viewed, groupSynced: groupControlSynced, cycler: groupAutoCycler) }
         }
     }
 
@@ -304,11 +308,9 @@ struct BoardControlCenterView: View {
                         // Also stops a connect or reconnect loop in progress:
                         // `disconnect()` cancels the retry task too.
                         if canDisconnect {
-                            Button(isConnected ? "断开" : "取消", role: .destructive) {
+                            RowActionButton(isConnected ? "断开" : "取消", role: .destructive) {
                                 connection.disconnect(userInitiated: true)
                             }
-                            .buttonStyle(.borderless)
-                            .fixedSize()
                             .accessibilityIdentifier("controlCenter.disconnect")
                         }
                     }
@@ -360,51 +362,6 @@ struct BoardControlCenterView: View {
         )
     }
 
-    private var controlTargetBoardRows: [ControlTargetBoardRow] { switcher.boardRows }
-
-    private var selectedBoardRowID: String? {
-        ControlTargetBoardRows.selectedRowID(
-            in: controlTargetBoardRows,
-            activeSessionID: sessions.active.boardID == nil ? nil : sessions.active.id,
-            currentBoardID: switcher.currentSavedBoardID
-        )
-    }
-
-    /// True when the live board has no saved-board row to check, including
-    /// when nothing is saved at all.
-    private var showsCurrentSingleRow: Bool {
-        selectedBoardRowID == nil
-    }
-
-    /// The row currently checked by the picker. The active session remains the
-    /// selection while disconnected, when there is no live transport id.
-    private var controlSelectionTag: ControlTargetChoice {
-        if let group = targetedGroup { return .group(group.id) }
-        if let id = selectedBoardRowID { return .board(id) }
-        return .currentSingle
-    }
-
-    /// One checkmark row of the 控制对象 menu. Turning a checked row off is
-    /// ignored: the menu always has exactly one target.
-    private func controlTargetToggle(_ title: Text, subtitle: Text, systemImage: String,
-                                     selection: ControlTargetChoice) -> some View {
-        Toggle(isOn: Binding(
-            get: { controlSelectionTag == selection },
-            set: { isOn in if isOn { switcher.select(selection) } }
-        )) {
-            Label {
-                VStack(alignment: .leading, spacing: 1) {
-                    title
-                    subtitle
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            } icon: {
-                Image(systemName: systemImage)
-            }
-        }
-    }
-
     /// The "控制对象" row: the title is plain text and only the trailing value
     /// (with its chevron) is the `Menu`'s label, so the pull-down is as wide
     /// as its items and anchored to the value, not as wide as the whole
@@ -444,55 +401,15 @@ struct BoardControlCenterView: View {
             .accessibilityHidden(true)
     }
 
-    /// The native `Menu` a tap opens, in two titled sections: "单板" (the
-    /// saved boards) and "多板组" (the groups plus 新建/管理). Rows are inline
-    /// `Picker`s, so the system draws the checkmark and handles Dynamic Type,
-    /// VoiceOver's "已选择" and keyboard/pointer.
+    /// The native `Menu` a tap opens: the board-switch sections ("单板" and
+    /// "多板组", one line per board or group), then 新建/管理. Rows are
+    /// checkmark Toggles, so the system draws the checkmark and handles
+    /// Dynamic Type, VoiceOver's "已选择" and keyboard/pointer.
     private func controlTargetMenu(fullRow: Bool) -> some View {
         Menu {
-            // Titled Sections of Toggle rows: a Menu draws each Toggle as a
-            // native checkmark item (VoiceOver "已选择"), and keeps the section
-            // titles, which inline Pickers lost on iOS 26.
-            Section("单板") {
-                if showsCurrentSingleRow {
-                    controlTargetToggle(
-                        isConnected ? Text("单板：\(groupedName(boardName, identity: connection.boardIdentity))") : Text("单板（未连接）"),
-                        subtitle: isConnected
-                            ? Text("已连接") + Text(verbatim: modeSuffix(runtimes?.runtime(on: connection)))
-                            : Text("未连接"),
-                        systemImage: "rectangle",
-                        selection: .currentSingle
-                    )
-                }
-                ForEach(controlTargetBoardRows) { row in
-                    let board = row.preferredBoard
-                    let connected = row.sessionID.flatMap { id in
-                        sessions.sessions.first(where: { $0.id == id })
-                    }?.connection.connectionState == .connected
-                    controlTargetToggle(
-                        Text(verbatim: groupedName(board.name, records: row.records)),
-                        subtitle: connected
-                            ? Text("已连接") + Text(verbatim: modeSuffix(runtimes?.runtime(for: board.id)))
-                            : Text("未连接"),
-                        systemImage: "rectangle",
-                        selection: .board(row.id)
-                    )
-                }
-            }
-
-            if !groupStore.groups.isEmpty {
-                Section("多板组") {
-                    ForEach(groupStore.groups) { group in
-                        controlTargetToggle(
-                            Text(verbatim: group.name),
-                            subtitle: Text("\(group.members.count) 块 · \(runMode(group).labelText) · \(onlineMemberCount(group))/\(group.members.count) 在线")
-                                + Text(verbatim: groupModeSuffix(group)),
-                            systemImage: runMode(group).symbolName,
-                            selection: .group(group.id)
-                        )
-                    }
-                }
-            }
+            // The same sections the board-switch button pops up: every saved
+            // board and group, one line each.
+            BoardSwitchMenuSections()
 
             Section {
                 Button {
@@ -600,33 +517,10 @@ struct BoardControlCenterView: View {
         return runMode(group).symbolName
     }
 
-    /// " · 文字": the board's mode as the chip says it, for a menu subtitle.
-    private func modeSuffix(_ runtime: BoardRuntime?) -> String {
-        guard let runtime, let chip = BoardModeBadge.text(for: runtime) else { return "" }
-        return " · " + chip
-    }
-
-    /// " · 文字", or " · 混合" when the members' modes differ (A7).
-    private func groupModeSuffix(_ group: BoardGroup) -> String {
-        guard let runtimes else { return "" }
-        let activities = group.members.map { runtimes.runtime(for: $0.physicalBoardID) }
-            .filter { $0.mode != .offline }
-            .map {
-                BoardActivity(mode: $0.mode, isSyncedCycle: $0.isSyncedCycle, stitchSize: $0.stitchSize,
-                              autoIntervalMs: $0.autoIntervalMs)
-            }
-        guard let first = activities.first else { return "" }
-        return " · " + (Set(activities.map(\.kind)).count == 1 ? ModeSwitchText.chip(first) : String(localized: "混合"))
-    }
-
     /// J13: how the group runs on the page in front (the layout when none is).
     private func runMode(_ group: BoardGroup) -> GroupRunMode {
         GroupRunMode.decide(for: group, engaged: groupCoordinator.isEngaged(group.id),
                           page: router.selectedTab.contentPage)
-    }
-
-    private func onlineMemberCount(_ group: BoardGroup) -> Int {
-        group.members.filter { groupCoordinator.status(for: $0, in: group.id) != .offline }.count
     }
 
     // MARK: §7.2 Multi-board group panel
@@ -673,32 +567,23 @@ struct BoardControlCenterView: View {
                 } label: {
                     Label("多板播放", systemImage: "play.circle")
                 }
+                .accessibilityIdentifier("controlCenter.playOnGroup")
 
                 Button {
                     presentGroupSheet(editing: group.id)
                 } label: {
                     Label("编辑组", systemImage: "pencil")
                 }
+                .accessibilityIdentifier("controlCenter.editGroup")
 
                 Button(role: .destructive) {
                     selectionStore.target = .single
                 } label: {
                     Label("切回单板", systemImage: "rectangle")
                 }
+                .accessibilityIdentifier("controlCenter.backToSingle")
             }
         }
-    }
-
-    /// F1: a board of the targeted or a running group is listed with it.
-    private func groupedName(_ name: String, records: [KnownBoard]) -> String {
-        BoardGroupLabel.membership(ofRecords: records, target: targetedGroup,
-                                   engaged: runtimes?.engagedGroups() ?? [])?.text(boardName: name) ?? name
-    }
-
-    private func groupedName(_ name: String, identity: String?) -> String {
-        guard let identity else { return name }
-        return BoardGroupLabel.membership(ofBoard: identity, target: targetedGroup,
-                                          engaged: runtimes?.engagedGroups() ?? [])?.text(boardName: name) ?? name
     }
 
     private var boardName: String {
@@ -845,6 +730,7 @@ struct BoardControlCenterView: View {
                 // The thumb is only a starting point while the boards differ.
                 .tint(isMixed(summary) ? Color.secondary : nil)
                 .accessibilityValue(isMixed(summary) ? Text("多个值") : Text(percent))
+                .accessibilityIdentifier("controlCenter.brightness")
                 boardValues(summary)
                 unitBrightnessRows
                 if peerSettings.members.count > 1, !settingsAvailable {
@@ -893,6 +779,7 @@ struct BoardControlCenterView: View {
                 .toggleStyle(.pill)
                 .animation(.stateSwap, value: isAutoModeOn)
                 .accessibilityLabel("自动模式")
+                .accessibilityIdentifier("controlCenter.autoMode")
 
                 Button {
                     controlTicks += 1
@@ -905,7 +792,11 @@ struct BoardControlCenterView: View {
             }
             .buttonStyle(.pill)
             .labelStyle(.titleAndIcon)
-            .pillButtonRow()
+            // A card like the rows around it (the pill row's usual clear,
+            // edge-to-edge row left this one bare); the pills keep their
+            // height and the row follows Dynamic Type up to the same size.
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            .fixedSize(horizontal: false, vertical: true)
             .listRowSeparator(.hidden)
             .disabled(!outputControlsAvailable)
             .sensoryFeedback(.selection, trigger: controlTicks) { _, _ in hapticsEnabled }
@@ -930,6 +821,7 @@ struct BoardControlCenterView: View {
                 .disabled(!settingsAvailable)
                 .tint(isMixed(intervalSummary) ? Color.secondary : nil)
                 .accessibilityLabel("自动切换间隔")
+                .accessibilityIdentifier("controlCenter.autoInterval")
                 .accessibilityValue(isMixed(intervalSummary)
                     ? Text("多个值")
                     : Text(String(format: NSLocalizedString("%.1f 秒", comment: "auto interval seconds"),
@@ -946,12 +838,14 @@ struct BoardControlCenterView: View {
             ColorPicker(selection: Binding(
                 get: { model.draftColor },
                 set: { newColor in
-                    Task { await model.setColor(hex: newColor.hexString, connection: connection) }
+                    let viewed = connection
+                    Task { await model.setColor(hex: newColor.hexString, connection: viewed) }
                 }
             ), supportsOpacity: false) {
                 Label("面板颜色", systemImage: "paintpalette")
             }
             .disabled(!settingsAvailable)
+            .accessibilityIdentifier("controlCenter.colorWell")
             mixedColors
 
             VStack(alignment: .leading, spacing: 4) {
@@ -965,8 +859,12 @@ struct BoardControlCenterView: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .submitLabel(.done)
-                    .onSubmit { Task { await model.commitHexField(connection: connection) } }
+                    .onSubmit {
+                        let viewed = connection
+                        Task { await model.commitHexField(connection: viewed) }
+                    }
                     .focused($hexFieldFocused)
+                    .accessibilityIdentifier("controlCenter.hexField")
                     .onChange(of: hexFieldFocused) { _, focused in
                         model.hexFieldEditingChanged(focused)
                     }
@@ -1021,7 +919,8 @@ struct BoardControlCenterView: View {
             set: { parentId in
                 guard let parent = presets.parents.first(where: { String($0.id) == parentId }) else { return }
                 model.selectedParentId = parentId
-                Task { await model.setColor(hex: parent.color, connection: connection) }
+                let viewed = connection
+                Task { await model.setColor(hex: parent.color, connection: viewed) }
             }
         )) {
             ForEach(presets.parents) { parent in
@@ -1029,6 +928,7 @@ struct BoardControlCenterView: View {
             }
         }
         .disabled(!settingsAvailable)
+        .accessibilityIdentifier("controlCenter.palettePicker")
 
         if let parent = presets.parents.first(where: { String($0.id) == parentId }) {
             let swatches = presets.swatches(of: parent)
@@ -1041,7 +941,8 @@ struct BoardControlCenterView: View {
                     get: { selectedHex ?? "" },
                     set: { hex in
                         guard !hex.isEmpty else { return }
-                        Task { await model.setColor(hex: hex, connection: connection) }
+                        let viewed = connection
+                        Task { await model.setColor(hex: hex, connection: viewed) }
                     }
                 )) {
                     if selectedHex == nil {
@@ -1052,6 +953,7 @@ struct BoardControlCenterView: View {
                     }
                 }
                 .disabled(!settingsAvailable)
+                .accessibilityIdentifier("controlCenter.colorPicker")
             }
         }
     }
