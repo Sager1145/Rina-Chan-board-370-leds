@@ -44,6 +44,9 @@ struct BoardSyncWiring: ViewModifier {
     }
 
     func body(content: Content) -> some View {
+#if DEBUG // VBC
+        let _ = ViewBodyCounter.hit(Self.self) // VBC
+#endif // VBC
         content
             .onChange(of: connection.status) { _, status in
                 Self.statusChanged(status, connection: connection, controlCenter: controlCenter, textModel: textModel)

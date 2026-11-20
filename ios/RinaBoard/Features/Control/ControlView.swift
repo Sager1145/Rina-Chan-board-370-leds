@@ -53,6 +53,9 @@ struct ControlView: View {
     private var boardBrightness: Int { controlCenter.draftBrightness }
 
     var body: some View {
+#if DEBUG // VBC
+        let _ = ViewBodyCounter.hit(Self.self) // VBC
+#endif // VBC
         NavigationStack {
             BoardSplitPage {
                 previewBoard
@@ -460,6 +463,9 @@ struct ControlView: View {
         @Environment(ConfirmationPresenter.self) private var confirmations: ConfirmationPresenter?
 
         var body: some View {
+#if DEBUG // VBC
+            let _ = ViewBodyCounter.hit(Self.self) // VBC
+#endif // VBC
             Toggle(isOn: Binding(
                 get: { model.isLivePreviewOn(connection: connection) },
                 set: { enabled in

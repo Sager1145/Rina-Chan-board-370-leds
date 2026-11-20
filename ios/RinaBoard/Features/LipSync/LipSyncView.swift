@@ -21,6 +21,9 @@ struct LipSyncView: View {
     private var isConnected: Bool { scope?.anyBoardConnected ?? (connection.connectionState == .connected) }
 
     var body: some View {
+#if DEBUG // VBC
+        let _ = ViewBodyCounter.hit(Self.self) // VBC
+#endif // VBC
         @Bindable var model = model
 
         NavigationStack {
@@ -438,6 +441,9 @@ struct LipSyncMouthMappingView: View {
     @Environment(LipSyncModel.self) private var model
 
     var body: some View {
+#if DEBUG // VBC
+        let _ = ViewBodyCounter.hit(Self.self) // VBC
+#endif // VBC
         @Bindable var model = model
 
         // The board stays pinned above the list, like the iPad preview

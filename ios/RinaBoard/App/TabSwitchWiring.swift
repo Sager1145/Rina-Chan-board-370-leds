@@ -12,6 +12,9 @@ struct TabSwitchWiring: ViewModifier {
     let restoreLastTab: Bool
 
     func body(content: Content) -> some View {
+#if DEBUG // VBC
+        let _ = ViewBodyCounter.hit(Self.self) // VBC
+#endif // VBC
         content.onChange(of: tab) { _, tab in
             guard restoreLastTab else { return }
             UserDefaults.standard.set(tab.rawValue, forKey: AppSettingsKey.lastSelectedTab)

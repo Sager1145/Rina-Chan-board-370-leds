@@ -106,6 +106,9 @@ struct FaceLibraryView: View {
     }
 
     var body: some View {
+#if DEBUG // VBC
+        let _ = ViewBodyCounter.hit(Self.self) // VBC
+#endif // VBC
         let all = displayedFaces
         let visible = all.filter(matchesSearch)
         // Rank comes from the entire displayed order, never the search subset.
@@ -482,6 +485,9 @@ private struct FaceLibrarySearchPlacement: ViewModifier {
     let inMenu: Bool
 
     @ViewBuilder func body(content: Content) -> some View {
+#if DEBUG // VBC
+        let _ = ViewBodyCounter.hit(Self.self) // VBC
+#endif // VBC
         if inMenu { content }
         else { content.searchable(text: $text, prompt: "搜索表情") }
     }
@@ -502,6 +508,9 @@ private struct LegacyFaceMigrationView: View {
     @State private var message: String?
 
     var body: some View {
+#if DEBUG // VBC
+        let _ = ViewBodyCounter.hit(Self.self) // VBC
+#endif // VBC
         NavigationStack {
             List {
                 Section {

@@ -591,6 +591,14 @@ final class GroupControlFakeTransport: @MainActor RinaTransport {
     /// While set, every status read is answered with an error: a board whose
     /// setup read failed, so the app does not know what it is doing.
     var failsStatusRead = false
+    /// The face document `get_faces` reads, served in pages as the firmware
+    /// does (a 4-byte generation, then the page; FLAG_MORE until the last).
+    /// Nil keeps the old bare `{"ok":true}` reply.
+    var facesDocument: Data?
+    var facesDocumentGen: UInt32 = 1
+    private(set) var facesPageCount = 0
+    /// Every request this transport answered, by message type.
+    private(set) var requestTypeCounts: [UInt8: Int] = [:]
     private var heldRequests: [String: [RinaLinkFrame]] = [:]
     /// While set, an upload's blob begin gets no reply until
     /// `releaseBlobBegin()`: an upload that stays in flight.
@@ -622,6 +630,7 @@ final class GroupControlFakeTransport: @MainActor RinaTransport {
 
     func send(_ data: Data) async throws {
         for request in decoder.feed(data) {
+            requestTypeCounts[request.type, default: 0] += 1
             if request.type == RinaLinkMessageType.blobEnd.rawValue { blobEndCount += 1 }
             if request.type == RinaLinkMessageType.blobAbort.rawValue { blobAbortCount += 1 }
             if holdsBlobBegin, request.type == RinaLinkMessageType.blobBegin.rawValue {
@@ -679,10 +688,31 @@ final class GroupControlFakeTransport: @MainActor RinaTransport {
     private func emitReply(_ request: RinaLinkFrame, payload: Data) {
         let isUnknown = (cmdName(of: request).map(unknownCmds.contains) ?? false)
             || (failsStatusRead && request.type == RinaLinkMessageType.getStatus.rawValue)
+        var flags: UInt8 = 0
+        if let document = facesDocument, request.type == RinaLinkMessageType.getFaces.rawValue,
+           let object = try? JSONSerialization.jsonObject(with: request.payload) as? [String: Any] {
+            let offset = object["offset"] as? Int ?? 0
+            if offset + (payload.count - 4) < document.count { flags = RinaLinkFrameConstants.flagMore }
+        }
         incomingContinuation?.yield(try! RinaLinkEncoder.encode(
             RinaLinkFrame(type: isUnknown ? RinaLinkMessageType.error.rawValue : request.type | 0x80,
-                          seq: request.seq, flags: 0, payload: payload)
+                          seq: request.seq, flags: flags, payload: payload)
         ))
+    }
+
+    /// One `get_faces` page of `facesDocument`; an unchanged conditional
+    /// read is answered with the generation alone, as the firmware does.
+    private func facesPage(_ document: Data, request: RinaLinkFrame) -> Data {
+        facesPageCount += 1
+        let object = (try? JSONSerialization.jsonObject(with: request.payload) as? [String: Any]) ?? [:]
+        let offset = object["offset"] as? Int ?? 0
+        var reply = withUnsafeBytes(of: facesDocumentGen.littleEndian) { Data($0) }
+        if object["ifUnchanged"] as? Bool == true, (object["gen"] as? NSNumber)?.uint32Value == facesDocumentGen {
+            return reply
+        }
+        let page = 480
+        reply.append(document.subdata(in: min(offset, document.count)..<min(offset + page, document.count)))
+        return reply
     }
 
     private func replyPayload(for request: RinaLinkFrame) -> Data {
@@ -701,6 +731,8 @@ final class GroupControlFakeTransport: @MainActor RinaTransport {
         case .getPreviewSync:
             let object = previewFields.merging(["ok": true, "mode": "manual"]) { old, _ in old }
             return (try? JSONSerialization.data(withJSONObject: object)) ?? Data()
+        case .getFaces where facesDocument != nil:
+            return facesPage(facesDocument!, request: request)
         case .getFrame:
             getFrameCount += 1
             return PackedFrame().data

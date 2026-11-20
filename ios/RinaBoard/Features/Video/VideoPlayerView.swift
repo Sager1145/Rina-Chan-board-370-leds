@@ -34,6 +34,9 @@ struct VideoPlayerView: View {
     private var isConnected: Bool { connection.connectionState == .connected }
 
     var body: some View {
+#if DEBUG // VBC
+        let _ = ViewBodyCounter.hit(Self.self) // VBC
+#endif // VBC
         switch part {
         case .previewBoard:
             previewBoard
@@ -382,6 +385,9 @@ struct VideoPositionCounterView: View {
     @Environment(VideoPlayerModel.self) private var model
 
     var body: some View {
+#if DEBUG // VBC
+        let _ = ViewBodyCounter.hit(Self.self) // VBC
+#endif // VBC
         if model.hasVideo {
             Text(verbatim: "\(VideoPlayerView.formatMs(model.positionMs)) / \(VideoPlayerView.formatMs(model.durationMs)) · \(model.frameRate) fps")
         }
@@ -396,6 +402,9 @@ private struct VideoTransportSliderView: View {
     @State private var seekPositionMs: Double = 0
 
     var body: some View {
+#if DEBUG // VBC
+        let _ = ViewBodyCounter.hit(Self.self) // VBC
+#endif // VBC
         VStack(alignment: .leading, spacing: 4) {
             Slider(
                 value: Binding(
@@ -445,6 +454,9 @@ private struct PhotoVideoPickerSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
+#if DEBUG // VBC
+        let _ = ViewBodyCounter.hit(Self.self) // VBC
+#endif // VBC
         NavigationStack {
             PhotosPicker(selection: $selection, matching: .videos, preferredItemEncoding: .current) {
                 EmptyView()
@@ -466,6 +478,9 @@ private struct PhotoVideoPickerSheet: View {
 
 private struct FormSheetSizing: ViewModifier {
     func body(content: Content) -> some View {
+#if DEBUG // VBC
+        let _ = ViewBodyCounter.hit(Self.self) // VBC
+#endif // VBC
         if #available(iOS 18.0, *) {
             content.presentationSizing(.form)
         } else {

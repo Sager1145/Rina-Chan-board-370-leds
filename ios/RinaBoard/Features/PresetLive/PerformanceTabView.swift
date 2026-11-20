@@ -53,6 +53,9 @@ struct PerformanceTabView: View {
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
+#if DEBUG // VBC
+        let _ = ViewBodyCounter.hit(Self.self) // VBC
+#endif // VBC
         NavigationStack {
             BoardSplitPage {
                 switch mode {
@@ -98,6 +101,9 @@ struct PerformanceModeSection: View {
     @AppStorage(PerformanceTabMode.storageKey) private var mode: PerformanceTabMode = .performance
 
     var body: some View {
+#if DEBUG // VBC
+        let _ = ViewBodyCounter.hit(Self.self) // VBC
+#endif // VBC
         Section {
             Picker("模式", selection: $mode) {
                 Text("演出").tag(PerformanceTabMode.performance)

@@ -36,6 +36,9 @@ struct PresetLiveView: View {
     private var isConnected: Bool { connection.connectionState == .connected }
 
     var body: some View {
+#if DEBUG // VBC
+        let _ = ViewBodyCounter.hit(Self.self) // VBC
+#endif // VBC
         switch part {
         case .previewBoard:
             previewBoard
@@ -323,6 +326,9 @@ struct PresetLiveKeyframeCounterView: View {
     @Environment(PresetLiveModel.self) private var model
 
     var body: some View {
+#if DEBUG // VBC
+        let _ = ViewBodyCounter.hit(Self.self) // VBC
+#endif // VBC
         if let script = model.script {
             Text(verbatim: "\(PresetLiveView.formatMs(model.positionMs)) / \(PresetLiveView.formatMs(model.durationMs)) · ")
                 + Text("关键帧 \(model.currentKeyframeIndex.map { $0 + 1 } ?? 0) / \(script.keyframes.count)")
@@ -338,6 +344,9 @@ private struct PresetLiveTransportSliderView: View {
     @State private var seekPositionMs: Double = 0
 
     var body: some View {
+#if DEBUG // VBC
+        let _ = ViewBodyCounter.hit(Self.self) // VBC
+#endif // VBC
         VStack(alignment: .leading, spacing: 4) {
             Slider(
                 value: Binding(
