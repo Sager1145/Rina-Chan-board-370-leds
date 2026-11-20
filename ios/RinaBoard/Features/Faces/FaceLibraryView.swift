@@ -16,7 +16,24 @@ struct FaceLibraryView: View {
     /// Height of the floating search field plus its margins.
     static let searchFieldClearance: CGFloat = 76
 
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+
     private var keepsActionsInMenu: Bool { duoWorkspace || foldedDuo }
+
+    /// Bottom room the list leaves for the floating search field: only when
+    /// the field floats over the bottom (compact iOS), never in the nav bar
+    /// (regular width, Mac Catalyst) or inside the list (duo menu).
+    static func bottomClearance(searchFloatsAtBottom: Bool) -> CGFloat {
+        searchFloatsAtBottom ? searchFieldClearance : 0
+    }
+
+    private var searchFloatsAtBottom: Bool {
+        #if targetEnvironment(macCatalyst)
+        false
+        #else
+        !keepsActionsInMenu && horizontalSizeClass == .compact
+        #endif
+    }
 
     @State private var editMode: EditMode = .inactive
     @State private var orderDraft: [SavedFace]?
@@ -136,15 +153,6 @@ struct FaceLibraryView: View {
                 Text("搜索结果不能排序；请先清除搜索")
                     .font(.footnote).foregroundStyle(.secondary)
             }
-            if visible.isEmpty && !isLoading && model.errorMessage == nil {
-                let emptyTitle: LocalizedStringKey = isSearching ? "没有匹配的表情" : "暂无"
-                ContentUnavailableView(emptyTitle,
-                                       systemImage: isSearching ? "magnifyingglass" : "face.smiling")
-                    .frame(maxWidth: .infinity, minHeight: 220)
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
-                    .accessibilityIdentifier("faces.empty")
-            }
 
             // One ordered section, so presets and user faces can interleave.
             Section {
@@ -169,7 +177,19 @@ struct FaceLibraryView: View {
         .listStyle(.insetGrouped)
         // The floating search field sits over the bottom of the list: leave
         // room so the empty state and the last real row clear it.
-        .contentMargins(.bottom, keepsActionsInMenu ? 0 : Self.searchFieldClearance, for: .scrollContent)
+        .contentMargins(.bottom, Self.bottomClearance(searchFloatsAtBottom: searchFloatsAtBottom), for: .scrollContent)
+        // Centred in the visible area, above the search field, not a list row
+        // that scrolls under it.
+        .overlay(alignment: .bottom) {
+            if visible.isEmpty && !isLoading && model.errorMessage == nil {
+                let emptyTitle: LocalizedStringKey = isSearching ? "没有匹配的表情" : "暂无"
+                ContentUnavailableView(emptyTitle,
+                                       systemImage: isSearching ? "magnifyingglass" : "face.smiling")
+                    .padding(.bottom, Self.bottomClearance(searchFloatsAtBottom: searchFloatsAtBottom))
+                    .allowsHitTesting(false)
+                    .accessibilityIdentifier("faces.empty")
+            }
+        }
         .navigationTitle("板上表情")
         .navigationBarTitleDisplayMode(.inline)
         .modifier(FaceLibrarySearchPlacement(text: $searchText, inMenu: keepsActionsInMenu))

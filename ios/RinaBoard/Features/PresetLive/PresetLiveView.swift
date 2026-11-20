@@ -247,7 +247,7 @@ struct PresetLiveView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 #if DEBUG
-                Text("Dev: run tools/fetch_preset_live_audio.sh to fetch this song's audio.")
+                Text(verbatim: "Dev: run tools/fetch_preset_live_audio.sh to fetch this song's audio.")
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
                 #endif
