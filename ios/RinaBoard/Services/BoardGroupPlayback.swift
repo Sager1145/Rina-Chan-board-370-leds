@@ -36,7 +36,7 @@ public final class BoardGroupPlayback {
         store: BoardGroupStore,
         sessions: BoardSessionStore,
         nowUs: @escaping @Sendable () -> Int64 = { BoardGroupCoordinator.continuousNowUs() },
-        loadFont: @escaping () async throws -> ArkPixelFont = BoardGroupCoordinator.loadDefaultFont
+        loadFont: @escaping () async throws -> ArkPixelFont = BoardGroupCoordinator.sharedDefaultFont
     ) {
         self.store = store
         self.sessions = sessions

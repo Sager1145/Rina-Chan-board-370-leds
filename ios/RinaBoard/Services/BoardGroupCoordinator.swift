@@ -261,7 +261,7 @@ public final class BoardGroupCoordinator {
         store: BoardGroupStore,
         sessions: BoardSessionStore,
         nowUs: @escaping @Sendable () -> Int64 = { BoardGroupCoordinator.continuousNowUs() },
-        loadFont: @escaping () async throws -> ArkPixelFont = BoardGroupCoordinator.loadDefaultFont
+        loadFont: @escaping () async throws -> ArkPixelFont = BoardGroupCoordinator.sharedDefaultFont
     ) {
         self.store = store
         self.sessions = sessions
@@ -278,11 +278,18 @@ public final class BoardGroupCoordinator {
         Int64(clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW) / 1000)
     }
 
-    public static func loadDefaultFont() throws -> ArkPixelFont {
+    /// Parses the bundled font (`ark12.json`, 2.5 MB) on the calling thread.
+    public nonisolated static func loadDefaultFont() throws -> ArkPixelFont {
         guard let url = Bundle.main.url(forResource: "ark12", withExtension: "json") else {
             throw RinaTransportError.underlying(String(localized: "字体资源缺失"))
         }
         return try ArkPixelFont.loadBundled(url: url)
+    }
+
+    /// The bundled font, parsed once off the main actor and shared by every
+    /// play and adoption after that.
+    public nonisolated static func sharedDefaultFont() async throws -> ArkPixelFont {
+        try await DefaultFontCache.shared.font()
     }
 
     // MARK: - Member resolution
@@ -772,7 +779,9 @@ public final class BoardGroupCoordinator {
         guard preflightStillValid() else { throw GroupPlayError.aborted }
         let bitmap: ScrollBitmap
         do {
-            bitmap = try GroupScrollBitmap.build(text: text, font: font, virtualWidth: virtualWidth)
+            bitmap = try await Task.detached(priority: .userInitiated) {
+                try GroupScrollBitmap.build(text: text, font: font, virtualWidth: virtualWidth)
+            }.value
         } catch {
             throw GroupPlayError.buildFailed(RinaErrorText.message(for: error))
         }
@@ -2558,5 +2567,30 @@ public final class BoardGroupCoordinator {
         // stale stop() finishing after it.
         if playEpoch == epoch { claimedBoardIDs.removeAll() }
         await refreshStatusesAfterStop(stopped)
+    }
+}
+
+/// Loads the default font once, on a background thread. A failed load is
+/// forgotten so the next play tries again.
+actor DefaultFontCache {
+    static let shared = DefaultFontCache()
+
+    private let load: @Sendable () throws -> ArkPixelFont
+    private var loading: Task<ArkPixelFont, Error>?
+
+    init(load: @escaping @Sendable () throws -> ArkPixelFont = { try BoardGroupCoordinator.loadDefaultFont() }) {
+        self.load = load
+    }
+
+    func font() async throws -> ArkPixelFont {
+        if let loading { return try await loading.value }
+        let task = Task.detached(priority: .userInitiated, operation: load)
+        loading = task
+        do {
+            return try await task.value
+        } catch {
+            if loading == task { loading = nil }
+            throw error
+        }
     }
 }
