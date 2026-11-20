@@ -214,21 +214,32 @@ struct BoardGroupEditorView: View {
             }
             .font(.caption)
         }
-        let reorderButtons = HStack(spacing: 4) {
+        // Boards sit side by side in the stitched row, so the buttons move a
+        // board left or right in it: icon and label say the same thing, and
+        // each is a full-size touch target.
+        let reorderButtons = HStack(spacing: 0) {
             Button {
                 moveMember(group: group, slot: slot, delta: -1)
             } label: {
-                Image(systemName: "chevron.up")
+                Image(systemName: "arrow.left")
+                    .imageScale(.large)
+                    .frame(minWidth: PillMetrics.height, minHeight: PillMetrics.height)
+                    .contentShape(Rectangle())
             }
             .disabled(locked || slot == 0)
             .accessibilityLabel("左移")
+            .accessibilityIdentifier("groupEditor.moveLeft")
             Button {
                 moveMember(group: group, slot: slot, delta: 1)
             } label: {
-                Image(systemName: "chevron.down")
+                Image(systemName: "arrow.right")
+                    .imageScale(.large)
+                    .frame(minWidth: PillMetrics.height, minHeight: PillMetrics.height)
+                    .contentShape(Rectangle())
             }
             .disabled(locked || slot == group.members.count - 1)
             .accessibilityLabel("右移")
+            .accessibilityIdentifier("groupEditor.moveRight")
         }
         .buttonStyle(.borderless)
 

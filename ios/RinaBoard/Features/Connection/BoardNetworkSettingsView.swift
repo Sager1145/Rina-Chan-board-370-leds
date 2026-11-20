@@ -53,16 +53,15 @@ struct BoardNetworkSettingsView: View {
             // join; refresh that cache whenever the page (re)appears.
             await HotspotJoiner.revalidateLastJoinedSSID()
         }
-        .confirmationDialog("更改 Wi-Fi 模式？", isPresented: Binding(
+        .destructiveConfirmation(String(localized: "更改 Wi-Fi 模式？"), isPresented: Binding(
             get: { pendingMode != nil },
             set: { if !$0 { pendingMode = nil } }
-        ), titleVisibility: .visible) {
+        )) {
             Button("更改模式", role: .destructive) {
                 guard let mode = pendingMode else { return }
                 pendingMode = nil
                 applyMode(mode)
             }
-            Button("取消", role: .cancel) {}
         } message: {
             Text("更改后会断开与“\(boardName)”的当前连接。")
         }
@@ -86,6 +85,11 @@ struct BoardNetworkSettingsView: View {
                     .accessibilityIdentifier("network.mode")
                 } else {
                     Picker("模式", selection: modeBinding) {
+                        // A status without a mode this app knows (older
+                        // firmware, an emulator) is said, not left blank.
+                        if Self.knownModes.contains(modeBinding.wrappedValue) == false {
+                            Text("未知").tag(Self.unknownMode)
+                        }
                         Text("关闭").tag("off")
                         Text("仅热点").tag("ap")
                         Text("家庭 Wi-Fi").tag("sta")
@@ -104,7 +108,7 @@ struct BoardNetworkSettingsView: View {
                 LabeledContent("已连接网络", value: (wifi?.staConnected == true ? wifi?.ssid : nil) ?? "—")
                 LabeledContent("家庭 Wi-Fi IP", value: wifi?.ip ?? "—")
                 LabeledContent("信号", value: wifi?.rssi.map { "\($0) dBm" } ?? "—")
-                LabeledContent("热点状态", value: wifi == nil ? "—" : (wifi?.apActive == true ? String(localized: "开启") : String(localized: "关闭")))
+                LabeledContent("热点状态", value: wifi?.apActive.map { $0 ? String(localized: "开启") : String(localized: "关闭") } ?? "—")
                 LabeledContent("热点 IP", value: wifi?.apIp ?? "—")
             }
             .monospacedDigit()
@@ -120,10 +124,23 @@ struct BoardNetworkSettingsView: View {
         }
     }
 
+    static let knownModes: Set<String> = ["off", "ap", "sta", "sta_or_ap"]
+    static let unknownMode = "unknown"
+
+    /// The mode the board reports, or `unknownMode` when it reports none the
+    /// picker has a row for. Real firmware always sends one of the four; the
+    /// emulator and older firmware may not.
+    static func displayedMode(_ reported: String?) -> String {
+        reported.flatMap { knownModes.contains($0) ? $0 : nil } ?? unknownMode
+    }
+
     private var modeBinding: Binding<String> {
         Binding(
-            get: { connection.wifi?.mode ?? "" },
-            set: { newValue in requestModeChange(newValue) }
+            get: { Self.displayedMode(connection.wifi?.mode) },
+            set: { newValue in
+                guard newValue != Self.unknownMode else { return }
+                requestModeChange(newValue)
+            }
         )
     }
 

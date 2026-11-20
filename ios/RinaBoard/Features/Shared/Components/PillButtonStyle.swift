@@ -45,6 +45,14 @@ struct SwapLabel: View {
 }
 
 extension View {
+    /// Starts this row's separator at the row's own leading edge. A list puts
+    /// the separator under a row's first text, so a row that opens with an
+    /// icon (a `Label`, a pill with a symbol) would start its line further in
+    /// than the plain-text rows of the same card.
+    func separatorFromRowEdge() -> some View {
+        alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
+    }
+
     /// Cross-fades a Text whose string changes with `value`.
     func swapText<V: Equatable>(_ value: V) -> some View {
         contentTransition(.opacity).animation(.stateSwap, value: value)

@@ -74,6 +74,7 @@ struct DebugSerialMonitor: View {
         Section {
             SwapLabel(connection.connectionState == .connected ? "已连接" : "未连接",
                       systemImage: connection.connectionState == .connected ? "checkmark.circle.fill" : "circle.dashed")
+                .separatorFromRowEdge()
             TextField("指令名或 JSON", text: $vm.monitorInput, axis: .vertical)
                 .font(.system(.body, design: .monospaced))
                 .lineLimit(2...6)
@@ -99,6 +100,7 @@ struct DebugSerialMonitor: View {
             .disabled(connection.connectionState != .connected || vm.isMonitorSending
                       || vm.monitorInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             .accessibilityIdentifier("debug.monitor.send")
+            .separatorFromRowEdge()
             Toggle("显示全部可用指令", isOn: $showCommands)
                 .accessibilityIdentifier("debug.monitor.commands")
         } header: {

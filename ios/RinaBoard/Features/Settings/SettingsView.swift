@@ -601,12 +601,10 @@ private struct SettingsDialogs: ViewModifier {
             }
             // Any page: an action that takes the config board's output while
             // it is busy says what it will stop.
-            .confirmationDialog(title(NSLocalizedString("接管「%@」的输出？", comment: "take over a busy board's output confirmation, board name")),
+            .destructiveConfirmation(title(NSLocalizedString("接管“%@”的输出？", comment: "take over a busy board's output confirmation, board name")),
                                 isPresented: Binding(get: { workspace.pendingTakeover != nil },
-                                                     set: { if !$0 { workspace.cancelTakeover() } }),
-                                titleVisibility: .visible) {
+                                                     set: { if !$0 { workspace.cancelTakeover() } })) {
                 Button("继续", role: .destructive) { workspace.confirmTakeover() }
-                Button("取消", role: .cancel) { workspace.cancelTakeover() }
             } message: {
                 if let pending = workspace.pendingTakeover {
                     if pending.leavesStitch {
@@ -620,10 +618,9 @@ private struct SettingsDialogs: ViewModifier {
             // that plays in a stitch takes its slot out of the picture.
             .stitchBreakDialog(workspace, shownBy: .page)
             // Board page.
-            .confirmationDialog(title(NSLocalizedString("重启「%@」？", comment: "reboot confirmation, board name")),
-                                isPresented: $workspace.confirmBoardReboot, titleVisibility: .visible) {
+            .destructiveConfirmation(title(NSLocalizedString("重启“%@”？", comment: "reboot confirmation, board name")),
+                                isPresented: $workspace.confirmBoardReboot) {
                 Button("重启", role: .destructive) { rebootBoard() }
-                Button("取消", role: .cancel) {}
             } message: {
                 if SettingsWorkspace.isPlayingStitchMember(runtimes.runtime(on: connection).mode) {
                     Text("这块璃奈板是正在播放的拼接的一员。重启后它退出这次播放，画面会缺少这一块；拼接里的其他璃奈板继续播放。")
@@ -632,63 +629,56 @@ private struct SettingsDialogs: ViewModifier {
                 }
             }
             .errorAlert($workspace.boardMaintenanceError)
-            .confirmationDialog(title(NSLocalizedString("清空「%@」的用户表情？", comment: "clear user faces confirmation, board name")),
-                                isPresented: $workspace.confirmBoardClearFaces, titleVisibility: .visible) {
+            .destructiveConfirmation(title(NSLocalizedString("清空“%@”的用户表情？", comment: "clear user faces confirmation, board name")),
+                                isPresented: $workspace.confirmBoardClearFaces) {
                 Button("清空用户表情", role: .destructive) { clearBoardFaces() }
-                Button("取消", role: .cancel) {}
             } message: {
                 Text("这块璃奈板上所有非默认表情都会被删除，且不可撤销。") + takeoverNote
             }
-            .confirmationDialog(title(NSLocalizedString("恢复「%@」的默认名称？", comment: "restore default name confirmation, board name")),
-                                isPresented: $workspace.confirmBoardRestoreName, titleVisibility: .visible) {
+            .destructiveConfirmation(title(NSLocalizedString("恢复“%@”的默认名称？", comment: "restore default name confirmation, board name")),
+                                isPresented: $workspace.confirmBoardRestoreName) {
                 Button("恢复默认名称", role: .destructive) { restoreBoardName() }
-                Button("取消", role: .cancel) {}
             }
             // Network page.
-            .confirmationDialog(title(NSLocalizedString("让「%@」忘记家庭 Wi-Fi？", comment: "forget home Wi-Fi confirmation, board name")),
-                                isPresented: $workspace.confirmForgetNetwork, titleVisibility: .visible) {
+            .destructiveConfirmation(title(NSLocalizedString("让“%@”忘记家庭 Wi-Fi？", comment: "forget home Wi-Fi confirmation, board name")),
+                                isPresented: $workspace.confirmForgetNetwork) {
                 Button("忘记网络", role: .destructive) { forgetNetwork() }
-                Button("取消", role: .cancel) {}
             } message: {
                 Text("这块璃奈板会删除已保存的家庭 Wi-Fi 名称和密码。")
             }
             // Debug page.
-            .confirmationDialog(title(NSLocalizedString("向「%@」发送全亮图案？", comment: "all-on test pattern confirmation, board name")),
-                                isPresented: $workspace.confirmDebugAllOn, titleVisibility: .visible) {
+            .destructiveConfirmation(title(NSLocalizedString("向“%@”发送全亮图案？", comment: "all-on test pattern confirmation, board name")),
+                                isPresented: $workspace.confirmDebugAllOn) {
                 Button("发送全亮", role: .destructive) {
                     Task { [connection = self.connection] in await debug.sendPattern(.allOn, connection: connection) }
                 }
-                Button("取消", role: .cancel) {}
             } message: {
                 Text("全亮会点亮全部 370 颗 LED，估算功耗可能超过 40 W。") + takeoverNote
             }
-            .confirmationDialog(title(NSLocalizedString("重置「%@」的最低电压？", comment: "reset minimum battery voltage confirmation, board name")),
-                                isPresented: $workspace.confirmDebugResetMin, titleVisibility: .visible) {
+            .destructiveConfirmation(title(NSLocalizedString("重置“%@”的最低电压？", comment: "reset minimum battery voltage confirmation, board name")),
+                                isPresented: $workspace.confirmDebugResetMin) {
                 Button("重置", role: .destructive) {
                     Task { [connection = self.connection] in await debug.runCommand(.resetBatteryMin, connection: connection) }
                 }
-                Button("取消", role: .cancel) {}
             } message: {
                 takeoverNote
             }
-            .confirmationDialog(title(NSLocalizedString("重置「%@」的最高电压？", comment: "reset maximum battery voltage confirmation, board name")),
-                                isPresented: $workspace.confirmDebugResetMax, titleVisibility: .visible) {
+            .destructiveConfirmation(title(NSLocalizedString("重置“%@”的最高电压？", comment: "reset maximum battery voltage confirmation, board name")),
+                                isPresented: $workspace.confirmDebugResetMax) {
                 Button("重置", role: .destructive) {
                     Task { [connection = self.connection] in await debug.runCommand(.resetBatteryMax, connection: connection) }
                 }
-                Button("取消", role: .cancel) {}
             } message: {
                 takeoverNote
             }
-            .confirmationDialog(title(NSLocalizedString("向「%@」发送此指令？", comment: "destructive terminal command confirmation, board name")),
-                                isPresented: $workspace.confirmDebugMonitorSend, titleVisibility: .visible) {
+            .destructiveConfirmation(title(NSLocalizedString("向“%@”发送此指令？", comment: "destructive terminal command confirmation, board name")),
+                                isPresented: $workspace.confirmDebugMonitorSend) {
                 Button("发送指令", role: .destructive) {
                     // The confirmation covers the text on screen: the model
                     // drops it as soon as the input changes.
                     debug.monitorDestructiveConfirmed = true
                     Task { [connection = self.connection] in await debug.sendMonitorCommand(connection: connection) }
                 }
-                Button("取消", role: .cancel) {}
             } message: {
                 Text(verbatim: debug.monitorInput.trimmingCharacters(in: .whitespacesAndNewlines)) + takeoverNote
             }
@@ -758,10 +748,10 @@ extension SettingsWorkspace.PendingStitchBreak {
     var title: String {
         switch action {
         case .disconnect:
-            String(format: NSLocalizedString("断开「%@」？", comment: "disconnect a stitch member confirmation, board name"),
+            String(format: NSLocalizedString("断开“%@”？", comment: "disconnect a stitch member confirmation, board name"),
                    boardName)
         case .switchLink, .changeWiFi:
-            String(format: NSLocalizedString("「%@」正在拼接播放", comment: "a stitch member's link change confirmation, board name"),
+            String(format: NSLocalizedString("“%@”正在拼接播放", comment: "a stitch member's link change confirmation, board name"),
                    boardName)
         }
     }
@@ -772,13 +762,13 @@ extension SettingsWorkspace.PendingStitchBreak {
         let group = groupName ?? String(localized: "这个拼接")
         switch action {
         case .disconnect:
-            return String(format: NSLocalizedString("它是「%@」的一部分。断开后拼接画面会缺少这一块，其余面板继续播放；重新连接后会自动回到同步。",
+            return String(format: NSLocalizedString("它是“%@”的一部分。断开后拼接画面会缺少这一块，其余面板继续播放；重新连接后会自动回到同步。",
                                                     comment: "disconnect a stitch member, group name"), group)
         case .switchLink:
-            return String(format: NSLocalizedString("切换连接方式会让它暂时离开「%@」的拼接画面，完成后自动回到同步。",
+            return String(format: NSLocalizedString("切换连接方式会让它暂时离开“%@”的拼接画面，完成后自动回到同步。",
                                                     comment: "switch a stitch member's link, group name"), group)
         case .changeWiFi:
-            return String(format: NSLocalizedString("更改 Wi-Fi 会让它暂时离开「%@」的拼接画面，完成后自动回到同步。",
+            return String(format: NSLocalizedString("更改 Wi-Fi 会让它暂时离开“%@”的拼接画面，完成后自动回到同步。",
                                                     comment: "change a stitch member's Wi-Fi, group name"), group)
         }
     }
@@ -789,11 +779,10 @@ extension View {
     func stitchBreakDialog(_ workspace: SettingsWorkspace,
                            shownBy presenter: SettingsWorkspace.StitchBreakPresenter) -> some View {
         let pending = workspace.pendingStitchBreak(shownBy: presenter)
-        return confirmationDialog(pending?.title ?? "", isPresented: Binding(
+        return destructiveConfirmation(pending?.title ?? "", isPresented: Binding(
             get: { workspace.pendingStitchBreak(shownBy: presenter) != nil },
-            set: { if !$0 { workspace.cancelStitchBreak() } }), titleVisibility: .visible) {
+            set: { if !$0 { workspace.cancelStitchBreak() } })) {
             Button(pending?.confirmTitle ?? "继续", role: .destructive) { workspace.confirmStitchBreak() }
-            Button("取消", role: .cancel) { workspace.cancelStitchBreak() }
         } message: {
             if let pending { Text(pending.message) }
         }

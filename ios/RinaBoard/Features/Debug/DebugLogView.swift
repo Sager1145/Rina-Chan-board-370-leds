@@ -134,9 +134,6 @@ private struct DebugLogRow: View {
 private struct DebugLogControls: View {
     @Bindable var store: DebugLogStore
     @State private var isPickingBoard = false
-    /// Two caption lines, so a status arriving does not move the lines below
-    /// and a longer one still shows in full.
-    @ScaledMetric(relativeTo: .caption) private var statusSlotHeight: CGFloat = 32
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -158,26 +155,27 @@ private struct DebugLogControls: View {
             WrappingRow(spacing: 8) {
                 ForEach(DebugLogLevel.allCases.reversed()) { level in
                     Toggle(level.label, isOn: shows(level))
+                        .toggleStyle(LogChipToggleStyle())
                         .accessibilityIdentifier("debugLog.level.\(level.letter)")
                 }
                 filterMenu
                 // Always there, so a second board does not rewrap the bar.
                 boardFilter.disabled(store.boards.count <= 1)
                 Toggle("固件日志", systemImage: "dot.radiowaves.left.and.right", isOn: firmwareLog)
+                    .toggleStyle(LogChipToggleStyle())
                     .accessibilityIdentifier("debugLog.firmware")
             }
-            .toggleStyle(.button)
-            .buttonBorderShape(.capsule)
-            .controlSize(.small)
             .lineLimit(1)
 
-            // A reserved slot: a status arriving does not move the lines below.
-            Text(status ?? " ")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, minHeight: statusSlotHeight, alignment: .topLeading)
-                .accessibilityIdentifier(status == nil ? "debugLog.statusSlot" : "debugLog.status")
-                .accessibilityHidden(status == nil)
+            // Only while there is something to say: an empty reserved line
+            // was a blank band between the chips and the first log line.
+            if let status {
+                Text(status)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                    .accessibilityIdentifier("debugLog.status")
+            }
         }
         .modifier(SettingsInsetPadding())
         .padding(.vertical, 8)
@@ -234,8 +232,9 @@ private struct DebugLogControls: View {
             let isFiltering = store.filter.source != nil || store.filter.tag != nil
             Label("筛选", systemImage: isFiltering
                   ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+                .logChip(isOn: isFiltering)
         }
-        .buttonStyle(.bordered)
+        .buttonStyle(.plain)
         .accessibilityIdentifier("debugLog.filter")
     }
 
@@ -255,13 +254,16 @@ private struct DebugLogControls: View {
     /// so they are picked from a list like the config board, not a menu.
     private var boardFilter: some View {
         Button { isPickingBoard = true } label: {
-            if let board = store.boards.first(where: { $0.id == store.filter.boardID }) {
-                Text(verbatim: board.name)
-            } else {
-                Text("全部璃奈板")
+            Group {
+                if let board = store.boards.first(where: { $0.id == store.filter.boardID }) {
+                    Text(verbatim: board.name)
+                } else {
+                    Text("全部璃奈板")
+                }
             }
+            .logChip(isOn: store.filter.boardID != nil)
         }
-        .buttonStyle(.bordered)
+        .buttonStyle(.plain)
         .accessibilityIdentifier("debugLog.board")
         .popover(isPresented: $isPickingBoard) {
             List {
@@ -302,6 +304,50 @@ private struct DebugLogControls: View {
         }
         return String(format: NSLocalizedString("正在接收 %lld 块璃奈板的固件日志", comment: "boards streaming firmware logs"),
                       Int64(count))
+    }
+}
+
+/// The one look of the log's filter chips, on or off: the same capsule and
+/// text size, the on state only tinted. The capsule is 32 pt but the chip is
+/// 44 pt tall to the touch (`LogChipMetrics`).
+enum LogChipMetrics {
+    #if targetEnvironment(macCatalyst)
+    static let tapHeight: CGFloat = 32
+    #else
+    static let tapHeight: CGFloat = PillMetrics.height
+    #endif
+    static let capsuleHeight: CGFloat = 32
+}
+
+private struct LogChip: ViewModifier {
+    let isOn: Bool
+    @Environment(\.isEnabled) private var isEnabled
+
+    func body(content: Content) -> some View {
+        content
+            .font(.footnote)
+            .lineLimit(1)
+            .foregroundStyle(isOn ? Color.rinaPink : Color.primary)
+            .padding(.horizontal, 12)
+            .frame(minHeight: LogChipMetrics.capsuleHeight)
+            .background(isOn ? Color.rinaPink.opacity(0.18) : Color.primary.opacity(0.08), in: .capsule)
+            .opacity(isEnabled ? 1 : 0.4)
+            .frame(minHeight: LogChipMetrics.tapHeight)
+            .contentShape(.rect)
+    }
+}
+
+private extension View {
+    func logChip(isOn: Bool) -> some View { modifier(LogChip(isOn: isOn)) }
+}
+
+private struct LogChipToggleStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Button { configuration.isOn.toggle() } label: {
+            configuration.label.logChip(isOn: configuration.isOn)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(configuration.isOn ? .isSelected : [])
     }
 }
 
