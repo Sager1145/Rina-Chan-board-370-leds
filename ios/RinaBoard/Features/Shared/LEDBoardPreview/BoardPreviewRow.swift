@@ -199,28 +199,66 @@ struct BoardPreviewStatus<Detail: View>: View {
     /// Chosen by text size, never by measuring the content: the detail is
     /// live (a frame counter, a mic level), and a layout picked from its
     /// current width would flip between one and two lines as it ticks, making
-    /// everything below the footer jump.
+    /// everything below the footer jump. The height is the slot's
+    /// (`BoardPreviewStatusSlot`), the same for every state (N1).
     var body: some View {
         let layout = dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: BoardPreviewStatusSlot<EmptyView>.lineSpacing))
             : AnyLayout(HStackLayout(spacing: 8))
-        layout {
-            Label { title } icon: { Image(systemName: systemImage) }
-                .foregroundStyle(tone.color)
-                // The state never wraps mid-word; the detail gives way.
-                .fixedSize(horizontal: !dynamicTypeSize.isAccessibilitySize, vertical: false)
-            if !dynamicTypeSize.isAccessibilitySize {
-                Spacer(minLength: 0)
+        BoardPreviewStatusSlot {
+            layout {
+                Label { title } icon: { Image(systemName: systemImage) }
+                    .foregroundStyle(tone.color)
+                    // One line: the state keeps its width first, the detail
+                    // gives way; a state wider than the line ends in "…".
+                    .lineLimit(1)
+                    .layoutPriority(1)
+                if !dynamicTypeSize.isAccessibilitySize {
+                    Spacer(minLength: 0)
+                }
+                detail
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
             }
-            detail
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
+            .accessibilityElement(children: .combine)
+            .statusProbe("footerState")
         }
+    }
+}
+
+/// The place of the status line under a preview: one caption line, two at the
+/// accessibility sizes (state, then detail), at the same height whatever is
+/// written in it (N1). The height comes from a hidden reference line, never
+/// from the content, so a state with an icon, a bare number, a long name or
+/// nothing at all take the same room and nothing under the preview moves.
+struct BoardPreviewStatusSlot<Content: View>: View {
+    static var lineSpacing: CGFloat { 4 }
+
+    private let content: Content
+    init(@ViewBuilder content: () -> Content) { self.content = content() }
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Self.lineSpacing) {
+            referenceLine
+            if dynamicTypeSize.isAccessibilitySize { referenceLine }
+        }
+        .hidden()
+        .accessibilityHidden(true)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(alignment: dynamicTypeSize.isAccessibilitySize ? .topLeading : .leading) {
+            content.frame(maxWidth: .infinity, alignment: .leading)
+        }
         .font(.caption.monospacedDigit())
-        .accessibilityElement(children: .combine)
-        .statusProbe("footerState")
+        .layoutProbe("previewStatus")
+    }
+
+    /// As tall as any line the slot holds: text beside a state icon.
+    private var referenceLine: some View {
+        Label { Text(verbatim: "Ag") } icon: { Image(systemName: "checkmark.circle") }
+            .lineLimit(1)
     }
 }
 
@@ -239,13 +277,13 @@ struct BoardPreviewDetailOnly<Detail: View>: View {
     init(@ViewBuilder detail: () -> Detail) { self.detail = detail() }
 
     var body: some View {
-        detail
-            .foregroundStyle(.secondary)
-            .lineLimit(1)
-            .minimumScaleFactor(0.7)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .font(.caption.monospacedDigit())
-            .accessibilityElement(children: .combine)
+        BoardPreviewStatusSlot {
+            detail
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .accessibilityElement(children: .combine)
+        }
     }
 }
 

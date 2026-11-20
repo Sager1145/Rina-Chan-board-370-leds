@@ -641,7 +641,8 @@ struct BoardNoticeOverlay: View {
 /// A page's preview: one board's picture, never the boards of a stitched
 /// set side by side (that is the text page's own preview, A9). While the
 /// board's picture can be shown the draft is one tap away under "草稿".
-/// The choice resets for every new scope.
+/// The choice resets for every new scope. Its size and the place of
+/// everything in it are the same in every state (N1).
 struct BoardPagePreview<Draft: View>: View {
     let page: ContentPage
     /// The page's draft has nothing on it: the board's picture is the one
@@ -681,61 +682,80 @@ struct BoardPagePreview<Draft: View>: View {
         noticeOnPreview && (scope.map { PreviewPause.isDraftPaused(page: page, banner: $0.banner(for: page)) } ?? false)
     }
 
+    /// One layout in every state (N1): the picture, then the 板上 / 草稿
+    /// switch on its own row. The row is always there at the same height, the
+    /// switch only off while there is no board picture to show (nothing
+    /// connected, or the board already shows what the page does), so
+    /// connecting, a board changing mode, or flipping the switch never moves
+    /// the picture or anything under it. Nothing else is written here: which
+    /// board the picture is from is in the picture's own description and the
+    /// boards' lines of the page.
     var body: some View {
-        if PagePreviewChoice.offersBoardView(page: page, scope: scope) {
-            let showsDraft = PagePreviewChoice.showsDraft(choice: selection.wrappedValue, page: page,
-                                                          scope: scope,
-                                                          draftIsEmpty: openedOnEmptyDraft.wrappedValue ?? draftIsEmpty)
-            // The picker sits under the picture, not on it: over the board's
-            // corner it hid the frame and the stars.
-            VStack(spacing: 6) {
-                Group {
-                    if showsDraft {
-                        draft.statusProbe("previewDraft")
-                    } else {
-                        OnBoardPreview(boards: PagePreviewChoice.connectedBoards(scope),
-                                       placeholderText: !noticeOnPreview || !hasNotice,
-                                       isPaused: isPaused)
-                            .statusProbe("previewBoard")
-                    }
+        let offersBoard = PagePreviewChoice.offersBoardView(page: page, scope: scope)
+        // True whenever the board's picture is not offered.
+        let showsDraft = PagePreviewChoice.showsDraft(choice: selection.wrappedValue, page: page,
+                                                      scope: scope,
+                                                      draftIsEmpty: openedOnEmptyDraft.wrappedValue ?? draftIsEmpty)
+        // The picker sits under the picture, not on it: over the board's
+        // corner it hid the frame and the stars.
+        VStack(spacing: 6) {
+            Group {
+                if showsDraft {
+                    draft.statusProbe("previewDraft")
+                } else {
+                    OnBoardPreview(boards: PagePreviewChoice.connectedBoards(scope),
+                                   placeholderText: !noticeOnPreview || !hasNotice,
+                                   isPaused: isPaused)
+                        .statusProbe("previewBoard")
                 }
-                .environment(\.previewIsPaused, showsDraft ? isDraftPaused : isPaused)
-                .overlay {
-                    if noticeOnPreview {
-                        BoardNoticeOverlay(page: page, isEnabled: isEnabled,
-                                           disabledReason: disabledReason, action: action)
-                    }
-                }
-                PreviewSourcePicker(showsDraft: Binding(get: { showsDraft }, set: { selection.wrappedValue = $0 }))
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-                    .padding(.horizontal, 20)
-                    .statusProbe("previewPickerUnderBoard")
             }
-            // Offline boards drop out of `connectedBoards`, so the scope's
-            // own list decides when the scope is a new one.
-            .onAppear { if openedOnEmptyDraft.wrappedValue == nil { openedOnEmptyDraft.wrappedValue = draftIsEmpty } }
-            .onChange(of: scope?.boards.map(\.id) ?? []) { _, _ in
-                selection.wrappedValue = nil
-                openedOnEmptyDraft.wrappedValue = draftIsEmpty
-            }
-        } else {
-            // No board picture to offer (the text page, whose run counts as
-            // its own mode): the notice (taking over another device's run)
-            // still sits over the draft.
-            draft.statusProbe("previewDraft")
-                .environment(\.previewIsPaused, isDraftPaused)
-                .overlay {
-                    if noticeOnPreview {
-                        BoardNoticeOverlay(page: page, isEnabled: isEnabled,
-                                           disabledReason: disabledReason, action: action)
-                    }
+            .environment(\.previewIsPaused, showsDraft ? isDraftPaused : isPaused)
+            // The notice (also taking over another device's run on the text
+            // page, which offers no board picture) sits over the picture.
+            .overlay {
+                if noticeOnPreview {
+                    BoardNoticeOverlay(page: page, isEnabled: isEnabled,
+                                       disabledReason: disabledReason, action: action)
                 }
+            }
+            .layoutProbe("previewPicture")
+            PreviewSourcePicker(showsDraft: Binding(get: { showsDraft }, set: { selection.wrappedValue = $0 }))
+                .disabled(!offersBoard)
+                .accessibilityHint(offersBoard ? Text(verbatim: "") : Text("现在没有可显示的板上画面"))
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .padding(.horizontal, 20)
+                .statusProbe("previewPickerUnderBoard")
+                .layoutProbe("previewSourceRow")
         }
+        // The entry snapshot is taken when the board's picture is first
+        // offered, not when the page opens without a board.
+        .onAppear { snapshotDraft(offersBoard: offersBoard) }
+        .onChange(of: offersBoard) { _, offers in snapshotDraft(offersBoard: offers) }
+        // Offline boards drop out of `connectedBoards`, so the scope's
+        // own list decides when the scope is a new one.
+        .onChange(of: scope?.boards.map(\.id) ?? []) { _, _ in
+            selection.wrappedValue = nil
+            openedOnEmptyDraft.wrappedValue = offersBoard ? draftIsEmpty : nil
+        }
+    }
+
+    private func snapshotDraft(offersBoard: Bool) {
+        if offersBoard, openedOnEmptyDraft.wrappedValue == nil { openedOnEmptyDraft.wrappedValue = draftIsEmpty }
     }
 }
 
 /// 板上 or 草稿: which picture a page's preview draws.
 struct PreviewSourcePicker: View {
+    @Binding var showsDraft: Bool
+
+    var body: some View {
+        PreviewSourceSegments(showsDraft: $showsDraft)
+            .accessibilityIdentifier("board.previewSource")
+            .statusProbe("previewSourcePicker")
+    }
+}
+
+private struct PreviewSourceSegments: View {
     @Binding var showsDraft: Bool
 
     var body: some View {
@@ -745,8 +765,29 @@ struct PreviewSourcePicker: View {
         }
         .pickerStyle(.segmented)
         .fixedSize()
-        .accessibilityIdentifier("board.previewSource")
-        .statusProbe("previewSourcePicker")
+    }
+}
+
+/// The room of the 板上 / 草稿 row under a preview that has no such switch
+/// (the text page's group preview), so going between one board and a group
+/// does not change what is under the picture (N1). It is exactly as tall as
+/// the switch; `content` is one line drawn in it.
+struct PreviewSourceRowSlot<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        PreviewSourceSegments(showsDraft: .constant(true))
+            .hidden()
+            .accessibilityHidden(true)
+            .frame(maxWidth: .infinity)
+            .overlay {
+                content
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    // Text in the switch's room, which does not grow with the text size.
+                    .dynamicTypeSize(...DynamicTypeSize.xLarge)
+            }
+            .layoutProbe("previewSourceRow")
     }
 }
 
@@ -855,24 +896,26 @@ private struct OnBoardPreview: View {
 
     @Environment(PageScope.self) private var scope: PageScope?
 
+    /// Always one board row, the size of the draft's (N1): the picture alone,
+    /// with no caption under it, and an empty board while there is none to read.
     var body: some View {
-        if let board = boards.first, let connection = scope?.connection(of: board.id) {
-            VStack(spacing: 4) {
+        // One container, so the reading task below lives as long as the
+        // preview, not as long as one of its pictures.
+        ZStack {
+            if let board = boards.first, let connection = scope?.connection(of: board.id) {
                 if board.mode.modeGroup == .face {
                     BoardPreviewRow(frame: connection.currentFrame,
                                     accessibilityDescription: String(localized: "\(board.name) 的板上画面"))
                 } else {
                     OnBoardPlaceholder(board: board, connection: connection, showsText: placeholderText)
                 }
-                if boards.count > 1 {
-                    Text(verbatim: board.name)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
+            } else {
+                BoardPreviewRow(frame: PackedFrame(),
+                                accessibilityDescription: boards.first.map { String(localized: "\($0.name) 的板上画面") })
             }
-            .task(id: SyncKey(ids: boards.map(\.id), isPaused: isPaused)) {
-                if !isPaused, let scope { await OnBoardFrameSync.run(scope: scope, drawn: boards.first?.id) }
-            }
+        }
+        .task(id: SyncKey(ids: boards.map(\.id), isPaused: isPaused)) {
+            if !isPaused, let scope { await OnBoardFrameSync.run(scope: scope, drawn: boards.first?.id) }
         }
     }
 }
@@ -1100,7 +1143,46 @@ private struct StatusProbeModifier: ViewModifier {
 }
 #endif
 
+#if DEBUG
+/// Where the parts of a page's preview are on screen, by name, so a hosted
+/// test can tell that none of them moved. Compiled out of Release.
+@MainActor enum BoardLayoutProbe {
+    private static var entries: [String: (frame: CGRect, owner: UUID)] = [:]
+    static var frames: [String: CGRect] { entries.mapValues(\.frame) }
+    static func record(_ name: String, _ frame: CGRect, owner: UUID) { entries[name] = (frame, owner) }
+    /// A view that goes away takes its frame with it, unless the view that
+    /// replaced it under the same name has already recorded its own.
+    static func remove(_ name: String, owner: UUID) {
+        if entries[name]?.owner == owner { entries[name] = nil }
+    }
+    static func reset() { entries.removeAll() }
+}
+
+/// Keeps its view's frame in `BoardLayoutProbe` while the view is on screen.
+private struct LayoutProbeModifier: ViewModifier {
+    let name: String
+    @State private var owner = UUID()
+
+    func body(content: Content) -> some View {
+        content
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                BoardLayoutProbe.record(name, $0, owner: owner)
+            }
+            .onDisappear { BoardLayoutProbe.remove(name, owner: owner) }
+    }
+}
+#endif
+
 extension View {
+    /// Records this view's frame in the window in `BoardLayoutProbe` (DEBUG).
+    @ViewBuilder func layoutProbe(_ name: String) -> some View {
+        #if DEBUG
+        modifier(LayoutProbeModifier(name: name))
+        #else
+        self
+        #endif
+    }
+
     /// Counts this view in `BoardStatusProbe` while it is on screen (DEBUG).
     @ViewBuilder func statusProbe(_ name: String) -> some View {
         #if DEBUG

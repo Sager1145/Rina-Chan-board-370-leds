@@ -19,19 +19,16 @@ final class IPhoneAuditPolicyTests: XCTestCase {
         }
     }
 
-    /// G1: the phone preview takes about 30% of the screen.
-    func testPhonePreviewCapIsAboutThirtyPercentOfTheScreen() {
-        XCTAssertEqual(PhonePreviewHeight.cap(screenHeight: 667), 200)
-        XCTAssertEqual(PhonePreviewHeight.cap(screenHeight: 874), 262)
-        XCTAssertEqual(PhonePreviewHeight.cap(screenHeight: 956), 287)
-    }
-
-    /// G1 at accessibility sizes: the caption under the board counts toward
-    /// the 30%, and the cap has a floor.
-    func testTheCapCountsTheCaptionBeyondOneDefaultLine() {
-        XCTAssertEqual(PhonePreviewHeight.cap(screenHeight: 667, footerHeight: 34), 200)
-        XCTAssertEqual(PhonePreviewHeight.cap(screenHeight: 667, footerHeight: 100), 134)
-        XCTAssertEqual(PhonePreviewHeight.cap(screenHeight: 320, footerHeight: 300), 80)
+    /// G1, raised by the owner: the phone preview takes about 35% of the
+    /// screen, more than the 30% it had, on every phone size.
+    func testPhonePreviewCapIsAboutThirtyFivePercentOfTheScreen() {
+        XCTAssertEqual(PhonePreviewHeight.cap(screenHeight: 667), 233)
+        XCTAssertEqual(PhonePreviewHeight.cap(screenHeight: 874), 306)
+        XCTAssertEqual(PhonePreviewHeight.cap(screenHeight: 956), 335)
+        XCTAssertEqual(PhonePreviewHeight.cap(screenHeight: 200), 80, "the cap has a floor")
+        for screen: CGFloat in [568, 667, 844, 874, 956] {
+            XCTAssertGreaterThan(PhonePreviewHeight.cap(screenHeight: screen), (screen * 0.30).rounded())
+        }
     }
 
     /// A caption taller than the cap must not shrink the boards to slivers:
