@@ -802,8 +802,7 @@ struct BoardControlCenterView: View {
             .sensoryFeedback(.selection, trigger: controlTicks) { _, _ in hapticsEnabled }
         }
 
-        // Separate section: the pill row clears its cell background, so
-        // sharing a section with the slider left a broken card under it.
+        // Its own section, a card apart from the face row above.
         let intervalSummary = peerSettings.summary(of: .autoInterval)
         Section {
             VStack(alignment: .leading, spacing: 4) {

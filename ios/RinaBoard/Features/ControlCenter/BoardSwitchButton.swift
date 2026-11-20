@@ -108,12 +108,13 @@ struct BoardSwitchMenuSections: View {
         return GroupRunMode.decide(for: group, engaged: false, page: nil).symbolName
     }
 
-    /// A Toggle is a native checkmark line in a menu. Its setter ignores the
-    /// new value: a tap always selects the line, as in the menu-bar menu.
+    /// A Toggle is a native checkmark line in a menu. A tap on the line that is
+    /// already checked does nothing (it would re-dial a saved board that is
+    /// not connected); a tap on any other line selects it.
     private func line(_ row: BoardSwitchRow, systemImage: String) -> some View {
         Toggle(isOn: Binding(
             get: { row.isChecked },
-            set: { _ in switcher.select(row.choice) }
+            set: { if $0 { switcher.select(row.choice) } }
         )) {
             // In a menu a second Text is the line's subtitle.
             Text(verbatim: row.title)

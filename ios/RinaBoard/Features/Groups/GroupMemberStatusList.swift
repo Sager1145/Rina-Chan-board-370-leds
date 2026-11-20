@@ -48,9 +48,8 @@ struct GroupMemberStatusList: View {
                 BoardSettingDifferences(boardID: member.physicalBoardID)
             }
         } else {
-            // The action sits beside the lines, centred on the row, so its
-            // standard-size tap target uses the row's height instead of
-            // adding to it.
+            // The action sits beside the lines, centred on the row; its
+            // standard-size tap target is a hit area only and adds no height.
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 8) {
@@ -105,7 +104,10 @@ struct GroupMemberStatusList: View {
                 autoConnector.connectNow(member)
             }
         case .connecting, .reconnecting:
-            EmptyView()
+            // Keeps the button's place, so the row's lines do not shift
+            // when the connection settles.
+            RowActionButton("断开") {}
+                .hidden()
         }
     }
 

@@ -94,11 +94,15 @@ final class ControlCenterCardTests: XCTestCase {
         let store = BoardGroupStore(defaults: makeIsolatedDefaults())
         let group = store.create(name: "Test")
         store.setMode(id: group.id, mode: .stitched)
-        for id in ["P1", "P2", "P3"] { try? store.addMember(groupID: group.id, member: .init(physicalBoardID: id, displayName: id)) }
+        let p1 = FakeBoardIdentity.uuid("P1"), p2 = FakeBoardIdentity.uuid("P2")
+        let p3 = FakeBoardIdentity.uuid("P3"), q9 = FakeBoardIdentity.uuid("Q9")
+        for id in [p1, p2, p3] {
+            XCTAssertNoThrow(try store.addMember(groupID: group.id, member: .init(physicalBoardID: id, displayName: id)))
+        }
         let targeted = store.groups[0]
-        let rows = [ControlTargetBoardRow(id: "a", records: [KnownBoard(id: "a", name: "Test board 1", physicalBoardID: "P1")], sessionID: nil),
-                    ControlTargetBoardRow(id: "b", records: [KnownBoard(id: "b", name: "Test board 2", physicalBoardID: "P2")], sessionID: nil),
-                    ControlTargetBoardRow(id: "z", records: [KnownBoard(id: "z", name: "Other", physicalBoardID: "Q9")], sessionID: nil)]
+        let rows = [ControlTargetBoardRow(id: "a", records: [KnownBoard(id: "a", name: "Test board 1", physicalBoardID: p1)], sessionID: nil),
+                    ControlTargetBoardRow(id: "b", records: [KnownBoard(id: "b", name: "Test board 2", physicalBoardID: p2)], sessionID: nil),
+                    ControlTargetBoardRow(id: "z", records: [KnownBoard(id: "z", name: "Other", physicalBoardID: q9)], sessionID: nil)]
         let names = ["a": "Test board 1", "b": "Test board 2", "z": "Other"]
         let entries = ControlTargetSwitcher.entries(rows: rows, groups: [targeted], checked: .group(group.id),
                                                     labelGroups: [targeted])
@@ -132,25 +136,32 @@ final class ControlCenterCardTests: XCTestCase {
         return host.sizeThatFits(in: CGSize(width: width, height: .infinity))
     }
 
-    @MainActor
-    func testARowActionHasAStandardSizeTapTarget() {
-        let size = height(of: RowActionButton("断开") {})
-        XCTAssertGreaterThanOrEqual(size.height, AppLayout.minimumTapTarget)
-        XCTAssertGreaterThanOrEqual(size.width, AppLayout.minimumTapTarget)
+    func testARowActionsHitAreaIsAtLeastTheStandardTapTarget() {
         XCTAssertEqual(RowActionButton.minimumSize, AppLayout.minimumTapTarget)
+        let small = RowActionButton.hitSize(for: CGSize(width: 28, height: 20))
+        XCTAssertEqual(small, CGSize(width: AppLayout.minimumTapTarget, height: AppLayout.minimumTapTarget))
+        let large = RowActionButton.hitSize(for: CGSize(width: 90, height: 60))
+        XCTAssertEqual(large, CGSize(width: 90, height: 60))
     }
 
-    /// Beside a row's lines the action uses the row's height: a row taller than
-    /// the target stays as tall as its content, a shorter one is the target.
+    /// Only the hit area is standard size: a row holding the button is as tall
+    /// as the same row without it, so a row whose button comes and goes does
+    /// not change height.
     @MainActor
-    func testARowActionBesideTheLinesDoesNotMakeTheRowTaller() {
-        func row(contentHeight: CGFloat) -> CGFloat {
+    func testARowActionAddsNoHeightToItsRow() {
+        let text = height(of: Text("连接").fixedSize())
+        let button = height(of: RowActionButton("连接") {})
+        XCTAssertEqual(button.height, text.height, accuracy: 0.5)
+        XCTAssertLessThan(button.height, AppLayout.minimumTapTarget)
+        func row(contentHeight: CGFloat, withButton: Bool) -> CGFloat {
             height(of: HStack(spacing: 8) {
                 Color.clear.frame(height: contentHeight)
-                RowActionButton("连接") {}
+                if withButton { RowActionButton("连接") {} }
             }).height
         }
-        XCTAssertEqual(row(contentHeight: 60), 60, accuracy: 0.5)
-        XCTAssertEqual(row(contentHeight: 20), AppLayout.minimumTapTarget, accuracy: 0.5)
+        for content in [CGFloat(20), 60] {
+            XCTAssertEqual(row(contentHeight: content, withButton: true),
+                           row(contentHeight: content, withButton: false), accuracy: 0.5)
+        }
     }
 }
