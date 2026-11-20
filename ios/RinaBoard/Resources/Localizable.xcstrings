@@ -36134,6 +36134,50 @@
           }
         }
       }
+    },
+    "文字播放中不能显示编号，请先停止。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Numbers can’t be shown while the text is playing. Stop first."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "テキストの再生中は番号を表示できません。先に停止してください。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文字播放中無法顯示編號，請先停止。"
+          }
+        }
+      }
+    },
+    "没有可以显示编号的已连接面板。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No connected board can show a number."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "番号を表示できる接続済みのボードがありません。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒有可以顯示編號的已連線面板。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

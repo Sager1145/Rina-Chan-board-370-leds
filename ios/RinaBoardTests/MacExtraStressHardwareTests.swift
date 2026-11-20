@@ -1429,7 +1429,6 @@ final class MacExtraStressHardwareTests: XCTestCase {
                 let current = bench.groups.groups.first { $0.id == group.id } ?? group
                 await bench.coordinator.stop(group: current)
             }
-            bench.coordinator.stopIdentifyLoop()
             scanner.stopScan()
             var failures: [String] = []
             for rig in rigs {

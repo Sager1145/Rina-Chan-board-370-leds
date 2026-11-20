@@ -242,6 +242,11 @@ struct BoardControlCenterView: View {
             }
         }
         .task { await loadPanelContents() }
+        // Leaving the panel ends the numbers it may have asked for. On the
+        // list, not on a row: a row also disappears by scrolling away.
+        .onDisappear {
+            if let group = targetedGroup { groupCoordinator.hideNumbers(for: group.id) }
+        }
         .task {
             // See ConnectionView: refresh the cache whenever this surface
             // (re)appears rather than trusting a possibly stale join.
@@ -656,12 +661,7 @@ struct BoardControlCenterView: View {
             }
 
             Section {
-                Button {
-                    Task { await groupCoordinator.identifyAll(group) }
-                } label: {
-                    Label("识别编号", systemImage: "number.circle")
-                }
-                .disabled(group.members.isEmpty)
+                GroupNumbersToggle(group: group, whileTargeted: true)
 
                 Button {
                     // This group is already the control target, which is

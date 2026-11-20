@@ -113,6 +113,8 @@ struct RinaBoardApp: App {
         ))
         // An output started from a page goes to the boards in scope.
         sessions.arbiter.scope = { [selectionStore] in selectionStore.outputMembers }
+        // Numbers asked for in the control centre belong to the control target.
+        coordinator.numbers.targetedGroupID = { [selectionStore] in selectionStore.targetedGroup?.id }
         let peerSettings = PeerSettingsDispatcher(
             groups: boardGroupStore, selection: selectionStore
         )
@@ -236,6 +238,8 @@ struct RinaBoardApp: App {
                         groupAutoCycle.suspendForBackground()
                         // Nobody is there to answer; nothing is carried out.
                         confirmations.cancel()
+                        // Nobody is looking at the numbers either.
+                        boardGroupCoordinator.hideAllNumbers()
                     }
                 }
                 .modifier(ControlTargetWiring(

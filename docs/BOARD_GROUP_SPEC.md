@@ -184,9 +184,14 @@ header with no Arduino dependencies) so they are testable with `c++ -std=c++17`.
   - resolves each member to a connected `BoardSession` via `boardIdentity`;
     exposes per-member state: offline / connected / unsupported(caps missing) /
     ready / uploading / playing / error(message).
-  - `identifyAll(draftOrder:)`: sends `identify{number: slot+1, ttlMs: 5000}`
-    to every connected member; while the layout editor is open, re-sends every
-    4 s so numbers follow drags; stops (ttl 0) when the editor closes.
+  - "Show numbers" (`GroupNumberPresenter`, rules in RinaCore
+    `GroupNumberDirector`): a switch per group. On sends
+    `identify{number: slot+1, ttlMs: 3000}` to every connected member; it
+    turns itself off after 3 s (fixed), off by hand sends `ttlMs: 0`. While
+    on, a reorder re-sends the new numbers for another 3 s, a member that
+    joins or reconnects gets its number for the time left, a member removed
+    or taken by another output is cancelled. Refused while the group's
+    stitch is preparing, playing or paused.
   - `play(text:, fps:, loop:)`: captures (group id, layoutRevision, each
     member's session + connection generation) at start; builds one group
     bitmap (mirror mode: V = 22, every viewportX = 0); uploads

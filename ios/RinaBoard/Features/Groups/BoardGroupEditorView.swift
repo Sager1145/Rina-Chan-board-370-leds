@@ -24,7 +24,6 @@ struct BoardGroupEditorView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     @State private var nameDraft = ""
-    @State private var isIdentifying = false
     /// App state, so the add-board list outlives a rebuild of this view.
     /// Keyed by this editor instance: another editor of the same group, or its
     /// binding writing `false`, must not close this one's list.
@@ -53,7 +52,7 @@ struct BoardGroupEditorView: View {
     /// layout edits (mode, reorder, gaps, membership) must be blocked — after
     /// they'd bump `layoutRevision`, the coordinator's pause/resume/step/
     /// speed/resync calls silently no-op while the boards keep the old
-    /// layout (BOARD_GROUP_SPEC.md §3). Renaming and identify stay allowed.
+    /// layout (BOARD_GROUP_SPEC.md §3). Renaming stays allowed.
     private func isLocked(_ group: BoardGroup) -> Bool {
         coordinator.isLayoutLocked(group: group)
     }
@@ -81,16 +80,8 @@ struct BoardGroupEditorView: View {
         }
         .onDisappear {
             commitName()
-            guard isIdentifying else { return }
-            isIdentifying = false
-            // N4: the loop must stop even if the group was deleted out from
-            // under this screen while it was open — `stopIdentifyLoop()`
-            // cancels the polling task unconditionally, with no group needed.
-            if let group {
-                coordinator.stopIdentifyLoop(for: group)
-            } else {
-                coordinator.stopIdentifyLoop()
-            }
+            // By id: the group may have been deleted under this screen (N4).
+            coordinator.hideNumbers(for: groupID)
         }
     }
 
@@ -176,13 +167,7 @@ struct BoardGroupEditorView: View {
                 }
                 .disabled(group.members.count >= BoardGroup.maxMembers || isLocked(group))
 
-                Button {
-                    toggleIdentify(group: group)
-                } label: {
-                    SwapLabel(isIdentifying ? "停止识别编号" : "识别编号",
-                              systemImage: isIdentifying ? "stop.circle" : "number.circle")
-                }
-                .disabled(group.members.isEmpty)
+                GroupNumbersToggle(group: group)
 
                 // Playback lives on the Text tab, which already drives the
                 // targeted group; this only points it at this group.
@@ -395,15 +380,6 @@ struct BoardGroupEditorView: View {
         let target = slot + delta
         guard group.members.indices.contains(target) else { return }
         store.moveMember(groupID: group.id, from: slot, to: target)
-    }
-
-    private func toggleIdentify(group: BoardGroup) {
-        isIdentifying.toggle()
-        if isIdentifying {
-            coordinator.startIdentifyLoop(for: group)
-        } else {
-            coordinator.stopIdentifyLoop(for: group)
-        }
     }
 }
 
