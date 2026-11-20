@@ -15911,6 +15911,28 @@
         }
       }
     },
+    "正在切换…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Switching…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "切り替え中…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在切換…"
+          }
+        }
+      }
+    },
     "正在建立实际控制连接" : {
       "comment" : "connecting board control transport",
       "extractionState" : "stale",
@@ -29599,6 +29621,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ 的板上畫面"
+          }
+        }
+      }
+    },
+    "%@ 的预览" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preview of %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ のプレビュー"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 的預覽"
           }
         }
       }

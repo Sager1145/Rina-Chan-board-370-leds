@@ -135,7 +135,9 @@ struct GroupScrollPreview: View {
 
     var body: some View {
         Group {
-            if let snapshot = liveSnapshot {
+            if showsOneBoard {
+                oneBoardPreview
+            } else if let snapshot = liveSnapshot {
                 livePreview(snapshot: snapshot)
             } else {
                 // No preview. The dark row stays so boards can still be
@@ -232,25 +234,12 @@ struct GroupScrollPreview: View {
     /// uploading, not yet a participant) draws a dark placeholder frame.
     @ViewBuilder
     private func livePreview(snapshot: BoardGroupCoordinator.PlaybackSnapshot) -> some View {
-        let groupPaused = engine.isPaused
         let row = { (frameIndex: Int) in
             boardRow(members: snapshot.memberOrder) { index in
-                let member = snapshot.memberOrder[index]
-                let isLive = GroupPreviewPolicy.cellIsLive(
-                    coordinator.status(for: member, in: group.id),
-                    isLiveParticipant: engine.isLiveParticipant(member),
-                    groupPaused: groupPaused
-                )
-                let live = isLive
-                    ? snapshot.playback.frame(of: snapshot.bitmap, at: frameIndex, viewportX: snapshot.viewportXs[index])
-                    : PackedFrame()
-                // A member outside the page's mode holds its last frame; the
-                // others keep scrolling.
-                return holds.frame(for: member.physicalBoardID, live: live, isLive: isLive,
-                                   paused: scope?.pausesGroupMember(member) ?? false)
+                liveFrame(snapshot: snapshot, member: index, at: frameIndex)
             }
         }
-        if groupPaused {
+        if engine.isPaused {
             // A still frame; step() changes pausedFrame, which re-renders.
             row(engine.currentFrame() ?? 0)
         } else {
@@ -258,6 +247,54 @@ struct GroupScrollPreview: View {
                 row(engine.currentFrame() ?? 0)
             }
         }
+    }
+
+    /// What member `index` of `snapshot` shows at `frameIndex`. Only a board
+    /// the coordinator has positive evidence is running this content
+    /// (`GroupPreviewPolicy.cellIsLive`) draws the live window; any other
+    /// draws a dark frame.
+    private func liveFrame(snapshot: BoardGroupCoordinator.PlaybackSnapshot, member index: Int,
+                           at frameIndex: Int) -> PackedFrame {
+        let member = snapshot.memberOrder[index]
+        let isLive = GroupPreviewPolicy.cellIsLive(
+            coordinator.status(for: member, in: group.id),
+            isLiveParticipant: engine.isLiveParticipant(member),
+            groupPaused: engine.isPaused
+        )
+        let live = isLive
+            ? snapshot.playback.frame(of: snapshot.bitmap, at: frameIndex, viewportX: snapshot.viewportXs[index])
+            : PackedFrame()
+        // A member outside the page's mode holds its last frame; the
+        // others keep scrolling.
+        return holds.frame(for: member.physicalBoardID, live: live, isLive: isLive,
+                           paused: scope?.pausesGroupMember(member) ?? false)
+    }
+
+    // MARK: - One board for a mirror group
+
+    /// A mirror group shows the same on every board, so one board stands for
+    /// them all, drawn in the single-board row (`BoardPreviewRow`): the same
+    /// width, the same phone cap and no caption, so going between a board
+    /// and its group never changes the preview's height (N1 a). One board
+    /// has nothing to reorder.
+    @ViewBuilder
+    private var oneBoardPreview: some View {
+        if let snapshot = liveSnapshot, !snapshot.memberOrder.isEmpty {
+            if engine.isPaused {
+                oneBoardRow(liveFrame(snapshot: snapshot, member: 0, at: engine.currentFrame() ?? 0))
+            } else {
+                TimelineView(.animation(minimumInterval: Double(max(snapshot.intervalMs, 1)) / 1000)) { _ in
+                    oneBoardRow(liveFrame(snapshot: snapshot, member: 0, at: engine.currentFrame() ?? 0))
+                }
+            }
+        } else {
+            oneBoardRow(PackedFrame())
+        }
+    }
+
+    private func oneBoardRow(_ frame: PackedFrame) -> some View {
+        BoardPreviewRow(frame: frame, color: color, brightness: brightness,
+                        accessibilityDescription: String(localized: "\(group.name) 的预览"))
     }
 
     // MARK: - Draft (not yet playing) preview
@@ -324,9 +361,7 @@ struct GroupScrollPreview: View {
                         switch phase {
                         case .began: return beginMemberDrag(memberID: member.physicalBoardID, ids: ids)
                         case .changed(let translation): updateDrag(translation: translation)
-                        case .ended(let translation):
-                            updateDrag(translation: translation)
-                            finishDrag()
+                        case .ended(let translation): finishDrag(at: translation)
                         case .cancelled: cancelDrag(outcome: "cancelled")
                         }
                         return true
@@ -459,8 +494,13 @@ struct GroupScrollPreview: View {
 
     @State private var dropTask: Task<Void, Never>?
 
-    private func finishDrag() {
+    /// The release's last move goes into the drop's own animated update. A
+    /// separate unanimated write of the drag just before it (as a `changed`
+    /// would make) could take the whole release update with it, and the
+    /// board then snapped into its slot instead of gliding (Z1).
+    private func finishDrag(at translation: CGSize) {
         guard var current = drag, !current.released else { return }
+        current.reorder.move(to: translation)
         switch current.reorder.end() {
         case .springBack(.locked):
             // Refused: the board springs back, nothing is sent (B6).

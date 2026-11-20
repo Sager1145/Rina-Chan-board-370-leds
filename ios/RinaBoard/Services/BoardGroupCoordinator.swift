@@ -267,8 +267,9 @@ public final class BoardGroupCoordinator {
     private var pendingResume = false
     /// A resume is sampling clocks or sending its starts. The group still
     /// reads as paused then, but a board held now would miss the start: no
-    /// held rejoin begins or completes until the resume is over.
-    private var isResuming = false
+    /// held rejoin begins or completes until the resume is over. The Text
+    /// page's transport shows it as busy rather than "Resume".
+    public private(set) var isResuming = false
     /// The board IDs the latest `play()` attempt claimed output leases for
     /// (set synchronously alongside `tokens` when it claims them, before the
     /// upload/clock-sync phases even start — so it already covers an
