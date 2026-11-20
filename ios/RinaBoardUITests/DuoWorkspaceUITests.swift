@@ -71,7 +71,7 @@ final class DuoWorkspaceUITests: XCTestCase {
                 .map { "controlCenter.toolbar." + $0 }
         assertSeparateToolbarControls(app, ids: ids)
         let baseline = ids.map { app.descendants(matching: .any)[$0].firstMatch.frame }
-        let tabs = ["Expressions", "Text", "Speak", "Live", "Settings"].map { app.buttons[$0].firstMatch }
+        let tabs = ["Faces", "Text", "Speak", "Live", "Settings"].map { app.buttons[$0].firstMatch }
         for tab in tabs { XCTAssertTrue(tab.exists, tab.description) }
         let tabFrames = tabs.map(\.frame)
         let boardControls = app.collectionViews["board.workspace.controlCenter"].firstMatch

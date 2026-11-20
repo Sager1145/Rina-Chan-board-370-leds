@@ -61,7 +61,7 @@ final class AcceptanceUITests: XCTestCase {
         if app.tabBars.firstMatch.exists { return app.tabBars.buttons.element(boundBy: index) }
         // Duo's native vertical rail exposes buttons without a TabBar node.
         let labels = [
-            ["表情显示", "表情顯示", "Expressions", "表情表示"],
+            ["表情显示", "表情顯示", "Faces", "表情表示"],
             ["文字滚动", "文字滾動", "Text", "文字スクロール"],
             ["口型识别", "嘴形识别", "嘴型辨識", "Speak", "口形認識"],
             ["演出", "Live", "ライブ"],

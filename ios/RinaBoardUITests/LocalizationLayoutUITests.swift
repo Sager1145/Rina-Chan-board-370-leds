@@ -9,7 +9,7 @@ final class LocalizationLayoutUITests: XCTestCase {
     func testSimplifiedChineseLayout() { inspect(language: "zh-Hans", locale: "zh_CN", tabs: ["表情显示", "文字滚动", "口型识别", "演出", "设置"]) }
     func testTraditionalChineseLayout() { inspect(language: "zh-Hant", locale: "zh_TW", tabs: ["表情顯示", "文字滾動", "嘴型辨識", "演出", "設定"]) }
     func testJapaneseLayout() { inspect(language: "ja", locale: "ja_JP", tabs: ["表情表示", "文字スクロール", "口形認識", "ライブ", "設定"]) }
-    func testEnglishLayout() { inspect(language: "en", locale: "en_US", tabs: ["Expressions", "Text", "Speak", "Live", "Settings"]) }
+    func testEnglishLayout() { inspect(language: "en", locale: "en_US", tabs: ["Faces", "Text", "Speak", "Live", "Settings"]) }
 
     private func inspect(language: String, locale: String, tabs: [String]) {
         let app = XCUIApplication()

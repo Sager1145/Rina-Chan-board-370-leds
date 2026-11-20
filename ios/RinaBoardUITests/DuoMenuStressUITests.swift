@@ -4,9 +4,9 @@ import XCTest
 /// through Device Hub when RINA_STRESS_REQUEST is printed by the runner.
 @MainActor
 final class DuoMenuStressUITests: XCTestCase {
-    private let tabs = ["Expressions", "Text", "Speak", "Live", "Settings"]
+    private let tabs = ["Faces", "Text", "Speak", "Live", "Settings"]
     private let orientations: [UIDeviceOrientation] = [.portrait, .landscapeLeft, .portraitUpsideDown, .landscapeRight]
-    private var selected = "Expressions"
+    private var selected = "Faces"
     private var tabEdges = Set<String>()
     private var orientationEdges = Set<String>()
     private var toolbarFrames: [String: CGRect] = [:]
@@ -129,7 +129,7 @@ final class DuoMenuStressUITests: XCTestCase {
         rotate(app, to: orientations[probeDirection], folded: false)
         print("RINA_PROBE_RETAINED selected=\(selected) actual=\(actualSelection(capture(app)))")
         fflush(stdout)
-        for tab in ["Expressions", "Settings", "Text"] {
+        for tab in ["Faces", "Settings", "Text"] {
             select(app, tab)
             for name in tabs {
                 let button = tabButton(app, name)
@@ -296,7 +296,7 @@ final class DuoMenuStressUITests: XCTestCase {
             let overlay = app.descendants(matching: .any)[label].firstMatch
             if overlay.exists { XCTAssertTrue(overlay.waitForNonExistence(timeout: 15)) }
         }
-        selected = "Expressions"
+        selected = "Faces"
         return app
     }
 
@@ -414,19 +414,19 @@ final class DuoMenuStressUITests: XCTestCase {
     // The first tab's English title changed from Faces to Expressions.
     // Match both app versions while checking the same observed page content.
     private func tabButton(_ app: XCUIApplication, _ name: String) -> XCUIElement {
-        let names = name == "Expressions" ? ["Expressions", "Faces"] : [name]
+        let names = [name]
         return app.buttons.matching(NSPredicate(format: "label IN %@", names)).firstMatch
     }
 
     private func tabSnapshot(_ state: MenuSnapshot, _ name: String) -> (any XCUIElementSnapshot)? {
-        state.first(.button, label: name) ?? (name == "Expressions" ? state.first(.button, label: "Faces") : nil)
+        state.first(.button, label: name)
     }
 
     private func actualSelection(_ state: MenuSnapshot) -> Bool {
         // Page content remains reliable while native compressed tab children
         // retain their uncompressed accessibility frames/selection traits.
         switch selected {
-        case "Expressions": return state.first(.staticText, label: "Left eye") != nil
+        case "Faces": return state.first(.staticText, label: "Left eye") != nil
         case "Text": return state.first(.textView, label: "Scrolling text content") != nil
         case "Speak":
             return state.first(labelPrefix: "Lip sync preview") != nil
