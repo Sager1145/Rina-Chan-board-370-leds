@@ -541,7 +541,7 @@ struct LipSyncMouthMappingView: View {
                              brightness: brightness) { id in
             model.setMouthId(id, for: vowel)
         }
-        .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 0))
+        .partSelectorRow()
     }
 
     private func costumeSelector(group: PartGroup) -> some View {
@@ -552,7 +552,17 @@ struct LipSyncMouthMappingView: View {
                              brightness: brightness) { id in
             model.setCostumePart(id, for: group)
         }
-        .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 0))
+        .partSelectorRow()
+    }
+}
+
+private extension View {
+    /// The selector draws its own card and keeps its content clear of both
+    /// edges, so the list row contributes neither background nor insets (same
+    /// as on the Control tab); otherwise the card is doubled and lopsided.
+    func partSelectorRow() -> some View {
+        listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear)
     }
 }
 

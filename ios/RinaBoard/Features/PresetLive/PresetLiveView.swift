@@ -247,9 +247,14 @@ struct PresetLiveView: View {
                 }
             } else if let performance = selectedPerformance,
                       !model.hasAudioAvailable(for: performance) {
-                Text("这首没有音频文件。运行 tools/fetch_preset_live_audio.sh 获取，或改选「自定义」导入你自己的音频。")
+                Text("这首歌在此版本中没有音频，演出时将没有声音。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                #if DEBUG
+                Text(verbatim: "Dev: run tools/fetch_preset_live_audio.sh to fetch this song's audio.")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                #endif
             }
         }
     }
