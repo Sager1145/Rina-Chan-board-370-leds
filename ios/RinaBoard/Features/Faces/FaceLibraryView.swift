@@ -13,6 +13,9 @@ struct FaceLibraryView: View {
     @Environment(\.duoWorkspace) private var duoWorkspace
     @Environment(\.foldedDuo) private var foldedDuo
 
+    /// Height of the floating search field plus its margins.
+    static let searchFieldClearance: CGFloat = 76
+
     private var keepsActionsInMenu: Bool { duoWorkspace || foldedDuo }
 
     @State private var editMode: EditMode = .inactive
@@ -134,8 +137,13 @@ struct FaceLibraryView: View {
                     .font(.footnote).foregroundStyle(.secondary)
             }
             if visible.isEmpty && !isLoading && model.errorMessage == nil {
-                Text(isSearching ? "没有匹配的表情" : "暂无")
-                    .foregroundStyle(.secondary)
+                let emptyTitle: LocalizedStringKey = isSearching ? "没有匹配的表情" : "暂无"
+                ContentUnavailableView(emptyTitle,
+                                       systemImage: isSearching ? "magnifyingglass" : "face.smiling")
+                    .frame(maxWidth: .infinity, minHeight: 220)
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+                    .accessibilityIdentifier("faces.empty")
             }
 
             // One ordered section, so presets and user faces can interleave.
@@ -159,6 +167,9 @@ struct FaceLibraryView: View {
             }
         }
         .listStyle(.insetGrouped)
+        // The floating search field sits over the bottom of the list: leave
+        // room so the empty state and the last real row clear it.
+        .contentMargins(.bottom, keepsActionsInMenu ? 0 : Self.searchFieldClearance, for: .scrollContent)
         .navigationTitle("板上表情")
         .navigationBarTitleDisplayMode(.inline)
         .modifier(FaceLibrarySearchPlacement(text: $searchText, inMenu: keepsActionsInMenu))

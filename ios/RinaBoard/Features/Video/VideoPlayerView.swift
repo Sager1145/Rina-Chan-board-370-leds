@@ -57,19 +57,26 @@ struct VideoPlayerView: View {
     private var sourcePreviewSection: some View {
         Section {
             ZStack {
-                Color.black
                 if let player = model.player {
+                    Color.black
                     PlayerLayerView(player: player, gravity: playerGravity)
                         .scaleEffect(x: model.settings.mirror ? -1 : 1)
                 } else {
-                    Image(systemName: "film")
-                        .font(.largeTitle)
-                        .foregroundStyle(.secondary)
+                    // Same neutral surface as the other empty previews, in
+                    // both appearances; black is reserved for real video.
+                    Color.primary.opacity(0.06)
+                    VStack(spacing: 8) {
+                        Image(systemName: "film")
+                            .font(.largeTitle)
+                        Text("没有视频")
+                            .font(.subheadline)
+                    }
+                    .foregroundStyle(.secondary)
                 }
             }
             .aspectRatio(CGFloat(LEDBoardGeometry.cols) / CGFloat(LEDBoardGeometry.rows),
                          contentMode: .fit)
-            // Framed by the list card around it, so the black picture doesn't
+            // Framed by the list card around it, so a black picture doesn't
             // dissolve into a dark-mode page. A stroke on a zero-inset row
             // doesn't work: the cell's own larger corner radius clips the
             // stroke's corners away.
