@@ -58,7 +58,10 @@ struct PresetLiveView: View {
     private var previewBoard: some View {
         BoardPagePreview(page: .performance, isEnabled: !model.isPlaying && model.canPlay,
                          disabledReason: NoticeActionText.text(
-                            for: PageActionBlock.performance(isPlaying: model.isPlaying, canPlay: model.canPlay),
+                            for: PageActionBlock.performance(
+                                isPlaying: model.isPlaying, hasScript: model.script != nil,
+                                hasAudio: model.hasAudio,
+                                hasSelection: model.selectedBuiltIn != nil || model.isCustomMode),
                             page: .performance),
                          action: requestPlay) {
             BoardPreviewRow(

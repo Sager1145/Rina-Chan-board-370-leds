@@ -22,7 +22,7 @@ final class NoticeStatusWordsTests: XCTestCase {
     func testWhyEachPageActionIsOffIsWordedAndNothingIsSaidWhileItCanRun() {
         XCTAssertNil(NoticeActionText.text(for: nil, page: .performance))
         for page in [ContentPage.performance, .video, .lipSync] {
-            for block: PageActionBlock in [.running, .nothingToPlay, .noVideo, .loadingVideo, .notConnected,
+            for block: PageActionBlock in [.running, .noSong, .noAudio, .noScript, .noVideo, .loadingVideo, .notConnected,
                                            .starting, .calibrating, .noFaceLibrary] {
                 let text = NoticeActionText.text(for: block, page: page)
                 XCTAssertFalse(text?.isEmpty ?? true, "\(page) \(block)")

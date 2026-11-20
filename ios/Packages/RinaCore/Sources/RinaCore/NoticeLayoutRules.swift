@@ -102,7 +102,7 @@ public enum NoticeLayoutRules {
         guard hasAction else { return .consequence }
         if !isEnabled {
             if let disabledReason, !disabledReason.isEmpty { return .reason(disabledReason) }
-            return .unavailable
+            return isReading ? .reading : .unavailable
         }
         return isReading ? .reading : .consequence
     }

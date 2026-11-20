@@ -112,7 +112,7 @@ final class GroupPreviewSimulatorUITests: XCTestCase {
             for cell in initial {
                 XCTAssertGreaterThanOrEqual(cell.frame.width, 65)
                 XCTAssertGreaterThan(cell.frame.height, 44)
-                XCTAssertFalse(cell.label.contains("Offline"))
+                XCTAssertFalse(cell.label.contains("Not connected") || cell.label.contains("未连接"))
             }
             // Freeze identities before dragging: index-bound XCUIElements
             // resolve again after reorder and would otherwise change the expected order.

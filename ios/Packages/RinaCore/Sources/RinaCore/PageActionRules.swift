@@ -6,7 +6,12 @@ import Foundation
 public enum PageActionBlock: Equatable, Sendable {
     /// Already running.
     case running
-    case nothingToPlay
+    /// No song chosen yet.
+    case noSong
+    /// A song is chosen but its audio is not there.
+    case noAudio
+    /// The song has no performance script.
+    case noScript
     case noVideo
     case loadingVideo
     case notConnected
@@ -14,10 +19,14 @@ public enum PageActionBlock: Equatable, Sendable {
     case calibrating
     case noFaceLibrary
 
-    /// 演出: needs a script and a song.
-    public static func performance(isPlaying: Bool, canPlay: Bool) -> PageActionBlock? {
+    /// 演出: needs a script and the song's audio. `hasSelection` is a
+    /// built-in song chosen or custom mode entered.
+    public static func performance(isPlaying: Bool, hasScript: Bool, hasAudio: Bool,
+                                   hasSelection: Bool) -> PageActionBlock? {
         if isPlaying { return .running }
-        return canPlay ? nil : .nothingToPlay
+        if hasScript && hasAudio { return nil }
+        if !hasScript { return hasSelection ? .noScript : .noSong }
+        return .noAudio
     }
 
     /// 视频.

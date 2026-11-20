@@ -24,6 +24,13 @@ final class NoticeActionRulesTests: XCTestCase {
         }
     }
 
+    func testAPageThatIsOffWhileReadingWithoutAReasonSaysReading() {
+        XCTAssertEqual(NoticeLayoutRules.actionLine(hasAction: true, isEnabled: false, isReading: true,
+                                                    disabledReason: nil), .reading)
+        XCTAssertEqual(NoticeLayoutRules.actionLine(hasAction: true, isEnabled: false, isReading: true,
+                                                    disabledReason: "Why"), .reason("Why"))
+    }
+
     func testWhileTheBoardsAreBeingReadTheActionIsOffAndSaysSo() {
         XCTAssertEqual(NoticeLayoutRules.actionLine(hasAction: true, isEnabled: true, isReading: true,
                                                     disabledReason: nil), .reading)
@@ -56,9 +63,16 @@ final class NoticeActionRulesTests: XCTestCase {
     // MARK: Why a page's action is off
 
     func testPerformanceBlocks() {
-        XCTAssertNil(PageActionBlock.performance(isPlaying: false, canPlay: true))
-        XCTAssertEqual(PageActionBlock.performance(isPlaying: false, canPlay: false), .nothingToPlay)
-        XCTAssertEqual(PageActionBlock.performance(isPlaying: true, canPlay: true), .running)
+        func block(_ p: Bool, _ s: Bool, _ a: Bool, _ sel: Bool) -> PageActionBlock? {
+            PageActionBlock.performance(isPlaying: p, hasScript: s, hasAudio: a, hasSelection: sel)
+        }
+        XCTAssertNil(block(false, true, true, true))
+        XCTAssertEqual(block(true, true, true, true), .running)
+        XCTAssertEqual(block(false, false, false, false), .noSong)
+        // A built-in song is chosen but has no audio file: not "choose a song".
+        XCTAssertEqual(block(false, true, false, true), .noAudio)
+        XCTAssertEqual(block(false, false, false, true), .noScript)
+        XCTAssertEqual(block(false, false, true, true), .noScript)
     }
 
     func testVideoBlocks() {

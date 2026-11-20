@@ -387,7 +387,9 @@ enum NoticeActionText {
         guard let block else { return nil }
         switch block {
         case .running: return page == .lipSync ? String(localized: "正在同步") : String(localized: "正在播放")
-        case .nothingToPlay: return String(localized: "请先选择一首歌曲")
+        case .noSong: return String(localized: "请先选择一首歌曲")
+        case .noAudio: return String(localized: "这首歌还没有音频文件")
+        case .noScript: return String(localized: "这首歌还没有演出脚本")
         case .noVideo: return String(localized: "请先选择一个视频")
         case .loadingVideo: return String(localized: "正在载入视频…")
         case .notConnected: return String(localized: "请先连接面板")

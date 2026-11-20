@@ -36226,6 +36226,50 @@
         }
       }
     },
+    "这首歌还没有音频文件" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This song has no audio file yet"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この曲にはまだ音声ファイルがありません"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這首歌還沒有音訊檔案"
+          }
+        }
+      }
+    },
+    "这首歌还没有演出脚本" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This song has no performance script yet"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この曲にはまだ演出スクリプトがありません"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這首歌還沒有演出腳本"
+          }
+        }
+      }
+    },
     "请先选择一首歌曲" : {
       "localizations" : {
         "en" : {
