@@ -45,6 +45,15 @@ final class GroupNumberPresenterTests: XCTestCase {
                             file: file, line: line) { self.last(id) == expected }
     }
 
+    /// On the real clock the time left is three seconds less the moment it
+    /// took to send: the number, and close to all of its time.
+    private func waitForNumber(_ id: String, _ number: Int, file: StaticString = #filePath, line: UInt = #line) async {
+        await waitUntilTrue("\(id) was not shown \(number) for about three seconds", file: file, line: line) {
+            guard let sent = self.last(id) else { return false }
+            return sent[0] == number && (2500...3000).contains(sent[1])
+        }
+    }
+
     /// Lets work that is already due run, before asserting that nothing was sent.
     private func settle() async {
         for _ in 0..<20 { try? await Task.sleep(for: .milliseconds(2)) }
@@ -420,7 +429,7 @@ final class GroupNumberPresenterTests: XCTestCase {
         let playback = rig.coordinator
         XCTAssertNil(playback.showNumbers(for: group))
         XCTAssertTrue(playback.isShowingNumbers(group.id))
-        await waitFor("B", [2, 3000])
+        await waitForNumber("B", 2)
 
         try await playback.play(group: group, text: "AB", fps: 10, loop: true)
         await waitUntilTrue("the switch stayed on over the stitch") { !playback.isShowingNumbers(group.id) }
@@ -438,7 +447,7 @@ final class GroupNumberPresenterTests: XCTestCase {
         await playback.stop(group: group)
         XCTAssertNil(playback.numbersRefusal(for: group))
         XCTAssertNil(playback.showNumbers(for: group))
-        await waitFor("A", [1, 3000])
+        await waitForNumber("A", 1)
         playback.hideAllNumbers()
     }
 }
