@@ -1,10 +1,15 @@
 import XCTest
 @testable import RinaBoard
 
-/// Y4: the Board Expressions list must leave room for the floating search
-/// field (empty state and last row), at least a 44 pt field plus its margins.
+/// Y4: the Board Expressions list leaves room for the floating search field
+/// only where the field actually floats over the list.
 final class Y4PagesMetricsTests: XCTestCase {
-    func testSearchFieldClearanceCoversTheFloatingField() {
-        XCTAssertGreaterThanOrEqual(FaceLibraryView.searchFieldClearance, PillMetrics.height + 16)
+    func testClearanceCoversTheFloatingFieldWhenItFloats() {
+        XCTAssertGreaterThanOrEqual(FaceLibraryView.bottomClearance(searchFloatsAtBottom: true),
+                                    PillMetrics.height + 16)
+    }
+
+    func testNoDeadSpaceWhenSearchIsInTheNavigationBar() {
+        XCTAssertEqual(FaceLibraryView.bottomClearance(searchFloatsAtBottom: false), 0)
     }
 }
