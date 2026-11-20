@@ -377,17 +377,27 @@ final class FaceLibraryModel {
             let data = try await connection.getFaces()
             guard generation == connection.connectionGeneration,
                   revision == boardLoadRevision else { return false }
+            // The generation and boot this document was read at, before the
+            // parse below suspends.
+            let readGen = connection.currentFacesGeneration
+            let readBoot = connection.bootId
             // Parsed off the main actor: it runs on every board visit.
             let decode = boardLibraryDecoder
             let document = try await Task.detached(priority: .userInitiated) { try decode(data) }.value
             // A newer read, or another link, may have started meanwhile.
             guard generation == connection.connectionGeneration,
                   revision == boardLoadRevision else { return false }
+            // A face write confirmed during the parse: this document is older
+            // than the board, so read it again.
+            guard connection.currentFacesGeneration == readGen,
+                  connection.bootId == readBoot else {
+                return await reload(connection: connection, bundle: bundle)
+            }
             faceDocument = document
             boardID = currentBoardID
             boardGeneration = generation
-            boardBootId = connection.bootId
-            boardFacesGen = connection.currentFacesGeneration
+            boardBootId = readBoot
+            boardFacesGen = readGen
             return true
         } catch is CancellationError {
             return false

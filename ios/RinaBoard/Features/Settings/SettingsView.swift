@@ -101,7 +101,8 @@ private struct RevealedTrailingMargin: ViewModifier, Animatable {
     let margin: CGFloat
     let barInset: CGFloat
     var reveal: CGFloat
-    var animatableData: CGFloat {
+    // Animatable's requirement is nonisolated; ViewModifier makes the type main-actor.
+    nonisolated var animatableData: CGFloat {
         get { reveal }
         set { reveal = newValue }
     }
