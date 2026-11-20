@@ -1291,7 +1291,7 @@ private final class RecordingTextTransport: @MainActor RinaTransport {
                 if name == "scroll_seek" { onScrollSeek?() }
                 if name == "get_info" {
                     reply = try JSONSerialization.data(withJSONObject: [
-                        "ok": true, "proto": 1, "bootId": "aaaaaaaa", "caps": caps,
+                        "ok": true, "proto": 1, "bootId": "aaaaaaaa", "caps": caps, "uuid": uuid,
                     ])
                 }
                 if rejectCommands { reply = Data(#"{"ok":false,"error":"denied"}"#.utf8) }
