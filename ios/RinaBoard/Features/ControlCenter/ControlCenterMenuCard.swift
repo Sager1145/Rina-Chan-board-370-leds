@@ -246,7 +246,17 @@ private struct ControlCenterSheet: View {
                 // cut rows across the glass.
                 .scrollEdgeEffectStyle(.soft, for: .top)
                 .frame(height: max(0, height - ControlCenterCardStop.collapsedHeight))
-                .clipped()
+                // Rows leave the list's area dimmed out, under the row of
+                // buttons above and over the tab bar below, never cut flat.
+                .mask {
+                    VStack(spacing: 0) {
+                        LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+                            .frame(height: 12)
+                        Color.black
+                        LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+                            .frame(height: 16)
+                    }
+                }
                 .opacity(detents.revealProgress(height: Double(height)))
                 .transition(.opacity)
             }
@@ -383,17 +393,16 @@ private final class PresentedHeight {
 }
 
 /// Reads the height through an animation: SwiftUI sets `animatableData` to
-/// every in-between value it draws.
+/// every in-between value it draws and runs `body` with each, which is
+/// where the value is recorded.
 private struct PresentedHeightReader: ViewModifier, Animatable {
     var height: CGFloat
     let presented: PresentedHeight
 
-    var animatableData: CGFloat {
+    // Animatable is not main-actor isolated; a view modifier is.
+    nonisolated var animatableData: CGFloat {
         get { height }
-        set {
-            height = newValue
-            presented.value = newValue
-        }
+        set { height = newValue }
     }
 
     func body(content: Content) -> some View {
