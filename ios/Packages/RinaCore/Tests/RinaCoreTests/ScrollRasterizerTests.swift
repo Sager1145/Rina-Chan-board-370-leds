@@ -60,19 +60,17 @@ final class ScrollRasterizerTests: XCTestCase {
         XCTAssertEqual(missing.rows, fallback.rows)
     }
 
-    func testBitmapWidthAndFrameCountForSingleCharacter() throws {
+    func testTextBitmapIsExactlyTheGlyphWidthAndFrameCountAddsTheDisplay() throws {
         let font = try loadFont()
-        let bitmap = ScrollRasterizer.buildBitmap(text: "A", font: font)
-        // width = max(52, 26 + 6 + 26) = 58
-        XCTAssertEqual(bitmap.width, 58)
-        let projected = ScrollRasterizer.projectedFrameCount(forBitmapWidth: bitmap.width)
-        // frameCount = maxOffset + 1 = (58 - 22) + 1 = 37 (before rotation)
-        XCTAssertEqual(projected, 37)
+        let bitmap = ScrollRasterizer.buildTextBitmap(text: "A", font: font)
+        XCTAssertEqual(bitmap.width, 6)
+        let timeline = try ScrollRasterizer.makeTimeline(text: "A", font: font, fps: 10)
+        XCTAssertEqual(timeline.frameCount, 6 + 22 + 1)
     }
 
     func testVerticalOffsetPlacesInkInExpectedMatrixRows() throws {
         let font = try loadFont()
-        let bitmap = ScrollRasterizer.buildBitmap(text: "A", font: font)
+        let bitmap = ScrollRasterizer.buildTextBitmap(text: "A", font: font)
         // baseY = verticalOffset(5) + dstY(0) + yOffset(-2) = 3.
         // Glyph ink rows 2..9 (0-indexed) -> matrix rows 5..12.
         let litRows = Set((0..<MatrixGeometry.rows).filter { y in bitmap.rows[y].contains(true) })
@@ -87,7 +85,7 @@ final class ScrollRasterizerTests: XCTestCase {
             let scalar = try XCTUnwrap(text.unicodeScalars.first)
             let glyph = font.glyph(for: scalar)
             let ink = (0..<glyph.height).filter { $0 < glyph.rows.count && glyph.rows[$0].contains(true) }
-            let bitmap = ScrollRasterizer.buildBitmap(text: text, font: font)
+            let bitmap = ScrollRasterizer.buildTextBitmap(text: text, font: font)
             let lit = (0..<MatrixGeometry.rows).filter { bitmap.rows[$0].contains(true) }
             return (lit, ink.map { $0 + ScrollRasterizer.verticalOffset(font: font) + glyph.dstY + glyph.yOffset })
         }
@@ -102,21 +100,21 @@ final class ScrollRasterizerTests: XCTestCase {
             XCTAssertEqual(result.lit, result.glyphInk, "\(unchanged) must not move")
         }
         // Mixed text keeps every glyph's own rule and the same width.
-        let mixed = ScrollRasterizer.buildBitmap(text: "A\u{6F22}", font: font)
-        let separate = ScrollRasterizer.buildBitmap(text: "A", font: font).width
+        let mixed = ScrollRasterizer.buildTextBitmap(text: "A\u{6F22}", font: font)
+        let separate = ScrollRasterizer.buildTextBitmap(text: "A", font: font).width
             + font.glyph(for: Unicode.Scalar(0x6F22)!).advance
         XCTAssertEqual(mixed.width, separate)
     }
 
-    func testFramesAreValidAndFirstFrameAfterRotationIsLit() throws {
+    func testEveryFrameIsValidAndEndsAreDark() throws {
         let font = try loadFont()
         let timeline = try ScrollRasterizer.makeTimeline(text: "A", font: font, fps: 10)
-        let frames = timeline.materializedFrames()
-        XCTAssertFalse(frames.isEmpty)
-        for frame in frames {
-            XCTAssertTrue(frame.validate())
+        for i in 0..<timeline.frameCount {
+            XCTAssertTrue(timeline.frame(at: i).validate(), "frame \(i)")
         }
-        XCTAssertGreaterThan(timeline.frame(at: 0).litCount, 0)
+        XCTAssertTrue(timeline.frame(at: 0).isEmpty)
+        XCTAssertTrue(timeline.frame(at: timeline.frameCount - 1).isEmpty)
+        XCTAssertGreaterThan(timeline.frame(at: timeline.playback.homeFrame).litCount, 0)
     }
 
     func testEmojiPresentationNormalisation() {
@@ -142,8 +140,8 @@ final class ScrollRasterizerTests: XCTestCase {
         print("[ScrollRasterizerTests] default-text rasterisation took \(elapsed * 1000) ms, frameCount=\(timeline.frameCount)")
         XCTAssertGreaterThan(timeline.frameCount, 100)
         XCTAssertLessThanOrEqual(timeline.frameCount, ScrollRasterizer.maxFrames)
-        for frame in timeline.materializedFrames() {
-            XCTAssertTrue(frame.validate())
+        for i in 0..<timeline.frameCount {
+            XCTAssertTrue(timeline.frame(at: i).validate(), "frame \(i)")
         }
     }
 
@@ -172,42 +170,15 @@ final class ScrollRasterizerTests: XCTestCase {
         }
     }
 
-    func testTimelineRotationMatchesFirstLitFrameIndex() throws {
+    /// The longest text that fits plays in at most `maxFrames` frames.
+    func testLongestTextFillsTheFrameCap() throws {
         let font = try loadFont()
-        let text = "A"
-        let bitmap = ScrollRasterizer.buildBitmap(text: text, font: font)
-        let maxOffset = max(1, bitmap.width - MatrixGeometry.cols)
-        var unrotatedFrames: [PackedFrame] = []
-        for offset in 0...maxOffset {
-            unrotatedFrames.append(ScrollRasterizer.frame(from: bitmap, offset: offset))
-        }
-        let expectedRotation = unrotatedFrames.firstIndex(where: { $0.litCount > 0 }) ?? 0
-
-        let timeline = try ScrollRasterizer.makeTimeline(text: text, font: font, fps: 10)
-        XCTAssertEqual(timeline.rotation, expectedRotation)
-        XCTAssertGreaterThan(timeline.rotation, 0)
-        XCTAssertEqual(timeline.frame(at: 0).litCount, unrotatedFrames[expectedRotation].litCount)
-    }
-
-    func testMaterializedFramesMatchFrameAtAndRotatedOffset() throws {
-        let font = try loadFont()
-        let timeline = try ScrollRasterizer.makeTimeline(text: "A", font: font, fps: 10)
-        XCTAssertGreaterThan(timeline.rotation, 0)
-        XCTAssertGreaterThan(timeline.frameCount, 1)
-
-        let materialized = timeline.materializedFrames()
-        var viaFrameAt: [PackedFrame] = []
-        viaFrameAt.reserveCapacity(timeline.frameCount)
-        for i in 0..<timeline.frameCount {
-            viaFrameAt.append(timeline.frame(at: i))
-            let offset = (i + timeline.rotation) % timeline.frameCount
-            XCTAssertEqual(
-                timeline.frame(at: i),
-                ScrollRasterizer.frame(from: timeline.bitmap, offset: offset),
-                "index \(i) must be bitmap offset \(offset)"
-            )
-        }
-        XCTAssertEqual(materialized, viaFrameAt)
+        let columns = ScrollRasterizer.maxFrames - MatrixGeometry.cols - 1
+        let advance = ScrollRasterizer.characterStepColumns(font: font)
+        let timeline = try ScrollRasterizer.makeTimeline(
+            text: String(repeating: "璃", count: columns / advance), font: font, fps: 10)
+        XCTAssertLessThanOrEqual(timeline.frameCount, ScrollRasterizer.maxFrames)
+        XCTAssertGreaterThan(timeline.frameCount, ScrollRasterizer.maxFrames - advance)
     }
 
     func testVeryLongTextThrowsTooManyFrames() throws {

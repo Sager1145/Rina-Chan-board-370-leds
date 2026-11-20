@@ -36,22 +36,31 @@ int main() {
         return client.request(0x20, seq++, bytesOf(json));
     };
     for (const auto* json : {
-        "{\"kind\":\"scroll\",\"totalBytes\":4294967295,\"totalFrames\":1}",
-        "{\"kind\":\"scroll\",\"totalBytes\":48,\"totalFrames\":2}",
-        "{\"kind\":\"scroll\",\"totalBytes\":94,\"totalFrames\":1}",
-        "{\"kind\":\"scroll\",\"totalBytes\":47,\"totalFrames\":3073}"
+        "{\"kind\":\"scroll_bitmap\",\"width\":8,\"rows\":18,\"totalBytes\":4294967295}",
+        "{\"kind\":\"scroll_bitmap\",\"width\":8,\"rows\":18,\"totalBytes\":19}",
+        "{\"kind\":\"scroll_bitmap\",\"width\":9,\"rows\":18,\"totalBytes\":18}",
+        "{\"kind\":\"scroll_bitmap\",\"width\":0,\"rows\":18,\"totalBytes\":0}",
+        "{\"kind\":\"scroll_bitmap\",\"width\":3050,\"rows\":18,\"totalBytes\":6876}",
+        "{\"kind\":\"scroll_bitmap\",\"width\":8,\"rows\":17,\"totalBytes\":17}",
+        "{\"kind\":\"scroll_bitmap\",\"width\":8,\"rows\":18,\"totalBytes\":18,\"virtualWidth\":44}",
+        "{\"kind\":\"scroll_bitmap\",\"width\":8,\"rows\":18,\"totalBytes\":18,\"viewportX\":0}",
+        "{\"kind\":\"scroll_bitmap\",\"width\":8,\"rows\":18,\"totalBytes\":18,\"virtualWidth\":21,\"viewportX\":0}",
+        "{\"kind\":\"scroll_bitmap\",\"width\":8,\"rows\":18,\"totalBytes\":18,\"virtualWidth\":201,\"viewportX\":0}",
+        "{\"kind\":\"scroll_bitmap\",\"width\":8,\"rows\":18,\"totalBytes\":18,\"virtualWidth\":44,\"viewportX\":23}",
+        "{\"kind\":\"scroll_bitmap\",\"width\":8,\"rows\":18,\"totalBytes\":18,\"virtualWidth\":44,\"viewportX\":-1}",
+        // 3049 + 23 + 1 frames exceeds MAX_SCROLL_FRAMES.
+        "{\"kind\":\"scroll_bitmap\",\"width\":3049,\"rows\":18,\"totalBytes\":6876,\"virtualWidth\":23,\"viewportX\":0}",
+        // The removed packed-frame kind is unknown.
+        "{\"kind\":\"scroll\",\"totalBytes\":47,\"totalFrames\":1}"
     }) {
         assert(begin(json).first == 0xFF);
         assert(g_clients[client.id.slot].blob.kind == BlobKind::None);
-        assert(g_clients[client.id.slot].blob.scrollBuf == nullptr);
+        assert(g_clients[client.id.slot].blob.bitmapBuf == nullptr);
     }
-    // totalFrames is the eventual timeline size, including later appends.
-    assert(begin("{\"kind\":\"scroll\",\"totalBytes\":47,\"totalFrames\":3}").first == 0xA0);
+    // A text may be narrower than the virtual screen; the widest allowed text is accepted.
+    assert(begin("{\"kind\":\"scroll_bitmap\",\"width\":8,\"rows\":18,\"totalBytes\":18,\"virtualWidth\":200,\"viewportX\":178}").first == 0xA0);
     client.request(0x23, seq++, {});
-    runtimeState().scrollFrameCount = MAX_SCROLL_FRAMES;
-    assert(begin("{\"kind\":\"scroll\",\"append\":true,\"totalBytes\":47,\"totalFrames\":3072}").first == 0xFF);
-    runtimeState().scrollFrameCount = 1;
-    assert(begin("{\"kind\":\"scroll\",\"append\":true,\"totalBytes\":47,\"totalFrames\":3}").first == 0xA0);
+    assert(begin("{\"kind\":\"scroll_bitmap\",\"width\":3049,\"rows\":18,\"totalBytes\":6876}").first == 0xA0);
     client.request(0x23, seq++, {});
 
     DynamicJsonDocument doc(32768);
@@ -68,7 +77,7 @@ int main() {
     reply = client.replyFor(seq++);
     assert(reply.first == 0xFF);
     assert(!deserializeJson(decoded, reply.second));
-    puts("Audit protocol: allocation bounds, staged append, complete escaped JSON and explicit oversize ERR passed");
+    puts("Audit protocol: scroll_bitmap bounds, complete escaped JSON and explicit oversize ERR passed");
 }
 ''')
     binary = sandbox / 'audit'

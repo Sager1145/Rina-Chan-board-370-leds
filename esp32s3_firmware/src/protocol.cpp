@@ -63,7 +63,7 @@ constexpr uint8_t EV_WIFI_SCAN     = 0x95;
 } // namespace msg
 
 // --- Blob upload/download session (§3.3) --------------------------------------------
-enum class BlobKind : uint8_t { None = 0, Scroll, Faces, ScrollBitmap };
+enum class BlobKind : uint8_t { None = 0, Faces, ScrollBitmap };
 
 struct BlobSession {
     BlobKind kind = BlobKind::None;
@@ -72,20 +72,10 @@ struct BlobSession {
     uint32_t lastActivityMs = 0;
     uint32_t generation = 0;
 
-    // scroll
-    ScrollUploadTxn txn;
-    uint8_t* scrollBuf = nullptr;
-    size_t scrollCap = 0;
-    uint16_t totalFrames = 0;
-    uint16_t framesReceived = 0;
-    bool append = false;
+    // scroll_bitmap upload timing
     bool hasExplicitTiming = false;
     uint16_t intervalMs = DEFAULT_SCROLL_INTERVAL_MS;
     uint8_t uiFps = 0;
-    String scrollTimelineId;
-    String scrollFontId;
-    String scrollGeneratorVersion;
-    String scrollSourceText;
 
     // faces
     uint8_t* facesBuf = nullptr;
@@ -94,13 +84,11 @@ struct BlobSession {
     uint32_t facesExpectedGen = 0;
     String facesExpectedBootId;
 
-    // scroll_bitmap (§7.1): raw bitmap bytes are staged here. At BLOB_END, every
-    // frame is expanded into a full PSRAM staging buffer BEFORE
-    // scrollSessionPublishReplace() is called, so a BLOB_ABORT or a validation
-    // failure before that point never disturbs the currently-playing timeline.
-    // Expansion itself is deterministic bit math. Publish then copies those
-    // bytes into the live buffer and flips count and meta together; a rejected
-    // publish leaves the old timeline untouched. Staging is freed after publish.
+    // scroll_bitmap (§7.1): the raw bitmap bytes are staged here. At BLOB_END
+    // scrollSessionPublishReplace() copies them into the live bitmap buffer and
+    // flips width, view, count and meta together, so a BLOB_ABORT or a failed
+    // validation before that point never disturbs the playing text. Staging is
+    // freed after publish.
     uint8_t* bitmapBuf = nullptr;
     uint16_t bitmapWidth = 0;
     uint16_t bitmapStride = 0;
@@ -110,23 +98,12 @@ struct BlobSession {
     String bitmapFontId;
     String bitmapGeneratorVersion;
     String bitmapSourceText;
-    // Board group v1 (§1.4): optional viewport into a wider virtual/stitched
-    // screen. bitmapViewportX defaults to 0 so scrollBitmapPixelLit() is
-    // unchanged when a legacy (non-group) upload never sets these.
-    bool bitmapHasViewport = false;
-    uint32_t bitmapVirtualWidth = 0;
-    uint32_t bitmapViewportX = 0;
+    // Board group v1 (§1.4): this board's view into the virtual/stitched
+    // screen (defaults 22 / 0 for a single board).
+    uint16_t bitmapVirtualWidth = 22;
+    uint16_t bitmapViewportX = 0;
 
     void reset() {
-        if (scrollBuf) {
-            heap_caps_free(scrollBuf);
-            scrollBuf = nullptr;
-        }
-        scrollCap = 0;
-        scrollTimelineId = "";
-        scrollFontId = "";
-        scrollGeneratorVersion = "";
-        scrollSourceText = "";
         if (facesBuf) {
             heap_caps_free(facesBuf);
             facesBuf = nullptr;
@@ -147,17 +124,13 @@ struct BlobSession {
         bitmapFontId = "";
         bitmapGeneratorVersion = "";
         bitmapSourceText = "";
-        bitmapHasViewport = false;
-        bitmapVirtualWidth = 0;
+        bitmapVirtualWidth = 22;
         bitmapViewportX = 0;
         kind = BlobKind::None;
         expectedOffset = 0;
         totalBytes = 0;
         lastActivityMs = 0;
         generation = 0;
-        totalFrames = 0;
-        framesReceived = 0;
-        append = false;
         hasExplicitTiming = false;
     }
 };
@@ -335,7 +308,6 @@ static void protocolLogSink(char level, const char* tag, const char* msg) {
 // so the exclusivity tracker never gets stuck on a client that aborted/disconnected.
 [[maybe_unused]] static const char* blobKindName(BlobKind k) {
     switch (k) {
-    case BlobKind::Scroll: return "scroll";
     case BlobKind::ScrollBitmap: return "scroll_bitmap";
     case BlobKind::Faces: return "faces";
     default: return "none";
@@ -344,8 +316,7 @@ static void protocolLogSink(char level, const char* tag, const char* msg) {
 
 static void resetBlob(ClientSlot& c) {
     int selfSlot = static_cast<int>(&c - g_clients);
-    if ((c.blob.kind == BlobKind::Scroll || c.blob.kind == BlobKind::ScrollBitmap) &&
-        g_activeScrollBlobSlot == selfSlot) {
+    if (c.blob.kind == BlobKind::ScrollBitmap && g_activeScrollBlobSlot == selfSlot) {
         RLOG_DEBUG("BLOB", "event=owner_release from=%d", selfSlot);
         g_activeScrollBlobSlot = -1;
     }
@@ -361,7 +332,7 @@ static void expireBlobSessions() {
         const auto& blob = client.blob;
         if (blob.kind == BlobKind::None)
             continue;
-        const bool scroll = blob.kind == BlobKind::Scroll || blob.kind == BlobKind::ScrollBitmap;
+        const bool scroll = blob.kind == BlobKind::ScrollBitmap;
         if ((scroll && blob.generation != generation) ||
             static_cast<uint32_t>(now - blob.lastActivityMs) >= 30000) {
             RLOG_WARN("BLOB", "event=expired client=%s#%u kind=%s reason=%s at=%lu/%lu gen=%lu->%lu",
@@ -720,6 +691,14 @@ static int cint(JsonDocument& d, JsonVariant p, const char* k, int fb) {
         return d[k].as<int>();
     return fb;
 }
+// True when `k` is present (non-null) on the payload or the top-level object.
+static bool chas(JsonDocument& d, JsonVariant p, const char* k) {
+    return (!p.isNull() && !p[k].isNull()) || !d[k].isNull();
+}
+// Virtual screen width of the loaded text, read under the Scroll lock.
+static uint16_t scrollVirtualWidthNow() {
+    return withScrollLock([]() { return runtimeState().scrollVirtualWidth; });
+}
 static bool cbool(JsonDocument& d, JsonVariant p, const char* k, bool fb) {
     if (!p.isNull() && p[k].is<bool>())
         return p[k].as<bool>();
@@ -884,7 +863,7 @@ static void handleGetInfo(ClientSlot& c, uint8_t seq) {
     JsonArray caps = out.createNestedArray("caps");
     caps.add("identify");
     caps.add("clock_sample");
-    caps.add("scroll_viewport");
+    caps.add("scroll_view");
     caps.add("group_start");
     // group_start accepts intervalMs down to MIN_SCROLL_INTERVAL_MS (17 ms,
     // 60 fps); firmware without this cap rejects anything below 20 ms.
@@ -1485,6 +1464,19 @@ static void handleCmd(ClientSlot& c, uint8_t seq, const uint8_t* payload, uint16
         const int intervalMs = cint(d, p, "intervalMs", -1);
         const int startFrame = cint(d, p, "startFrame", 0);
         const bool loop = cbool(d, p, "loop", true);
+        const bool hasViewportX = chas(d, p, "viewportX");
+        const int viewportX = cint(d, p, "viewportX", -1);
+        // Without a text there is no display width to check against: that
+        // case is answered 409 no_timeline below.
+        const bool viewportBad = hasViewportX && runtimeState().scrollFrameCount > 0 &&
+            (viewportX < 0 || viewportX > static_cast<int>(scrollVirtualWidthNow()) - 22);
+        if (viewportBad) {
+            RLOG_WARN("GROUP", "event=start_rejected client=%s#%u reason=bad_args got_boot=- ivl=%d start=%d frames=%u",
+                      CL_ARGS(c), intervalMs, startFrame, static_cast<unsigned>(runtimeState().scrollFrameCount));
+            ++runtimeState().commandsRejected;
+            sendErrorReply(c, seq, 400, "viewportX out of range");
+            return;
+        }
         if (!atUsSrc.is<uint64_t>() || intervalMs < static_cast<int>(MIN_SCROLL_INTERVAL_MS) || intervalMs > 2000 ||
             startFrame < 0 || startFrame > 65535) {
             RLOG_WARN("GROUP", "event=start_rejected client=%s#%u reason=bad_args got_boot=- ivl=%d start=%d frames=%u",
@@ -1504,7 +1496,8 @@ static void handleCmd(ClientSlot& c, uint8_t seq, const uint8_t* payload, uint16
             return;
         }
         if (!scrollSessionGroupStart(atUs, static_cast<uint16_t>(startFrame),
-                                     static_cast<uint16_t>(intervalMs), loop)) {
+                                     static_cast<uint16_t>(intervalMs), loop,
+                                     hasViewportX ? viewportX : -1)) {
             RLOG_WARN("GROUP", "event=start_rejected client=%s#%u reason=no_timeline got_boot=- ivl=%d start=%d frames=%u",
                       CL_ARGS(c), intervalMs, startFrame, static_cast<unsigned>(frameCount));
             ++runtimeState().commandsRejected;
@@ -1698,7 +1691,25 @@ static void handleCmd(ClientSlot& c, uint8_t seq, const uint8_t* payload, uint16
             applyPackedFrameImmediate(f, "firmware_text_scroll_step", &stepCtx);
         }
     } else if (strcmp(cmd, "scroll_seek") == 0) {
-        scrollSessionSeek(static_cast<uint16_t>(constrain(cint(d, p, "frameIndex", 0), 0, 0xFFFF)));
+        const bool hasViewportX = chas(d, p, "viewportX");
+        const int viewportX = cint(d, p, "viewportX", -1);
+        const bool hold = cbool(d, p, "hold", false);
+        if (runtimeState().scrollFrameCount == 0) {
+            // Nothing to seek. A hold must not look like it worked.
+            if (hold) {
+                ok = false;
+                errCode = 409;
+                err = "no_timeline";
+            }
+        } else if (hasViewportX && (viewportX < 0 ||
+                                    viewportX > static_cast<int>(scrollVirtualWidthNow()) - 22)) {
+            ok = false;
+            errCode = 400;
+            err = "viewportX out of range";
+        } else {
+            scrollSessionSeek(static_cast<uint16_t>(constrain(cint(d, p, "frameIndex", 0), 0, 0xFFFF)),
+                              hasViewportX ? viewportX : -1, hold);
+        }
     } else if (strcmp(cmd, "pause_scroll") == 0)
         scrollSessionSetUserPaused(true);
     else if (strcmp(cmd, "resume_scroll") == 0) {
@@ -1893,6 +1904,9 @@ static void handleGetScrollMeta(ClientSlot& c, uint8_t seq) {
     d["scrollIntervalMs"] = o.scrollIntervalMs;
     d["frameCount"] = o.frameCount;
     d["frameIndex"] = o.frameIndex;
+    d["bitmapWidth"] = o.bitmapWidth;
+    d["virtualWidth"] = o.virtualWidth;
+    d["viewportX"] = o.viewportX;
     d["uploadComplete"] = o.meta.uploadComplete;
     d["firmwareScrollActive"] = o.active;
     d["firmwareScrollPaused"] = o.paused;
@@ -2195,7 +2209,7 @@ static void handleBlobBegin(ClientSlot& c, uint8_t seq, const uint8_t* payload, 
     if (chunkMax == 0 || chunkMax > 4032)
         chunkMax = 4032;
 
-    if (strcmp(kind, "scroll") == 0) {
+    if (strcmp(kind, "scroll_bitmap") == 0) {
         // Item 10: only one client may hold an in-progress scroll upload at a time.
         if (g_activeScrollBlobSlot != -1 && g_activeScrollBlobSlot != selfSlot) {
             RLOG_WARN("BLOB", "event=busy client=%s#%u kind=%s owner=%s#%d", CL_ARGS(c), kind,
@@ -2204,84 +2218,14 @@ static void handleBlobBegin(ClientSlot& c, uint8_t seq, const uint8_t* payload, 
             sendErrorReply(c, seq, 409, "scroll upload already in progress");
             return;
         }
-        if (!runtimeScrollFrameBufferReady()) {
-            resetBlob(c);
-            sendErrorReply(c, seq, 507, "scroll frame buffer unavailable");
-            return;
-        }
-        bool append = d["append"] | false;
-        JsonVariant noPayload;
-        uint16_t interval = cScrollInterval(d, noPayload);
-        uint8_t uiFps = cUiFps(d, noPayload, interval);
-        uint32_t implied = totalBytes / FRAME_BYTES;
-        uint32_t totalFrames = d["totalFrames"] | (append ? runtimeState().scrollFrameCount + implied : implied);
-        const uint32_t existingFrames = append ? runtimeState().scrollFrameCount : 0;
-        if (totalFrames > MAX_SCROLL_FRAMES || implied > MAX_SCROLL_FRAMES ||
-            existingFrames > MAX_SCROLL_FRAMES || implied > MAX_SCROLL_FRAMES - existingFrames) {
-            resetBlob(c);
-            sendErrorReply(c, seq, 413, "too many scroll frames");
-            return;
-        }
-        if (totalBytes % FRAME_BYTES != 0 || totalFrames < existingFrames + implied) {
-            resetBlob(c);
-            sendErrorReply(c, seq, 400, "scroll totalBytes/totalFrames mismatch");
-            return;
-        }
-        // Gather + validate everything (including sourceText length) BEFORE marking
-        // the session live, so a validation failure never leaves c.blob.kind set to
-        // Scroll with a half-initialized txn (item 5: BLOB_CHUNK would otherwise
-        // write into the live scroll buffer after a failed BLOB_BEGIN).
-        const char* tid = d["timelineId"] | "";
-        const char* fid = d["fontId"] | "";
-        const char* gen = d["generatorVersion"] | "";
-        const char* txt = d["sourceText"] | (const char*)nullptr;
-        if (!append && txt && strlen(txt) > MAX_SCROLL_TEXT_BYTES) {
-            resetBlob(c);
-            sendErrorReply(c, seq, 413, "sourceText too large");
-            return;
-        }
-        uint8_t* scrollBuf = static_cast<uint8_t*>(heap_caps_malloc(
-            totalBytes ? totalBytes : 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
-        if (!scrollBuf)
-            scrollBuf = static_cast<uint8_t*>(malloc(totalBytes ? totalBytes : 1));
-        if (!scrollBuf) {
-            resetBlob(c);
-            sendErrorReply(c, seq, 507, "insufficient memory for scroll upload");
-            return;
-        }
-        c.blob.kind = BlobKind::Scroll;
-        c.blob.append = append;
-        c.blob.hasExplicitTiming = d["intervalMs"].is<int>() || d["fps"].is<int>() || d["uiFps"].is<int>();
-        c.blob.intervalMs = interval;
-        c.blob.uiFps = uiFps;
-        c.blob.totalFrames = (uint16_t)totalFrames;
-        c.blob.framesReceived = 0;
-        c.blob.expectedOffset = 0;
-        c.blob.scrollBuf = scrollBuf;
-        c.blob.scrollCap = totalBytes;
-        c.blob.scrollTimelineId = tid;
-        c.blob.scrollFontId = fid;
-        c.blob.scrollGeneratorVersion = gen;
-        c.blob.scrollSourceText = txt ? txt : "";
-        g_activeScrollBlobSlot = selfSlot;
-    } else if (strcmp(kind, "scroll_bitmap") == 0) {
-        // Item 10 (shared with kind:"scroll"): only one client may hold an
-        // in-progress scroll upload of either kind at a time.
-        if (g_activeScrollBlobSlot != -1 && g_activeScrollBlobSlot != selfSlot) {
-            RLOG_WARN("BLOB", "event=busy client=%s#%u kind=%s owner=%s#%d", CL_ARGS(c), kind,
-                      carrierName(g_clients[g_activeScrollBlobSlot].carrier), g_activeScrollBlobSlot);
-            resetBlob(c);
-            sendErrorReply(c, seq, 409, "scroll upload already in progress");
-            return;
-        }
-        if (!runtimeScrollFrameBufferReady()) {
+        if (!runtimeScrollBitmapReady()) {
             resetBlob(c);
             sendErrorReply(c, seq, 507, "scroll frame buffer unavailable");
             return;
         }
         uint32_t width = d["width"] | 0;
         uint32_t rows = d["rows"] | 0;
-        if (width < 22 || width > 3093) {
+        if (width < 1 || width > MAX_SCROLL_TEXT_COLUMNS) {
             resetBlob(c);
             sendErrorReply(c, seq, 400, "scroll_bitmap width out of range");
             return;
@@ -2297,11 +2241,10 @@ static void handleBlobBegin(ClientSlot& c, uint8_t seq, const uint8_t* payload, 
             sendErrorReply(c, seq, 400, "scroll_bitmap totalBytes mismatch");
             return;
         }
-        // Board group v1 (§1.4): optional viewport into a wider virtual/stitched
+        // Board group v1 (§1.4): optional view into a wider virtual/stitched
         // screen. Both fields must be present and valid together, else 400.
         const bool hasVirtualWidth = !d["virtualWidth"].isNull();
         const bool hasViewportX = !d["viewportX"].isNull();
-        bool hasViewport = false;
         uint32_t virtualWidth = 22;
         uint32_t viewportX = 0;
         if (hasVirtualWidth || hasViewportX) {
@@ -2322,18 +2265,10 @@ static void handleBlobBegin(ClientSlot& c, uint8_t seq, const uint8_t* payload, 
                 sendErrorReply(c, seq, 400, "scroll_bitmap viewportX out of range");
                 return;
             }
-            if (width < (uint32_t)vw) {
-                resetBlob(c);
-                sendErrorReply(c, seq, 400, "scroll_bitmap width must be >= virtualWidth");
-                return;
-            }
-            hasViewport = true;
             virtualWidth = (uint32_t)vw;
             viewportX = (uint32_t)vx;
         }
-        // frameCount = max(1, width-V) + 1, computed without unsigned underflow.
-        // V defaults to 22 (the legacy single-board width) when no viewport is given.
-        uint32_t frameCount = group_math::viewportFrameCount(width, virtualWidth);
+        const uint32_t frameCount = group_math::scrollFrameCount(width, virtualWidth);
         if (frameCount > MAX_SCROLL_FRAMES) {
             resetBlob(c);
             sendErrorReply(c, seq, 413, "too many scroll frames");
@@ -2370,9 +2305,8 @@ static void handleBlobBegin(ClientSlot& c, uint8_t seq, const uint8_t* payload, 
         c.blob.intervalMs = interval;
         c.blob.uiFps = uiFps;
         c.blob.expectedOffset = 0;
-        c.blob.bitmapHasViewport = hasViewport;
-        c.blob.bitmapVirtualWidth = virtualWidth;
-        c.blob.bitmapViewportX = viewportX;
+        c.blob.bitmapVirtualWidth = (uint16_t)virtualWidth;
+        c.blob.bitmapViewportX = (uint16_t)viewportX;
         g_activeScrollBlobSlot = selfSlot;
     } else if (strcmp(kind, "faces") == 0) {
         JsonVariant noPayload;
@@ -2408,14 +2342,10 @@ static void handleBlobBegin(ClientSlot& c, uint8_t seq, const uint8_t* payload, 
     {
         char tl[13];
         RLOG_INFO("BLOB",
-                  "event=begin client=%s#%u kind=%s total=%lu frames=%u text_len=%u append=%d tl=%.12s ivl=%u chunk=%u",
+                  "event=begin client=%s#%u kind=%s total=%lu frames=%u tl=%.12s ivl=%u chunk=%u",
                   CL_ARGS(c), blobKindName(c.blob.kind), (unsigned long)totalBytes,
-                  static_cast<unsigned>(c.blob.totalFrames),
-                  static_cast<unsigned>(c.blob.kind == BlobKind::Scroll ? c.blob.scrollSourceText.length() : 0),
-                  c.blob.append ? 1 : 0,
-                  rinaLogToken(tl, sizeof(tl), c.blob.kind == BlobKind::Scroll
-                                                   ? c.blob.scrollTimelineId.c_str()
-                                                   : c.blob.bitmapTimelineId.c_str()),
+                  static_cast<unsigned>(c.blob.bitmapFrameCount),
+                  rinaLogToken(tl, sizeof(tl), c.blob.bitmapTimelineId.c_str()),
                   static_cast<unsigned>(c.blob.intervalMs), static_cast<unsigned>(chunkMax));
     }
     DynamicJsonDocument out(128);
@@ -2454,37 +2384,7 @@ static void handleBlobChunk(ClientSlot& c, uint8_t seq, const uint8_t* payload, 
         sendErrorReply(c, seq, 413, "chunk exceeds declared blob size");
         return;
     }
-    if (c.blob.kind == BlobKind::Scroll) {
-        if (dataLen % FRAME_BYTES != 0) {
-            sendErrorReply(c, seq, 400, "scroll chunk must be a multiple of 47 bytes");
-            return;
-        }
-        uint16_t n = dataLen / FRAME_BYTES;
-        if ((uint32_t)c.blob.framesReceived + n > c.blob.totalFrames) {
-            sendErrorReply(c, seq, 413, "scroll chunk exceeds totalFrames");
-            return;
-        }
-        String err;
-        for (uint16_t i = 0; i < n; i++) {
-            if (!validatePackedFrame(data + (size_t)i * FRAME_BYTES, err)) {
-                sendErrorReply(c, seq, 400, String("invalid scroll frame: ") + err);
-                return;
-            }
-        }
-        if (c.blob.expectedOffset + dataLen > c.blob.scrollCap) {
-            sendErrorReply(c, seq, 413, "scroll upload too large");
-            return;
-        }
-        memcpy(c.blob.scrollBuf + c.blob.expectedOffset, data, dataLen);
-        c.blob.framesReceived += n;
-        c.blob.expectedOffset += dataLen;
-        c.blob.lastActivityMs = millis();
-        DynamicJsonDocument out(128);
-        out["ok"] = true;
-        out["offset"] = c.blob.expectedOffset;
-        out["frames"] = c.blob.framesReceived;
-        sendJsonReply(c, msg::BLOB_CHUNK, seq, out);
-    } else if (c.blob.kind == BlobKind::ScrollBitmap) {
+    if (c.blob.kind == BlobKind::ScrollBitmap) {
         if ((uint64_t)c.blob.expectedOffset + dataLen > c.blob.bitmapTotalBytes) {
             sendErrorReply(c, seq, 413, "scroll_bitmap upload too large");
             return;
@@ -2511,59 +2411,18 @@ static void handleBlobChunk(ClientSlot& c, uint8_t seq, const uint8_t* payload, 
     }
 }
 
-// --- scroll_bitmap expansion (§7.1, §1.4) ---------------------------------------------
-// Maps a bitmap column `x` (0..21, absolute grid coordinate) at row `y` through the
-// centred valid-x-range + logical LED index math (config.h ROW_LENGTHS/ROW_OFFSETS,
-// mirrors MatrixGeometry.swift: xStart = (22 - rowLength) / 2, logical index =
-// ROW_OFFSETS[y] + (x - xStart)). bitmapViewportX (default 0) folds in the
-// board-group viewport offset (§1.4: pixel = (f + X + x, y)) via the same pure
-// math used by the host tests.
-static inline bool scrollBitmapPixelLit(const BlobSession& b, uint32_t offset, uint8_t x, uint8_t y) {
-    uint32_t srcX = 0;
-    if (!group_math::viewportColumnFor(offset, b.bitmapViewportX, x, b.bitmapWidth, srcX))
-        return false;
-    uint32_t byteIndex = (uint32_t)y * b.bitmapStride + (srcX >> 3);
-    return ((b.bitmapBuf[byteIndex] >> (srcX & 7)) & 1U) != 0;
-}
-
-static bool scrollBitmapFrameHasAnyLit(const BlobSession& b, uint32_t offset) {
-    for (uint8_t y = 0; y < MATRIX_ROWS; ++y) {
-        const uint8_t rowLength = ROW_LENGTHS[y];
-        const uint8_t xStart = (uint8_t)((22 - rowLength) / 2);
-        for (uint8_t lx = 0; lx < rowLength; ++lx) {
-            if (scrollBitmapPixelLit(b, offset, (uint8_t)(xStart + lx), y))
-                return true;
-        }
-    }
-    return false;
-}
-
-static void scrollBitmapBuildFrame(const BlobSession& b, uint32_t offset, uint8_t* outFrame) {
-    memset(outFrame, 0, FRAME_BYTES);
-    for (uint8_t y = 0; y < MATRIX_ROWS; ++y) {
-        const uint8_t rowLength = ROW_LENGTHS[y];
-        const uint8_t xStart = (uint8_t)((22 - rowLength) / 2);
-        const uint16_t rowOffset = ROW_OFFSETS[y];
-        for (uint8_t lx = 0; lx < rowLength; ++lx) {
-            if (scrollBitmapPixelLit(b, offset, (uint8_t)(xStart + lx), y)) {
-                uint16_t idx = rowOffset + lx;
-                outFrame[idx >> 3] |= (uint8_t)(1U << (idx & 7));
-            }
-        }
-    }
-}
-
 #if ENABLE_SERIAL_DIAGNOSTICS
 // The upload carries no checksum: the integrity check is the received size matching the
 // declared size (verified before BLOB_END is processed), reported as size_ok.
 static void logBlobEnd(ClientSlot& c, const ScrollSessionSnapshot& pre,
                        const ScrollSessionSnapshot& post, unsigned frames, bool started, bool start) {
     char tl[13];
-    const uint32_t declared = c.blob.kind == BlobKind::ScrollBitmap ? c.blob.bitmapTotalBytes
-                                                                    : c.blob.totalBytes;
+    const uint32_t declared = c.blob.bitmapTotalBytes;
     RLOG_INFO("BLOB",
-              "event=end client=%s#%u kind=%s frames=%u append=%d tl=%.12s start=%d started=%d ivl=%u pu=%d->%d ps=%d->%d grp=%d->%d size_ok=%d",
-              CL_ARGS(c), blobKindName(c.blob.kind), frames, c.blob.append ? 1 : 0,
+              "event=end client=%s#%u kind=%s frames=%u w=%u vw=%u vx=%u tl=%.12s start=%d started=%d ivl=%u pu=%d->%d ps=%d->%d grp=%d->%d size_ok=%d",
+              CL_ARGS(c), blobKindName(c.blob.kind), frames, static_cast<unsigned>(c.blob.bitmapWidth),
+              static_cast<unsigned>(c.blob.bitmapVirtualWidth),
+              static_cast<unsigned>(c.blob.bitmapViewportX),
               rinaLogToken(tl, sizeof(tl), post.scrollTimelineId), start ? 1 : 0, started ? 1 : 0,
               static_cast<unsigned>(post.scrollIntervalMs), pre.firmwareScrollUserPaused ? 1 : 0,
               post.firmwareScrollUserPaused ? 1 : 0, pre.firmwareScrollSystemPaused ? 1 : 0,
@@ -2598,158 +2457,43 @@ static void handleBlobEnd(ClientSlot& c, uint8_t seq, const uint8_t* payload, ui
     const ScrollSessionSnapshot preBlob = scrollSessionSnapshot();
     const uint32_t blobEndMs0 = millis();
 #endif
-    if (c.blob.kind == BlobKind::Scroll) {
-        // BEGIN and CHUNK only fill a PSRAM staging buffer. Replace publishes
-        // that buffer into the live timeline in one locked section. Append
-        // still uses BeginAppend + WriteFrames + Commit.
-        ScrollUploadResult res;
-        if (c.blob.append) {
-            c.blob.txn = scrollSessionBeginAppend();
-            if (c.blob.framesReceived > 0 &&
-                !scrollSessionWriteFrames(c.blob.txn, c.blob.txn.baseIndex,
-                                          c.blob.scrollBuf, c.blob.framesReceived)) {
-                resetBlob(c);
-                sendErrorReply(c, seq, 500, "failed to write scroll frames");
-                return;
-            }
-            res = scrollSessionCommitUpload(c.blob.txn, c.blob.framesReceived,
-                                            c.blob.hasExplicitTiming, c.blob.intervalMs, c.blob.uiFps);
-            if (!res.valid) {
-                resetBlob(c);
-                sendErrorReply(c, seq, 409, "scroll upload was superseded");
-                return;
-            }
-        } else {
-            ScrollUploadMeta meta;
-            meta.timelineId = c.blob.scrollTimelineId.c_str();
-            meta.fontId = c.blob.scrollFontId.c_str();
-            meta.generatorVersion = c.blob.scrollGeneratorVersion.c_str();
-            meta.sourceText = c.blob.scrollSourceText.length()
-                                  ? c.blob.scrollSourceText.c_str() : nullptr;
-            meta.sourceTextBytes = (uint16_t)c.blob.scrollSourceText.length();
-            meta.totalFrames = c.blob.totalFrames;
-            meta.uiFps = c.blob.uiFps;
-            res = scrollSessionPublishReplace(meta, c.blob.scrollBuf, c.blob.framesReceived,
-                                              c.blob.hasExplicitTiming, c.blob.intervalMs, c.blob.uiFps);
-            if (!res.valid) {
-                resetBlob(c);
-                sendErrorReply(c, seq, 500, "failed to write scroll frames");
-                return;
-            }
-        }
-        const bool started = start &&
-            startFirmwareScroll(c.blob.intervalMs, c.blob.uiFps);
-        ScrollSessionSnapshot snap = scrollSessionSnapshot();
-        DynamicJsonDocument out(768);
-        out["ok"] = true;
-        out["frames"] = res.frameCount;
-        out["chunkFrames"] = c.blob.framesReceived;
-        out["append"] = c.blob.append;
-        out["started"] = started;
-        out["timelineId"] = res.timelineId;
-        out["uploadComplete"] = res.uploadComplete;
-        out["frameBytes"] = FRAME_BYTES;
-        out["scrollIntervalMs"] = snap.scrollIntervalMs;
-        out["uiFps"] = snap.uiFps;
-        out["scrollFps"] = snap.uiFps;
-        LOG_ONLY(logBlobEnd(c, preBlob, snap, res.frameCount, started, start));
-        resetBlob(c);
-        sendJsonReply(c, msg::BLOB_END, seq, out);
-    } else if (c.blob.kind == BlobKind::ScrollBitmap) {
+    if (c.blob.kind == BlobKind::ScrollBitmap) {
         if (c.blob.expectedOffset != c.blob.bitmapTotalBytes) {
             resetBlob(c);
             sendErrorReply(c, seq, 400, "incomplete scroll_bitmap upload");
             return;
         }
-        if (!runtimeScrollFrameBufferReady()) {
-            resetBlob(c);
-            sendErrorReply(c, seq, 507, "scroll frame buffer unavailable");
-            return;
-        }
-        const uint16_t frameCount = c.blob.bitmapFrameCount;
-
-        // Rotate so index 0 is the first frame with any lit LED (0 if nothing lit).
-        // §1.4: viewport uploads never rotate (every board must show frame f at
-        // the same instant; rotating would desync the group), so rotation stays 0.
-        uint32_t t0 = micros();
-        uint16_t rotation = 0;
-        if (!c.blob.bitmapHasViewport) {
-            for (uint16_t i = 0; i < frameCount; ++i) {
-                if (scrollBitmapFrameHasAnyLit(c.blob, i)) {
-                    rotation = i;
-                    break;
-                }
-                if ((i & 0xFF) == 0xFF)
-                    vTaskDelay(pdMS_TO_TICKS(1));
-            }
-        }
-
-        // Expand every frame into a staging buffer BEFORE touching the live
-        // timeline. Expansion is deterministic bit math over c.blob.bitmapBuf.
-        // scrollSessionPublishReplace() copies that buffer and flips count and
-        // meta together; a rejected publish leaves the old timeline alone.
-        // Free the staging buffer only after publish returns.
-        const size_t stagingBytes = (size_t)frameCount * FRAME_BYTES;
-        uint8_t* stagingBuf = static_cast<uint8_t*>(heap_caps_malloc(stagingBytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
-        if (!stagingBuf)
-            stagingBuf = static_cast<uint8_t*>(malloc(stagingBytes));
-        if (!stagingBuf) {
-            resetBlob(c);
-            sendErrorReply(c, seq, 507, "insufficient memory for scroll_bitmap expansion");
-            return;
-        }
-        uint16_t framesSinceYield = 0;
-        for (uint16_t i = 0; i < frameCount; ++i) {
-            uint32_t srcOffset = (uint32_t)(i + rotation) % frameCount;
-            scrollBitmapBuildFrame(c.blob, srcOffset, stagingBuf + (size_t)i * FRAME_BYTES);
-            // Yield roughly every 256 frames so a large expansion never starves loop().
-            if (++framesSinceYield >= 256) {
-                framesSinceYield = 0;
-                vTaskDelay(pdMS_TO_TICKS(1));
-            }
-        }
-        uint32_t dt = micros() - t0;
-        RLOG_DEBUG("BLOB", "event=bitmap_expand client=%s#%u frames=%u width=%u rotation=%u durationUs=%lu",
-                  CL_ARGS(c), (unsigned)frameCount, (unsigned)c.blob.bitmapWidth, (unsigned)rotation, (unsigned long)dt);
-
         ScrollUploadMeta meta;
         meta.timelineId = c.blob.bitmapTimelineId.c_str();
         meta.fontId = c.blob.bitmapFontId.c_str();
         meta.generatorVersion = c.blob.bitmapGeneratorVersion.c_str();
         meta.sourceText = c.blob.bitmapSourceText.length() ? c.blob.bitmapSourceText.c_str() : nullptr;
         meta.sourceTextBytes = (uint16_t)c.blob.bitmapSourceText.length();
-        meta.totalFrames = frameCount;
         meta.uiFps = c.blob.uiFps;
-        ScrollUploadResult res = scrollSessionPublishReplace(meta, stagingBuf, frameCount,
-                                                              c.blob.hasExplicitTiming, c.blob.intervalMs, c.blob.uiFps);
-        heap_caps_free(stagingBuf);
+        ScrollUploadResult res = scrollSessionPublishReplace(
+            meta, c.blob.bitmapBuf, c.blob.bitmapWidth, c.blob.bitmapVirtualWidth,
+            c.blob.bitmapViewportX, c.blob.hasExplicitTiming, c.blob.intervalMs, c.blob.uiFps,
+            /*holdIfPlaying=*/!start);
         if (!res.valid) {
             resetBlob(c);
-            sendErrorReply(c, seq, 500, "failed to write scroll frames");
+            sendErrorReply(c, seq, 500, "failed to store scroll bitmap");
             return;
         }
-        uint16_t written = frameCount;
         const bool started = start &&
             startFirmwareScroll(c.blob.intervalMs, c.blob.uiFps);
         ScrollSessionSnapshot snap = scrollSessionSnapshot();
         DynamicJsonDocument out(768);
         out["ok"] = true;
         out["frames"] = res.frameCount;
-        out["chunkFrames"] = written;
-        out["append"] = false;
         out["started"] = started;
         out["timelineId"] = res.timelineId;
         out["uploadComplete"] = res.uploadComplete;
-        out["frameBytes"] = FRAME_BYTES;
         out["scrollIntervalMs"] = snap.scrollIntervalMs;
         out["uiFps"] = snap.uiFps;
         out["scrollFps"] = snap.uiFps;
         out["width"] = c.blob.bitmapWidth;
-        out["rotation"] = rotation;
-        if (c.blob.bitmapHasViewport) {
-            out["viewportX"] = c.blob.bitmapViewportX;
-            out["virtualWidth"] = c.blob.bitmapVirtualWidth;
-        }
+        out["virtualWidth"] = c.blob.bitmapVirtualWidth;
+        out["viewportX"] = c.blob.bitmapViewportX;
         LOG_ONLY(logBlobEnd(c, preBlob, snap, res.frameCount, started, start));
         resetBlob(c);
         sendJsonReply(c, msg::BLOB_END, seq, out);

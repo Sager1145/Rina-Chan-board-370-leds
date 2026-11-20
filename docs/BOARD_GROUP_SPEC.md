@@ -21,7 +21,7 @@ any of it and must never silently fall back while claiming "synchronized".
 - `bootId`: string, 8 lowercase hex chars, from `esp_random()` once at boot.
   Changes on every boot / deep-sleep wake.
 - `caps`: array of strings. v1 value:
-  `["identify","clock_sample","scroll_viewport","group_start"]`.
+  `["identify","clock_sample","scroll_view","group_start"]`.
 
 ### 1.2 `CMD identify{number, ttlMs}`
 
@@ -54,30 +54,28 @@ any of it and must never silently fall back while claiming "synchronized".
   is dispatched, `txUs` just before the reply is serialized.
 - Must not be rate-limited or coalesced by firmware; cheap, no state change.
 
-### 1.4 `BLOB kind:"scroll_bitmap"` viewport extension
+### 1.4 `BLOB kind:"scroll_bitmap"` text and view
 
-New optional BEGIN meta fields:
+The upload is the text bitmap alone (W columns × 18 rows, no padding), plus an
+optional view into the stitched screen:
 
-- `virtualWidth` V: integer 22…200. The width of the whole stitched screen
-  (all boards + gaps).
-- `viewportX` X: integer 0…V−22. This board's left edge inside the virtual screen.
+- `virtualWidth` V: integer 22…200 (default 22). The width of the whole
+  stitched screen (all boards + gaps).
+- `viewportX` X: integer 0…V−22 (default 0). This board's left edge inside the
+  virtual screen.
 
-Rules when **either** field is present (both must be present and valid, else 400):
+Both fields must be present together and valid, else 400. The board renders
+each frame on demand:
 
-- `frameCount = max(1, W − V) + 1` (413 if > 3072). W is still 22…3093, and
-  W ≥ V is required (400 otherwise).
-- Frame `f` (0-based) shows, at board cell (x, y), bitmap pixel
-  `(f + X + x, y)`; pixels with column ≥ W are off.
-- **No rotation.** END reply reports `"rotation":0`, plus echoes
-  `"viewportX":X,"virtualWidth":V`.
-- Otherwise identical to today's scroll_bitmap (staging, commit at END,
-  `start` flag, timelineId, etc.).
-
-Without the fields, behaviour is exactly unchanged (single-board path keeps rotation).
-
-The client pads: the group bitmap is `[V dark columns][text][V dark columns]`,
-so frame 0 and the last frame are fully dark on every board, and every board
-has the same frameCount.
+- `frameCount = W + V + 1` (413 if > 3072). W is 1…3049 and may be smaller
+  than V.
+- Frame `f` (0…W+V) shows, at board cell (x, y), text pixel
+  `(f − V + X + x, y)`; pixels with a column < 0 or ≥ W are off. Frame 0 and
+  frame W+V are fully dark on every board; frame V shows text column 0 at the
+  left edge of the virtual screen.
+- **No rotation.** END reply echoes `"width":W,"virtualWidth":V,"viewportX":X`.
+- `scroll_seek` and `group_start` may carry `viewportX` to move the view
+  without a new upload.
 
 ### 1.5 `CMD group_start{atUs, bootId, intervalMs, startFrame?, loop?}`
 

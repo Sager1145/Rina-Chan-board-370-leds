@@ -177,11 +177,9 @@ public enum RinaErrorText {
             // A command with no name; the text is trimmed before matching.
             .exact("unknown command:"),
             .exact("empty BLOB_BEGIN payload"), .exact("invalid totalBytes"),
-            .exact("scroll totalBytes/totalFrames mismatch"),
             .exact("scroll_bitmap rows must be 18"), .exact("scroll_bitmap totalBytes mismatch"),
             .exact("scroll_bitmap viewportX/virtualWidth must both be present"),
             .exact("BLOB_CHUNK payload too short"),
-            .exact("scroll chunk must be a multiple of 47 bytes"),
             .exact("invalid faces read cursor"),
             .exact("expectedBootId and expectedGen must be supplied together"),
             .exact("id is required"), .exact("ids array is required"), .exact("ids must be strings"),
@@ -402,12 +400,8 @@ public enum RinaErrorText {
         BoardRule(.exact("scroll upload already in progress")) { _ in
             NSLocalizedString("面板正在接收另一段滚动文字，请稍后重试", comment: "board error: scroll upload already in progress")
         },
-        BoardRule(.exact("scroll upload was superseded")) { _ in
-            NSLocalizedString("这次滚动文字上传已被新的上传取代", comment: "board error: scroll upload was superseded")
-        },
         BoardRule(
-            .exact("too many scroll frames"), .exact("scroll chunk exceeds totalFrames"),
-            .exact("scroll upload too large"), .exact("scroll_bitmap upload too large")
+            .exact("too many scroll frames"), .exact("scroll_bitmap upload too large")
         ) { _ in
             NSLocalizedString("滚动文字过长，超出面板可接收的帧数", comment: "board error: too many scroll frames")
         },
@@ -416,7 +410,7 @@ public enum RinaErrorText {
         },
         BoardRule(
             .exact("scroll_bitmap virtualWidth out of range"), .exact("scroll_bitmap viewportX out of range"),
-            .exact("scroll_bitmap width must be >= virtualWidth")
+            .exact("viewportX out of range")
         ) { _ in
             NSLocalizedString("拼接屏的宽度或这块面板在其中的位置超出面板支持的范围", comment: "board error: stitched-screen viewport out of range")
         },
@@ -426,11 +420,8 @@ public enum RinaErrorText {
         BoardRule(.starts("insufficient memory for scroll"), .exact("scroll frame buffer unavailable")) { _ in
             NSLocalizedString("面板内存不足，无法接收滚动文字", comment: "board error: out of memory for a scroll upload")
         },
-        BoardRule(.exact("failed to write scroll frames")) { _ in
+        BoardRule(.exact("failed to store scroll bitmap")) { _ in
             NSLocalizedString("面板保存滚动文字失败", comment: "board error: failed to write scroll frames")
-        },
-        BoardRule(.starts("invalid scroll frame: ")) { _ in
-            NSLocalizedString("滚动文字的画面数据无效", comment: "board error: invalid scroll frame")
         },
         BoardRule(.exact("no_timeline")) { _ in
             NSLocalizedString("面板上没有可播放的滚动文字，请重新发送", comment: "board error: no_timeline")

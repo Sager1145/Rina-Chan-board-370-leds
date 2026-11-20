@@ -51,7 +51,7 @@ BUTTON, STORE, BLE, TCP, WIFI, ADC, CONSOLE.
     [  412 ms] [INFO] [SYS] event=boot fw=rinalink-2.0.0 build=a1b2c3d4 built=Nov_13_2026_10:11:12 idf=v5.5.1 reset=poweron rst_code=1 board=80B54EF48E09 uuid=bd22b5ce-6ccd-5be6-9a7f-9afefd322f78 boot_id=pending replay=0
     [  412 ms] [INFO] [SYS] event=boot_mem heap=221044 heap_min=221044 int_blk=110580 psram=8388608 psram_free=8100000 flash=16777216 cpu_mhz=240 rev=2
     [ 2210 ms] [INFO] [SYS] event=boot stage=ready boot_id=pending faces=12 mode=auto ivl=3000 bri=60 fs=1 sync=1 render_task=1 level=INFO boot_ms=1998 heap=190000
-    [ 2210 ms] [INFO] [SYS] event=scroll_buffer ok=1 bytes=1048576 where=psram text_buf=1
+    [ 2210 ms] [INFO] [SYS] event=scroll_buffer ok=1 bytes=6876 where=psram text_buf=1
     [ 9000 ms] [WARN] [LOG] event=dropped port=usb lines=4 bytes=520 detached=0
     [ 9100 ms] [INFO] [LOG] event=usb_attached missed=12 replay=1  (boot lines are replayed with replay=1: on the first attach, or after lost lines and at least 5 s after the previous replay)
     [ 9300 ms] [INFO] [LOG] event=mark text=step_3_group_start
@@ -89,23 +89,24 @@ BUTTON, STORE, BLE, TCP, WIFI, ADC, CONSOLE.
 
 ### BLOB
 
-    [13000 ms] [INFO] [BLOB] event=begin client=ble#0 kind=scroll total=47000 frames=1000 text_len=24 append=0 tl=ab12 ivl=80 chunk=244
-    [13010 ms] [TRACE] [BLOB] event=chunk client=ble#0 off=976 len=244 at=976/47000
-    [13500 ms] [INFO] [BLOB] event=end client=ble#0 kind=scroll frames=1000 append=0 tl=ab12 start=1 started=1 ivl=80 pu=0->0 ps=0->0 grp=0->0 size_ok=1
-    [13600 ms] [INFO] [BLOB] event=abort client=ble#0 kind=scroll at=976/47000 was_owner=1 reason=client
-    [13700 ms] [WARN] [BLOB] event=expired client=tcp#2 kind=scroll reason=superseded at=0/47000 gen=3->4
-    [13800 ms] [WARN] [BLOB] event=busy client=tcp#2 kind=scroll owner=ble#0
+    [13000 ms] [INFO] [BLOB] event=begin client=ble#0 kind=scroll_bitmap total=6876 frames=3072 tl=ab12 ivl=80 chunk=244
+    [13010 ms] [TRACE] [BLOB] event=chunk client=ble#0 off=976 len=244 at=976/6876
+    [13500 ms] [INFO] [BLOB] event=end client=ble#0 kind=scroll_bitmap frames=3072 w=3049 vw=22 vx=0 tl=ab12 start=1 started=1 ivl=80 pu=0->0 ps=0->0 grp=0->0 size_ok=1
+    [13600 ms] [INFO] [BLOB] event=abort client=ble#0 kind=scroll_bitmap at=976/6876 was_owner=1 reason=client
+    [13700 ms] [WARN] [BLOB] event=expired client=tcp#2 kind=scroll_bitmap reason=superseded at=0/6876 gen=3->4
+    [13800 ms] [WARN] [BLOB] event=busy client=tcp#2 kind=scroll_bitmap owner=ble#0
     [13900 ms] [DEBUG] [BLOB] event=owner_release from=0
 
 ### GROUP / SCROLL
 
-    [15000 ms] [INFO] [GROUP] event=start reanchor=0 at_us=15123456 lead_ms=250 start=0 idx=0/1000 held=1 ivl=80 loop=1 tl=ab12 origin=ble#0:group_start
+    [15000 ms] [INFO] [GROUP] event=start reanchor=0 at_us=15123456 lead_ms=250 start=0 idx=0/1000 held=1 ivl=80 loop=1 vx=0 tl=ab12 origin=ble#0:group_start
     [15010 ms] [WARN] [GROUP] event=start_rejected client=ble#0 reason=no_timeline got_boot=- ivl=80 start=0 frames=0
     [15020 ms] [INFO] [GROUP] event=identify client=ble#0 number=2 ttl_ms=5000
     [15030 ms] [DEBUG] [GROUP] event=clock_sample client=ble#0 seq=9 rx_us=1000 tx_us=1010
     [16000 ms] [INFO] [GROUP] event=exit reason=pause idx=14/1000 ivl=80 origin=ble#0:pause_scroll
     [16050 ms] [INFO] [GROUP] event=exit reason=replace_upload idx=14/1000 ivl=80 pu=0 sp=0 origin=ble#0:blob_end
     [16000 ms] [INFO] [SCROLL] event=pause origin=ble#0:pause_scroll req=1 user=0->1 sys=0->0 eff=0->1 idx=14/1000 grp=0 grp_exit=1
+    [16050 ms] [INFO] [SCROLL] event=seek idx=500/1000 vx=22 hold=1
     [16100 ms] [INFO] [SCROLL] event=stop stopped=1 cleared=1 restoreAuto=0 was_paused=0 was_grp=1 idx=40/1000 tl=ab12 origin=ble#0:stop_scroll
     [16200 ms] [INFO] [SCROLL] event=end_pause grp=0 idx=999/1000 tl=ab12
 
@@ -184,6 +185,7 @@ even their length); station and AP SSIDs are printed as tokens.
 * Host clock offset: the board only sees its own `esp_timer` clock. `clock_sample` lines
   carry `rx_us`/`tx_us` in that clock and `group_start` carries `at_us`/`lead_ms`; the
   offset between the host and board clocks exists only in the host log.
+* `SCROLL event=seek` carries `vx` (the board's viewport X after the seek) and `hold` (1 when the `scroll_seek` latched the session paused).
 * A blob upload has no CRC. `BLOB event=end` reports `size_ok` (received bytes equal the
   declared total, checked before BLOB_END is accepted).
 
@@ -196,5 +198,5 @@ even their length); station and AP SSIDs are printed as tokens.
 - `AUTO event=interval` and `STORE event=write path=/resources/runtime_settings.json` are limited to 1/s with `sup=`; `STORE settings_saved` is DEBUG.
 - Two clients alternating SET_FRAME: a single change of owner always prints `STREAM stop` (old owner, `reason=takeover origin=<new client>:set_frame`) and `STREAM start` (new owner). Only when ownership alternates back (A -> B -> A within 1 s) is it contention: instead of stop/start/owner per frame, one `[WARN] [STREAM] event=contended a=<client> b=<client> kind=.. switches=N` line per second (the owner label is still updated silently). Rejected SET_FRAMEs (`rej=`) are counted only against the stream of the client that sent them.
 - `client_disconnect reason=` is the first reason the carrier or protocol recorded: BLE the HCI reason name (`supervision_timeout`, `remote_user_term`, `local_host_term`, `ll_timeout`, `establish_failed`, `hci_other`) or `send_failed`, `inbound_overflow`, `tx_unsubscribed`, `init_timeout`; TCP `peer_closed`, `idle_timeout`, `iface_down` or the send failure (`disconnected`, `socket_error`, `deadline`, `event_backpressure`); protocol `send_failed`, `oversized_frame`; `unknown` if nobody recorded one. BLE `initiator=` is `remote` (HCI 0x213..0x215), `local` (0x216), `timeout` (0x208, 0x222) or `-`.
-- `GROUP event=exit reason=` is printed for every path that leaves group-timed playback: `pause`, `button`, `stop`, `scroll_step`, `scroll_seek`, `set_scroll_interval`, `start_scroll`, `replace_upload` (also a blob begin), `append_upload`. `pu=`/`sp=` are the user/system pause flags at that moment; the `BLOB event=end` line carries `pu=a->b ps=a->b` so a replacement upload shows whether the pause flags survived. `GROUP event=start` is the enter line (`at_us`, `lead_ms` = local delay until the absolute start, `held=1` while waiting).
+- `GROUP event=exit reason=` is printed for every path that leaves group-timed playback: `pause`, `button`, `stop`, `scroll_step`, `scroll_seek`, `set_scroll_interval`, `start_scroll`, `replace_upload` (the scroll_bitmap `BLOB_END` publish). `pu=`/`sp=` are the user/system pause flags at that moment; the `BLOB event=end` line carries `pu=a->b ps=a->b` so a replacement upload shows whether the pause flags survived. `GROUP event=start` is the enter line (`at_us`, `lead_ms` = local delay until the absolute start, `held=1` while waiting, `vx` = this board's viewport X after the command).
 - Malformed bytes that `popInboundFrame` skipped while hunting for a frame header are summed per client and reported as `PROTO event=inbound_skip` at most once a second (and when the client disconnects).

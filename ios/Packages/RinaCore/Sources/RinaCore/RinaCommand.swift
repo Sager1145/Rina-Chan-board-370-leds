@@ -25,8 +25,11 @@ public enum RinaCommand: Sendable {
     case setScrollInterval(intervalMs: Int?, fps: Int?)
     case startScroll(intervalMs: Int?, fps: Int?, sourceText: String?)
     case scrollStep(direction: Int)
-    /// Absolute jump on the bound scroll timeline; play/pause state is kept.
-    case scrollSeek(frameIndex: Int)
+    /// Absolute jump on the bound scroll timeline. Play/pause state is kept
+    /// unless `hold`, which always leaves the board paused on that frame
+    /// (static text). `viewportX` also replaces the board's left edge inside
+    /// the display.
+    case scrollSeek(frameIndex: Int, viewportX: Int? = nil, hold: Bool = false)
     /// Loop preference: off pauses the scroll on its last frame.
     case setScrollLoop(loop: Bool)
     case pauseScroll
@@ -79,7 +82,8 @@ public enum RinaCommand: Sendable {
     /// Enters/re-anchors group-timed scroll playback: `atUs` is this board's
     /// own `esp_timer_get_time()` latch point, `bootId` must match the
     /// board's current boot, `startFrame` defaults to 0, `loop` defaults to `true`.
-    case groupStart(atUs: Int64, bootId: String, intervalMs: Int, startFrame: Int?, loop: Bool?)
+    case groupStart(atUs: Int64, bootId: String, intervalMs: Int, startFrame: Int?, loop: Bool?,
+                    viewportX: Int? = nil)
 
     public var name: String {
         switch self {
@@ -154,8 +158,10 @@ public enum RinaCommand: Sendable {
             if let sourceText { fields["sourceText"] = sourceText }
         case .scrollStep(let direction):
             fields["direction"] = direction
-        case .scrollSeek(let frameIndex):
+        case .scrollSeek(let frameIndex, let viewportX, let hold):
             fields["frameIndex"] = frameIndex
+            if let viewportX { fields["viewportX"] = viewportX }
+            if hold { fields["hold"] = true }
         case .setScrollLoop(let loop):
             fields["loop"] = loop
         case .pauseScroll, .resumeScroll, .pause, .resume, .resetBatteryMin, .resetBatteryMax,
@@ -213,12 +219,13 @@ public enum RinaCommand: Sendable {
             if let ttlMs { fields["ttlMs"] = ttlMs }
         case .clockSample:
             break
-        case .groupStart(let atUs, let bootId, let intervalMs, let startFrame, let loop):
+        case .groupStart(let atUs, let bootId, let intervalMs, let startFrame, let loop, let viewportX):
             fields["atUs"] = atUs
             fields["bootId"] = bootId
             fields["intervalMs"] = intervalMs
             if let startFrame { fields["startFrame"] = startFrame }
             if let loop { fields["loop"] = loop }
+            if let viewportX { fields["viewportX"] = viewportX }
         }
         return fields
     }

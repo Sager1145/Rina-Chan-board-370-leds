@@ -1,6 +1,38 @@
 import Foundation
 import RinaCore
 
+/// How a group shows its text. Scrolling runs the text across the stitched
+/// display with the configured gaps. Static holds it on one frame; with
+/// `ignoresGaps` the boards then show consecutive columns, so no text is
+/// hidden behind a gap. Both are positions of the same uploaded text, so
+/// changing between them sends commands only.
+public struct GroupTextDisplay: Equatable, Sendable {
+    public var isStatic: Bool
+    public var ignoresGaps: Bool
+
+    public static let scrolling = GroupTextDisplay(isStatic: false, ignoresGaps: false)
+    public static func staticText(ignoringGaps: Bool) -> GroupTextDisplay {
+        GroupTextDisplay(isStatic: true, ignoresGaps: ignoringGaps)
+    }
+}
+
+/// A move of static text: from where it is held (or from its home frame,
+/// which shows the text from its first column) by a number of columns.
+public struct StaticTextMove: Equatable, Sendable {
+    public var fromHome: Bool
+    public var columns: Int
+
+    public static let home = StaticTextMove(fromHome: true, columns: 0)
+    /// Same position; sent again when the gap setting changed.
+    public static let keep = StaticTextMove(fromHome: false, columns: 0)
+    public static func columns(_ columns: Int) -> StaticTextMove { StaticTextMove(fromHome: false, columns: columns) }
+
+    /// This move followed by `next`.
+    func then(_ next: StaticTextMove) -> StaticTextMove {
+        next.fromHome ? next : StaticTextMove(fromHome: fromHome, columns: columns + next.columns)
+    }
+}
+
 /// Drives a `BoardGroup`'s live behaviour (BOARD_GROUP_SPEC.md §3): resolves
 /// members to connected `BoardSession`s, runs the identify overlay loop, and
 /// runs `play`/`stop`/re-anchoring. Holds no UI; a separate session builds
@@ -83,6 +115,18 @@ public final class BoardGroupCoordinator {
         /// The member order captured at `play()` time, used to look up each
         /// board's slot (and so its `viewportX`) during a rejoin.
         let memberOrder: [BoardGroup.Member]
+
+        /// Where the uploaded text sits at each frame.
+        var playback: ScrollPlayback { ScrollPlayback(textWidth: bitmap.width, virtualWidth: virtualWidth) }
+    }
+
+    /// Where a start puts the group.
+    private enum StartPosition {
+        /// Scrolling from `frame`, every board on one clock.
+        case playing(frame: Int)
+        /// Held on `frame` (nil: the home frame). Nothing moves, so no clock
+        /// is needed and no `group_start` is sent.
+        case held(frame: Int?)
     }
 
     private let store: BoardGroupStore
@@ -109,6 +153,10 @@ public final class BoardGroupCoordinator {
     /// The global frame index every participant is seeked to while
     /// `isPaused` — the base `step()` nudges and `resume()` restarts from.
     public private(set) var pausedFrame = 0
+    /// How the engaged group shows its text. It decides the left edge every
+    /// board is sent (`viewportX(for:mode:layout:)`) and, for static text,
+    /// the frames a step may reach.
+    public private(set) var display = GroupTextDisplay.scrolling
     /// `true` from the moment a `play()` call starts preparation
     /// until it either starts playing or aborts — lets the Text tab show its
     /// send pill's uploading spinner for a group the same way it does for a
@@ -152,11 +200,12 @@ public final class BoardGroupCoordinator {
     private var pausedPlaybackRevision = 0
     /// R6b: the group bitmap content each board's connection last
     /// successfully uploaded — a `rejoin` whose entry here still matches
-    /// (same `bootId`/timeline/viewport) AND whose live `GET_SCROLL_META`
-    /// confirms the board is still actually showing it skips re-uploading.
+    /// (same `bootId`/timeline) AND whose live `GET_SCROLL_META` confirms
+    /// the board still holds it skips re-uploading. The board's left edge
+    /// is not part of the content: every start and seek sends it.
     /// A stale entry is harmless: the timeline id must also match, and a new
     /// `play()`'s fresh `timelineId` never collides with an old one.
-    private var uploadedContent: [String: (bootId: String, timelineId: String, viewportX: Int)] = [:]
+    private var uploadedContent: [String: (bootId: String, timelineId: String)] = [:]
     private var participants: [String: Participant] = [:]
     private var playState: PlayState?
     /// The `(groupID, layoutRevision, playEpoch)` a successful `play()` was
@@ -210,6 +259,18 @@ public final class BoardGroupCoordinator {
     /// (as one further step) once the in-flight call finishes.
     private var isControlBusy = false
     private var pendingStepDirection = 0
+    /// A static move that arrived while another control was in flight, with
+    /// the gap setting it asked for. Later moves are folded into it.
+    private var pendingStaticMove: (move: StaticTextMove, ignoringGaps: Bool)?
+    /// A static move is in flight. A resume that arrives then is the
+    /// selector going back to scrolling: it waits for the move instead of
+    /// being dropped like a second tap on the same button.
+    private var isStaticMoveInFlight = false
+    private var pendingResume = false
+    /// A resume is sampling clocks or sending its starts. The group still
+    /// reads as paused then, but a board held now would miss the start: no
+    /// held rejoin begins or completes until the resume is over.
+    private var isResuming = false
     /// The board IDs the latest `play()` attempt claimed output leases for
     /// (set synchronously alongside `tokens` when it claims them, before the
     /// upload/clock-sync phases even start — so it already covers an
@@ -357,7 +418,7 @@ public final class BoardGroupCoordinator {
     /// `.connected` / join a group, just capped at the legacy 50 fps.
     /// `applyFaceFrame` only means `apply_saved_face` replies include
     /// `frameHex`; missing it keeps the frame readback.
-    private static let requiredCaps: [BoardCapability] = [.identify, .clockSample, .scrollViewport, .groupStart]
+    private static let requiredCaps: [BoardCapability] = [.identify, .clockSample, .scrollView, .groupStart]
 
     private func hasAllCaps(_ connection: BoardConnection) -> Bool {
         Self.requiredCaps.allSatisfy(connection.supports)
@@ -458,11 +519,18 @@ public final class BoardGroupCoordinator {
     /// those changes after an `await`, aborts and reports instead of writing
     /// to the group. Requires every member online and supported (L2): a
     /// group never plays with a silently-skipped gap.
-    public func play(group: BoardGroup, text: String, fps: Int, loop: Bool) async throws {
+    ///
+    /// With a static `display` the text is uploaded the same way and every
+    /// member is then held on the home frame, so the leftmost board shows
+    /// the start of the text at once.
+    public func play(group: BoardGroup, text: String, fps: Int, loop: Bool,
+                     display: GroupTextDisplay = .scrolling) async throws {
         // A drop released in the preview that is still settling is stored
         // first, so the stitch starts in the order the row shows (O5).
         let group = try applyPendingMove(to: group)
-        try await startGroup(group: group, text: text, fps: fps, loop: loop, startFrame: 0, adoption: nil)
+        try await startGroup(group: group, text: text, fps: fps, loop: loop,
+                             start: display.isStatic ? .held(frame: nil) : .playing(frame: 0),
+                             display: display, adoption: nil)
     }
 
     /// A member move the group preview released but has not stored yet (it
@@ -561,6 +629,11 @@ public final class BoardGroupCoordinator {
         guard !isStarting, !(isPlaying || isPaused),
               let live = store.groups.first(where: { $0.id == group.id }) else { return false }
         let wasPaused = first.firmwareScrollPaused == true
+        // The reports were read in `group`'s order; they say which edge each
+        // slot holds only while the stored order is still that one.
+        let sameOrder = live.members.map(\.physicalBoardID) == group.members.map(\.physicalBoardID)
+        let adoptedDisplay = sameOrder
+            ? Self.heldDisplay(metas: metas, group: live, paused: wasPaused) : .scrolling
         let fps: Int
         if let uiFps = first.uiFps, (1...RinaLinkConstants.scrollFpsMax).contains(uiFps),
            groupIntervalMs(forFps: uiFps, capable: intervalMs < RinaLinkConstants.groupStartIntervalMsMinLegacy) == intervalMs {
@@ -569,8 +642,11 @@ public final class BoardGroupCoordinator {
             fps = max(1, Int((1000.0 / Double(intervalMs)).rounded()))
         }
         do {
+            // Boards found paused are held where they are: no clock, no start.
             try await startGroup(
-                group: live, text: text, fps: fps, loop: loop, startFrame: 0,
+                group: live, text: text, fps: fps, loop: loop,
+                start: wasPaused ? .held(frame: first.frameIndex ?? 0) : .playing(frame: 0),
+                display: adoptedDisplay,
                 adoption: Adoption(timelineId: timelineId, frameCount: frameCount,
                                    frameIndex: first.frameIndex ?? 0, readAtPhoneUs: wasPaused ? .max : readAt,
                                    reupload: !playedLayoutMatches(live, timelineId: timelineId),
@@ -579,28 +655,32 @@ public final class BoardGroupCoordinator {
         } catch {
             return false
         }
-        // Hold the frame the boards were paused on (the new anchor's start
-        // frame), not wherever the clock has run to since that anchor.
-        if wasPaused { await pause(group: live, atFrame: currentAnchor?.startFrame) }
         return isPlaying || isPaused
     }
 
-    /// Whether `group`'s current layout gives every member exactly the
-    /// viewport recorded for the upload of `timelineId`. Scroll meta carries
-    /// no viewport, so without a matching record (reordered or re-gapped
-    /// while orphaned, uploaded by another install, or recorded before this
-    /// existed) the boards' slices are unknown and must be uploaded again.
+    /// The display of boards found holding a text: static without gaps when
+    /// every member reports the left edge that ignoring the gaps gives its
+    /// slot (and the layout has a gap to ignore), else scrolling. Scrolling
+    /// boards always use the layout's own edges.
+    private static func heldDisplay(metas: [ScrollMeta], group: BoardGroup, paused: Bool) -> GroupTextDisplay {
+        guard paused, group.mode == .stitched, metas.count == group.members.count,
+              group.gapsAfter.contains(where: { $0 > 0 }),
+              let layout = try? StitchedScreenLayout(slotCount: group.members.count, gapsAfter: group.gapsAfter),
+              metas.indices.allSatisfy({ metas[$0].viewportX == layout.gaplessViewportX(slot: $0) })
+        else { return .scrolling }
+        return .staticText(ignoringGaps: true)
+    }
+
+    /// Whether this app uploaded `timelineId` to `group` for a display as
+    /// wide as its current layout. Without a matching record (re-gapped
+    /// while orphaned, uploaded by another install) the boards hold a text
+    /// placed for another width and must be uploaded again. The order of the
+    /// boards needs no record: every start and seek sends each its left edge.
     private func playedLayoutMatches(_ group: BoardGroup, timelineId: String) -> Bool {
         guard let played = store.playedLayout(groupID: group.id), played.timelineId == timelineId,
               let layout = try? StitchedScreenLayout(slotCount: group.members.count, gapsAfter: group.gapsAfter)
         else { return false }
-        let virtualWidth = group.mode == .mirror ? MatrixGeometry.cols : layout.virtualWidth
-        guard played.virtualWidth == virtualWidth, played.viewportXs.count == group.members.count else { return false }
-        for (slot, member) in group.members.enumerated() {
-            guard played.viewportXs[member.physicalBoardID] == viewportX(for: slot, mode: group.mode, layout: layout)
-            else { return false }
-        }
-        return true
+        return played.virtualWidth == (group.mode == .mirror ? MatrixGeometry.cols : layout.virtualWidth)
     }
 
     /// Coalescing, caller-cancellation-immune wrapper around
@@ -704,7 +784,8 @@ public final class BoardGroupCoordinator {
     }
 
     private func startGroup(
-        group: BoardGroup, text: String, fps: Int, loop: Bool, startFrame: Int, adoption: Adoption?
+        group: BoardGroup, text: String, fps: Int, loop: Bool, start: StartPosition,
+        display requestedDisplay: GroupTextDisplay, adoption: Adoption?
     ) async throws {
         let intent = UUID()
         preparationID = intent
@@ -777,11 +858,11 @@ public final class BoardGroupCoordinator {
             throw GroupPlayError.buildFailed(RinaErrorText.message(for: error))
         }
         guard preflightStillValid() else { throw GroupPlayError.aborted }
+        let playback = ScrollPlayback(textWidth: bitmap.width, virtualWidth: virtualWidth)
         if let adoption {
             // Taking over only works if this layout and text rebuild exactly
             // the timeline the boards are playing.
-            let builtFrames = GroupScrollBitmap.frameCount(bitmapWidth: bitmap.width, virtualWidth: virtualWidth)
-            guard builtFrames == adoption.frameCount else { throw GroupPlayError.aborted }
+            guard playback.frameCount == adoption.frameCount else { throw GroupPlayError.aborted }
         }
 
         // Part B: whatever the previous attempt/active group was doing —
@@ -811,6 +892,9 @@ public final class BoardGroupCoordinator {
         isPlaying = false
         isPaused = false
         pausedFrame = 0
+        display = requestedDisplay
+        pendingStaticMove = nil
+        pendingResume = false
         evictedByOwnership.removeAll()
         rejoinInFlight.removeAll()
         lastRejoinFailureAt.removeAll()
@@ -891,9 +975,9 @@ public final class BoardGroupCoordinator {
                         self.memberStatus[captured.member.physicalBoardID] = .uploading(progress: 0)
                         do {
                             try await captured.session.connection.withOutput(token) {
-                                _ = try await captured.session.connection.uploadGroupScrollBitmap(
+                                _ = try await captured.session.connection.uploadScrollBitmap(
                                     bitmap: bitmap, packedBytes: bitmapBytes,
-                                    viewportX: viewportX, virtualWidth: virtualWidth,
+                                    playback: playback, viewportX: viewportX,
                                     fps: effectiveFps, intervalMs: intervalMs,
                                     timelineId: timelineId, sourceText: text, start: false,
                                     onProgress: { progress in
@@ -912,7 +996,7 @@ public final class BoardGroupCoordinator {
                         // R6b: recorded so a later rejoin of this exact board
                         // can skip re-uploading if it still holds this content.
                         if let bootId = captured.session.connection.bootId {
-                            self.uploadedContent[captured.member.physicalBoardID] = (bootId: bootId, timelineId: timelineId, viewportX: viewportX)
+                            self.uploadedContent[captured.member.physicalBoardID] = (bootId: bootId, timelineId: timelineId)
                         }
                     }
                 }
@@ -921,89 +1005,126 @@ public final class BoardGroupCoordinator {
             }
             guard stillValid() else { throw GroupPlayError.aborted }
 
-            // 8 clock samples per board, sequential per board, boards in parallel.
-            try await withThrowingTaskGroup(of: (String, ClockOffsetEstimator).self) { taskGroup in
-                for captured in online {
-                    taskGroup.addTask { @MainActor in
-                        var estimator = self.estimators[captured.member.physicalBoardID] ?? ClockOffsetEstimator()
-                        estimator.removeAllSamples()
-                        for _ in 0..<8 {
-                            let sample = try await self.takeClockSample(connection: captured.session.connection)
-                            if let sample, let bootId = captured.session.connection.bootId {
-                                estimator.addSample(sample, bootId: bootId)
+            let phoneStart: Int64
+            let firstFrame: Int
+            switch start {
+            case .held(let frame):
+                // Every board holds the same frame; nothing runs on a clock.
+                let heldFrame = min(max(frame ?? playback.homeFrame, 0), playback.frameCount - 1)
+                let edges = viewportXs(order: group.members, mode: mode, layout: layout)
+                try await withThrowingTaskGroup(of: Void.self) { taskGroup in
+                    for captured in online {
+                        let id = captured.member.physicalBoardID
+                        let token = tokens[id]!
+                        taskGroup.addTask { @MainActor in
+                            do {
+                                try await captured.session.connection.withOutput(token) {
+                                    _ = try await captured.session.connection.requestReliable(
+                                        .scrollSeek(frameIndex: heldFrame, viewportX: edges[id], hold: true))
+                                }
+                            } catch {
+                                self.memberStatus[id] = .error(RinaErrorText.message(for: error))
+                                throw error
                             }
+                            self.memberStatus[id] = .ready
                         }
-                        return (captured.member.physicalBoardID, estimator)
+                    }
+                    try await taskGroup.waitForAll()
+                }
+                guard stillValid() else { throw GroupPlayError.aborted }
+                phoneStart = nowUs()
+                firstFrame = heldFrame
+            case .playing(let startFrame):
+                // 8 clock samples per board, sequential per board, boards in parallel.
+                try await withThrowingTaskGroup(of: (String, ClockOffsetEstimator).self) { taskGroup in
+                    for captured in online {
+                        taskGroup.addTask { @MainActor in
+                            var estimator = self.estimators[captured.member.physicalBoardID] ?? ClockOffsetEstimator()
+                            estimator.removeAllSamples()
+                            for _ in 0..<8 {
+                                let sample = try await self.takeClockSample(connection: captured.session.connection)
+                                if let sample, let bootId = captured.session.connection.bootId {
+                                    estimator.addSample(sample, bootId: bootId)
+                                }
+                            }
+                            return (captured.member.physicalBoardID, estimator)
+                        }
+                    }
+                    for try await (id, estimator) in taskGroup {
+                        self.estimators[id] = estimator
                     }
                 }
-                for try await (id, estimator) in taskGroup {
-                    self.estimators[id] = estimator
-                }
-            }
-            guard stillValid() else { throw GroupPlayError.aborted }
+                guard stillValid() else { throw GroupPlayError.aborted }
 
-            let worstRtt = online.compactMap { estimators[$0.member.physicalBoardID]?.bestRttUs }.max() ?? 0
-            let phoneStart = nowUs() + max(400_000, 3 * worstRtt)
-            var bootIds: [String: String] = [:]
-            var ests: [String: ClockOffsetEstimator] = [:]
-            for captured in online {
-                if let bootId = captured.session.connection.bootId {
-                    bootIds[captured.member.physicalBoardID] = bootId
-                }
-                if let estimator = estimators[captured.member.physicalBoardID] {
-                    ests[captured.member.physicalBoardID] = estimator
-                }
-            }
-            var firstFrame = startFrame
-            if let adoption, adoption.frameCount > 0 {
-                // Where the still-running boards will be at `phoneStart`,
-                // at the rate they were running when their meta was read.
-                let elapsedFrames = Int((phoneStart - adoption.readAtPhoneUs) / Int64(max(intervalMs, 1) * 1000))
-                let projected = adoption.frameIndex + max(0, elapsedFrames)
-                firstFrame = loop ? projected % adoption.frameCount : min(projected, adoption.frameCount - 1)
-            }
-            let commands = GroupSchedule.startCommands(
-                phoneStartUs: phoneStart, estimators: ests, bootIds: bootIds, intervalMs: intervalMs,
-                startFrame: firstFrame, loop: loop
-            )
-
-            // H5: every online member must have a `group_start` command (a valid
-            // clock estimate + bootId) before any board is sent one — never
-            // start some boards and leave others silently unsynced.
-            let missing = online.filter { commands[$0.member.physicalBoardID] == nil }
-            guard missing.isEmpty else {
-                let names = missing.map(\.member.displayName).joined(separator: "、")
-                throw GroupPlayError.buildFailed(String(localized: "时钟同步失败：\(names)"))
-            }
-
-            // H3: partial-start abort. If any board fails to receive
-            // `group_start` (or the captured state went stale), best-effort stop
-            // every board that did start, release their leases, and rethrow —
-            // never leave a mix of started/unstarted boards claiming "playing".
-            try await withThrowingTaskGroup(of: Void.self) { taskGroup in
+                let worstRtt = online.compactMap { estimators[$0.member.physicalBoardID]?.bestRttUs }.max() ?? 0
+                let startUs = nowUs() + max(400_000, 3 * worstRtt)
+                var bootIds: [String: String] = [:]
+                var ests: [String: ClockOffsetEstimator] = [:]
                 for captured in online {
-                    guard let cmd = commands[captured.member.physicalBoardID] else { continue }
-                    let token = tokens[captured.member.physicalBoardID]!
-                    taskGroup.addTask { @MainActor in
-                        do {
-                            try await captured.session.connection.withOutput(token) {
-                                _ = try await captured.session.connection.requestReliable(cmd)
-                            }
-                        } catch {
-                            self.memberStatus[captured.member.physicalBoardID] = .error(RinaErrorText.message(for: error))
-                            throw error
-                        }
-                        self.memberStatus[captured.member.physicalBoardID] = .playing
+                    if let bootId = captured.session.connection.bootId {
+                        bootIds[captured.member.physicalBoardID] = bootId
+                    }
+                    if let estimator = estimators[captured.member.physicalBoardID] {
+                        ests[captured.member.physicalBoardID] = estimator
                     }
                 }
-                try await taskGroup.waitForAll()
+                var startingFrame = startFrame
+                if let adoption, adoption.frameCount > 0 {
+                    // Where the still-running boards will be at `phoneStart`,
+                    // at the rate they were running when their meta was read.
+                    let elapsedFrames = Int((startUs - adoption.readAtPhoneUs) / Int64(max(intervalMs, 1) * 1000))
+                    let projected = adoption.frameIndex + max(0, elapsedFrames)
+                    startingFrame = loop ? projected % adoption.frameCount : min(projected, adoption.frameCount - 1)
+                }
+                let commands = GroupSchedule.startCommands(
+                    phoneStartUs: startUs, estimators: ests, bootIds: bootIds, intervalMs: intervalMs,
+                    startFrame: startingFrame, loop: loop,
+                    viewportXs: viewportXs(order: group.members, mode: mode, layout: layout)
+                )
+
+                // H5: every online member must have a `group_start` command (a valid
+                // clock estimate + bootId) before any board is sent one — never
+                // start some boards and leave others silently unsynced.
+                let missing = online.filter { commands[$0.member.physicalBoardID] == nil }
+                guard missing.isEmpty else {
+                    let names = missing.map(\.member.displayName).joined(separator: "、")
+                    throw GroupPlayError.buildFailed(String(localized: "时钟同步失败：\(names)"))
+                }
+
+                // H3: partial-start abort. If any board fails to receive
+                // `group_start` (or the captured state went stale), best-effort stop
+                // every board that did start, release their leases, and rethrow —
+                // never leave a mix of started/unstarted boards claiming "playing".
+                try await withThrowingTaskGroup(of: Void.self) { taskGroup in
+                    for captured in online {
+                        guard let cmd = commands[captured.member.physicalBoardID] else { continue }
+                        let token = tokens[captured.member.physicalBoardID]!
+                        taskGroup.addTask { @MainActor in
+                            do {
+                                try await captured.session.connection.withOutput(token) {
+                                    _ = try await captured.session.connection.requestReliable(cmd)
+                                }
+                            } catch {
+                                self.memberStatus[captured.member.physicalBoardID] = .error(RinaErrorText.message(for: error))
+                                throw error
+                            }
+                            self.memberStatus[captured.member.physicalBoardID] = .playing
+                        }
+                    }
+                    try await taskGroup.waitForAll()
+                }
+                guard stillValid() else { throw GroupPlayError.aborted }
+                phoneStart = startUs
+                firstFrame = startingFrame
             }
-            guard stillValid() else { throw GroupPlayError.aborted }
+            let held = { if case .held = start { return true } else { return false } }()
 
             activeGroupID = capturedGroupID
             activeRevision = capturedRevision
             activeEpoch = capturedEpoch
-            isPlaying = true
+            isPlaying = !held
+            isPaused = held
+            pausedFrame = held ? firstFrame : 0
             lastPlayError = nil
             lastPlayErrorGroupID = nil
             allMembersOffline = false
@@ -1012,16 +1133,10 @@ public final class BoardGroupCoordinator {
                 bitmap: bitmap, layout: layout, mode: mode, virtualWidth: virtualWidth, fps: fps,
                 timelineId: timelineId, sourceText: text, loop: loop, memberOrder: group.members
             )
-            // Persisted so a relaunched app can tell whether the boards'
-            // viewports still match the layout before adopting this scroll.
-            var playedViewportXs: [String: Int] = [:]
-            for (slot, member) in group.members.enumerated() {
-                playedViewportXs[member.physicalBoardID] = viewportX(for: slot, mode: mode, layout: layout)
-            }
-            store.recordPlayedLayout(
-                .init(timelineId: timelineId, virtualWidth: virtualWidth, viewportXs: playedViewportXs),
-                groupID: capturedGroupID
-            )
+            // Persisted so a relaunched app can tell that the boards hold a
+            // text it placed for this display width before adopting it.
+            store.recordPlayedLayout(.init(timelineId: timelineId, virtualWidth: virtualWidth),
+                                     groupID: capturedGroupID)
             participants.removeAll()
             for captured in online {
                 guard let bootId = captured.session.connection.bootId,
@@ -1176,9 +1291,36 @@ public final class BoardGroupCoordinator {
         if !stillHeld { markSupersededByControl() }
     }
 
+    /// The left edge a board shows now. Every upload, `group_start` and
+    /// `scroll_seek` of this engine takes it from here, so all members agree
+    /// whatever was sent last. Mirror mode: every board shows the same V=22
+    /// display at X=0, with no gap to ignore.
     private func viewportX(for slot: Int, mode: BoardGroup.Mode, layout: StitchedScreenLayout) -> Int {
-        // Mirror mode: every board shows the same V=22 viewport at X=0.
-        mode == .mirror ? 0 : layout.viewportX(slot: slot)
+        if mode == .mirror { return 0 }
+        return display.ignoresGaps ? layout.gaplessViewportX(slot: slot) : layout.viewportX(slot: slot)
+    }
+
+    /// `viewportX` of every member in `order`, by board.
+    private func viewportXs(order: [BoardGroup.Member], mode: BoardGroup.Mode,
+                            layout: StitchedScreenLayout) -> [String: Int] {
+        var edges: [String: Int] = [:]
+        for (slot, member) in order.enumerated() {
+            edges[member.physicalBoardID] = viewportX(for: slot, mode: mode, layout: layout)
+        }
+        return edges
+    }
+
+    /// `viewportX` of every member of the engaged group, by board.
+    private func currentViewportXs() -> [String: Int] {
+        guard let playState else { return [:] }
+        return viewportXs(order: playState.memberOrder, mode: playState.mode, layout: playState.layout)
+    }
+
+    /// The columns of the display the boards show: all of it, or the boards
+    /// alone when the gaps are ignored.
+    private func visibleWidth(_ playState: PlayState) -> Int {
+        if playState.mode == .mirror { return MatrixGeometry.cols }
+        return display.ignoresGaps ? playState.layout.gaplessWidth : playState.layout.virtualWidth
     }
 
     /// One `clock_sample` round trip (BOARD_GROUP_SPEC §1.3/§2).
@@ -1207,8 +1349,15 @@ public final class BoardGroupCoordinator {
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: Self.reanchorTickNanos)
                 guard let self, !Task.isCancelled else { return }
-                guard self.isPlaying, self.activeGroupID == groupID, self.playEpoch == epoch else { return }
+                guard self.isPlaying || self.isPaused, self.activeGroupID == groupID,
+                      self.playEpoch == epoch else { return }
                 guard self.isAppActive else { continue } // M1: skip this pass, keep the loop running
+                if self.isPaused {
+                    // Held text has no clock to re-anchor; a member that came
+                    // back is put on the held frame.
+                    await self.rejoinHeldReconnected(groupID: groupID, revision: revision, epoch: epoch)
+                    continue
+                }
                 tick += 1
                 if tick % Self.fullReanchorEveryNTicks == 0 {
                     await self.reanchor(groupID: groupID, revision: revision, epoch: epoch)
@@ -1260,7 +1409,7 @@ public final class BoardGroupCoordinator {
         let gen = controlGeneration // B1: captured before any await below
         guard let group = store.groups.first(where: { $0.id == groupID }), group.layoutRevision == revision,
               let anchor = currentAnchor, let playState, !isPaused else { return } // B1
-        let frameCount = GroupScrollBitmap.frameCount(bitmapWidth: playState.bitmap.width, virtualWidth: playState.virtualWidth)
+        let frameCount = playState.playback.frameCount
 
         var survivors: [String: Participant] = [:]
         for (id, participant) in participants {
@@ -1327,7 +1476,8 @@ public final class BoardGroupCoordinator {
         let sendAnchor = GroupSchedule.rolledForward(anchor, toUs: nowUs(), frameCount: frameCount)
         let commands = GroupSchedule.reanchorCommands(
             phoneAnchorUs: sendAnchor.phoneUs, startFrame: sendAnchor.startFrame, intervalMs: sendAnchor.intervalMs,
-            loop: sendAnchor.loop, estimators: estimators.filter { participants[$0.key] != nil }, bootIds: bootIds
+            loop: sendAnchor.loop, estimators: estimators.filter { participants[$0.key] != nil }, bootIds: bootIds,
+            viewportXs: currentViewportXs()
         )
         var failedParticipantIDs: [String] = []
         for (id, participant) in participants {
@@ -1407,7 +1557,7 @@ public final class BoardGroupCoordinator {
         }
 
         let viewportX = viewportX(for: slot, mode: playState.mode, layout: playState.layout)
-        let frameCount = GroupScrollBitmap.frameCount(bitmapWidth: playState.bitmap.width, virtualWidth: playState.virtualWidth)
+        let frameCount = playState.playback.frameCount
         let uploadIntervalMs = anchor.intervalMs
         let uploadFps = groupFps(forIntervalMs: uploadIntervalMs)
         // 4.2: the output lease is claimed the same way regardless of which
@@ -1417,7 +1567,7 @@ public final class BoardGroupCoordinator {
         let token = claimLease(on: session.connection, by: takingOver ? .user : playbackInitiator)
 
         // R6b: a board that still holds this exact group content (same
-        // bootId/timeline/viewport, confirmed live via `GET_SCROLL_META`)
+        // bootId/timeline, confirmed live via `GET_SCROLL_META`)
         // needs no re-upload — uploading makes firmware leave group-timed
         // mode and zero the frame index, so a board that stayed in sync
         // would visibly glitch for no reason. Only a rejoin after a
@@ -1426,7 +1576,7 @@ public final class BoardGroupCoordinator {
         var skipUpload = false
         if let bootId = session.connection.bootId,
            let recorded = uploadedContent[id], recorded.bootId == bootId,
-           recorded.timelineId == playState.timelineId, recorded.viewportX == viewportX {
+           recorded.timelineId == playState.timelineId {
             if let meta = try? await session.connection.getScrollMeta(),
                meta.groupTimed == true, meta.firmwareScrollActive == true, meta.uploadComplete != false,
                meta.scrollTimelineId == playState.timelineId, meta.frameCount == frameCount {
@@ -1446,9 +1596,9 @@ public final class BoardGroupCoordinator {
                 let bitmap = playState.bitmap
                 let bitmapBytes = bitmap.packedBytes()
                 try await session.connection.withOutput(token) {
-                    _ = try await session.connection.uploadGroupScrollBitmap(
+                    _ = try await session.connection.uploadScrollBitmap(
                         bitmap: bitmap, packedBytes: bitmapBytes,
-                        viewportX: viewportX, virtualWidth: playState.virtualWidth,
+                        playback: playState.playback, viewportX: viewportX,
                         fps: uploadFps, intervalMs: uploadIntervalMs,
                         timelineId: playState.timelineId, sourceText: playState.sourceText, start: false,
                         onProgress: { progress in
@@ -1472,7 +1622,7 @@ public final class BoardGroupCoordinator {
                     return
                 }
                 if let bootId = session.connection.bootId {
-                    uploadedContent[id] = (bootId: bootId, timelineId: playState.timelineId, viewportX: viewportX)
+                    uploadedContent[id] = (bootId: bootId, timelineId: playState.timelineId)
                 }
             }
 
@@ -1500,7 +1650,8 @@ public final class BoardGroupCoordinator {
             guard let bootId = session.connection.bootId,
                   let cmd = GroupSchedule.reanchorCommands(
                     phoneAnchorUs: sendAnchor.phoneUs, startFrame: sendAnchor.startFrame, intervalMs: sendAnchor.intervalMs,
-                    loop: sendAnchor.loop, estimators: [id: estimator], bootIds: [id: bootId]
+                    loop: sendAnchor.loop, estimators: [id: estimator], bootIds: [id: bootId],
+                    viewportXs: currentViewportXs()
                   )[id]
             else {
                 guard playEpoch == epoch, controlGeneration == gen else { return } // N3/B1
@@ -1524,14 +1675,129 @@ public final class BoardGroupCoordinator {
         }
     }
 
+    /// The held counterpart of `rejoinReconnected`: members that are
+    /// connected again while the group holds its text are put on the held
+    /// frame, one by one, without touching the boards that stayed.
+    private func rejoinHeldReconnected(groupID: UUID, revision: Int, epoch: Int) async {
+        guard playEpoch == epoch, isPaused, activeGroupID == groupID else { return }
+        guard let group = store.groups.first(where: { $0.id == groupID }), group.layoutRevision == revision,
+              playState != nil else { return }
+        pruneParticipants()
+        for member in reconnectedNonParticipants(group) {
+            let id = member.physicalBoardID
+            guard !rejoinInFlight.contains(id) else { continue }
+            if let lastFailure = lastRejoinFailureAt[id], ContinuousClock.now - lastFailure < .seconds(5) { continue }
+            guard playEpoch == epoch, isPaused else { return }
+            rejoinInFlight.insert(id)
+            await rejoinHeld(member: member, groupID: groupID, revision: revision, epoch: epoch)
+            guard playEpoch == epoch else { return }
+            rejoinInFlight.remove(id)
+            if participants[id] == nil {
+                lastRejoinFailureAt[id] = ContinuousClock.now
+            } else {
+                lastRejoinFailureAt.removeValue(forKey: id)
+            }
+        }
+    }
+
+    /// Brings one board back into a group that holds its text: uploads the
+    /// text if the board lost it, then holds it on `pausedFrame` with its
+    /// left edge. No clock and no `group_start` are involved, and the other
+    /// boards are not touched. A step or a gap change that lands while this
+    /// runs is followed before the board counts as a participant, so it can
+    /// never be left one move behind. Ownership rules are `rejoin`'s.
+    private func rejoinHeld(member: BoardGroup.Member, groupID: UUID, revision: Int, epoch: Int,
+                            takingOver: Bool = false) async {
+        func stillHeld() -> Bool {
+            playEpoch == epoch && isPaused && !isResuming && activeGroupID == groupID
+                && store.groups.first(where: { $0.id == groupID })?.layoutRevision == revision
+        }
+        guard stillHeld() else { return }
+        let id = member.physicalBoardID
+        guard let session = session(for: member), session.connection.connectionState == .connected,
+              hasAllCaps(session.connection) else { return }
+        let source = session.connection.output.source
+        guard takingOver || ((source == nil || source == .group) && !isOwnedElsewhere(session.connection)) else { return }
+        guard let playState, playState.memberOrder.contains(where: { $0.physicalBoardID == id }),
+              let anchor = currentAnchor else { return }
+        let token = claimLease(on: session.connection, by: takingOver ? .user : playbackInitiator)
+
+        var skipUpload = false
+        if let bootId = session.connection.bootId,
+           let recorded = uploadedContent[id], recorded.bootId == bootId,
+           recorded.timelineId == playState.timelineId {
+            if let meta = try? await session.connection.getScrollMeta(),
+               meta.firmwareScrollActive == true, meta.uploadComplete != false,
+               meta.scrollTimelineId == playState.timelineId, meta.frameCount == playState.playback.frameCount {
+                skipUpload = true
+            }
+            guard stillHeld() else { return }
+        }
+        do {
+            if !skipUpload {
+                memberStatus[id] = .uploading(progress: 0)
+                let bitmap = playState.bitmap
+                let edge = currentViewportXs()[id] ?? 0
+                let uploadFps = groupFps(forIntervalMs: anchor.intervalMs)
+                try await session.connection.withOutput(token) {
+                    _ = try await session.connection.uploadScrollBitmap(
+                        bitmap: bitmap, packedBytes: bitmap.packedBytes(),
+                        playback: playState.playback, viewportX: edge,
+                        fps: uploadFps, intervalMs: anchor.intervalMs,
+                        timelineId: playState.timelineId, sourceText: playState.sourceText, start: false,
+                        onProgress: { progress in
+                            guard stillHeld() else { return }
+                            self.memberStatus[id] = .uploading(progress: progress)
+                        }
+                    )
+                }
+                guard stillHeld() else {
+                    if case .uploading = memberStatus[id] { memberStatus.removeValue(forKey: id) }
+                    return
+                }
+                if let bootId = session.connection.bootId {
+                    uploadedContent[id] = (bootId: bootId, timelineId: playState.timelineId)
+                }
+            }
+            // Repeated until what was sent is still what the group holds.
+            var sent: (frame: Int, edge: Int?)?
+            while stillHeld() {
+                let target = (frame: pausedFrame, edge: currentViewportXs()[id])
+                if let sent, sent == target { break }
+                try await session.connection.withOutput(token) {
+                    _ = try await session.connection.requestReliable(
+                        .scrollSeek(frameIndex: target.frame, viewportX: target.edge, hold: true))
+                }
+                sent = target
+            }
+            // Resumed meanwhile: the running rejoin pass starts this board.
+            guard stillHeld(), let bootId = session.connection.bootId else {
+                if case .uploading = memberStatus[id] { memberStatus.removeValue(forKey: id) }
+                return
+            }
+            memberStatus[id] = .ready
+            participants[id] = Participant(
+                member: member, session: session, generation: session.connection.connectionGeneration,
+                bootId: bootId, token: token
+            )
+            updateAllMembersOffline()
+        } catch is CancellationError {
+            // The pass was ended (resume, stop): no failure of this board.
+            if case .uploading = memberStatus[id] { memberStatus.removeValue(forKey: id) }
+        } catch {
+            guard playEpoch == epoch else { return }
+            memberStatus[id] = .error(RinaErrorText.message(for: error))
+        }
+    }
+
     // MARK: - Joining a running stitch (B2)
 
-    /// Whether `member` can join the stitch that is playing now: it is a
-    /// member of the playing group, not part of the playback, connected and
-    /// able to run it. A paused stitch cannot be joined.
+    /// Whether `member` can join the stitch that is playing or holding its
+    /// text now: it is a member of that group, not part of the playback,
+    /// connected and able to run it.
     public func canJoin(member: BoardGroup.Member, group: BoardGroup) -> Bool {
         let id = member.physicalBoardID
-        guard activeGroupID == group.id, isPlaying, !isPaused, !isStarting, currentAnchor != nil,
+        guard activeGroupID == group.id, isPlaying || isPaused, !isStarting, !isResuming, currentAnchor != nil,
               !isLiveParticipant(member), !rejoinInFlight.contains(id),
               let playState, playState.memberOrder.contains(where: { $0.physicalBoardID == id }),
               let session = session(for: member), session.connection.connectionState == .connected,
@@ -1553,11 +1819,11 @@ public final class BoardGroupCoordinator {
         return renderer.firmwareScrollActive == true || renderer.firmwareScrollPaused == true
     }
 
-    /// "加入拼接": `member` joins the playing stitch at the position the
-    /// others show now. Only this board is uploaded to and started, with the
-    /// live anchor, so the rest keep playing untouched. It takes the board
-    /// from whatever else it shows; a board that left by a face send comes
-    /// back by this and by nothing else.
+    /// "加入拼接": `member` joins the stitch at the position the others show
+    /// now. Only this board is uploaded to and started (with the live
+    /// anchor) or held (on the held frame), so the rest are untouched. It
+    /// takes the board from whatever else it shows; a board that left by a
+    /// face send comes back by this and by nothing else.
     public func join(member: BoardGroup.Member, group: BoardGroup) async {
         guard canJoin(member: member, group: group),
               let revision = activeRevision, let epoch = activeEpoch, playEpoch == epoch else { return }
@@ -1565,7 +1831,11 @@ public final class BoardGroupCoordinator {
         evictedByOwnership.remove(id)
         lastRejoinFailureAt.removeValue(forKey: id)
         rejoinInFlight.insert(id)
-        await rejoin(member: member, groupID: group.id, revision: revision, epoch: epoch, takingOver: true)
+        if isPaused {
+            await rejoinHeld(member: member, groupID: group.id, revision: revision, epoch: epoch, takingOver: true)
+        } else {
+            await rejoin(member: member, groupID: group.id, revision: revision, epoch: epoch, takingOver: true)
+        }
         // A newer play() already reset this bookkeeping for its own run.
         guard playEpoch == epoch else { return }
         rejoinInFlight.remove(id)
@@ -1582,8 +1852,8 @@ public final class BoardGroupCoordinator {
         case joining(progress: Double)
     }
 
-    /// The offer for board `boardID` while a stitch plays; nil when there is
-    /// nothing to offer (not a member, already playing, offline, paused).
+    /// The offer for board `boardID` while a stitch plays or holds its text;
+    /// nil when there is nothing to offer (not a member, already in it, offline).
     public func joinOffer(boardID: String) -> JoinOffer? {
         // A3: while the whole stitch starts, a member's own upload is shown on
         // its line too, not only a rejoin's.
@@ -1593,7 +1863,7 @@ public final class BoardGroupCoordinator {
            case .uploading(let progress)? = memberStatus[boardID] {
             return .joining(progress: progress)
         }
-        guard let groupID = activeGroupID, isPlaying, !isPaused,
+        guard let groupID = activeGroupID, isPlaying || isPaused,
               let group = store.groups.first(where: { $0.id == groupID }), group.mode == .stitched,
               let member = group.members.first(where: { $0.physicalBoardID == boardID }) else { return nil }
         if rejoinInFlight.contains(boardID) {
@@ -1725,7 +1995,7 @@ public final class BoardGroupCoordinator {
         guard playEpoch == epoch, controlGeneration == gen, isPlaying, !isPaused, activeGroupID == group.id,
               store.groups.first(where: { $0.id == group.id })?.layoutRevision == revision else { return }
 
-        let frameCount = GroupScrollBitmap.frameCount(bitmapWidth: playState.bitmap.width, virtualWidth: playState.virtualWidth)
+        let frameCount = playState.playback.frameCount
 
         // F4: firmware applies a `group_start` the moment it receives it and
         // holds `startFrame` until `atUs`, so the old future-`atUs` re-anchor
@@ -1743,7 +2013,8 @@ public final class BoardGroupCoordinator {
 
         let commands = GroupSchedule.reanchorCommands(
             phoneAnchorUs: next.phoneUs, startFrame: next.startFrame, intervalMs: next.intervalMs,
-            loop: next.loop, estimators: estimators.filter { participants[$0.key] != nil }, bootIds: bootIds
+            loop: next.loop, estimators: estimators.filter { participants[$0.key] != nil }, bootIds: bootIds,
+            viewportXs: currentViewportXs()
         )
 
         // Send `group_start` to every participant in parallel.
@@ -1788,7 +2059,8 @@ public final class BoardGroupCoordinator {
             guard let estimator = estimators[id],
                   let cmd = GroupSchedule.reanchorCommands(
                     phoneAnchorUs: next.phoneUs, startFrame: next.startFrame, intervalMs: next.intervalMs,
-                    loop: next.loop, estimators: [id: estimator], bootIds: [id: participant.bootId]
+                    loop: next.loop, estimators: [id: estimator], bootIds: [id: participant.bootId],
+                    viewportXs: currentViewportXs()
                   )[id] else { continue }
             guard playEpoch == epoch, controlGeneration == gen, !isPaused else { return } // B1
             do {
@@ -1853,25 +2125,22 @@ public final class BoardGroupCoordinator {
     }
 
     /// Paused group with reconnected members: pause/resume/step only reach
-    /// participants, so bring everyone back by re-uploading and restarting
-    /// from `frame`, then (if `paused`) pausing again right there.
+    /// participants, so bring everyone back by re-uploading and starting
+    /// from `frame`, or (if `paused`) holding everyone on it.
     private func restartIncludingReconnected(group: BoardGroup, frame: Int, paused: Bool) async -> Bool {
         guard let playState, let anchor = currentAnchor else { return false }
         let fallbackParticipantIDs = Array(participants.keys)
         let fps = requestedPausedFps ?? playState.fps
         do {
             try await startGroup(group: group, text: playState.sourceText, fps: fps, loop: anchor.loop,
-                                 startFrame: frame, adoption: nil)
+                                 start: paused ? .held(frame: frame) : .playing(frame: frame),
+                                 display: display, adoption: nil)
         } catch {
             for id in fallbackParticipantIDs {
                 memberStatus[id] = .error(RinaErrorText.message(for: error))
             }
             return false
         }
-        // `atFrame`: the restart's anchor may already lie in the past by the
-        // time every board has acknowledged `group_start`; a clock-derived
-        // pause frame would then land past the requested one.
-        if paused { await pauseCore(group: group, atFrame: frame) }
         return paused ? isPaused : isPlaying
     }
 
@@ -1888,6 +2157,12 @@ public final class BoardGroupCoordinator {
         /// `viewportX` per slot of `memberOrder`.
         public let viewportXs: [Int]
         public let frameCount: Int
+        /// Where the text sits at each frame; with a board's `viewportX` it
+        /// gives exactly the frame that board shows.
+        public let playback: ScrollPlayback
+        /// The columns the boards show from the display's left edge: the
+        /// static range depends on it.
+        public let visibleWidth: Int
         public let sourceText: String
         /// Current frame interval, so the preview redraws at the playback
         /// rate rather than every display refresh.
@@ -1913,7 +2188,9 @@ public final class BoardGroupCoordinator {
             viewportXs: playState.memberOrder.indices.map {
                 viewportX(for: $0, mode: playState.mode, layout: playState.layout)
             },
-            frameCount: GroupScrollBitmap.frameCount(bitmapWidth: playState.bitmap.width, virtualWidth: playState.virtualWidth),
+            frameCount: playState.playback.frameCount,
+            playback: playState.playback,
+            visibleWidth: visibleWidth(playState),
             sourceText: playState.sourceText,
             intervalMs: currentAnchor?.intervalMs ?? ScrollRasterizer.intervalMs(forFps: playState.fps)
         )
@@ -1925,7 +2202,7 @@ public final class BoardGroupCoordinator {
         guard let playState, isPlaying || isPaused else { return nil }
         if isPaused { return pausedFrame }
         guard let anchor = currentAnchor else { return nil }
-        let frameCount = GroupScrollBitmap.frameCount(bitmapWidth: playState.bitmap.width, virtualWidth: playState.virtualWidth)
+        let frameCount = playState.playback.frameCount
         return GroupSchedule.frame(of: anchor, atPhoneUs: nowUs(), frameCount: frameCount)
     }
 
@@ -1999,11 +2276,11 @@ public final class BoardGroupCoordinator {
         return sorted[mid]
     }
 
-    /// Pauses a playing group in place (BOARD_GROUP_SPEC.md §1.5: `pause_scroll`
-    /// / `scroll_seek` exit group-timed mode): picks one common phone instant
+    /// Pauses a playing group in place (BOARD_GROUP_SPEC.md §1.5: a holding
+    /// `scroll_seek` exits group-timed mode): picks one common phone instant
     /// `T`, computes the global frame `n` every member is showing at `T` under
     /// the current anchor, stops re-anchoring, then sends every live
-    /// participant `pause_scroll` followed by `scroll_seek{frameIndex:n}` in
+    /// participant `scroll_seek{frameIndex:n, viewportX, hold:true}` in
     /// parallel — so every board ends up paused on the identical frame. A
     /// member whose request fails is recorded `.error`; the others still end
     /// paused. Same live-participant/epoch/revision guards as `reanchor` (C1/N3).
@@ -2045,7 +2322,7 @@ public final class BoardGroupCoordinator {
         let halfRtts = participants.keys.compactMap { estimators[$0]?.bestRttUs.map { $0 / 2 } }
         let margin = median(halfRtts) ?? 0
         let phoneNow = nowUs() + margin
-        let frameCount = GroupScrollBitmap.frameCount(bitmapWidth: playState.bitmap.width, virtualWidth: playState.virtualWidth)
+        let frameCount = playState.playback.frameCount
         let n = heldFrame ?? GroupSchedule.frame(of: anchor, atPhoneUs: phoneNow, frameCount: frameCount)
 
         // B1: flip state and bump `controlGeneration` synchronously, before
@@ -2061,6 +2338,7 @@ public final class BoardGroupCoordinator {
         pausedFrame = n
 
         let snapshot = participants
+        let edges = currentViewportXs()
         var anyAccepted = false
         await withTaskGroup(of: Bool.self) { taskGroup in
             for (id, participant) in snapshot {
@@ -2068,8 +2346,8 @@ public final class BoardGroupCoordinator {
                     guard self.playEpoch == epoch, self.controlGeneration == gen else { return false } // N3/B1
                     do {
                         try await participant.session.connection.withOutput(participant.token) {
-                            _ = try await participant.session.connection.requestReliable(.pauseScroll)
-                            _ = try await participant.session.connection.requestReliable(.scrollSeek(frameIndex: n))
+                            _ = try await participant.session.connection.requestReliable(
+                                .scrollSeek(frameIndex: n, viewportX: edges[id], hold: true))
                         }
                         guard self.playEpoch == epoch, self.controlGeneration == gen else { return false } // N3/B1
                         self.memberStatus[id] = .ready
@@ -2094,9 +2372,12 @@ public final class BoardGroupCoordinator {
         // the play path started it with. Only this call's own epoch/
         // generation may still be current here — a pause/resume/stop/play
         // that landed meanwhile already owns this state instead.
-        guard !anyAccepted, !snapshot.isEmpty, playEpoch == epoch, controlGeneration == gen else { return }
-        isPaused = false
-        isPlaying = true
+        guard playEpoch == epoch, controlGeneration == gen else { return }
+        if !anyAccepted, !snapshot.isEmpty {
+            isPaused = false
+            isPlaying = true
+        }
+        // Playing: re-anchors again. Held: watches for members coming back.
         startReanchorLoop(groupID: group.id, revision: revision, epoch: epoch)
     }
 
@@ -2106,6 +2387,19 @@ public final class BoardGroupCoordinator {
     /// that landed mid-pause) — fire-and-forget, since the caller has
     /// already returned.
     private func drainPendingStep(group: BoardGroup) {
+        if pendingResume {
+            pendingResume = false
+            pendingStepDirection = 0
+            Task { [weak self] in await self?.resume(group: group) }
+            return
+        }
+        if let pending = pendingStaticMove {
+            pendingStaticMove = nil
+            Task { [weak self] in
+                await self?.showStatic(group: group, ignoringGaps: pending.ignoringGaps, move: pending.move)
+            }
+            return
+        }
         guard pendingStepDirection != 0 else { return }
         let direction = pendingStepDirection
         pendingStepDirection = 0
@@ -2119,7 +2413,13 @@ public final class BoardGroupCoordinator {
     /// playback. `intervalMs`/`loop` are whatever `updatePlayback` last stored
     /// while paused (or the play-time values if it was never called).
     public func resume(group: BoardGroup) async {
-        guard !isControlBusy else { return } // N5: ignore an overlapping resume tap
+        guard !isControlBusy else { // N5: ignore an overlapping resume tap
+            if isStaticMoveInFlight {
+                pendingResume = true
+                pendingStaticMove = nil
+            }
+            return
+        }
         isControlBusy = true
         await resumeCore(group: group)
         isControlBusy = false
@@ -2134,6 +2434,24 @@ public final class BoardGroupCoordinator {
         guard let liveGroup = store.groups.first(where: { $0.id == group.id }),
               liveGroup.layoutRevision == revision else { return }
 
+        // The held loop stops here: a board it brought back during the clock
+        // sampling below would miss this start. Scrolling runs across the
+        // layout as configured, so every `group_start` below carries the
+        // boards' own left edges again. A resume that does not start anything
+        // leaves the group as it was held, loop and display included.
+        reanchorTask?.cancel()
+        reanchorTask = nil
+        let heldDisplay = display
+        display = .scrolling
+        pendingStaticMove = nil
+        isResuming = true
+        defer {
+            isResuming = false
+            if isPaused, activeGroupID == group.id, playEpoch == epoch {
+                display = heldDisplay
+                startReanchorLoop(groupID: group.id, revision: revision, epoch: epoch)
+            }
+        }
         pruneParticipants()
         if !reconnectedNonParticipants(liveGroup).isEmpty {
             if await restartIncludingReconnected(group: liveGroup, frame: pausedFrame, paused: false) { return }
@@ -2187,7 +2505,8 @@ public final class BoardGroupCoordinator {
             let phoneStart = nowUs() + max(400_000, 3 * worstRtt)
             let commands = GroupSchedule.reanchorCommands(
                 phoneAnchorUs: phoneStart, startFrame: pausedFrame, intervalMs: intervalMs,
-                loop: loop, estimators: estimators.filter { participants[$0.key] != nil }, bootIds: bootIds
+                loop: loop, estimators: estimators.filter { participants[$0.key] != nil }, bootIds: bootIds,
+                viewportXs: currentViewportXs()
             )
 
             var anyAccepted = false
@@ -2238,12 +2557,13 @@ public final class BoardGroupCoordinator {
         }
     }
 
-    /// Steps one frame while paused (or pauses first if the group was
+    /// Steps the scroll while paused (or pauses first if the group was
     /// playing): `pausedFrame` moves by `direction`, wrapped if the current
     /// loop setting is on, else clamped, then every live participant is sent
     /// `scroll_seek{frameIndex:pausedFrame}` — never `scroll_step`, so every
     /// board lands on the exact same frame the app just computed rather than
-    /// each stepping its own board-side state independently.
+    /// each stepping its own board-side state independently. The group shows
+    /// its text as a scroll afterwards: a static display ends here.
     ///
     /// N5: overlapping step taps while one is already in flight are
     /// coalesced — their directions are summed into `pendingStepDirection`
@@ -2259,56 +2579,138 @@ public final class BoardGroupCoordinator {
         while pendingDirection != 0 {
             let thisDirection = pendingDirection
             pendingDirection = 0
-            await performStep(group: group, direction: thisDirection)
+            await performSeek(group: group, plan: .scrollStep(thisDirection))
             pendingDirection += pendingStepDirection
             pendingStepDirection = 0
         }
         isControlBusy = false
+        drainPendingStep(group: group)
     }
 
-    /// The body of one (possibly coalesced) `step()` call — see
-    /// `step(group:direction:)` for the busy-flag/coalescing wrapper (N5).
-    /// Calls `pauseCore` directly rather than the public `pause()`: this
-    /// runs inside `step()`'s own busy section already, so taking the busy
+    /// Shows the group's text static: every member held on one frame, moved
+    /// only by further calls. `move` says where: the home frame (the text
+    /// from its first column, right after the selector changed), the same
+    /// position (the gap setting changed), or a number of columns from where
+    /// it is held. The frame always stays inside the static range, so a move
+    /// past an end stops on it. A scrolling group is held directly on the
+    /// target frame. Nothing is uploaded.
+    ///
+    /// Calls that overlap one in flight are folded into one further move,
+    /// like `step`.
+    public func showStatic(group: BoardGroup, ignoringGaps: Bool, move: StaticTextMove) async {
+        guard !isControlBusy else {
+            pendingStaticMove = (pendingStaticMove?.move.then(move) ?? move, ignoringGaps)
+            pendingResume = false
+            return
+        }
+        isControlBusy = true
+        isStaticMoveInFlight = true
+        var next: (move: StaticTextMove, ignoringGaps: Bool)? = (move, ignoringGaps)
+        while let this = next {
+            await performSeek(group: group, plan: .staticMove(this.move, ignoringGaps: this.ignoringGaps))
+            next = pendingStaticMove
+            pendingStaticMove = nil
+        }
+        isStaticMoveInFlight = false
+        isControlBusy = false
+        drainPendingStep(group: group)
+    }
+
+    /// The frames static text of the engaged group may be held on, with the
+    /// gap setting given; nil when `group` is not engaged.
+    public func staticRange(group: BoardGroup, ignoringGaps: Bool) -> ClosedRange<Int>? {
+        guard activeGroupID == group.id, isPlaying || isPaused, let playState else { return nil }
+        return playState.playback.staticRange(visibleWidth: staticVisibleWidth(playState, ignoringGaps: ignoringGaps))
+    }
+
+    private func staticVisibleWidth(_ playState: PlayState, ignoringGaps: Bool) -> Int {
+        if playState.mode == .mirror { return MatrixGeometry.cols }
+        return ignoringGaps ? playState.layout.gaplessWidth : playState.layout.virtualWidth
+    }
+
+    /// What one seek of the held group does.
+    private enum SeekPlan {
+        /// A step of the scroll, by a signed number of frames.
+        case scrollStep(Int)
+        /// A move of static text.
+        case staticMove(StaticTextMove, ignoringGaps: Bool)
+    }
+
+    /// The body of one (possibly coalesced) `step()` or `showStatic()` call —
+    /// see those for the busy-flag/coalescing wrappers (N5). Calls
+    /// `pauseCore` directly rather than the public `pause()`: this runs
+    /// inside the caller's own busy section already, so taking the busy
     /// guard again here would just no-op.
-    private func performStep(group: BoardGroup, direction: Int) async {
-        if isPlaying, activeGroupID == group.id {
-            await pauseCore(group: group)
+    private func performSeek(group: BoardGroup, plan: SeekPlan) async {
+        guard activeGroupID == group.id, isPlaying || isPaused, let engaged = playState else { return }
+        let playback = engaged.playback
+        // The display this seek leaves the group in. It decides every
+        // board's left edge, so it is set right before commands go out and
+        // put back when none do.
+        let previousDisplay = display
+        let newDisplay: GroupTextDisplay
+        switch plan {
+        case .scrollStep: newDisplay = .scrolling
+        case .staticMove(_, let ignoringGaps): newDisplay = .staticText(ignoringGaps: ignoringGaps)
+        }
+        func target(from frame: Int, loop: Bool) -> Int {
+            switch plan {
+            case .scrollStep(let direction):
+                let count = playback.frameCount
+                if loop { return ((frame + direction) % count + count) % count }
+                return min(max(frame + direction, 0), count - 1)
+            case .staticMove(let move, let ignoringGaps):
+                return playback.staticFrame(
+                    from: move.fromHome ? playback.homeFrame : frame, movedBy: move.columns,
+                    visibleWidth: staticVisibleWidth(engaged, ignoringGaps: ignoringGaps))
+            }
+        }
+
+        if isPlaying {
+            switch plan {
+            case .scrollStep:
+                await pauseCore(group: group)
+            case .staticMove:
+                // Held on the target at once, without stopping somewhere else first.
+                let from = currentFrame() ?? playback.homeFrame
+                display = newDisplay
+                await pauseCore(group: group, atFrame: target(from: from, loop: false))
+                if !isPaused { display = previousDisplay }
+                return
+            }
         }
         guard isPaused, activeGroupID == group.id,
               let epoch = activeEpoch, playEpoch == epoch,
               let revision = activeRevision,
-              let anchor = currentAnchor, let playState else { return }
+              let anchor = currentAnchor else { return }
         guard let liveGroup = store.groups.first(where: { $0.id == group.id }),
               liveGroup.layoutRevision == revision else { return }
 
         pruneParticipants()
-        let needsRestart = !reconnectedNonParticipants(liveGroup).isEmpty
-        guard needsRestart || !participants.isEmpty else {
+        // A scroll step restarts everyone when a member is back but not in
+        // the playback. Held text needs no restart: the boards that stayed
+        // are moved, and the returning one is put on the new frame after.
+        let returning = !reconnectedNonParticipants(liveGroup).isEmpty
+        let isStaticMove = { if case .staticMove = plan { return true } else { return false } }()
+        let needsRestart = returning && !isStaticMove
+        guard returning || !participants.isEmpty else {
             lastPlayError = String(localized: "没有可用的面板，无法逐帧控制多板组")
             lastPlayErrorGroupID = group.id
             return
         }
 
-        let frameCount = GroupScrollBitmap.frameCount(bitmapWidth: playState.bitmap.width, virtualWidth: playState.virtualWidth)
-        let newFrame: Int
-        if frameCount <= 0 {
-            newFrame = 0
-        } else if anchor.loop {
-            let m = frameCount
-            newFrame = ((pausedFrame + direction) % m + m) % m
-        } else {
-            newFrame = min(max(pausedFrame + direction, 0), frameCount - 1)
-        }
+        let newFrame = target(from: pausedFrame, loop: anchor.loop)
         if needsRestart {
+            display = newDisplay
             if await restartIncludingReconnected(group: liveGroup, frame: newFrame, paused: true) { return }
+            display = previousDisplay
             guard isPaused else {
                 lastPlayError = String(localized: "没有可用的面板，无法逐帧控制多板组")
                 lastPlayErrorGroupID = group.id
                 return
             }
         }
-        guard !participants.isEmpty else {
+        guard (isStaticMove && returning) || !participants.isEmpty else {
             lastPlayError = String(localized: "没有可用的面板，无法逐帧控制多板组")
             lastPlayErrorGroupID = group.id
             return
@@ -2320,15 +2722,18 @@ public final class BoardGroupCoordinator {
         controlGeneration += 1
         let gen = controlGeneration
         pausedFrame = newFrame
+        display = newDisplay
 
         let snapshot = participants
+        let edges = currentViewportXs()
         await withTaskGroup(of: Void.self) { taskGroup in
             for (id, participant) in snapshot {
                 taskGroup.addTask { @MainActor in
                     guard self.playEpoch == epoch, self.controlGeneration == gen else { return } // N3/B1
                     do {
                         try await participant.session.connection.withOutput(participant.token) {
-                            _ = try await participant.session.connection.requestReliable(.scrollSeek(frameIndex: newFrame))
+                            _ = try await participant.session.connection.requestReliable(
+                                .scrollSeek(frameIndex: newFrame, viewportX: edges[id], hold: true))
                         }
                         guard self.playEpoch == epoch, self.controlGeneration == gen else { return } // N3/B1
                         self.memberStatus[id] = .ready
@@ -2337,6 +2742,14 @@ public final class BoardGroupCoordinator {
                         self.memberStatus[id] = .error(RinaErrorText.message(for: error))
                     }
                 }
+            }
+        }
+        if isStaticMove, returning, playEpoch == epoch {
+            // On its own task: an upload to the returning board must not
+            // keep the next move waiting.
+            let groupID = group.id
+            Task { [weak self] in
+                await self?.rejoinHeldReconnected(groupID: groupID, revision: revision, epoch: epoch)
             }
         }
     }
@@ -2404,6 +2817,9 @@ public final class BoardGroupCoordinator {
         startingGroupID = nil
         pendingUpdatePlayback = nil
         pendingStepDirection = 0
+        pendingStaticMove = nil
+        pendingResume = false
+        display = .scrolling
         playEpoch += 1
         controlGeneration += 1 // B1
         reanchorTask?.cancel()
@@ -2493,6 +2909,9 @@ public final class BoardGroupCoordinator {
         startingGroupID = nil
         pendingUpdatePlayback = nil
         pendingStepDirection = 0
+        pendingStaticMove = nil
+        pendingResume = false
+        display = .scrolling
         playEpoch += 1
         controlGeneration += 1 // B1
         let epoch = playEpoch // 4.3: captured right after this stop's own bump

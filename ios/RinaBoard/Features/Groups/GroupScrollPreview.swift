@@ -151,10 +151,12 @@ struct GroupScrollPreview: View {
         // labels), so the note coming and going never resizes the preview.
         .overlay(alignment: .bottomLeading) {
             if showsLockedNote && isLocked {
-                Text("播放中不能修改布局，请先停止。")
+                Text(engine.display.isStatic
+                     ? "静态显示中不能修改布局，请先切换到滚动并停止。"
+                     : "播放中不能修改布局，请先停止。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .lineLimit(2)
                     .minimumScaleFactor(0.7)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 2)
@@ -240,7 +242,7 @@ struct GroupScrollPreview: View {
                     groupPaused: groupPaused
                 )
                 let live = isLive
-                    ? GroupScrollBitmap.frame(bitmap: snapshot.bitmap, viewportX: snapshot.viewportXs[index], frameIndex: frameIndex)
+                    ? snapshot.playback.frame(of: snapshot.bitmap, at: frameIndex, viewportX: snapshot.viewportXs[index])
                     : PackedFrame()
                 // A member outside the page's mode holds its last frame; the
                 // others keep scrolling.

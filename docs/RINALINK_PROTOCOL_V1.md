@@ -111,7 +111,7 @@ connections are part of recovery, not a substitute for a wire-level session ID.
 | 0x01 | `CMD` | `{"cmd":"…", …fields}` — exact same command set as the old `/api/command` (§3.4) | generic success: `{"ok":true,"autoFaceIndex":n,"autoFaceId":"…"?}` (`autoFaceId` only when a saved face is in range). `reboot`, `subscribe`, and `log_subscribe` reply `{"ok":true}` only. Commands with their own replies are unchanged. `apply_saved_face` is §3.4 |
 | 0x02 | `GET_STATUS` | `{}` or `{"lite":true}` | old `/api/status` JSON (full, with top-level `uuid`) or the `renderer`+`power` subset when `lite` |
 | 0x03 | `GET_POWER` | — | old `/api/power` JSON |
-| 0x04 | `GET_SCROLL_META` | — | scroll source/timeline metadata plus the current cursor, active/pause flags, and `scrollLoop` |
+| 0x04 | `GET_SCROLL_META` | — | scroll source/timeline metadata plus the current cursor, active/pause flags, `scrollLoop`, and the text/view geometry `bitmapWidth`, `virtualWidth`, `viewportX` |
 | 0x05 | `GET_PREVIEW_SYNC` | — | lightweight actually-presented frame telemetry (also pushed as event 0x90; the pull form exists for reconnect anchoring and BLE clients that disable notifications) |
 | 0x06 | `PING` | — | `{"ok":true,"uptimeMs":n}` |
 
@@ -173,9 +173,9 @@ Used for **scroll frame sets** and **saved-faces JSON**.
 
 | type | name | request payload | reply |
 |---|---|---|---|
-| 0x20 | `BLOB_BEGIN` | JSON `{"kind":"scroll"|"faces","totalBytes":n, …meta}` — scroll meta = `{append,intervalMs|fps,totalFrames,timelineId,fontId,generatorVersion}` (same semantics as old `/api/scroll` query args) | `{"ok":true,"chunkMax":<bytes>,"offset":<resume offset>}` |
-| 0x21 | `BLOB_CHUNK` | `u32 offset LE` · bytes (for `scroll` the chunk must be a whole number of 47-byte frames) | `{"ok":true,"offset":<next>,"frames":<count so far>}` |
-| 0x22 | `BLOB_END` | JSON `{"start":bool}` (scroll) / `{}` (faces) | scroll: old `/api/scroll` 200 JSON; faces: `{"ok":true,"v":n,"bytes":n}` after validate + atomic write + install of that in-memory document |
+| 0x20 | `BLOB_BEGIN` | JSON `{"kind":"scroll_bitmap"|"faces","totalBytes":n, …meta}` — scroll_bitmap meta: see §7.1 | `{"ok":true,"chunkMax":<bytes>,"offset":<resume offset>}` |
+| 0x21 | `BLOB_CHUNK` | `u32 offset LE` · bytes | `{"ok":true,"offset":<next>}` |
+| 0x22 | `BLOB_END` | JSON `{"start":bool}` (scroll_bitmap) / `{}` (faces) | scroll_bitmap: §7.1; faces: `{"ok":true,"v":n,"bytes":n}` after validate + atomic write + install of that in-memory document |
 | 0x23 | `BLOB_ABORT` | — | `{"ok":true}` |
 | 0x24 | `GET_FACES` | `{"offset":n,"gen"?:n}` | `u32 gen LE` · expanded saved-face JSON bytes from `offset`, MORE flag set while more remain; last message has MORE=0 |
 
@@ -194,28 +194,27 @@ storage limit cannot necessarily be sent: for example, the
 4041 bytes for unescaped text, and additional fields or JSON escapes reduce that
 space. `face_reorder` likewise must fit as a complete JSON request, even for a
 library within the face-count limit.
-`chunkMax` is 4032 B (= 85 frames·47 B + slack) on TCP, `min(2048, 8·(MTU−3))` on BLE.
-A second `BLOB_BEGIN{"kind":"scroll"}` from another client while one scroll upload
+`chunkMax` is 4032 B on TCP, `min(2048, 8·(MTU−3))` on BLE.
+A second `BLOB_BEGIN{"kind":"scroll_bitmap"}` from another client while one scroll upload
 is already in progress is rejected with `0xFF ERR code:409`.
-Raw scroll uploads stage their bytes separately from the active timeline.
-A non-append `BLOB_END` (both `scroll` and `scroll_bitmap`) publishes under one
-scroll lock: a failed validation replies `ERR 500` and leaves the previous
-timeline's count, frame bytes, meta, index, generation, and pause flags
-untouched. On success the staged frames are copied into the existing live
-buffer and count, meta, index 0, the generation bump, and the group-timing
-exit apply together. Append still uses begin/write/commit and can still reply
-`ERR 409` when that upload was superseded. Abort or disconnection before END
-leaves the previous timeline intact. Bitmap expansion finishes before publish,
-and that staging buffer is freed only after publish returns.
+Scroll uploads stage their bytes separately from the active text.
+`BLOB_END` publishes under one scroll lock: a failed validation replies
+`ERR 500 "failed to store scroll bitmap"` and leaves the previous text's width,
+bitmap bytes, view, meta, index, generation, and pause flags untouched. On success the
+staged bitmap is copied into the live bitmap buffer and width, view, frame count,
+meta, index 0, the generation bump, and the group-timing exit apply together. Abort or
+disconnection before END leaves the previous text intact. The kind `scroll` (packed
+47-byte frames, `append`) does not exist: `BLOB_BEGIN` with it replies `ERR 400
+"unknown blob kind"`.
 
 ### 3.4 `CMD` command set
 
 `set_color{hex}`, `set_brightness{raw}`, `set_mode{mode}`, `set_auto_interval{ms}`,
 `set_scroll_interval{intervalMs|fps}`, `start_scroll{intervalMs|fps,sourceText?,loop?}`
-(here and in scroll `BLOB_BEGIN` meta, an explicit `intervalMs` wins; `fps` alone
+(here and in `scroll_bitmap` `BLOB_BEGIN` meta, an explicit `intervalMs` wins; `fps` alone
 sets the interval to `round(1000/fps)`, and only a request with neither keeps the
 current interval — clients should send both),
-`scroll_step{direction}`, `scroll_seek{frameIndex}`, `set_scroll_loop{loop}`,
+`scroll_step{direction}`, `scroll_seek{frameIndex,viewportX?,hold?}`, `set_scroll_loop{loop}`,
 `pause_scroll`, `resume_scroll`, `stop_scroll{restoreAuto?,clear?}`,
 `pause`, `resume` (these set `paused` / `playback` for auto-face cycling and
 do not pause firmware scroll — use `pause_scroll` / `resume_scroll` to pause
@@ -274,13 +273,18 @@ disconnect). An out-of-range `led` or `mirror` gets `ERR 400`; firmware
 without the command answers `ERR 400 unknown command: set_hint_led`. Firmware
 that predates `mirror` ignores the field entirely and shows only `led`.
 
-**`scroll_seek{frameIndex}`** — jumps the loaded scroll timeline to an absolute
-frame, clamped to `0…frameCount−1`, and presents it immediately. A playing
-scroll keeps playing from there, holding the new frame for one full interval. A
+**`scroll_seek{frameIndex,viewportX?,hold?}`** — jumps the loaded scroll timeline to an absolute
+frame, clamped to `0…frameCount−1`, and presents it immediately. Without `hold`, a
+playing scroll keeps playing from there, holding the new frame for one full interval. A
 paused one stays paused. With no active session it latches paused on that frame,
-the same as `scroll_step`. The presented sample carries `source:"scroll_step"`, so
-clients snap to it instead of phase-correcting. Does nothing when no timeline
-is loaded.
+the same as `scroll_step`. `hold:true` (default false) always latches the session
+user-paused on that frame, also when it was playing (`playback:"scroll_step"`). The
+optional `viewportX` moves this board's view in the virtual screen before the frame is
+rendered; it must be `0…virtualWidth−22` of the loaded text, else `ERR 400
+"viewportX out of range"` (counted in `commandsRejected`) and nothing changes. The
+presented sample carries `source:"scroll_step"`, so clients snap to it instead of
+phase-correcting. With no timeline loaded it does nothing, and with `hold:true` it is
+`ERR 409 no_timeline` (the `viewportX` range is not checked then).
 
 **`set_scroll_loop{loop}`** — enables or disables looping of the current/next
 scroll timeline; default is `true`. It is a RAM-only preference that survives
@@ -394,28 +398,40 @@ Partition table changes: app0 grows to 4 MB (BLE+Wi-Fi image), LittleFS shrinks 
 
 ## 7. v1.1 additions — streaming optimisations and the Wi-Fi setup page
 
-### 7.1 `BLOB kind:"scroll_bitmap"` (replaces per-frame scroll uploads)
-Scroll frames are 1-px horizontal shifts of one 18-row bitmap, so the client sends the
-**bitmap** and the firmware expands it. Upload size drops from `frameCount × 47 B`
-(15 KB for the default text, up to 144 KB) to `18 × ceil(width/8)` bytes (< 1 KB typical).
+### 7.1 `BLOB kind:"scroll_bitmap"` (the scroll text)
+The scroll content is the **text bitmap alone**: `W` columns × 18 rows, row-major,
+`stride = ceil(W/8)`, no blank run-in or run-out columns. The board keeps the bitmap and
+renders each frame on demand from the frame index and its view. Upload size is
+`18 × ceil(W/8)` bytes (< 1 KB typical).
 
-- `BLOB_BEGIN` meta: `{"kind":"scroll_bitmap","width":W (22…3093),"rows":18,"totalBytes":18*stride,
-  "intervalMs"|"fps", "timelineId","fontId","generatorVersion","sourceText"?}`.
-  `stride = ceil(W/8)`. Reply `{ok, chunkMax, offset:0}`.
-  Width outside 22…3093 is rejected at BEGIN with 400 (including 3094).
-  The separate computed-frame-count guard returns 413 when more than 3072
-  frames would be produced; it does not override width validation.
-- `BLOB_CHUNK`: raw bitmap bytes, row-major, row `y` occupies bytes `[y*stride, (y+1)*stride)`,
+- `BLOB_BEGIN` meta: `{"kind":"scroll_bitmap","width":W (1…3049),"rows":18,"totalBytes":18*stride,
+  "virtualWidth"?:V,"viewportX"?:X,"intervalMs"|"fps","timelineId","fontId","generatorVersion","sourceText"?}`.
+  `stride = ceil(W/8)`. Reply `{ok, chunkMax, offset:0}`. Width outside 1…3049 is `ERR 400
+  "scroll_bitmap width out of range"`; `rows` other than 18 and a `totalBytes` other than
+  `18*stride` are `ERR 400`. `virtualWidth` V (22…200, the whole stitched screen; default 22)
+  and `viewportX` X (0…V−22, this board's left edge in the virtual screen; default 0) are
+  optional but only together, else `ERR 400 "scroll_bitmap viewportX/virtualWidth must both be present"`;
+  out of range gives `ERR 400` with `"scroll_bitmap virtualWidth out of range"` /
+  `"scroll_bitmap viewportX out of range"`. `W + V + 1 > 3072` is `ERR 413 "too many scroll frames"`.
+  `W` may be smaller than `V`.
+- `BLOB_CHUNK`: raw bitmap bytes, row `y` occupies bytes `[y*stride, (y+1)*stride)`,
   pixel `x` of row `y` = bit `(x & 7)` (LSB-first) of byte `y*stride + (x >> 3)`.
-- `BLOB_END {"start":bool}`: firmware computes `frameCount = max(1, W-22) + 1` (→ 413 if
-  > 3072), expands every offset into a packed frame through the LED index map (cells
-  whose `offset + x ≥ W` are off), **rotates** the timeline so index 0 is the first frame
-  with any lit LED (no rotation when nothing is lit), writes the frames into the scroll
-  buffer, commits, optionally starts. Reply = the `scroll` END reply plus
-  `"width":W, "rotation":r` (r = number of leading dark frames moved to the end). The
-  client must apply the identical rotation to its local preview timeline; a mismatch is
-  treated like a timeline identity mismatch.
-- The old `kind:"scroll"` (raw frames) stays supported for arbitrary frame sequences.
+- Position rule, identical on board and client:
+
+      frameCount = W + V + 1                  (frame index f in 0…W+V)
+      text column shown at board grid cell x (0…21) = f − V + X + x   (signed; dark when < 0 or ≥ W)
+
+  Frame 0 and frame `W+V` are fully dark; frame `V` shows text column 0 at the left edge of
+  the virtual screen. There is no rotation: every board of a group shows frame `f` of the
+  same text at the same instant, each through its own `X`. The column is mapped to LEDs through
+  the board's LED index map (rows are centred in the 22-column grid).
+- `BLOB_END {"start":bool}`: publishes the bitmap (see §3.3) and, when `start` is true,
+  starts playback at frame 0. With `start:false`, a session that was playing is latched
+  user-paused on frame 0 without presenting a frame (`playback:"scroll_paused"`), so the
+  old motion never runs over the new text; the display keeps its last frame until a
+  `scroll_seek`, `group_start` or `start_scroll`. A session that was not playing keeps its
+  pause flags. Reply: `{"ok":true,"frames":W+V+1,"started":bool,"timelineId","uploadComplete":true,
+  "scrollIntervalMs","uiFps","scrollFps","width":W,"virtualWidth":V,"viewportX":X}`.
 
 ### 7.2 Incremental saved-face commands (replace whole-document re-uploads)
 All operate on `saved_faces.json` on the board (read → modify → validate → atomic write →
@@ -536,7 +552,9 @@ for the full spec this section summarizes.
 ### 9.1 `get_info` additions
 `uuid`: the board identity (§1), lowercase hyphenated UUIDv5.
 `bootId`: 8 lowercase hex chars from `esp_random()`, generated once at boot/wake (changes
-on every boot). `caps`: `["identify","clock_sample","scroll_viewport","group_start","group_60fps","apply_face_frame"]`.
+on every boot). `caps`: `["identify","clock_sample","scroll_view","group_start","group_60fps","apply_face_frame"]`.
+`scroll_view` means the board renders scroll frames from the text bitmap with the §7.1 rule and
+accepts `viewportX` on `scroll_seek` and `group_start` and `hold` on `scroll_seek`.
 `group_60fps` and `apply_face_frame` are optional. `apply_face_frame` means an
 `apply_saved_face` success reply includes `frameHex`. An unknown cap string stays
 in the list; clients must not drop the other caps because of it.
@@ -555,20 +573,18 @@ samples while shown have `rateEligible:false`. Reply: `{"ok":true,"shown":bool,"
 Reply `{"ok":true,"rxUs":u64,"txUs":u64,"bootId":"…"}`, both `esp_timer_get_time()` (rxUs as
 early as possible on dispatch, txUs just before serializing). Never rate-limited/coalesced.
 
-### 9.4 `BLOB kind:"scroll_bitmap"` viewport extension
-New optional BEGIN meta: `virtualWidth` V (22…200, the whole stitched screen), `viewportX` X
-(0…V−22, this board's left edge in the virtual screen). Both must be present together, else
-`ERR 400`. When present: `frameCount = max(1, W−V) + 1` (`ERR 413` if > 3072); `W` is still
-22…3093 and `W ≥ V` is required (`ERR 400` otherwise). Frame `f` shows board cell `(x,y)` =
-bitmap pixel `(f+X+x, y)`; columns ≥ W are off. **No rotation** — END reply reports
-`"rotation":0` plus echoes `"viewportX":X,"virtualWidth":V`. Otherwise identical to the
-existing `scroll_bitmap` upload (staging, commit at END, `start`, `timelineId`, …). Without
-the fields, behaviour (including single-board rotation) is unchanged.
+### 9.4 `BLOB kind:"scroll_bitmap"` view fields
+`virtualWidth` V and `viewportX` X (§7.1) give the board its view into the stitched screen;
+the END reply echoes `"width":W,"virtualWidth":V,"viewportX":X`. `scroll_seek` and
+`group_start` may change `viewportX` afterwards without a new upload, and `get_scroll_meta`
+reports `bitmapWidth`, `virtualWidth`, `viewportX`.
 
-### 9.5 `CMD group_start{atUs, bootId, intervalMs, startFrame?, loop?}`
+### 9.5 `CMD group_start{atUs, bootId, intervalMs, startFrame?, loop?, viewportX?}`
 `atUs` (u64): this board's `esp_timer_get_time()` at which frame `startFrame` (default 0)
 latches; `bootId` must match the board's current `bootId` else `ERR 409 boot_mismatch`.
-`intervalMs` 17…2000 (20…2000 on firmware without cap `group_60fps`), `loop` default true. Requires a loaded scroll timeline, else
+`intervalMs` 17…2000 (20…2000 on firmware without cap `group_60fps`), `loop` default true. The
+optional `viewportX` (0…virtualWidth−22 of the loaded text, else `ERR 400 "viewportX out of range"`)
+moves this board's view first; a changed view is presented even when the frame is unchanged. Requires a loaded scroll timeline, else
 `ERR 409 no_timeline`. Enters **group-timed playback**: cursor from absolute time only —
 `elapsed = now − atUs`; `elapsed < 0` → hold `startFrame`; else
 `n = startFrame + floor(elapsed / (intervalMs*1000))`, `frame = n mod frameCount` (loop) or

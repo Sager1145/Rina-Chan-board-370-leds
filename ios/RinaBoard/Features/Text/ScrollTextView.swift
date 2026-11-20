@@ -232,6 +232,9 @@ struct ScrollTextView: View {
     /// section with ordinary rows left it sitting on top of a broken card.
     @ViewBuilder
     private var playbackSection: some View {
+        // A pill row of its own, like the transport row under it: no card
+        // behind it, the same edges and the same spacing as the other rows.
+        Section { displayModePicker }
         // A stitch member viewed alone is driven by its stitch: the board's own
         // single-board state would read idle (play) and stop nothing.
         if let group = previewGroup {
@@ -261,6 +264,10 @@ struct ScrollTextView: View {
         // controls take the scroll over first (`adoptRunningScroll`).
         let orphaned = !playing && !paused && !starting && groupCoordinator.hasOrphanedScroll(group: group)
         return Section {
+            if model.displayMode == .staticText {
+                groupStaticControls(group, allOnline: allOnline, hasText: playing || paused || (orphaned && !noBoardScrolls),
+                                    starting: starting)
+            } else {
             TextPlaybackControls(
                 isConnected: allOnline,
                 hasTimeline: playing || paused,
@@ -287,6 +294,7 @@ struct ScrollTextView: View {
                 canStop: starting || playing || paused || orphaned,
                 sendTitle: scope?.switchTitle(for: .text)
             )
+            }
             if playing && engine.allMembersOffline {
                 Text("所有板子均已离线，重新连接后会自动继续")
                     .font(.caption)
@@ -298,6 +306,90 @@ struct ScrollTextView: View {
                     .font(.caption)
                     .foregroundStyle(.red)
             }
+        }
+    }
+
+    // MARK: Scrolling / static
+
+    /// The selector over the transport row. A text this page already plays
+    /// follows the choice by a command; nothing is sent again.
+    private var displayModePicker: some View {
+        TextDisplayModeSelector(
+            mode: Binding(
+                get: { model.displayMode },
+                set: { mode in
+                    guard mode != model.displayMode else { return }
+                    model.displayMode = mode
+                    Task { await applyDisplayMode() }
+                }
+            ),
+            isDisabled: model.isUploading || previewGroup.map { groupCoordinator.isStarting($0.id) } == true
+        )
+    }
+
+    /// Moves the text on the boards to what the selector now says. Only a
+    /// playback this app drives is touched: looking at a page never changes
+    /// what a board shows.
+    private func applyDisplayMode() async {
+        guard let group = previewGroup else {
+            await model.applyDisplayMode(on: connection)
+            return
+        }
+        guard groupCoordinator.isActive(group.id) else { return }
+        switch model.displayMode {
+        case .staticText:
+            await groupCoordinator.showStatic(group: group, ignoringGaps: model.ignoreGroupGap, move: .home)
+        case .scrolling:
+            if groupCoordinator.engine(for: group.id).isPaused { await groupCoordinator.resume(group: group) }
+        }
+    }
+
+    /// The static row for a group, with the gap setting under it.
+    @ViewBuilder
+    private func groupStaticControls(_ group: BoardGroup, allOnline: Bool, hasText: Bool,
+                                     starting: Bool) -> some View {
+        let engine = groupCoordinator.engine(for: group.id)
+        // Held with the display this page asks for: the ends of the range
+        // are known. Anything else is brought there by the first move.
+        let held = engine.isPaused && engine.activeGroupID == group.id && engine.display == model.groupDisplay
+        let range = engine.staticRange(group: group, ignoringGaps: model.ignoreGroupGap)
+        let frame = engine.pausedFrame
+        let step = model.characterStepColumns
+        StaticTextControls(
+            isConnected: allOnline,
+            isUploading: starting,
+            uploadProgress: starting ? groupCoordinator.uploadProgress(for: group) : nil,
+            isGeneratingFont: false,
+            canSend: !model.exceedsByteLimit && !model.text.isEmpty && scope?.isReading(for: .text) != true,
+            hasText: hasText,
+            canMoveBack: !held || range.map { frame > $0.lowerBound } ?? false,
+            canMoveForward: !held || range.map { frame < $0.upperBound } ?? false,
+            onSend: requestSend,
+            onCharacterBack: { moveGroupStatic(group, columns: -step) },
+            onCharacterForward: { moveGroupStatic(group, columns: step) },
+            onFrameBack: { moveGroupStatic(group, columns: -1) },
+            onFrameForward: { moveGroupStatic(group, columns: 1) },
+            sendTitle: scope?.switchTitle(for: .text)
+        )
+        if group.mode == .stitched {
+            Toggle("忽略板间间隔", isOn: Binding(
+                get: { model.ignoreGroupGap },
+                set: { ignore in
+                    guard ignore != model.ignoreGroupGap else { return }
+                    model.ignoreGroupGap = ignore
+                    // Held static text takes the new edges at once, in place.
+                    guard groupCoordinator.isActive(group.id), engine.isPaused, engine.display.isStatic else { return }
+                    Task { await groupCoordinator.showStatic(group: group, ignoringGaps: ignore, move: .keep) }
+                }
+            ))
+            .accessibilityIdentifier("text.static.ignoreGap")
+        }
+    }
+
+    private func moveGroupStatic(_ group: BoardGroup, columns: Int) {
+        Task {
+            guard await adoptIfOrphaned(group) else { return }
+            await groupCoordinator.showStatic(group: group, ignoringGaps: model.ignoreGroupGap, move: .columns(columns))
         }
     }
 
@@ -355,6 +447,16 @@ struct ScrollTextView: View {
     @ViewBuilder
     private var singleBoardPlaybackSection: some View {
         Section {
+            if model.displayMode == .staticText {
+                SingleBoardStaticControls(
+                    model: model, connection: connection, isConnected: isConnected,
+                    canSend: !model.exceedsByteLimit && scope?.isReading(for: .text) != true,
+                    hasText: model.boundTimelineId != nil && !noBoardScrolls,
+                    onSend: requestSend,
+                    sendTitle: scope?.switchTitle(for: .text),
+                    observingForeign: foreignScroll
+                )
+            } else {
             // Transport pills plus the loop toggle (§24): with nothing bound
             // on the board the stop slot becomes "send and play".
             TextPlaybackControls(
@@ -383,6 +485,7 @@ struct ScrollTextView: View {
                 sendTitle: scope?.switchTitle(for: .text),
                 observingForeign: foreignScroll
             )
+            }
             if foreignScroll {
                 HStack {
                     Text("正在由其他设备滚动")
@@ -450,7 +553,8 @@ struct ScrollTextView: View {
                 group: group,
                 text: model.text,
                 fps: min(Int(model.requestedFps), groupCoordinator.maxFps(for: group)),
-                loop: model.loopPlayback
+                loop: model.loopPlayback,
+                display: model.groupDisplay
             )
         } catch {
             model.errorMessage = error.rinaUserMessage
@@ -842,6 +946,40 @@ private struct TextPreviewStatusFooter: View {
                 frameCounter
             }
         }
+    }
+}
+
+/// The static row for one board. The ends of the range depend on the
+/// preview's running index, so it is read here and not in the page body.
+private struct SingleBoardStaticControls: View {
+    var model: TextViewModel
+    var connection: BoardConnection
+    var isConnected: Bool
+    var canSend: Bool
+    var hasText: Bool
+    var onSend: () -> Void
+    var sendTitle: String?
+    var observingForeign: Bool
+
+    var body: some View {
+        let step = model.characterStepColumns
+        StaticTextControls(
+            isConnected: isConnected,
+            isUploading: model.isUploading,
+            uploadProgress: model.isUploading ? model.uploadProgress : nil,
+            isGeneratingFont: model.isGeneratingFont,
+            canSend: canSend,
+            hasText: hasText,
+            canMoveBack: model.canMoveStatic(columns: -1),
+            canMoveForward: model.canMoveStatic(columns: 1),
+            onSend: onSend,
+            onCharacterBack: { Task { await model.moveStatic(columns: -step, connection: connection) } },
+            onCharacterForward: { Task { await model.moveStatic(columns: step, connection: connection) } },
+            onFrameBack: { Task { await model.moveStatic(columns: -1, connection: connection) } },
+            onFrameForward: { Task { await model.moveStatic(columns: 1, connection: connection) } },
+            sendTitle: sendTitle,
+            observingForeign: observingForeign
+        )
     }
 }
 

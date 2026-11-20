@@ -74,6 +74,7 @@ struct Runtime {
     String playback = "idle";
     uint16_t scrollFrameIndex = 0;
     uint16_t scrollFrameCount = 2;
+    uint16_t scrollViewportX = 0;
     uint16_t scrollIntervalMs = 100;
     uint16_t groupStartFrame = 0;
     uint16_t groupIntervalMs = 0;
@@ -81,9 +82,9 @@ struct Runtime {
     uint64_t groupAtUs = 0;
 } rs;
 Runtime& runtimeState() { return rs; }
-bool runtimeScrollFrameBufferReady() { return true; }
-uint8_t scrollBits[2][FRAME_BYTES] = {};
-uint8_t* runtimeScrollFrameBits(uint16_t i) { return scrollBits[i]; }
+bool runtimeScrollBitmapReady() { return true; }
+// Frame i renders with first byte i+1.
+bool scrollSessionRenderFrameLocked(uint16_t i, uint8_t* out) { memset(out, 0, FRAME_BYTES); out[0] = static_cast<uint8_t>(i + 1); return true; }
 uint32_t nowMs = 10000;
 uint32_t millis() { return nowMs; }
 uint64_t espNowUs = 5000000;
@@ -120,9 +121,7 @@ ScrollMetaStub& runtimeScrollMeta() { static ScrollMetaStub m; return m; }
 ''' % (floor, cap)
     code += "\n" + "\n".join(pieces) + r'''
 int main() {
-    scrollBits[0][0] = 1;
-    scrollBits[1][0] = 2;
-    assert(scrollSessionGroupStart(espNowUs, 0, 1500, true));
+    assert(scrollSessionGroupStart(espNowUs, 0, 1500, true, -1));
     assert(rs.groupTimed);
     assert(rs.groupIntervalMs == 1500);
     assert(rs.scrollIntervalMs == 1500);

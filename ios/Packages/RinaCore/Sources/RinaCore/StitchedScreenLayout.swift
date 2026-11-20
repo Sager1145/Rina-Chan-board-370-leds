@@ -66,6 +66,16 @@ public struct StitchedScreenLayout: Sendable, Equatable {
         precondition(slot >= 0 && slot < slotCount, "slot \(slot) out of range 0..<\(slotCount)")
         return offsets[slot]
     }
+
+    /// Width the boards show when the gaps between them are ignored.
+    public var gaplessWidth: Int { slotCount * MatrixGeometry.cols }
+
+    /// This slot's left edge when the gaps between boards are ignored: the
+    /// boards show consecutive columns, so text is not hidden behind a gap.
+    public func gaplessViewportX(slot: Int) -> Int {
+        precondition(slot >= 0 && slot < slotCount, "slot \(slot) out of range 0..<\(slotCount)")
+        return slot * MatrixGeometry.cols
+    }
 }
 
 extension StitchedScreenLayout.LayoutError: LocalizedError {

@@ -1553,3 +1553,11 @@
 {"k": "%1$@ · %2$@", "nt": true}
 {"k": "%1$@ · %2$@ %3$lld/%4$lld", "nt": true}
 {"k": "在“%@”中播放", "en": "Playing in “%@”", "hant": "正在「%@」中播放", "ja": "「%@」で再生中"}
+{"k": "显示方式", "en": "Display", "hant": "顯示方式", "ja": "表示方法"}
+{"k": "滚动", "en": "Scrolling", "hant": "捲動", "ja": "スクロール"}
+{"k": "静态", "en": "Static", "hant": "靜態", "ja": "静止"}
+{"k": "后退一个字", "en": "Back one character", "hant": "後退一個字", "ja": "1文字戻る"}
+{"k": "前进一个字", "en": "Forward one character", "hant": "前進一個字", "ja": "1文字進む"}
+{"k": "忽略板间间隔", "en": "Ignore the gap between boards", "hant": "忽略板間間隔", "ja": "ボード間の間隔を無視"}
+{"k": "静态显示中不能修改布局，请先切换到滚动并停止。", "en": "The layout can’t be changed while static text is shown. Switch to Scrolling and stop first.", "hant": "靜態顯示中不能修改佈局，請先切換到捲動並停止。", "ja": "静止表示中はレイアウトを変更できません。スクロールに切り替えて停止してください。"}
+{"k": "面板固件过旧，请先更新固件", "en": "The board’s firmware is too old. Update the firmware first.", "hant": "面板韌體過舊，請先更新韌體", "ja": "ボードのファームウェアが古すぎます。先に更新してください"}

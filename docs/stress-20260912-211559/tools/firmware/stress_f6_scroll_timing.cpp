@@ -57,12 +57,11 @@ static void hook(uint32_t ticks) {
     if (millis() >= p.endMs) throw StopRun{};
 }
 static void loadTimeline(uint16_t frames) {
-    ScrollUploadMeta meta; meta.timelineId = "f6"; meta.totalFrames = frames;
-    ScrollUploadTxn txn = scrollSessionBeginUpload(meta);
-    std::vector<uint8_t> buf(static_cast<size_t>(frames) * FRAME_BYTES, 0);
-    for (uint16_t i = 0; i < frames; ++i) buf[static_cast<size_t>(i) * FRAME_BYTES] = static_cast<uint8_t>(i);
-    scrollSessionWriteFrames(txn, 0, buf.data(), frames);
-    scrollSessionCommitUpload(txn, frames, false, 100, 0);
+    // A fully lit text sized so the timeline has exactly `frames` frames (width + 22 + 1).
+    const uint16_t width = static_cast<uint16_t>(frames - 23U);
+    ScrollUploadMeta meta; meta.timelineId = "f6";
+    std::vector<uint8_t> bitmap(static_cast<size_t>(MATRIX_ROWS) * ((width + 7U) / 8U), 0xFF);
+    scrollSessionPublishReplace(meta, bitmap.data(), width, 22, 0, false, 100, 0, false);
 }
 struct Out {
     double speed, presentedFps, postSpeed;

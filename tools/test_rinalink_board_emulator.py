@@ -61,10 +61,13 @@ class EmulatorProtocolTests(unittest.TestCase):
     def command(self, cmd, **fields):
         return self.request(1, {"cmd": cmd, **fields})
 
-    def upload(self, viewport=0):
+    HOME = 44  # frame V: text column 0 at the left edge of the 44-wide virtual screen
+
+    def upload(self, viewport=0, start=False):
         width = 70
-        # One lit source pixel in row zero: viewport zero sees it at local x=2,
-        # viewport 22 sees a dark frame. Exercises real bitmap packing/cropping.
+        # One lit source pixel in row zero, column 2: at the home frame viewport
+        # zero sees it at local x=2, viewport 22 sees a dark frame. Exercises
+        # real bitmap packing/cropping.
         bitmap = bytearray(((width + 7) // 8) * 18)
         bitmap[0] = 1 << 2
         begin = self.request(0x20, {"kind": "scroll_bitmap", "width": width, "rows": 18,
@@ -72,10 +75,12 @@ class EmulatorProtocolTests(unittest.TestCase):
                                    "timelineId": "shared", "sourceText": "test", "fps": 10, "intervalMs": 100})
         self.assertEqual(begin["chunkMax"], 4032)
         self.request(0x21, struct.pack("<I", 0) + bitmap)
-        reply = self.request(0x22, {"start": False})
-        self.assertEqual(reply["frames"], 27)
-        self.assertEqual(reply["rotation"], 0)
-        self.assertFalse(self.request(4)["firmwareScrollActive"])
+        reply = self.request(0x22, {"start": start})
+        self.assertEqual(reply["frames"], 115)
+        self.assertNotIn("rotation", reply)
+        if not start:
+            meta = self.request(4)
+            self.assertFalse(meta["firmwareScrollActive"] and not meta["firmwareScrollPaused"])
 
     def test_group_schedule_pause_seek_resume_and_stop_persist_through_status(self):
         self.upload()
@@ -101,32 +106,106 @@ class EmulatorProtocolTests(unittest.TestCase):
 
     def test_upload_viewport_change_changes_sampled_board_frame(self):
         self.upload()
-        self.command("group_start", bootId="deadbeef", atUs=self.clock, intervalMs=100, startFrame=0, loop=True)
+        self.command("group_start", bootId="deadbeef", atUs=self.clock, intervalMs=100, startFrame=self.HOME, loop=True)
         self.assertEqual(self.request(0x11, binary=True)[0], 1)
         self.upload(viewport=22)
-        self.command("group_start", bootId="deadbeef", atUs=self.clock, intervalMs=100, startFrame=0, loop=True)
+        self.command("group_start", bootId="deadbeef", atUs=self.clock, intervalMs=100, startFrame=self.HOME, loop=True)
         self.assertEqual(self.request(0x11, binary=True), bytes(47))
 
-    def test_original_packed_scroll_upload_and_nonloop_end(self):
-        frames = bytes([1]) + bytes(46) + bytes([2]) + bytes(46)
-        self.request(0x20, {"kind": "scroll", "totalBytes": len(frames), "fps": 10, "intervalMs": 100})
-        self.request(0x21, struct.pack("<I", 0) + frames)
-        end = self.request(0x22, {"start": True})
-        self.assertEqual(end["frames"], 2)
-        self.assertNotIn("rotation", end)
-        self.assertNotIn("width", end)
-        self.command("set_scroll_loop", loop=False)
+    def test_group_start_and_seek_viewport_x_move_the_board_view(self):
+        self.upload(viewport=22)
+        self.command("group_start", bootId="deadbeef", atUs=self.clock, intervalMs=100, startFrame=self.HOME,
+                     loop=True, viewportX=0)
+        self.assertEqual(self.request(4)["viewportX"], 0)
         self.assertEqual(self.request(0x11, binary=True)[0], 1)
-        self.clock += 100_000
-        self.assertEqual(self.request(0x11, binary=True)[0], 2)
-        self.clock += 100_000
+        self.command("scroll_seek", frameIndex=self.HOME, viewportX=22, hold=True)
+        self.assertEqual(self.request(4)["viewportX"], 22)
+        self.assertEqual(self.request(0x11, binary=True), bytes(47))
+        # Column = frame - 44 + 22 + x: frame 22 puts text column 2 at board x = 2.
+        self.command("scroll_seek", frameIndex=22, viewportX=22)
+        self.assertEqual(self.request(0x11, binary=True)[0], 1)
+
+    def test_viewport_x_out_of_range_is_rejected_without_changes(self):
+        self.upload()
+        self.command("group_start", bootId="deadbeef", atUs=self.clock, intervalMs=100, startFrame=5, loop=True)
+        for bad in (23, -1):
+            reply = self.command("scroll_seek", frameIndex=9, viewportX=bad)
+            self.assertEqual(self.reply_type, 0xFF)
+            self.assertEqual((reply["code"], reply["error"]), (400, "viewportX out of range"))
+            reply = self.command("group_start", bootId="deadbeef", atUs=self.clock, intervalMs=100, startFrame=0, viewportX=bad)
+            self.assertEqual(self.reply_type, 0xFF)
+            self.assertEqual((reply["code"], reply["error"]), (400, "viewportX out of range"))
+        meta = self.request(4)
+        self.assertEqual((meta["frameIndex"], meta["viewportX"], meta["groupTimed"]), (5, 0, True))
+        self.assertFalse(meta["firmwareScrollPaused"])
+
+    def test_seek_hold_latches_a_playing_scroll_paused(self):
+        self.upload(start=True)
+        self.command("scroll_seek", frameIndex=9)
+        playing = self.request(4)
+        self.assertEqual(playing["frameIndex"], 9)
+        self.assertFalse(playing["firmwareScrollPaused"])
+        self.clock += 200_000
+        self.assertEqual(self.request(4)["frameIndex"], 11)
+        self.command("scroll_seek", frameIndex=20, hold=True)
+        self.clock += 1_000_000
+        held = self.request(4)
+        self.assertEqual(held["frameIndex"], 20)
+        self.assertTrue(held["firmwareScrollPaused"])
+
+    def test_upload_without_start_holds_a_playing_scroll_and_reports_the_view(self):
+        self.upload(start=True)
+        self.upload(viewport=22)
+        meta = self.request(4)
+        self.assertEqual((meta["bitmapWidth"], meta["virtualWidth"], meta["viewportX"], meta["frameIndex"]), (70, 44, 22, 0))
+        self.assertTrue(meta["firmwareScrollActive"] and meta["firmwareScrollPaused"])
+        self.clock += 1_000_000
+        self.assertEqual(self.request(4)["frameIndex"], 0)
+
+    def test_upload_begin_validation_matches_firmware(self):
+        def begin(**fields):
+            meta = {"kind": "scroll_bitmap", "width": 8, "rows": 18, "totalBytes": 18, **fields}
+            reply = self.request(0x20, meta)
+            self.assertEqual(self.reply_type, 0xFF)
+            return reply["code"], reply["error"]
+        self.assertEqual(begin(kind="scroll"), (400, "unknown blob kind"))
+        self.assertEqual(begin(width=0, totalBytes=0), (400, "scroll_bitmap width out of range"))
+        self.assertEqual(begin(width=3050), (400, "scroll_bitmap width out of range"))
+        self.assertEqual(begin(rows=17), (400, "scroll_bitmap rows must be 18"))
+        self.assertEqual(begin(totalBytes=19), (400, "scroll_bitmap totalBytes mismatch"))
+        self.assertEqual(begin(virtualWidth=44), (400, "scroll_bitmap viewportX/virtualWidth must both be present"))
+        self.assertEqual(begin(virtualWidth=21, viewportX=0), (400, "scroll_bitmap virtualWidth out of range"))
+        self.assertEqual(begin(virtualWidth=44, viewportX=23), (400, "scroll_bitmap viewportX out of range"))
+        self.assertEqual(begin(width=3049, totalBytes=18 * 382, virtualWidth=23, viewportX=0), (413, "too many scroll frames"))
+        # A text narrower than the virtual screen is accepted.
+        accepted = self.request(0x20, {"kind": "scroll_bitmap", "width": 8, "rows": 18, "totalBytes": 18,
+                                       "virtualWidth": 200, "viewportX": 178})
+        self.assertEqual(accepted["chunkMax"], 4032)
+
+    def test_nonloop_text_ends_paused_on_a_dark_frame(self):
+        width = 1
+        bitmap = bytearray(18)
+        bitmap[4] = 1  # row 4 (full width), column 0: LED 78 at the home frame
+        self.request(0x20, {"kind": "scroll_bitmap", "width": width, "rows": 18, "totalBytes": len(bitmap),
+                            "fps": 10, "intervalMs": 100})
+        self.request(0x21, struct.pack("<I", 0) + bytes(bitmap))
+        end = self.request(0x22, {"start": True})
+        self.assertEqual(end["frames"], 24)
+        self.command("set_scroll_loop", loop=False)
+        self.clock += 22 * 100_000
+        self.assertEqual(self.request(0x11, binary=True)[9] & 0x40, 0x40)
+        self.clock += 2 * 100_000
         self.assertTrue(self.request(4)["firmwareScrollPaused"])
-        self.assertEqual(self.request(0x11, binary=True)[0], 2)
+        self.assertEqual(self.request(0x11, binary=True), bytes(47))
 
     def test_explicit_identity_name_and_binary_saved_faces_document(self):
-        self.emulator.BOARD_ID = "EMU-FIXTURE-3"
+        fixture = "1b4e28ba-2fa1-11d2-883f-0016d3cca427"
+        self.emulator.BOARD_UUID = fixture.upper()
         self.emulator.BOARD_NAME = "Simulator Board 3"
-        self.assertEqual(self.request(2)["wifi"]["boardId"], "EMU-FIXTURE-3")
+        status = self.request(2)
+        self.assertEqual(status["uuid"], fixture)
+        self.assertNotIn("boardId", status["wifi"])
+        self.assertEqual(self.command("get_info")["uuid"], fixture)
         self.assertEqual(self.command("get_info")["name"], "Simulator Board 3")
         payload = self.request(0x24, {"offset": 0}, binary=True)
         self.assertEqual(struct.unpack("<I", payload[:4])[0], 1)
@@ -150,7 +229,7 @@ class EmulatorProtocolTests(unittest.TestCase):
 
     def test_apply_saved_face_reply_and_optional_cap(self):
         info = self.command("get_info")
-        self.assertEqual(info["caps"], ["identify", "clock_sample", "scroll_viewport", "group_start", "group_60fps", "apply_face_frame"])
+        self.assertEqual(info["caps"], ["identify", "clock_sample", "scroll_view", "group_start", "group_60fps", "apply_face_frame"])
         reply = self.command("apply_saved_face", index=7)
         self.assertEqual(set(reply), {"ok", "autoFaceId", "autoFaceIndex", "frameEncoding", "frameHex"})
         self.assertTrue(reply["ok"])
@@ -186,7 +265,9 @@ class EmulatorProtocolTests(unittest.TestCase):
     def test_blob_end_uses_firmware_keys_and_chunk_max_is_4032(self):
         width = 40
         bitmap = bytearray(((width + 7) // 8) * 18)
-        bitmap[30 // 8] |= 1 << (30 % 8)  # row 0, column 30; that row's rightmost x is 19, so frame 11
+        bitmap[30 // 8] |= 1 << (30 % 8)
+        keys = {"ok", "frames", "started", "timelineId", "uploadComplete", "scrollIntervalMs", "uiFps",
+                "scrollFps", "width", "virtualWidth", "viewportX"}
         begin = self.request(0x20, {"kind": "scroll_bitmap", "width": width, "rows": 18,
                                    "totalBytes": len(bitmap), "timelineId": "plain", "fps": 10, "intervalMs": 100})
         self.assertEqual(set(begin), {"ok", "offset", "chunkMax"})
@@ -194,54 +275,30 @@ class EmulatorProtocolTests(unittest.TestCase):
         self.assertEqual(begin["offset"], 0)
         self.request(0x21, struct.pack("<I", 0) + bytes(bitmap))
         plain = self.request(0x22, {"start": False})
-        self.assertEqual(set(plain), {"ok", "frames", "chunkFrames", "append", "started", "timelineId",
-                                      "uploadComplete", "frameBytes", "scrollIntervalMs", "uiFps", "scrollFps",
-                                      "width", "rotation"})
-        self.assertEqual(plain["frames"], 19)
-        self.assertEqual(plain["chunkFrames"], 19)
-        self.assertEqual(plain["rotation"], 11)
-        self.assertEqual(plain["width"], width)
-        self.assertFalse(plain["append"])
+        self.assertEqual(set(plain), keys)
+        self.assertEqual(plain["frames"], 63)  # width + virtualWidth + 1
+        self.assertEqual((plain["width"], plain["virtualWidth"], plain["viewportX"]), (width, 22, 0))
         self.assertFalse(plain["started"])
         self.assertTrue(plain["uploadComplete"])
-        self.assertEqual(plain["frameBytes"], 47)
         self.assertEqual(plain["timelineId"], "plain")
         self.assertEqual(plain["scrollIntervalMs"], 100)
         self.assertEqual(plain["uiFps"], 10)
         self.assertEqual(plain["scrollFps"], 10)
 
         begin = self.request(0x20, {"kind": "scroll_bitmap", "width": width, "rows": 18,
-                                   "virtualWidth": 22, "viewportX": 0, "totalBytes": len(bitmap),
+                                   "virtualWidth": 66, "viewportX": 44, "totalBytes": len(bitmap),
                                    "timelineId": "group", "fps": 10, "intervalMs": 100})
         self.assertEqual(begin["chunkMax"], 4032)
         self.request(0x21, struct.pack("<I", 0) + bytes(bitmap))
         viewport = self.request(0x22, {"start": True})
-        self.assertEqual(set(viewport), {"ok", "frames", "chunkFrames", "append", "started", "timelineId",
-                                         "uploadComplete", "frameBytes", "scrollIntervalMs", "uiFps", "scrollFps",
-                                         "width", "rotation", "viewportX", "virtualWidth"})
-        self.assertEqual(viewport["frames"], 19)
-        self.assertEqual(viewport["rotation"], 0)
-        self.assertEqual(viewport["viewportX"], 0)
-        self.assertEqual(viewport["virtualWidth"], 22)
+        self.assertEqual(set(viewport), keys)
+        self.assertEqual(viewport["frames"], 107)
+        self.assertEqual((viewport["width"], viewport["virtualWidth"], viewport["viewportX"]), (width, 66, 44))
         self.assertTrue(viewport["started"])
         self.assertEqual(viewport["timelineId"], "group")
-
-        frames = bytes([1]) + bytes(46) + bytes([2]) + bytes(46)
-        raw_begin = self.request(0x20, {"kind": "scroll", "totalBytes": len(frames), "totalFrames": 2,
-                                       "fps": 10, "intervalMs": 100, "timelineId": "raw"})
-        self.assertEqual(raw_begin["chunkMax"], 4032)
-        self.request(0x21, struct.pack("<I", 0) + frames)
-        raw = self.request(0x22, {"start": True})
-        self.assertEqual(set(raw), {"ok", "frames", "chunkFrames", "append", "started", "timelineId",
-                                    "uploadComplete", "frameBytes", "scrollIntervalMs", "uiFps", "scrollFps"})
-        self.assertEqual(raw["frames"], 2)
-        self.assertEqual(raw["chunkFrames"], 2)
-        self.assertTrue(raw["started"])
-        self.assertFalse(raw["append"])
-        self.assertEqual(raw["timelineId"], "raw")
-        self.assertEqual(raw["frameBytes"], 47)
-        self.assertNotIn("rotation", raw)
-        self.assertNotIn("width", raw)
+        # No session is left behind after END.
+        self.request(0x22, {"start": True})
+        self.assertEqual(self.reply_type, 0xFF)
 
     def test_set_frame_stores_bytes_after_playback_and_reason(self):
         reason = b"pencil"
@@ -289,14 +346,14 @@ class EmulatorProtocolTests(unittest.TestCase):
         self.assertEqual(self.reply_type, 0xFF)
         self.assertEqual(too_far["code"], 400)
         self.assertEqual(too_far["error"], schedule)
-        over = self.command("group_start", bootId="deadbeef", atUs=self.clock, intervalMs=100, startFrame=27)
+        over = self.command("group_start", bootId="deadbeef", atUs=self.clock, intervalMs=100, startFrame=115)
         self.assertEqual(self.reply_type, 0xFF)
         self.assertEqual(over["code"], 400)
         self.assertEqual(over["error"], "startFrame exceeds frameCount-1")
         ok = self.command("group_start", bootId="deadbeef", atUs=self.clock, intervalMs=100, startFrame=0, loop=True)
         self.assertEqual(self.reply_type, 0x81)
         self.assertEqual(ok["ok"], True)
-        self.assertEqual(ok["frameCount"], 27)
+        self.assertEqual(ok["frameCount"], 115)
 
 
 class EmulatorServerTests(unittest.TestCase):

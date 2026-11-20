@@ -16,6 +16,32 @@ static uint32_t sScrollGeneration = 0;
 // off; drained by serviceScrollSession() on Core 0 to publish the cooperative-loop pause state.
 static bool sScrollEndPausePending = false;
 
+bool scrollSessionRenderFrameLocked(uint16_t frameIndex, uint8_t* outFrameBits) {
+    const RuntimeState& rs = runtimeState();
+    const uint8_t* bitmap = runtimeScrollBitmap();
+    if (!outFrameBits || bitmap == nullptr || rs.scrollFrameCount == 0 || rs.scrollBitmapWidth == 0)
+        return false;
+    memset(outFrameBits, 0, FRAME_BYTES);
+    for (uint8_t y = 0; y < MATRIX_ROWS; ++y) {
+        const uint8_t rowLength = ROW_LENGTHS[y];
+        const uint8_t xStart = static_cast<uint8_t>((22 - rowLength) / 2);
+        const uint16_t rowOffset = ROW_OFFSETS[y];
+        const uint8_t* row = bitmap + static_cast<size_t>(y) * rs.scrollBitmapStride;
+        for (uint8_t lx = 0; lx < rowLength; ++lx) {
+            uint32_t col = 0;
+            if (!group_math::scrollTextColumnFor(frameIndex, rs.scrollVirtualWidth,
+                                                 rs.scrollViewportX, static_cast<uint16_t>(xStart + lx),
+                                                 rs.scrollBitmapWidth, col))
+                continue;
+            if ((row[col >> 3] >> (col & 7)) & 1U) {
+                const uint16_t idx = static_cast<uint16_t>(rowOffset + lx);
+                outFrameBits[idx >> 3] |= static_cast<uint8_t>(1U << (idx & 7));
+            }
+        }
+    }
+    return true;
+}
+
 void scrollSessionFillPresentationContextLocked(LedPresentationContext& ctx,
                                                 LedPresentationSource source,
                                                 const char* reason, bool rateEligible) {
@@ -144,6 +170,10 @@ static void resetFirmwareScrollStateLocked(bool clearTimelineMeta = false) {
     runtimeState().lastScrollFrameMs = 0;
     runtimeState().scrollFrameCount = 0;
     runtimeState().scrollFrameIndex = 0;
+    runtimeState().scrollBitmapWidth = 0;
+    runtimeState().scrollBitmapStride = 0;
+    runtimeState().scrollVirtualWidth = 22;
+    runtimeState().scrollViewportX = 0;
     runtimeState().paused = false;
     if (clearTimelineMeta)
         clearScrollTimelineMetaLocked();
@@ -263,7 +293,7 @@ bool scrollSessionStep(int8_t direction, uint8_t* outFrameBits) {
     bool hasSteppedFrame = false;
     withScrollLock([&]() {
         exitGroupLogged("scroll_step");
-        if (runtimeState().scrollFrameCount > 0 && runtimeScrollFrameBufferReady()) {
+        if (runtimeState().scrollFrameCount > 0 && runtimeScrollBitmapReady()) {
             const uint16_t frameCount = runtimeState().scrollFrameCount;
             runtimeState().scrollFrameIndex =
                 direction < 0
@@ -273,11 +303,8 @@ bool scrollSessionStep(int8_t direction, uint8_t* outFrameBits) {
             runtimeState().firmwareScrollUserPaused = true;
             runtimeState().firmwareScrollPaused = true;
             runtimeState().paused = true;
-            const uint8_t* src = runtimeScrollFrameBits(runtimeState().scrollFrameIndex);
-            if (src) {
-                memcpy(outFrameBits, src, FRAME_BYTES);
-                hasSteppedFrame = true;
-            }
+            hasSteppedFrame =
+                scrollSessionRenderFrameLocked(runtimeState().scrollFrameIndex, outFrameBits);
         }
     });
 
@@ -293,20 +320,24 @@ bool scrollSessionStep(int8_t direction, uint8_t* outFrameBits) {
     return hasSteppedFrame;
 }
 
-bool scrollSessionSeek(uint16_t frameIndex) {
+bool scrollSessionSeek(uint16_t frameIndex, int32_t viewportX, bool hold) {
     clearQueuedPackedFrames();
 
     uint8_t soughtFrame[FRAME_BYTES];
     bool hasSoughtFrame = false;
+    unsigned vxLog = 0;
     // Index change, context and publication all under Scroll (Scroll -> Frame order), like
     // start: a playing scroll's tick must not slip in between and be overwritten.
     withScrollLock([&]() {
         exitGroupLogged("scroll_seek");
-        if (runtimeState().scrollFrameCount > 0 && runtimeScrollFrameBufferReady()) {
+        if (runtimeState().scrollFrameCount > 0 && runtimeScrollBitmapReady()) {
             const uint16_t frameCount = runtimeState().scrollFrameCount;
+            if (viewportX >= 0)
+                runtimeState().scrollViewportX = static_cast<uint16_t>(viewportX);
+            vxLog = runtimeState().scrollViewportX;
             runtimeState().scrollFrameIndex =
                 frameIndex < frameCount ? frameIndex : static_cast<uint16_t>(frameCount - 1U);
-            if (!runtimeState().firmwareScrollActive) {
+            if (hold || !runtimeState().firmwareScrollActive) {
                 runtimeState().firmwareScrollActive = true;
                 runtimeState().firmwareScrollUserPaused = true;
                 runtimeState().firmwareScrollPaused = true;
@@ -315,9 +346,7 @@ bool scrollSessionSeek(uint16_t frameIndex) {
             }
             // Restart the tick clock so a playing scroll holds the sought frame for a full interval.
             runtimeState().lastScrollFrameMs = millis();
-            const uint8_t* src = runtimeScrollFrameBits(runtimeState().scrollFrameIndex);
-            if (src) {
-                memcpy(soughtFrame, src, FRAME_BYTES);
+            if (scrollSessionRenderFrameLocked(runtimeState().scrollFrameIndex, soughtFrame)) {
                 hasSoughtFrame = true;
                 // ScrollStep source: a discontinuous jump, so clients snap instead of phase-correcting.
                 LedPresentationContext ctx;
@@ -331,9 +360,9 @@ bool scrollSessionSeek(uint16_t frameIndex) {
     if (hasSoughtFrame) {
         setRuntimeOutputMode("text");
         touchRuntimeState();
-        RLOG_INFO("SCROLL", "event=seek idx=%u/%u",
+        RLOG_INFO("SCROLL", "event=seek idx=%u/%u vx=%u hold=%d",
                   static_cast<unsigned>(runtimeState().scrollFrameIndex),
-                  static_cast<unsigned>(runtimeState().scrollFrameCount));
+                  static_cast<unsigned>(runtimeState().scrollFrameCount), vxLog, hold ? 1 : 0);
     }
     return hasSoughtFrame;
 }
@@ -401,7 +430,7 @@ ScrollStartResult scrollSessionStart(uint16_t intervalMs, bool callerIsAutoMode,
 
     withScrollLock([&]() {
         exitGroupLogged("start_scroll");
-        if (runtimeState().scrollFrameCount > 0 && runtimeScrollFrameBufferReady()) {
+        if (runtimeState().scrollFrameCount > 0 && runtimeScrollBitmapReady()) {
             runtimeState().restoreAutoAfterScroll =
                 runtimeState().restoreAutoAfterScroll || callerIsAutoMode;
             result.engagedRestoreAuto = runtimeState().restoreAutoAfterScroll;
@@ -415,9 +444,7 @@ ScrollStartResult scrollSessionStart(uint16_t intervalMs, bool callerIsAutoMode,
             runtimeState().firmwareScrollUserPaused = false;
             runtimeState().firmwareScrollSystemPaused = false;
             runtimeState().paused = false;
-            const uint8_t* src = runtimeScrollFrameBits(0);
-            if (src) {
-                memcpy(firstFrame, src, FRAME_BYTES);
+            if (scrollSessionRenderFrameLocked(0, firstFrame)) {
                 hasFirstFrame = true;
                 runtimeState().playback = "scroll";
                 LedPresentationContext ctx;
@@ -469,7 +496,7 @@ void scrollSessionSetSourceText(const char* text, uint16_t bytes) {
     touchRuntimeState();
 }
 
-// Caller holds the scroll lock. Shared by BeginUpload and PublishReplace.
+// Caller holds the scroll lock.
 static uint32_t installUploadMetaLocked(const ScrollUploadMeta& upload) {
     exitGroupLogged("replace_upload");
     const uint32_t generation = ++sScrollGeneration;
@@ -496,133 +523,50 @@ static uint32_t installUploadMetaLocked(const ScrollUploadMeta& upload) {
         meta.hasSourceText = true;
     }
     meta.uiFps = upload.uiFps;
-    meta.totalFramesExpected = upload.totalFrames;
-    meta.nextChunkIndex = 1;
     return generation;
 }
 
-ScrollUploadTxn scrollSessionBeginUpload(const ScrollUploadMeta& upload) {
-    ScrollUploadTxn txn;
-    txn.append = false;
-
-    withScrollLock([&]() {
-        txn.generation = installUploadMetaLocked(upload);
-
-        const ScrollTimelineMeta& meta = runtimeScrollMeta();
-        txn.totalFramesExpected = meta.totalFramesExpected;
-        txn.nextChunkIndex = meta.nextChunkIndex;
-        memcpy(txn.timelineId, meta.timelineId, sizeof(txn.timelineId));
-    });
-
-    return txn;
-}
-
-ScrollUploadTxn scrollSessionBeginAppend() {
-    ScrollUploadTxn txn;
-    txn.append = true;
-
-    withScrollLock([&]() {
-        exitGroupLogged("append_upload");
-        txn.generation = sScrollGeneration;
-        const ScrollTimelineMeta& meta = runtimeScrollMeta();
-        txn.nextChunkIndex = meta.nextChunkIndex;
-        txn.framesReceivedBase = meta.framesReceived;
-        txn.totalFramesExpected = meta.totalFramesExpected;
-        txn.baseIndex = runtimeState().scrollFrameCount;
-        memcpy(txn.timelineId, meta.timelineId, sizeof(txn.timelineId));
-    });
-
-    return txn;
-}
-
-bool scrollSessionWriteFrames(const ScrollUploadTxn& txn, uint16_t startIndex,
-                              const uint8_t* packedFrames, uint16_t count) {
-    if (!packedFrames || count == 0 || startIndex >= MAX_SCROLL_FRAMES ||
-        count > static_cast<uint16_t>(MAX_SCROLL_FRAMES - startIndex) ||
-        !runtimeScrollFrameBufferReady())
-        return false;
-
-    bool written = false;
-    withScrollLock([&]() {
-        if (txn.generation != sScrollGeneration ||
-            startIndex < runtimeState().scrollFrameCount)
-            return;
-        uint8_t* target = runtimeScrollFrameBits(startIndex);
-        if (!target)
-            return;
-        memcpy(target, packedFrames, static_cast<size_t>(count) * FRAME_BYTES);
-        written = true;
-    });
-    return written;
-}
-
-ScrollUploadResult scrollSessionCommitUpload(const ScrollUploadTxn& txn, uint16_t count,
-                                             bool hasExplicitTiming, uint16_t intervalMs, uint8_t uiFps) {
-    ScrollUploadResult result;
-
-    withScrollLock([&]() {
-        if (txn.generation != sScrollGeneration)
-            return;
-        result.valid = true;
-        const uint32_t rawCount = static_cast<uint32_t>(txn.baseIndex) + static_cast<uint32_t>(count);
-        runtimeState().scrollFrameCount =
-            static_cast<uint16_t>(rawCount > MAX_SCROLL_FRAMES ? MAX_SCROLL_FRAMES : rawCount);
-        if (!txn.append || (!runtimeState().firmwareScrollActive && !runtimeState().firmwareScrollPaused)) {
-            runtimeState().scrollFrameIndex = 0;
-        }
-        if (hasExplicitTiming) {
-            runtimeState().scrollIntervalMs =
-                constrain(intervalMs, MIN_SCROLL_INTERVAL_MS, MAX_SCROLL_INTERVAL_MS);
-            runtimeScrollMeta().uiFps = normalizedUiFps(uiFps, runtimeState().scrollIntervalMs);
-        }
-
-        ScrollTimelineMeta& meta = runtimeScrollMeta();
-        meta.framesReceived = static_cast<uint16_t>(txn.framesReceivedBase + count);
-        if (txn.append)
-            meta.nextChunkIndex = static_cast<uint16_t>(txn.nextChunkIndex + 1U);
-        if (meta.totalFramesExpected > 0 && meta.framesReceived >= meta.totalFramesExpected) {
-            meta.uploadComplete = true;
-        }
-
-        result.frameCount = runtimeState().scrollFrameCount;
-        result.uploadComplete = meta.uploadComplete;
-        memcpy(result.timelineId, meta.timelineId, sizeof(result.timelineId));
-    });
-
-    return result;
-}
-
 ScrollUploadResult scrollSessionPublishReplace(const ScrollUploadMeta& upload,
-                                               const uint8_t* packedFrames, uint16_t count,
+                                               const uint8_t* bitmap, uint16_t width,
+                                               uint16_t virtualWidth, uint16_t viewportX,
                                                bool hasExplicitTiming, uint16_t intervalMs,
-                                               uint8_t uiFps) {
+                                               uint8_t uiFps, bool holdIfPlaying) {
     ScrollUploadResult result;
 
     withScrollLock([&]() {
-        if (!runtimeScrollFrameBufferReady() || count > MAX_SCROLL_FRAMES ||
-            (count > 0 && packedFrames == nullptr))
+        if (!runtimeScrollBitmapReady() || bitmap == nullptr || width == 0 ||
+            width > MAX_SCROLL_TEXT_COLUMNS ||
+            group_math::scrollFrameCount(width, virtualWidth) > MAX_SCROLL_FRAMES)
             return;
-        uint8_t* live = runtimeScrollFrameBits(0);
-        if (live == nullptr)
-            return;
-        // Bytes land before count and meta change, so a tick waiting on this
-        // lock sees either the previous timeline or the new one.
-        if (count > 0)
-            memcpy(live, packedFrames, static_cast<size_t>(count) * FRAME_BYTES);
+        const uint16_t stride = static_cast<uint16_t>((width + 7U) / 8U);
+        const bool wasPlaying =
+            runtimeState().firmwareScrollActive && !runtimeState().firmwareScrollPaused;
+        // Bytes land before width, count and meta change, so a tick waiting on
+        // this lock sees either the previous text or the new one.
+        memcpy(runtimeScrollBitmap(), bitmap, static_cast<size_t>(MATRIX_ROWS) * stride);
 
         installUploadMetaLocked(upload);
 
         ScrollTimelineMeta& meta = runtimeScrollMeta();
-        runtimeState().scrollFrameCount = count;
+        runtimeState().scrollBitmapWidth = width;
+        runtimeState().scrollBitmapStride = stride;
+        runtimeState().scrollVirtualWidth = virtualWidth;
+        runtimeState().scrollViewportX = viewportX;
+        runtimeState().scrollFrameCount =
+            static_cast<uint16_t>(group_math::scrollFrameCount(width, virtualWidth));
         runtimeState().scrollFrameIndex = 0;
         if (hasExplicitTiming) {
             runtimeState().scrollIntervalMs =
                 constrain(intervalMs, MIN_SCROLL_INTERVAL_MS, MAX_SCROLL_INTERVAL_MS);
             meta.uiFps = normalizedUiFps(uiFps, runtimeState().scrollIntervalMs);
         }
-        meta.framesReceived = count;
-        if (meta.totalFramesExpected > 0 && meta.framesReceived >= meta.totalFramesExpected)
-            meta.uploadComplete = true;
+        meta.uploadComplete = true;
+        if (holdIfPlaying && wasPlaying) {
+            runtimeState().firmwareScrollUserPaused = true;
+            runtimeState().firmwareScrollPaused = true;
+            runtimeState().paused = true;
+            runtimeState().playback = "scroll_paused";
+        }
 
         result.valid = true;
         result.frameCount = runtimeState().scrollFrameCount;
@@ -643,6 +587,9 @@ bool scrollSessionCopyMeta(ScrollMetaOut& out, char* textBuf, size_t textBufSize
         out.frameCount = runtimeState().scrollFrameCount;
         out.frameIndex = runtimeState().scrollFrameIndex;
         out.scrollIntervalMs = runtimeState().scrollIntervalMs;
+        out.bitmapWidth = runtimeState().scrollBitmapWidth;
+        out.virtualWidth = runtimeState().scrollVirtualWidth;
+        out.viewportX = runtimeState().scrollViewportX;
         out.active = runtimeState().firmwareScrollActive;
         out.paused = runtimeState().firmwareScrollPaused;
         out.userPaused = runtimeState().firmwareScrollUserPaused;
@@ -684,7 +631,8 @@ ScrollSessionSnapshot scrollSessionSnapshot() {
     return snapshot;
 }
 
-bool scrollSessionGroupStart(uint64_t atUs, uint16_t startFrame, uint16_t intervalMs, bool loop) {
+bool scrollSessionGroupStart(uint64_t atUs, uint16_t startFrame, uint16_t intervalMs, bool loop,
+                             int32_t viewportX) {
     // Match scrollSessionStart()'s entry sequence: drop any in-flight queued
     // frames and a pending deferred face restore before touching scroll state,
     // so neither can race in and stomp the group frame we are about to present.
@@ -695,12 +643,16 @@ bool scrollSessionGroupStart(uint64_t atUs, uint16_t startFrame, uint16_t interv
     uint8_t firstFrame[FRAME_BYTES];
     int64_t leadMsLog = 0;
     bool reanchorLog = false;
-    unsigned idxLogG = 0, countLogG = 0;
+    unsigned idxLogG = 0, countLogG = 0, vxLogG = 0;
     char tlLog[13] = {0};
 
     withScrollLock([&]() {
-        if (runtimeState().scrollFrameCount == 0 || !runtimeScrollFrameBufferReady())
+        if (runtimeState().scrollFrameCount == 0 || !runtimeScrollBitmapReady())
             return;
+        const bool viewportChanged =
+            viewportX >= 0 && static_cast<uint16_t>(viewportX) != runtimeState().scrollViewportX;
+        if (viewportChanged)
+            runtimeState().scrollViewportX = static_cast<uint16_t>(viewportX);
         // Re-anchoring (already group-timed on this timeline) just replaces the
         // schedule fields atomically -- no stop/restart. A fresh (non-re-anchor)
         // group_start must instead present its start frame immediately, the
@@ -733,14 +685,13 @@ bool scrollSessionGroupStart(uint64_t atUs, uint16_t startFrame, uint16_t interv
 
         // Non-re-anchor: always publish (this is the "present the start frame
         // immediately" case). Re-anchor: publish only if the recomputed frame
-        // actually differs from what is already showing, so a drift-correcting
-        // re-anchor never causes a restart flash.
-        const bool shouldPublish = !isReanchor || cursorFrame != runtimeState().scrollFrameIndex;
+        // actually differs from what is already showing (or the viewport moved),
+        // so a drift-correcting re-anchor never causes a restart flash.
+        const bool shouldPublish =
+            !isReanchor || cursorFrame != runtimeState().scrollFrameIndex || viewportChanged;
         if (shouldPublish) {
             runtimeState().scrollFrameIndex = cursorFrame;
-            const uint8_t* src = runtimeScrollFrameBits(cursorFrame);
-            if (src) {
-                memcpy(firstFrame, src, FRAME_BYTES);
+            if (scrollSessionRenderFrameLocked(cursorFrame, firstFrame)) {
                 LedPresentationContext ctx;
                 scrollSessionFillPresentationContextLocked(ctx, LedPresentationSource::ScrollStart,
                                                            "firmware_group_start", false);
@@ -749,16 +700,17 @@ bool scrollSessionGroupStart(uint64_t atUs, uint16_t startFrame, uint16_t interv
         }
         idxLogG = runtimeState().scrollFrameIndex;
         countLogG = runtimeState().scrollFrameCount;
+        vxLogG = runtimeState().scrollViewportX;
     });
     if (ok) {
         setRuntimeOutputMode("text");
         touchRuntimeState();
         RLOG_INFO("GROUP",
-                  "event=start reanchor=%d at_us=%llu lead_ms=%ld start=%u idx=%u/%u held=%d ivl=%u loop=%d tl=%.12s origin=%.32s",
+                  "event=start reanchor=%d at_us=%llu lead_ms=%ld start=%u idx=%u/%u held=%d ivl=%u loop=%d vx=%u tl=%.12s origin=%.32s",
                   reanchorLog ? 1 : 0, static_cast<unsigned long long>(atUs),
                   static_cast<long>(leadMsLog), static_cast<unsigned>(startFrame),
                   static_cast<unsigned>(idxLogG), static_cast<unsigned>(countLogG),
-                  leadMsLog > 0 ? 1 : 0, static_cast<unsigned>(intervalMs), loop ? 1 : 0, tlLog,
+                  leadMsLog > 0 ? 1 : 0, static_cast<unsigned>(intervalMs), loop ? 1 : 0, vxLogG, tlLog,
                   rinaLogOrigin());
     }
     return ok;
@@ -768,7 +720,7 @@ bool scrollSessionTickCursorLocked(uint32_t now, uint8_t* outFrameBits) {
     if (!outFrameBits)
         return false;
     if (!runtimeState().firmwareScrollActive || runtimeState().firmwareScrollPaused ||
-        runtimeState().scrollFrameCount == 0 || !runtimeScrollFrameBufferReady()) {
+        runtimeState().scrollFrameCount == 0 || !runtimeScrollBitmapReady()) {
         return false;
     }
 
@@ -796,20 +748,12 @@ bool scrollSessionTickCursorLocked(uint32_t now, uint8_t* outFrameBits) {
             if (!needsFinalFrame)
                 return false;
             runtimeState().scrollFrameIndex = static_cast<uint16_t>(cursor.frame);
-            const uint8_t* src = runtimeScrollFrameBits(runtimeState().scrollFrameIndex);
-            if (!src)
-                return false;
-            memcpy(outFrameBits, src, FRAME_BYTES);
-            return true;
+            return scrollSessionRenderFrameLocked(runtimeState().scrollFrameIndex, outFrameBits);
         }
         if (runtimeState().scrollFrameIndex == static_cast<uint16_t>(cursor.frame))
             return false;
         runtimeState().scrollFrameIndex = static_cast<uint16_t>(cursor.frame);
-        const uint8_t* src = runtimeScrollFrameBits(runtimeState().scrollFrameIndex);
-        if (!src)
-            return false;
-        memcpy(outFrameBits, src, FRAME_BYTES);
-        return true;
+        return scrollSessionRenderFrameLocked(runtimeState().scrollFrameIndex, outFrameBits);
     }
 
     const uint16_t intervalMs = constrain(runtimeState().scrollIntervalMs, MIN_SCROLL_INTERVAL_MS, MAX_SCROLL_INTERVAL_MS);
@@ -848,11 +792,7 @@ bool scrollSessionTickCursorLocked(uint32_t now, uint8_t* outFrameBits) {
             dueSteps < remaining ? dueSteps : remaining);
     }
 
-    const uint8_t* src = runtimeScrollFrameBits(runtimeState().scrollFrameIndex);
-    if (!src)
-        return false;
-    memcpy(outFrameBits, src, FRAME_BYTES);
-    return true;
+    return scrollSessionRenderFrameLocked(runtimeState().scrollFrameIndex, outFrameBits);
 }
 
 void serviceScrollSession() {

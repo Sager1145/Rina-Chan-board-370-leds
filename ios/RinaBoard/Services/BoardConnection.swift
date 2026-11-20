@@ -1337,7 +1337,7 @@ public final class BoardConnection {
         return result
     }
 
-    public enum BlobKind: String { case scroll, faces, scrollBitmap = "scroll_bitmap" }
+    public enum BlobKind: String { case faces, scrollBitmap = "scroll_bitmap" }
 
     public func uploadBlob(
         kind: BlobKind,
@@ -1346,9 +1346,6 @@ public final class BoardConnection {
         endStart: Bool = true,
         onProgress: ((Double) -> Void)? = nil
     ) async throws -> Data {
-        if kind == .scroll, data.count % PackedFrame.byteCount != 0 {
-            throw RinaTransportError.invalidResponse
-        }
         var beginMeta = meta
         beginMeta["kind"] = kind.rawValue
         beginMeta["totalBytes"] = data.count
@@ -1411,8 +1408,7 @@ public final class BoardConnection {
         let beginOffset = begin.offset ?? 0
         // A hostile/corrupt peer could report an offset outside the blob;
         // reject it before it ever reaches Data(subdata:).
-        guard (0...data.count).contains(beginOffset),
-              kind != .scroll || beginOffset % PackedFrame.byteCount == 0 else {
+        guard (0...data.count).contains(beginOffset) else {
             throw RinaTransportError.invalidResponse
         }
         var offset = beginOffset
@@ -1423,13 +1419,7 @@ public final class BoardConnection {
             rawChunkMax = min(rawChunkMax, preferred)
         }
         // Leave room for the 4-byte offset header prepended to each chunk payload.
-        var chunkMax = min(rawChunkMax, RinaLinkConstants.maxPayloadBytes - 4)
-        if kind == .scroll {
-            // A2: raw-frame scroll chunks must land on PackedFrame boundaries
-            // so the firmware never sees a partial 47-byte frame.
-            let aligned = (chunkMax / PackedFrame.byteCount) * PackedFrame.byteCount
-            chunkMax = aligned > 0 ? aligned : PackedFrame.byteCount
-        }
+        let chunkMax = min(rawChunkMax, RinaLinkConstants.maxPayloadBytes - 4)
         var didResync = false
         while offset < data.count {
             try checkSubmission(generation: generation, carrier: carrier)
@@ -1449,8 +1439,7 @@ public final class BoardConnection {
                 onProgress?(Double(offset) / Double(max(1, data.count)))
             } catch let error as RinaLinkError {
                 if error.code == 400, !didResync, let expected = error.expectedOffset {
-                    guard (0...data.count).contains(expected),
-                          kind != .scroll || expected % PackedFrame.byteCount == 0 else {
+                    guard (0...data.count).contains(expected) else {
                         throw RinaTransportError.invalidResponse
                     }
                     didResync = true
@@ -1462,7 +1451,7 @@ public final class BoardConnection {
         }
 
         try checkSubmission(generation: generation, carrier: carrier)
-        let endMeta: [String: Any] = (kind == .scroll || kind == .scrollBitmap) ? ["start": endStart] : [:]
+        let endMeta: [String: Any] = kind == .scrollBitmap ? ["start": endStart] : [:]
         let endPayload = try JSONSerialization.data(withJSONObject: endMeta)
         let endFrame = try await send(type: .blobEnd, payload: endPayload)
         try checkSubmission(generation: generation, carrier: carrier)
@@ -1492,90 +1481,22 @@ public final class BoardConnection {
         return meta
     }
 
-    public func startScrollUpload(
-        frames: [PackedFrame],
-        fps: Double,
-        timelineId: String,
-        fontId: String,
-        generatorVersion: String,
-        sourceText: String,
-        onProgress: ((Double) -> Void)? = nil
-    ) async throws -> ScrollUploadReply {
-        guard !frames.isEmpty, frames.count <= RinaLinkConstants.maxScrollFrames else {
-            throw RinaTransportError.invalidResponse
-        }
-        var data = Data()
-        for frame in frames { data.append(frame.data) }
-        let fpsInt = max(RinaLinkConstants.scrollFpsMin, min(RinaLinkConstants.scrollFpsMax, Int(fps.rounded())))
-        // Firmware keeps its previous interval when a begin carries only `fps`,
-        // so the tick rate would silently disagree with the reported fps.
-        let meta = try scrollBeginMeta([
-            "fps": fpsInt,
-            "intervalMs": ScrollRasterizer.intervalMs(forFps: fpsInt),
-            "totalFrames": frames.count,
-            "timelineId": timelineId,
-            "fontId": fontId,
-            "generatorVersion": generatorVersion,
-        ], sourceText: sourceText, kind: .scroll, totalBytes: data.count)
-        let replyData = try await uploadBlob(kind: .scroll, meta: meta, data: data, onProgress: onProgress)
-        return try JSONDecoder().decode(ScrollUploadReply.self, from: replyData)
-    }
-
     /// `BLOB kind:"scroll_bitmap"` (RINALINK_PROTOCOL_V1 §7.1): uploads the
-    /// rasterised bitmap instead of every expanded frame — the firmware
-    /// expands offsets into packed frames itself. Verifies the reply's
-    /// `rotation`/`frames` against the timeline the client rasterised so a
-    /// firmware/client rasterisation mismatch is caught before it desyncs the
-    /// local preview; callers should fall back to `startScrollUpload` on
-    /// `ScrollUploadError.timelineMismatch` for older firmware.
-    public func startScrollBitmapUpload(
-        timeline: ScrollTimeline,
-        fps: Int,
-        sourceText: String,
-        onProgress: ((Double) -> Void)? = nil
-    ) async throws -> ScrollUploadReply {
-        guard timeline.frameCount > 0,
-              timeline.frameCount <= RinaLinkConstants.maxScrollFrames else {
-            throw RinaTransportError.invalidResponse
-        }
-        let bytes = timeline.bitmap.packedBytes()
-        var meta: [String: Any] = [
-            "width": timeline.bitmapWidth,
-            "rows": MatrixGeometry.rows,
-            "fps": fps,
-            // See `startScrollUpload`: without it the board ticks at its old interval.
-            "intervalMs": ScrollRasterizer.intervalMs(forFps: fps),
-            "timelineId": timeline.timelineId,
-            "fontId": ScrollRasterizer.fontId,
-            "generatorVersion": ScrollRasterizer.generatorVersion,
-        ]
-        meta = try scrollBeginMeta(meta, sourceText: sourceText, kind: .scrollBitmap, totalBytes: bytes.count)
-        let replyData = try await uploadBlob(kind: .scrollBitmap, meta: meta, data: bytes, onProgress: onProgress)
-        let reply = try JSONDecoder().decode(ScrollUploadReply.self, from: replyData)
-        guard reply.rotation == timeline.rotation, reply.frames == timeline.frameCount else {
-            throw ScrollUploadError.timelineMismatch(
-                expected: (frames: timeline.frameCount, rotation: timeline.rotation),
-                got: (frames: reply.frames ?? -1, rotation: reply.rotation ?? -1)
-            )
-        }
-        return reply
-    }
-
-    /// `BLOB kind:"scroll_bitmap"` with the group-viewport BEGIN meta fields
-    /// (BOARD_GROUP_SPEC §1.4/§3): `bitmap` is the whole stitched
-    /// `[V dark][text][V dark]` canvas (`GroupScrollBitmap.build`), unlike
-    /// `startScrollBitmapUpload` every member board uploads the *same* bytes
-    /// and only `viewportX` differs. `start: false` lets the caller upload to
-    /// every member before any of them starts scrolling locally (§3's
-    /// `play(text:fps:loop:)` sends the real start via `group_start` once
-    /// every board has been re-anchored). `packedBytes` is the bitmap
-    /// already encoded by the caller so a group upload does not pack the
-    /// same canvas once per member. Viewport fields stay per board.
-    public func uploadGroupScrollBitmap(
+    /// text bitmap alone. `playback` and `viewportX` say where the board
+    /// shows it; a stitched group uploads the same bytes to every member and
+    /// only `viewportX` differs. `start: false` stores the text without
+    /// playing it, for a group that starts every member with `group_start`
+    /// and for static text that is then held with `scroll_seek`.
+    /// `packedBytes` is the bitmap already encoded by the caller, so a group
+    /// upload does not pack it once per member. Throws
+    /// `ScrollUploadError.frameCountMismatch` when the board does not place
+    /// the text in the frames `playback` gives, so the preview can never
+    /// follow a different sequence than the board plays.
+    public func uploadScrollBitmap(
         bitmap: ScrollBitmap,
         packedBytes: Data,
+        playback: ScrollPlayback,
         viewportX: Int,
-        virtualWidth: Int,
         fps: Int,
         intervalMs: Int,
         timelineId: String,
@@ -1583,22 +1504,30 @@ public final class BoardConnection {
         start: Bool,
         onProgress: ((Double) -> Void)? = nil
     ) async throws -> ScrollUploadReply {
+        guard bitmap.width > 0, playback.frameCount <= ScrollPlayback.maxFrameCount else {
+            throw RinaTransportError.invalidResponse
+        }
         var meta: [String: Any] = [
             "width": bitmap.width,
             "rows": MatrixGeometry.rows,
             "fps": fps,
-            // See `startScrollUpload`: without it the board ticks at its old interval.
+            // Firmware keeps its previous interval when a begin carries only
+            // `fps`, so the tick rate would disagree with the reported fps.
             "intervalMs": intervalMs,
             "timelineId": timelineId,
             "fontId": ScrollRasterizer.fontId,
             "generatorVersion": ScrollRasterizer.generatorVersion,
-            "virtualWidth": virtualWidth,
+            "virtualWidth": playback.virtualWidth,
             "viewportX": viewportX,
         ]
         meta = try scrollBeginMeta(meta, sourceText: sourceText, kind: .scrollBitmap, totalBytes: packedBytes.count)
         let replyData = try await uploadBlob(kind: .scrollBitmap, meta: meta, data: packedBytes,
                                              endStart: start, onProgress: onProgress)
-        return try JSONDecoder().decode(ScrollUploadReply.self, from: replyData)
+        let reply = try JSONDecoder().decode(ScrollUploadReply.self, from: replyData)
+        guard reply.frames == playback.frameCount else {
+            throw ScrollUploadError.frameCountMismatch(expected: playback.frameCount, got: reply.frames ?? -1)
+        }
+        return reply
     }
 
     public func saveFaces(document: FaceDocument) async throws {
@@ -1794,21 +1723,11 @@ public final class BoardConnection {
     }
 }
 
-/// Errors specific to `startScrollBitmapUpload`.
+/// Errors specific to `uploadScrollBitmap`.
 public enum ScrollUploadError: Error, Sendable, Equatable {
-    /// The firmware's `BLOB_END` reply for `kind:"scroll_bitmap"` disagreed
-    /// with the client's own rasterisation (`frames`/`rotation`) — treated
-    /// like a timeline identity mismatch. Callers should fall back to
-    /// `startScrollUpload` (raw frames) for firmware that predates §7.1.
-    case timelineMismatch(expected: (frames: Int, rotation: Int), got: (frames: Int, rotation: Int))
-
-    public static func == (lhs: ScrollUploadError, rhs: ScrollUploadError) -> Bool {
-        switch (lhs, rhs) {
-        case (.timelineMismatch(let le, let lg), .timelineMismatch(let re, let rg)):
-            return le.frames == re.frames && le.rotation == re.rotation
-                && lg.frames == rg.frames && lg.rotation == rg.rotation
-        }
-    }
+    /// The board's `BLOB_END` reply gave a different frame count than the
+    /// app's own `ScrollPlayback` for the same text and display width.
+    case frameCountMismatch(expected: Int, got: Int)
 }
 
 /// Errors specific to the rate-limiting pump.
@@ -1821,10 +1740,10 @@ public enum RatePumpError: Error, Sendable {
 extension ScrollUploadError: LocalizedError {
     public var errorDescription: String? {
         switch self {
-        case .timelineMismatch(let expected, let got):
+        case .frameCountMismatch(let expected, let got):
             return String(
                 format: NSLocalizedString("面板生成的滚动文字与本机不一致（面板 %lld 帧，本机 %lld 帧）", comment: "scroll upload error: board frame count, app frame count"),
-                Int64(got.frames), Int64(expected.frames)
+                Int64(got), Int64(expected)
             )
         }
     }

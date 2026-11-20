@@ -951,7 +951,8 @@ final class MacFeatureHardwareTests: XCTestCase {
         var heldFrames: [String: PackedFrame] = [:]
         for (slot, member) in stitched.members.enumerated() {
             let rig = try XCTUnwrap(rigs.first { $0.id == member.physicalBoardID })
-            let expected = GroupScrollBitmap.frame(bitmap: bitmap, viewportX: layout.viewportX(slot: slot), frameIndex: coordinator.pausedFrame)
+            let expected = ScrollPlayback(textWidth: bitmap.width, virtualWidth: layout.virtualWidth)
+                .frame(of: bitmap, at: coordinator.pausedFrame, viewportX: layout.viewportX(slot: slot))
             try require(try await rig.connection.getFrame() == expected, "\(rig.id): stitched swapped slot and gap exact window")
             heldFrames[rig.id] = expected
         }

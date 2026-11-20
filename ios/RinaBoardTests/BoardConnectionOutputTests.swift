@@ -50,20 +50,40 @@ final class BoardConnectionOutputTests: XCTestCase {
         let connected = await connection.connect(using: transport)
         XCTAssertTrue(connected)
         transport.resetRecordedFrames()
+        // One column too wide for the frames the firmware can hold.
+        let playback = ScrollPlayback(textWidth: ScrollPlayback.maxFrameCount - 21, virtualWidth: 22)
+        XCTAssertEqual(playback.frameCount, ScrollPlayback.maxFrameCount + 2)
+        let bitmap = ScrollBitmap(rows: [[Bool]](repeating: [Bool](repeating: false, count: playback.textWidth),
+                                                 count: MatrixGeometry.rows), width: playback.textWidth)
 
         do {
-            _ = try await connection.startScrollUpload(
-                frames: Array(repeating: PackedFrame(), count: RinaLinkConstants.maxScrollFrames + 1),
-                fps: 10,
-                timelineId: "too-many",
-                fontId: "test",
-                generatorVersion: "test",
-                sourceText: "x"
-            )
+            _ = try await connection.uploadScrollBitmap(
+                bitmap: bitmap, packedBytes: bitmap.packedBytes(), playback: playback, viewportX: 0,
+                fps: 10, intervalMs: 100, timelineId: "too-many", sourceText: "x", start: true)
             XCTFail("Expected frame-count rejection")
         } catch RinaTransportError.invalidResponse {
         }
         XCTAssertEqual(transport.sentCount(type: .blobBegin), 0)
+    }
+
+    func testScrollUploadThrowsWhenTheBoardPlaysADifferentFrameCount() async throws {
+        let transport = FakeRinaTransport()
+        let connection = BoardConnection()
+        let connected = await connection.connect(using: transport)
+        XCTAssertTrue(connected)
+        let playback = ScrollPlayback(textWidth: 8, virtualWidth: 22)
+        let bitmap = ScrollBitmap(rows: [[Bool]](repeating: [Bool](repeating: true, count: 8),
+                                                 count: MatrixGeometry.rows), width: 8)
+        transport.blobEndReplyOverride = ["ok": true, "frames": playback.frameCount + 1]
+
+        do {
+            _ = try await connection.uploadScrollBitmap(
+                bitmap: bitmap, packedBytes: bitmap.packedBytes(), playback: playback, viewportX: 0,
+                fps: 10, intervalMs: 100, timelineId: "t", sourceText: "x", start: true)
+            XCTFail("Expected a frame-count mismatch")
+        } catch let error as ScrollUploadError {
+            XCTAssertEqual(error, .frameCountMismatch(expected: playback.frameCount, got: playback.frameCount + 1))
+        }
     }
 
     func testFourHundredCancelledSentFramesReclaimLateRepliesWithoutReconnect() async throws {
@@ -648,7 +668,7 @@ final class BoardConnectionOutputTests: XCTestCase {
             let session = connection.output.begin(.text)
             let old = Task { @MainActor in
                 try await BoardOutputContext.$session.withValue(session) {
-                    try await connection.uploadBlob(kind: .scroll, meta: [:], data: Data(repeating: 0, count: 47))
+                    try await connection.uploadBlob(kind: .scrollBitmap, meta: [:], data: Data(repeating: 0, count: 47))
                 }
             }
             try await transport.waitForSent(type: .blobBegin, count: 1)
@@ -656,7 +676,7 @@ final class BoardConnectionOutputTests: XCTestCase {
             let nextSession = connection.output.begin(.text)
             let next = Task { @MainActor in
                 try await BoardOutputContext.$session.withValue(nextSession) {
-                    try await connection.uploadBlob(kind: .scroll, meta: [:], data: Data(repeating: 0, count: 47))
+                    try await connection.uploadBlob(kind: .scrollBitmap, meta: [:], data: Data(repeating: 0, count: 47))
                 }
             }
             try await transport.waitForSent(type: .blobAbort, count: 1)
@@ -676,7 +696,7 @@ final class BoardConnectionOutputTests: XCTestCase {
     }
 
     func testCancelledChunkReleasesEveryBlobKind() async throws {
-        for kind: BoardConnection.BlobKind in [.scroll, .scrollBitmap, .faces] {
+        for kind: BoardConnection.BlobKind in [.scrollBitmap, .faces] {
             let transport = FakeRinaTransport()
             let connection = BoardConnection()
             let connected = await connection.connect(using: transport)
@@ -831,6 +851,9 @@ final class FakeRinaTransport: @MainActor RinaTransport {
     var commandReply: [String: Any] = ["ok": true]
     /// The uuid this fake board reports in `get_info`.
     var boardUUID = UUID().uuidString
+    /// `get_info.caps` of this board when `commandReply` names none: the text
+    /// page refuses a board without `scroll_view`.
+    var infoCaps = ["identify", "clock_sample", "scroll_view", "group_start"]
     /// When set, each CMD reply carries this `gen` and then increments it,
     /// mirroring the firmware's saved-faces generation (RINALINK §7.2). Face-op
     /// tests need it: a reply without `gen` gives the connection no way to tell
@@ -852,6 +875,9 @@ final class FakeRinaTransport: @MainActor RinaTransport {
     private var shouldHoldNextTransportSend = false
     private var heldTransportSendContinuation: CheckedContinuation<Void, Never>?
     var failNextSend = false
+    /// Replaces the `BLOB_END` reply of every upload.
+    var blobEndReplyOverride: [String: Any]?
+    private var lastBlobBegin: [String: Any]?
     private(set) var disconnectCount = 0
 
     init(kind: TransportKind = .bluetooth, connectImmediately: Bool = true) {
@@ -894,6 +920,9 @@ final class FakeRinaTransport: @MainActor RinaTransport {
             try Task.checkCancellation()
             for request in self.decoder.feed(data) {
                 self.sent.append(request)
+                if request.type == RinaLinkMessageType.blobBegin.rawValue {
+                    self.lastBlobBegin = try? JSONSerialization.jsonObject(with: request.payload) as? [String: Any]
+                }
                 if self.automaticallyReplies {
                     if let delay = self.replyDelay {
                         Task { @MainActor in
@@ -947,6 +976,36 @@ final class FakeRinaTransport: @MainActor RinaTransport {
 
     func sentFrames(type: RinaLinkMessageType) -> [RinaLinkFrame] {
         sent.filter { $0.type == type.rawValue }
+    }
+
+    /// Every `CMD` sent so far with its fields, in order.
+    var sentCommands: [(name: String, fields: [String: Any])] {
+        sentFrames(type: .cmd).compactMap { frame in
+            guard let fields = try? JSONSerialization.jsonObject(with: frame.payload) as? [String: Any],
+                  let name = fields["cmd"] as? String else { return nil }
+            return (name, fields)
+        }
+    }
+
+    /// The `BLOB_BEGIN` documents sent so far, in order.
+    var sentBlobBegins: [[String: Any]] {
+        sentFrames(type: .blobBegin).compactMap {
+            try? JSONSerialization.jsonObject(with: $0.payload) as? [String: Any]
+        }
+    }
+
+    /// The packed bitmap bytes sent by the BLOB_CHUNKs since the last BLOB_BEGIN
+    /// (each chunk carries a 4-byte offset header).
+    var lastBlobBytes: Data {
+        var bytes = Data()
+        var collecting = false
+        for frame in sent {
+            if frame.type == RinaLinkMessageType.blobBegin.rawValue { bytes = Data(); collecting = true }
+            if collecting, frame.type == RinaLinkMessageType.blobChunk.rawValue, frame.payload.count > 4 {
+                bytes.append(frame.payload.dropFirst(4))
+            }
+        }
+        return bytes
     }
 
     func resetRecordedFrames() {
@@ -1034,10 +1093,15 @@ final class FakeRinaTransport: @MainActor RinaTransport {
             let offset = Int(bytes[0]) | (Int(bytes[1]) << 8) | (Int(bytes[2]) << 16) | (Int(bytes[3]) << 24)
             return try! JSONSerialization.data(withJSONObject: ["offset": offset + request.payload.count - 4])
         }
+        if request.type == RinaLinkMessageType.blobEnd.rawValue {
+            if let blobEndReplyOverride { return (try? JSONSerialization.data(withJSONObject: blobEndReplyOverride)) ?? Data() }
+            return ScrollBlobReply.endPayload(forBegin: lastBlobBegin)
+        }
         if request.type == RinaLinkMessageType.cmd.rawValue {
             var payload = commandReply
             let command = (try? JSONSerialization.jsonObject(with: request.payload) as? [String: Any])?["cmd"] as? String
             if command == "get_info", payload["uuid"] == nil { payload["uuid"] = boardUUID }
+            if command == "get_info", payload["caps"] == nil { payload["caps"] = infoCaps }
             if let gen = nextCommandGen {
                 payload["gen"] = gen
                 nextCommandGen = gen + 1

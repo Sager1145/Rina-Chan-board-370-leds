@@ -42,12 +42,10 @@ static void runMs(uint32_t ms, std::vector<std::pair<TestClient*, Seen*>> cs) {
     for (uint32_t t = 0; t < ms; t += 2) { serviceProtocol(); for (auto& p : cs) drain(*p.first, *p.second); advanceMs(2); }
 }
 static void newTimelineAndPresent(uint16_t frames) {
-    ScrollUploadMeta meta; meta.timelineId = "f4"; meta.totalFrames = frames;
-    ScrollUploadTxn txn = scrollSessionBeginUpload(meta);
-    Bytes buf(frames * FRAME_BYTES, 0);
-    for (uint16_t i = 0; i < frames; ++i) buf[i * FRAME_BYTES] = static_cast<uint8_t>(i + 1);
-    scrollSessionWriteFrames(txn, 0, buf.data(), frames);
-    scrollSessionCommitUpload(txn, frames, true, 100, 10);
+    // A fully lit text of `frames` columns: frames + 23 timeline frames.
+    ScrollUploadMeta meta; meta.timelineId = "f4";
+    Bytes bitmap(MATRIX_ROWS * ((frames + 7U) / 8U), 0xFF);
+    scrollSessionPublishReplace(meta, bitmap.data(), frames, 22, 0, true, 100, 10, false);
     startFirmwareScroll(100, 10);
     scrollSessionSetUserPaused(true); // hold: no further presentations
     renderCurrentFrameToLedStrip();   // Core-1 latch publishes the presented sample

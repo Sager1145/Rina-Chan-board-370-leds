@@ -7,21 +7,15 @@
 #include "scroll.cpp"
 #include "main.cpp"
 #include "stress_common.h"
+#include "scroll_fixture.h"
 #include <WiFi.h>
 
 static void require(bool condition, const char* message) {
     if (!condition) { std::cerr << "FAIL: " << message << '\n'; std::exit(1); }
 }
 
-static void startScroll(uint16_t frames = 5) {
-    ScrollUploadMeta meta;
-    meta.timelineId = "fix44-timeline";
-    meta.totalFrames = frames;
-    const auto txn = scrollSessionBeginUpload(meta);
-    std::vector<uint8_t> bits(static_cast<size_t>(frames) * FRAME_BYTES);
-    for (uint16_t i = 0; i < frames; ++i) bits[static_cast<size_t>(i) * FRAME_BYTES] = 1U << i;
-    require(scrollSessionWriteFrames(txn, 0, bits.data(), frames), "write timeline");
-    require(scrollSessionCommitUpload(txn, frames, true, 100, 10).valid, "commit timeline");
+static void startScroll() {
+    require(publishFixture(fiveFrameFixture(), "fix44-timeline").valid, "publish text");
     require(startFirmwareScroll(100, 10) && runtimeState().firmwareScrollActive, "scroll started");
 }
 

@@ -65,6 +65,13 @@ struct RuntimeState {
     bool firmwareScrollSystemPaused = false;
     bool restoreAutoAfterScroll = false;
     bool scrollLoop = true;
+    // Text bitmap geometry (width/stride of the bitmap behind runtimeScrollBitmap())
+    // and the playback view. scrollFrameCount == scrollBitmapWidth +
+    // scrollVirtualWidth + 1 while a text is loaded, 0 otherwise.
+    uint16_t scrollBitmapWidth = 0;
+    uint16_t scrollBitmapStride = 0;
+    uint16_t scrollVirtualWidth = 22;
+    uint16_t scrollViewportX = 0;
     uint16_t scrollFrameCount = 0;
     uint16_t scrollFrameIndex = 0;
     uint16_t scrollIntervalMs = DEFAULT_SCROLL_INTERVAL_MS;
@@ -108,9 +115,6 @@ struct ScrollTimelineMeta {
     char fontId[MAX_SCROLL_FONT_ID_CHARS + 1] = {0};
     char generatorVersion[MAX_SCROLL_GENERATOR_CHARS + 1] = {0};
     uint16_t sourceTextByteLength = 0;
-    uint16_t totalFramesExpected = 0;
-    uint16_t framesReceived = 0;
-    uint16_t nextChunkIndex = 0;
     uint8_t uiFps = 0;
     bool uploadComplete = false;
     bool hasSourceText = false;
@@ -131,8 +135,8 @@ RuntimeFace* runtimeAutoFaces();
 uint16_t& runtimeAutoFaceCount();
 uint8_t* runtimeFrameBits();
 bool initRuntimeScrollFrameBuffer();
-bool runtimeScrollFrameBufferReady();
-uint8_t* runtimeScrollFrameBits(uint16_t index);
+bool runtimeScrollBitmapReady();
+uint8_t* runtimeScrollBitmap();
 ScrollTimelineMeta& runtimeScrollMeta();
 char* runtimeScrollSourceText();
 bool runtimeScrollSourceTextReady();

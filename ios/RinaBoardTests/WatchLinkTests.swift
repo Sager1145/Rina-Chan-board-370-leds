@@ -458,12 +458,13 @@ private final class WatchLinkFakeTransport: RinaTransport {
     let preferredChunkBytes = 512
     var boardUUID = UUID().uuidString
     var name = "rina"
-    var caps = ["identify", "clock_sample", "scroll_viewport", "group_start"]
+    var caps = ["identify", "clock_sample", "scroll_view", "group_start"]
     var rendererScrollActive = false
     var rendererBrightness = 120
     private(set) var receivedCmdNames: [String] = []
     private(set) var sentGroupStartIntervalMs: [Int] = []
     private var lastCmdPayloads: [String: [String: Any]] = [:]
+    private var lastBlobBegin: [String: Any]?
     private let decoder = RinaLinkDecoder()
     private var stateContinuation: AsyncStream<TransportState>.Continuation?
     private var incomingContinuation: AsyncStream<Data>.Continuation?
@@ -504,13 +505,14 @@ private final class WatchLinkFakeTransport: RinaTransport {
         case .getFrame:
             return PackedFrame().data
         case .blobBegin:
+            lastBlobBegin = try? JSONSerialization.jsonObject(with: request.payload) as? [String: Any]
             return Data(#"{"ok":true,"offset":0,"chunkMax":512}"#.utf8)
         case .blobChunk:
             let offset = request.payload.prefix(4).withUnsafeBytes { $0.load(as: UInt32.self) }
             let newOffset = Int(offset) + max(0, request.payload.count - 4)
             return (try? JSONSerialization.data(withJSONObject: ["ok": true, "offset": newOffset])) ?? Data()
         case .blobEnd:
-            return Data(#"{"ok":true}"#.utf8)
+            return ScrollBlobReply.endPayload(forBegin: lastBlobBegin)
         case .cmd:
             guard let object = try? JSONSerialization.jsonObject(with: request.payload) as? [String: Any],
                   let cmd = object["cmd"] as? String else {

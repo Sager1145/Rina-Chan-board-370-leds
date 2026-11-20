@@ -1,6 +1,14 @@
 import Foundation
 import RinaCore
 
+/// How the Text page shows a text: scrolling across the display, or static,
+/// held on one position that only the step buttons move. Both use the same
+/// uploaded text, so changing the mode sends a command, never the text again.
+enum TextDisplayMode: String, Sendable {
+    case scrolling
+    case staticText
+}
+
 /// Text tab state (design guide §22–§29): the scrolling-text pipeline, moved
 /// off the old combined Control screen.
 ///
@@ -310,6 +318,92 @@ final class TextViewModel {
         }
     }
 
+    // MARK: Display mode
+
+    static let displayModeKey = "textDisplayMode"
+    /// The selector's choice, remembered across launches. Changing it sends
+    /// nothing; `applyDisplayMode` moves a text this page controls.
+    var displayMode = TextDisplayMode(rawValue: UserDefaults.standard.string(forKey: TextViewModel.displayModeKey) ?? "")
+        ?? .scrolling {
+        didSet {
+            if oldValue != displayMode { UserDefaults.standard.set(displayMode.rawValue, forKey: Self.displayModeKey) }
+        }
+    }
+
+    static let ignoreGroupGapKey = "textStaticIgnoreGap"
+    /// Static text on a stitched group ignores the gaps between its boards,
+    /// so no column of the text is hidden. Scrolling always keeps the gaps.
+    var ignoreGroupGap: Bool = UserDefaults.standard.object(forKey: TextViewModel.ignoreGroupGapKey) as? Bool ?? true {
+        didSet {
+            if oldValue != ignoreGroupGap { UserDefaults.standard.set(ignoreGroupGap, forKey: Self.ignoreGroupGapKey) }
+        }
+    }
+
+    /// What a group is asked to show for the current selector and gap setting.
+    var groupDisplay: GroupTextDisplay {
+        displayMode == .staticText ? .staticText(ignoringGaps: ignoreGroupGap) : .scrolling
+    }
+
+    /// Columns one character step moves static text: one Han character of
+    /// the font with its spacing.
+    var characterStepColumns: Int { font.map(ScrollRasterizer.characterStepColumns(font:)) ?? 12 }
+
+    /// The frame the newest static move asked for while its command is in
+    /// flight, so that quick taps add up instead of starting from a stale frame.
+    private var staticTarget: Int?
+
+    /// The frames static text on the bound board may be held on.
+    var staticRange: ClosedRange<Int>? {
+        timeline.map { $0.playback.staticRange(visibleWidth: MatrixGeometry.cols) }
+    }
+
+    /// Whether a static move by `columns` would change the position.
+    func canMoveStatic(columns: Int) -> Bool {
+        guard let timeline, boundTimelineId != nil else { return false }
+        let from = staticTarget ?? displayIndex
+        return timeline.playback.staticFrame(from: from, movedBy: columns, visibleWidth: MatrixGeometry.cols) != from
+            || !boardPaused
+    }
+
+    /// Moves static text by `columns` (positive: forward, the text moves
+    /// left), stopping at the ends of the static range. A scroll that is
+    /// running is held on the result.
+    func moveStatic(columns: Int, connection: BoardConnection) async {
+        guard let timeline, boundTimelineId != nil, !observesForeignScroll(on: connection) else { return }
+        let from = staticTarget ?? displayIndex
+        await hold(at: timeline.playback.staticFrame(from: from, movedBy: columns,
+                                                     visibleWidth: MatrixGeometry.cols),
+                   connection: connection)
+    }
+
+    /// Makes a text this page controls on `connection` follow the selector:
+    /// static holds it from its first column, scrolling runs it on from
+    /// where it is held. Any other board is left as it is.
+    func applyDisplayMode(on connection: BoardConnection) async {
+        guard connection.connectionState == .connected, !isUploading,
+              let timeline, controlsScroll(on: connection) else { return }
+        switch displayMode {
+        case .staticText:
+            await hold(at: timeline.playback.homeFrame, connection: connection)
+        case .scrolling:
+            if await run(connection, { _ = try await $0.command(.resumeScroll) }) { boardPaused = false }
+        }
+    }
+
+    /// Holds the board's text on `frame` and shows it in the preview.
+    private func hold(at frame: Int, connection: BoardConnection) async {
+        let identity = boundTimelineId
+        staticTarget = frame
+        defer { if staticTarget == frame { staticTarget = nil } }
+        isStepping = true
+        defer { isStepping = false }
+        guard await run(connection, { _ = try await $0.command(.scrollSeek(frameIndex: frame, hold: true)) }),
+              identity == boundTimelineId else { return }
+        boardPaused = true
+        pll.snap(to: frame)
+        syncPlayhead()
+    }
+
     var previewFrame: PackedFrame {
         let index = scrubIndex ?? displayIndex
         guard let timeline, index >= 0, index < timeline.frameCount else {
@@ -378,6 +472,7 @@ final class TextViewModel {
         case textTooLong
         case tooManyFrames(Int)
         case notConnected
+        case firmwareTooOld
 
         var errorDescription: String? {
             switch self {
@@ -392,6 +487,8 @@ final class TextViewModel {
                                                         comment: "too many scroll frames"), count)
             case .notConnected:
                 return NSLocalizedString("设备未连接", comment: "not connected")
+            case .firmwareTooOld:
+                return NSLocalizedString("面板固件过旧，请先更新固件", comment: "board firmware lacks the text upload this app uses")
             }
         }
     }
@@ -454,7 +551,8 @@ final class TextViewModel {
         let task = Task { [weak self] in
             await BoardOutputContext.$session.withValue(token) {
                 guard let self else { return }
-                await self.sendDraft(connection: connection, revision: revision)
+                await self.sendDraft(connection: connection, revision: revision,
+                                     held: self.displayMode == .staticText)
             }
         }
         uploadTask = task
@@ -462,7 +560,9 @@ final class TextViewModel {
         if revision == uploadRevision { uploadTask = nil }
     }
 
-    private func sendDraft(connection: BoardConnection, revision: Int) async {
+    /// `held`: the text is uploaded without starting it and then held on
+    /// its home frame (static text) instead of being played.
+    private func sendDraft(connection: BoardConnection, revision: Int, held: Bool) async {
         // Only the newest upload owns the shared upload state. `releaseOutput()`
         // bumps the revision, so a superseded task unwinding later can neither
         // clear the current upload's busy flag nor overwrite its error/phase.
@@ -470,6 +570,10 @@ final class TextViewModel {
         guard revision == uploadRevision else { return }
         guard connection.connectionState == .connected else {
             errorMessage = TextError.notConnected.errorDescription
+            return
+        }
+        guard connection.supports(.scrollView) else {
+            errorMessage = TextError.firmwareTooOld.errorDescription
             return
         }
         errorMessage = nil
@@ -521,37 +625,18 @@ final class TextViewModel {
                     self.uploadProgress = 0.36 + progress * 0.5
                 }
             }
-            let reply: ScrollUploadReply
-            do {
-                reply = try await connection.startScrollBitmapUpload(
-                    timeline: built, fps: fpsInt, sourceText: built.text, onProgress: onProgress
-                )
+            let reply = try await connection.uploadScrollBitmap(
+                bitmap: built.bitmap, packedBytes: built.bitmap.packedBytes(), playback: built.playback,
+                viewportX: 0, fps: fpsInt, intervalMs: built.intervalMs, timelineId: built.timelineId,
+                sourceText: built.text, start: !held, onProgress: onProgress
+            )
+            guard revision == uploadRevision, !Task.isCancelled else { return }
+            uploadSummary = String(format: NSLocalizedString("已发送 %lld B（位图）", comment: "scroll bitmap upload size"),
+                                   built.bitmap.stride * built.bitmap.rows.count)
+            if held {
+                // Stored but not started: hold it from its first column.
+                _ = try await connection.command(.scrollSeek(frameIndex: built.playback.homeFrame, hold: true))
                 guard revision == uploadRevision, !Task.isCancelled else { return }
-                uploadSummary = String(format: NSLocalizedString("已发送 %lld B（位图）", comment: "scroll bitmap upload size"),
-                                       built.bitmap.stride * built.bitmap.rows.count)
-            } catch ScrollUploadError.timelineMismatch(let expected, let got) {
-                guard revision == uploadRevision, !Task.isCancelled else { return }
-                // Firmware predating the bitmap upload path, or a rasterisation
-                // disagreement: fall back once to raw per-frame upload.
-                errorMessage = nil
-                localPhase = "UPLOADING"
-                uploadProgress = 0.36
-                reply = try await connection.startScrollUpload(
-                    frames: built.materializedFrames(),
-                    fps: Double(fpsInt),
-                    timelineId: built.timelineId,
-                    fontId: ScrollRasterizer.fontId,
-                    generatorVersion: ScrollRasterizer.generatorVersion,
-                    sourceText: built.text,
-                    onProgress: onProgress
-                )
-                guard revision == uploadRevision, !Task.isCancelled else { return }
-                uploadSummary = String(
-                    format: NSLocalizedString("已发送 %1$lld B（逐帧回退，位图预期 frames=%2$lld rotation=%3$lld，实际 frames=%4$lld rotation=%5$lld）",
-                                              comment: "scroll per-frame fallback upload size"),
-                    built.frameCount * PackedFrame.byteCount,
-                    expected.frames, expected.rotation, got.frames, got.rotation
-                )
             }
             uploadProgress = 0.90
             localPhase = "STARTING"
@@ -566,7 +651,8 @@ final class TextViewModel {
             syncPlayhead()
             userEditedText = self.text != text
             scheduleDraftSave()
-            boardPaused = false
+            boardPaused = held
+            if held { pll.snap(to: built.playback.homeFrame); syncPlayhead() }
             activeConnection = connection
             lastBoardFps = fpsInt
             // A slider move during the upload had nothing bound to retune, or
@@ -647,8 +733,11 @@ final class TextViewModel {
     }
 
     func stop(connection: BoardConnection) async {
-        let restoreAuto = connection.status?.renderer?.restoreAutoAfterScroll
-            ?? (connection.preview?.playback == "scroll")
+        // A text held without being started (static) leaves the board in
+        // auto mode with nothing recorded to restore; it goes back to auto too.
+        let stillAuto = connection.status.map { BoardResumeMode.isAuto(status: $0, preview: connection.preview) } ?? false
+        let restoreAuto = (connection.status?.renderer?.restoreAutoAfterScroll
+            ?? (connection.preview?.playback == "scroll")) || stillAuto
         if await run(connection, { _ = try await $0.command(.stopScroll(restoreAuto: restoreAuto, clear: true)) }) {
             clearPlaybackState()
         }
@@ -717,7 +806,8 @@ final class TextViewModel {
     }
 
     /// Jumps the board to an absolute frame; a playing scroll keeps playing
-    /// from there, a paused one stays paused on it.
+    /// from there, a paused one stays paused on it. In static mode the frame
+    /// is kept inside the static range and the board is held on it.
     func seek(toFrame index: Int, connection: BoardConnection) async {
         guard !isScrubbing, frameCount > 0, let identity = boundTimelineId,
               connection.connectionState == .connected, !observesForeignScroll(on: connection) else { return }
@@ -726,10 +816,15 @@ final class TextViewModel {
         defer {
             if revision == scrubGeneration, !isScrubbing { scrubIndex = nil }
         }
-        let clamped = min(frameCount - 1, max(0, index))
-        if await run(connection, { _ = try await $0.command(.scrollSeek(frameIndex: clamped)) }),
+        // Static text stays inside its range and stays held.
+        let held = displayMode == .staticText
+        let clamped = held
+            ? (timeline?.playback.staticFrame(clamping: index, visibleWidth: MatrixGeometry.cols) ?? index)
+            : min(frameCount - 1, max(0, index))
+        if await run(connection, { _ = try await $0.command(.scrollSeek(frameIndex: clamped, hold: held)) }),
            revision == scrubGeneration, identity == boundTimelineId,
            connectionGeneration == connection.connectionGeneration {
+            if held { boardPaused = true }
             pll.snap(to: clamped)
             syncPlayhead()
         }

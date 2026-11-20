@@ -550,7 +550,7 @@ final class BoardGroupCoordinatorTests: XCTestCase {
 
         let transportA = GroupFakeTransport()
         let transportB = GroupFakeTransport()
-        transportB.caps = ["identify", "clock_sample"] // missing scroll_viewport/group_start
+        transportB.caps = ["identify", "clock_sample"] // missing scroll_view/group_start
         _ = await connectedSession(sessions: sessions, identity: "AAAA", transport: transportA)
         _ = await connectedSession(sessions: sessions, identity: "BBBB", transport: transportB)
 
@@ -1086,7 +1086,7 @@ final class BoardGroupCoordinatorTests: XCTestCase {
     /// `pausedFrame` aren't trivially always 0.
     private static let longScrollText = String(repeating: "你好世界，这是分步测试文字。", count: 3)
 
-    func testPauseSendsPauseScrollThenSameFrameSeekToEveryParticipantAndStopsReanchor() async throws {
+    func testPauseHoldsEveryParticipantOnOneFrameWithASingleSeekAndStopsReanchor() async throws {
         let sessions = BoardSessionStore()
         let store = BoardGroupStore(defaults: makeIsolatedDefaults())
         let coordinator = BoardGroupCoordinator(store: store, sessions: sessions)
@@ -1107,14 +1107,18 @@ final class BoardGroupCoordinatorTests: XCTestCase {
 
         XCTAssertFalse(coordinator.isPlaying)
         XCTAssertTrue(coordinator.isPaused)
-        XCTAssertEqual(transportA.receivedPauseScrollCount, 1)
-        XCTAssertEqual(transportB.receivedPauseScrollCount, 1)
+        XCTAssertEqual(transportA.receivedPauseScrollCount, 0, "the hold seek pauses by itself")
+        XCTAssertEqual(transportB.receivedPauseScrollCount, 0)
         XCTAssertEqual(transportA.sentScrollSeekFrames.count, 1)
         XCTAssertEqual(transportB.sentScrollSeekFrames.count, 1)
         let frameA = try XCTUnwrap(transportA.sentScrollSeekFrames.last)
         let frameB = try XCTUnwrap(transportB.sentScrollSeekFrames.last)
         XCTAssertEqual(frameA, frameB, "every participant must pause on the identical frame")
         XCTAssertEqual(coordinator.pausedFrame, frameA)
+        XCTAssertEqual(transportA.sentScrollSeeks.last?.hold, true)
+        XCTAssertEqual(transportB.sentScrollSeeks.last?.hold, true)
+        XCTAssertEqual(transportA.sentScrollSeeks.last?.viewportX, 0)
+        XCTAssertEqual(transportB.sentScrollSeeks.last?.viewportX, MatrixGeometry.cols + BoardGroup.defaultGap)
 
         // No further group_start can arrive once paused: the re-anchor loop
         // was stopped, not just skipped for one pass.
@@ -1200,11 +1204,11 @@ final class BoardGroupCoordinatorTests: XCTestCase {
 
         await coordinator.step(group: store.groups[0], direction: 1)
 
-        // step() while playing pauses first (pause_scroll sent), then seeks.
+        // step() while playing holds first (one hold seek), then seeks.
         XCTAssertTrue(coordinator.isPaused)
         XCTAssertFalse(coordinator.isPlaying)
-        XCTAssertEqual(transportA.receivedPauseScrollCount, 1)
-        XCTAssertEqual(transportB.receivedPauseScrollCount, 1)
+        XCTAssertEqual(transportA.receivedPauseScrollCount, 0)
+        XCTAssertEqual(transportB.receivedPauseScrollCount, 0)
         // One scroll_seek from pause() itself, one more from the step nudge.
         XCTAssertEqual(transportA.sentScrollSeekFrames.count, 2)
         XCTAssertEqual(transportB.sentScrollSeekFrames.count, 2)
@@ -1570,8 +1574,8 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         try await coordinator.play(group: store.groups[0], text: Self.longScrollText, fps: 10, loop: true)
         XCTAssertTrue(coordinator.isPlaying)
 
-        transportA.failPauseScroll = true
-        transportB.failPauseScroll = true
+        transportA.failHoldSeek = true
+        transportB.failHoldSeek = true
 
         await coordinator.pause(group: store.groups[0])
 
@@ -1582,8 +1586,8 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         // re-anchor pass still reaches the wire.
         #if DEBUG
         let startsBefore = transportA.sentGroupStartAtUs.count
-        transportA.failPauseScroll = false
-        transportB.failPauseScroll = false
+        transportA.failHoldSeek = false
+        transportB.failHoldSeek = false
         await coordinator.debugReanchorNow()
         XCTAssertGreaterThan(transportA.sentGroupStartAtUs.count, startsBefore)
         #endif
@@ -1613,9 +1617,9 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         _ = await (firstTap, secondTap)
 
         XCTAssertTrue(coordinator.isPaused)
-        XCTAssertEqual(transportA.receivedPauseScrollCount, 1, "the overlapping tap must be ignored, not sent twice")
-        XCTAssertEqual(transportB.receivedPauseScrollCount, 1)
-        XCTAssertEqual(transportA.sentScrollSeekFrames.count, 1)
+        XCTAssertEqual(transportA.receivedPauseScrollCount, 0)
+        XCTAssertEqual(transportB.receivedPauseScrollCount, 0)
+        XCTAssertEqual(transportA.sentScrollSeekFrames.count, 1, "the overlapping tap must be ignored, not sent twice")
         XCTAssertEqual(transportB.sentScrollSeekFrames.count, 1)
         let frameA = try XCTUnwrap(transportA.sentScrollSeekFrames.last)
         let frameB = try XCTUnwrap(transportB.sentScrollSeekFrames.last)
@@ -2169,7 +2173,10 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         XCTAssertEqual(newTransportB.sentScrollSeekFrames.last, target)
     }
 
-    func testStepDoesNotSeekWhenRestartCannotRestorePausedState() async throws {
+    /// A held restart that no board accepts leaves nothing half held: the
+    /// boards are stopped, the error is reported, and the step adds no seek
+    /// of its own beyond the restart's own hold.
+    func testStepLeavesNothingHeldWhenTheHeldRestartIsRejected() async throws {
         let sessions = BoardSessionStore()
         let store = BoardGroupStore(defaults: UserDefaults(suiteName: "grp.\(UUID())")!)
         let coordinator = BoardGroupCoordinator(store: store, sessions: sessions)
@@ -2187,16 +2194,17 @@ final class BoardGroupCoordinatorTests: XCTestCase {
         let newTransportB = GroupFakeTransport()
         newTransportB.boardUUID = FakeBoardIdentity.uuid("B")
         _ = await sessionB.connection.connect(using: newTransportB)
-        transportA.failPauseScroll = true
-        newTransportB.failPauseScroll = true
+        transportA.failHoldSeek = true
+        newTransportB.failHoldSeek = true
 
         await coordinator.step(group: store.groups[0], direction: 1)
 
-        XCTAssertTrue(coordinator.isPlaying)
-        XCTAssertFalse(coordinator.isPaused)
+        XCTAssertFalse(coordinator.isPaused, "no board accepted the hold")
+        XCTAssertFalse(coordinator.isPlaying)
         XCTAssertNotNil(coordinator.lastPlayError)
-        XCTAssertEqual(transportA.sentScrollSeekFrames.count, seeksBeforeA)
-        XCTAssertTrue(newTransportB.sentScrollSeekFrames.isEmpty)
+        XCTAssertEqual(transportA.sentScrollSeekFrames.count, seeksBeforeA + 1, "only the restart's own hold was tried")
+        XCTAssertEqual(newTransportB.sentScrollSeekFrames.count, 1)
+        XCTAssertTrue(transportA.receivedStopScroll, "a start that failed does not leave boards on the old text")
     }
 
     /// Drag-swap on an idle group only reorders.
@@ -3268,7 +3276,7 @@ private final class GroupFakeTransport: RinaTransport {
     let kind: TransportKind = .bluetooth
     let preferredChunkBytes = 512
     var bootId = "aaaaaaaa"
-    var caps = ["identify", "clock_sample", "scroll_viewport", "group_start"]
+    var caps = ["identify", "clock_sample", "scroll_view", "group_start"]
     /// The uuid this fake board reports in `get_info`.
     var boardUUID = UUID().uuidString
     var clockRxUs: Int64 = 1_000
@@ -3305,10 +3313,10 @@ private final class GroupFakeTransport: RinaTransport {
     /// the point is that the reply itself, not the send, is rejected).
     var rejectGroupStart = false
     var rejectStopScroll = false
-    /// R14 residue: makes this board's `pause_scroll` reply undecodable
-    /// (same shape `failBlobBegin` uses), so a pause fan-out send fails for
-    /// this board without needing a timeout.
-    var failPauseScroll = false
+    /// R14 residue: makes this board's holding `scroll_seek` (what a group
+    /// pause sends) reply undecodable, same shape `failBlobBegin` uses, so a
+    /// pause fan-out send fails for this board without needing a timeout.
+    var failHoldSeek = false
     /// Extra `renderer` fields for `get_status` (e.g. a scroll still running).
     var statusRenderer: [String: Any] = [:]
     /// Delays every `get_status` reply.
@@ -3324,6 +3332,8 @@ private final class GroupFakeTransport: RinaTransport {
     private(set) var sentGroupStartFrames: [Int] = []
     private(set) var sentGroupStartLoops: [Bool] = []
     private(set) var lastBlobBeginMeta: [String: Any]?
+    /// The bitmap bytes received by the chunks since the last `BLOB_BEGIN`.
+    private(set) var lastBlobBytes = Data()
     private(set) var receivedStopScroll = false
     /// B3: the `restoreAuto` field of every `stop_scroll` received (`nil` = field left out).
     private(set) var stopScrollRestoreAuto: [Bool?] = []
@@ -3331,6 +3341,12 @@ private final class GroupFakeTransport: RinaTransport {
     private(set) var receivedPauseScrollCount = 0
     /// One entry per `scroll_seek{frameIndex}` this board received, in order.
     private(set) var sentScrollSeekFrames: [Int] = []
+    /// The same seeks with the `viewportX` and `hold` they carried.
+    private(set) var sentScrollSeeks: [(frame: Int, viewportX: Int?, hold: Bool)] = []
+    /// The `viewportX` of every `group_start` received (nil: field left out).
+    private(set) var sentGroupStartViewportXs: [Int?] = []
+    /// Every `cmd` name received, in order.
+    private(set) var receivedCmdNames: [String] = []
 
     private let decoder = RinaLinkDecoder()
     private var stateContinuation: AsyncStream<TransportState>.Continuation?
@@ -3399,19 +3415,22 @@ private final class GroupFakeTransport: RinaTransport {
             if let object = try? JSONSerialization.jsonObject(with: request.payload) as? [String: Any] {
                 lastBlobBeginMeta = object
             }
+            lastBlobBytes = Data()
             if failBlobBegin { return Data("not json".utf8) }
             return Data(#"{"ok":true,"offset":0,"chunkMax":512}"#.utf8)
         case .blobChunk:
+            lastBlobBytes.append(request.payload.dropFirst(4))
             let offset = request.payload.prefix(4).withUnsafeBytes { $0.load(as: UInt32.self) }
             let newOffset = Int(offset) + max(0, request.payload.count - 4)
             return (try? JSONSerialization.data(withJSONObject: ["ok": true, "offset": newOffset])) ?? Data()
         case .blobEnd:
-            return Data(#"{"ok":true}"#.utf8)
+            return ScrollBlobReply.endPayload(forBegin: lastBlobBeginMeta)
         case .cmd:
             guard let object = try? JSONSerialization.jsonObject(with: request.payload) as? [String: Any],
                   let cmd = object["cmd"] as? String else {
                 return Data(#"{"ok":true}"#.utf8)
             }
+            receivedCmdNames.append(cmd)
             switch cmd {
             case "get_info":
                 return (try? JSONSerialization.data(withJSONObject: ["ok": true, "proto": 1, "bootId": bootId, "caps": caps, "uuid": boardUUID])) ?? Data()
@@ -3429,6 +3448,7 @@ private final class GroupFakeTransport: RinaTransport {
                 }
                 return (try? JSONSerialization.data(withJSONObject: ["ok": true, "rxUs": rx, "txUs": tx, "bootId": bootId])) ?? Data()
             case "group_start":
+                sentGroupStartViewportXs.append(object["viewportX"] as? Int)
                 if let atUs = object["atUs"] as? NSNumber { onGroupStart?(atUs.int64Value) }
                 if let atUs = object["atUs"] as? NSNumber { sentGroupStartAtUs.append(atUs.int64Value) }
                 if let intervalMs = object["intervalMs"] as? NSNumber { sentGroupStartIntervalMs.append(intervalMs.intValue) }
@@ -3452,10 +3472,12 @@ private final class GroupFakeTransport: RinaTransport {
                 return Data(#"{"ok":true}"#.utf8)
             case "pause_scroll":
                 receivedPauseScrollCount += 1
-                if failPauseScroll { return Data("not json".utf8) }
                 return Data(#"{"ok":true}"#.utf8)
             case "scroll_seek":
                 sentScrollSeekFrames.append(object["frameIndex"] as? Int ?? -1)
+                let hold = object["hold"] as? Bool ?? false
+                sentScrollSeeks.append((object["frameIndex"] as? Int ?? -1, object["viewportX"] as? Int, hold))
+                if hold, failHoldSeek { return Data("not json".utf8) }
                 return Data(#"{"ok":true}"#.utf8)
             default:
                 return Data(#"{"ok":true}"#.utf8)
@@ -3513,5 +3535,395 @@ extension BoardGroupCoordinatorTests {
         XCTAssertTrue(relaunched.isActive(one.id))
         XCTAssertTrue(relaunched.isActive(two.id))
         XCTAssertEqual(transports.mapValues(\.blobBeginCount), uploads, "adoption must not re-upload")
+    }
+}
+
+// MARK: - Static text on a group
+
+/// Two stitched boards a gap of 10 apart (virtual width 54, home frame 54):
+/// static text holds every board on one frame, each with its own left edge.
+extension BoardGroupCoordinatorTests {
+    private static let staticGroupText = String(repeating: "你好世界，这是分步测试文字。", count: 3)
+    private static let gap = BoardGroup.defaultGap
+    private var layoutEdges: [Int] { [0, MatrixGeometry.cols + Self.gap] }
+    private var gaplessEdges: [Int] { [0, MatrixGeometry.cols] }
+
+    @MainActor private struct StaticGroupRig {
+        let sessions: BoardSessionStore
+        let store: BoardGroupStore
+        let coordinator: BoardGroupCoordinator
+        let a: GroupFakeTransport
+        let b: GroupFakeTransport
+        let sessionA: BoardSession
+        let sessionB: BoardSession
+        var group: BoardGroup { store.groups[0] }
+        var transports: [GroupFakeTransport] { [a, b] }
+    }
+
+    private func staticGroupRig(mirror: Bool = false) async throws -> StaticGroupRig {
+        let sessions = BoardSessionStore()
+        let store = BoardGroupStore(defaults: makeIsolatedDefaults())
+        let coordinator = BoardGroupCoordinator(store: store, sessions: sessions)
+        let a = GroupFakeTransport()
+        let b = GroupFakeTransport()
+        let sessionA = await connectedSession(sessions: sessions, identity: "A", transport: a)
+        let sessionB = await connectedSession(sessions: sessions, identity: "B", transport: b)
+        let group = store.create(name: "静态文字组")
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("A"), displayName: "A"))
+        try store.addMember(groupID: group.id, member: .init(physicalBoardID: FakeBoardIdentity.uuid("B"), displayName: "B"))
+        if mirror { store.setMode(id: group.id, mode: .mirror) }
+        return StaticGroupRig(sessions: sessions, store: store, coordinator: coordinator, a: a, b: b,
+                              sessionA: sessionA, sessionB: sessionB)
+    }
+
+    private func playStatic(_ rig: StaticGroupRig, ignoringGaps: Bool = true) async throws {
+        try await rig.coordinator.play(group: rig.group, text: Self.staticGroupText, fps: 10, loop: true,
+                                       display: .staticText(ignoringGaps: ignoringGaps))
+    }
+
+    /// The last `scroll_seek` of each board: frame, left edge and hold.
+    private func lastSeeks(_ rig: StaticGroupRig) throws -> [(frame: Int, viewportX: Int?, hold: Bool)] {
+        try rig.transports.map { try XCTUnwrap($0.sentScrollSeeks.last) }
+    }
+
+    private func assertHeld(_ rig: StaticGroupRig, frame: Int, edges: [Int],
+                            file: StaticString = #filePath, line: UInt = #line) throws {
+        let seeks = try lastSeeks(rig)
+        XCTAssertEqual(seeks.map(\.frame), [frame, frame], file: file, line: line)
+        XCTAssertEqual(seeks.map(\.viewportX), edges.map { Optional($0) }, file: file, line: line)
+        XCTAssertTrue(seeks.allSatisfy(\.hold), file: file, line: line)
+        XCTAssertEqual(rig.coordinator.pausedFrame, frame, file: file, line: line)
+        XCTAssertTrue(rig.coordinator.isPaused, file: file, line: line)
+    }
+
+    // MARK: Play
+
+    func testStaticPlayHoldsEveryBoardOnHomeWithoutAStartOrAClock() async throws {
+        for (ignoringGaps, edges) in [(true, gaplessEdges), (false, layoutEdges)] {
+            let rig = try await staticGroupRig()
+            try await playStatic(rig, ignoringGaps: ignoringGaps)
+            defer { rig.sessions.sessions.forEach { $0.connection.disconnect() } }
+
+            let snapshot = try XCTUnwrap(rig.coordinator.playbackSnapshot)
+            XCTAssertEqual(snapshot.playback.virtualWidth, 2 * MatrixGeometry.cols + Self.gap)
+            let home = snapshot.playback.homeFrame
+            XCTAssertEqual(home, 54)
+            XCTAssertEqual(snapshot.frameCount, snapshot.playback.textWidth + 54 + 1, "no blanks around the text")
+            XCTAssertEqual(rig.a.lastBlobBytes, rig.b.lastBlobBytes, "both boards get the same bitmap")
+            XCTAssertEqual(rig.a.lastBlobBytes, snapshot.bitmap.packedBytes())
+            XCTAssertEqual(rig.a.lastBlobBeginMeta?["width"] as? Int, snapshot.bitmap.width)
+            XCTAssertEqual(rig.a.lastBlobBeginMeta?["virtualWidth"] as? Int, 54)
+            XCTAssertEqual(rig.b.lastBlobBeginMeta?["virtualWidth"] as? Int, 54)
+
+            XCTAssertEqual(rig.a.sentScrollSeeks.count, 1)
+            XCTAssertEqual(rig.b.sentScrollSeeks.count, 1)
+            try assertHeld(rig, frame: 54, edges: edges)
+            for transport in rig.transports {
+                XCTAssertTrue(transport.sentGroupStartAtUs.isEmpty, "a held start sends no group_start")
+                XCTAssertFalse(transport.receivedCmdNames.contains("group_start"))
+                XCTAssertFalse(transport.receivedCmdNames.contains("clock_sample"), "nothing runs on a clock")
+            }
+            XCTAssertFalse(rig.coordinator.isPlaying)
+            XCTAssertEqual(rig.coordinator.display, .staticText(ignoringGaps: ignoringGaps))
+        }
+    }
+
+    func testStaticPlayOnAMirrorGroupAlwaysUsesTheFirstColumn() async throws {
+        for ignoringGaps in [true, false] {
+            let rig = try await staticGroupRig(mirror: true)
+            try await playStatic(rig, ignoringGaps: ignoringGaps)
+            defer { rig.sessions.sessions.forEach { $0.connection.disconnect() } }
+
+            XCTAssertEqual(rig.coordinator.playbackSnapshot?.playback.virtualWidth, MatrixGeometry.cols)
+            try assertHeld(rig, frame: MatrixGeometry.cols, edges: [0, 0])
+            await rig.coordinator.showStatic(group: rig.group, ignoringGaps: ignoringGaps, move: .columns(12))
+            try assertHeld(rig, frame: MatrixGeometry.cols + 12, edges: [0, 0])
+            await rig.coordinator.showStatic(group: rig.group, ignoringGaps: !ignoringGaps, move: .keep)
+            try assertHeld(rig, frame: MatrixGeometry.cols + 12, edges: [0, 0])
+        }
+    }
+
+    // MARK: Steps
+
+    func testStaticMovesSendTheSameAbsoluteFrameWithEachBoardsEdgeAndStayInRange() async throws {
+        let rig = try await staticGroupRig()
+        try await playStatic(rig)
+        defer { rig.sessions.sessions.forEach { $0.connection.disconnect() } }
+        let range = try XCTUnwrap(rig.coordinator.staticRange(group: rig.group, ignoringGaps: true))
+        let textWidth = try XCTUnwrap(rig.coordinator.playbackSnapshot?.playback.textWidth)
+        XCTAssertEqual(range, 54...(54 + textWidth - 2 * MatrixGeometry.cols))
+
+        await rig.coordinator.showStatic(group: rig.group, ignoringGaps: true, move: .columns(12))
+        try assertHeld(rig, frame: 66, edges: gaplessEdges)
+        await rig.coordinator.showStatic(group: rig.group, ignoringGaps: true, move: .columns(1))
+        try assertHeld(rig, frame: 67, edges: gaplessEdges)
+        await rig.coordinator.showStatic(group: rig.group, ignoringGaps: true, move: .columns(-12))
+        try assertHeld(rig, frame: 55, edges: gaplessEdges)
+        await rig.coordinator.showStatic(group: rig.group, ignoringGaps: true, move: .columns(-1_000))
+        try assertHeld(rig, frame: range.lowerBound, edges: gaplessEdges)
+        await rig.coordinator.showStatic(group: rig.group, ignoringGaps: true, move: .columns(100_000))
+        try assertHeld(rig, frame: range.upperBound, edges: gaplessEdges)
+        await rig.coordinator.showStatic(group: rig.group, ignoringGaps: true, move: .columns(12))
+        try assertHeld(rig, frame: range.upperBound, edges: gaplessEdges)
+        await rig.coordinator.showStatic(group: rig.group, ignoringGaps: true, move: .home)
+        try assertHeld(rig, frame: 54, edges: gaplessEdges)
+        XCTAssertTrue(rig.transports.allSatisfy { $0.sentGroupStartAtUs.isEmpty })
+    }
+
+    func testOverlappingStaticMovesAreFoldedIntoOneFurtherSeek() async throws {
+        let rig = try await staticGroupRig()
+        try await playStatic(rig)
+        defer { rig.sessions.sessions.forEach { $0.connection.disconnect() } }
+        let before = rig.a.sentScrollSeeks.count
+
+        async let first: Void = rig.coordinator.showStatic(group: rig.group, ignoringGaps: true, move: .columns(12))
+        async let second: Void = rig.coordinator.showStatic(group: rig.group, ignoringGaps: true, move: .columns(12))
+        async let third: Void = rig.coordinator.showStatic(group: rig.group, ignoringGaps: true, move: .columns(12))
+        _ = await (first, second, third)
+
+        try assertHeld(rig, frame: 54 + 36, edges: gaplessEdges)
+        XCTAssertEqual(rig.a.sentScrollSeeks.count - before, 2, "the later taps share one seek")
+        XCTAssertEqual(rig.b.sentScrollSeeks.count - before, 2)
+    }
+
+    // MARK: Selector after the send
+
+    func testSwitchingBetweenScrollingAndStaticNeverUploadsAgain() async throws {
+        let rig = try await staticGroupRig()
+        try await rig.coordinator.play(group: rig.group, text: Self.staticGroupText, fps: 10, loop: true)
+        defer { rig.sessions.sessions.forEach { $0.connection.disconnect() } }
+        XCTAssertTrue(rig.coordinator.isPlaying)
+        XCTAssertEqual(rig.coordinator.display, .scrolling)
+        let uploads = rig.transports.map(\.blobBeginCount)
+
+        // Scrolling -> static: held on home with gapless edges.
+        await rig.coordinator.showStatic(group: rig.group, ignoringGaps: true, move: .home)
+        XCTAssertFalse(rig.coordinator.isPlaying)
+        try assertHeld(rig, frame: 54, edges: gaplessEdges)
+        XCTAssertEqual(rig.coordinator.display, .staticText(ignoringGaps: true))
+        XCTAssertEqual(rig.transports.map(\.blobBeginCount), uploads)
+        XCTAssertTrue(rig.transports.allSatisfy { $0.receivedPauseScrollCount == 0 })
+        let startsBefore = rig.transports.map { $0.sentGroupStartAtUs.count }
+
+        // Static -> scrolling: a group_start from the held frame with the layout's edges.
+        await rig.coordinator.showStatic(group: rig.group, ignoringGaps: true, move: .columns(12))
+        await rig.coordinator.resume(group: rig.group)
+        XCTAssertTrue(rig.coordinator.isPlaying)
+        XCTAssertEqual(rig.coordinator.display, .scrolling)
+        for (index, transport) in rig.transports.enumerated() {
+            XCTAssertEqual(transport.sentGroupStartAtUs.count, startsBefore[index] + 1)
+            XCTAssertEqual(transport.sentGroupStartFrames.last, 66, "the scroll continues from the held frame")
+            XCTAssertEqual(transport.sentGroupStartViewportXs.last, layoutEdges[index])
+        }
+        XCTAssertEqual(rig.transports.map(\.blobBeginCount), uploads)
+
+        // And back to static once more.
+        await rig.coordinator.showStatic(group: rig.group, ignoringGaps: true, move: .home)
+        try assertHeld(rig, frame: 54, edges: gaplessEdges)
+        XCTAssertEqual(rig.transports.map(\.blobBeginCount), uploads)
+    }
+
+    /// A resume that lands while a static move is in flight is queued behind
+    /// it, not dropped: the group ends scrolling with the layout's edges.
+    func testResumeDuringAStaticMoveRunsAfterItAndEndsScrolling() async throws {
+        let rig = try await staticGroupRig()
+        try await playStatic(rig)
+        defer { rig.sessions.sessions.forEach { $0.connection.disconnect() } }
+        let startsBefore = rig.transports.map { $0.sentGroupStartAtUs.count }
+        rig.a.holdCommands = ["scroll_seek"]
+
+        let move = Task { @MainActor in
+            await rig.coordinator.showStatic(group: rig.group, ignoringGaps: true, move: .columns(12))
+        }
+        await waitUntil { !(rig.a.heldCommands["scroll_seek"] ?? []).isEmpty }
+        XCTAssertFalse((rig.a.heldCommands["scroll_seek"] ?? []).isEmpty, "the move never reached its seek")
+        let resume = Task { @MainActor in await rig.coordinator.resume(group: rig.group) }
+        try await Task.sleep(for: .milliseconds(50))
+        rig.a.releaseCommandReplies("scroll_seek")
+        await move.value
+        await resume.value
+        // The queued resume runs once the move is done, on its own task.
+        await waitUntil(timeout: 5) { rig.coordinator.isPlaying && rig.transports.allSatisfy { !$0.sentGroupStartAtUs.isEmpty } }
+
+        XCTAssertTrue(rig.coordinator.isPlaying, "the queued resume must not be dropped")
+        XCTAssertEqual(rig.coordinator.display, .scrolling)
+        for (index, transport) in rig.transports.enumerated() {
+            XCTAssertEqual(transport.sentGroupStartAtUs.count, startsBefore[index] + 1)
+            XCTAssertEqual(transport.sentGroupStartViewportXs.last, layoutEdges[index])
+            XCTAssertEqual(transport.receivedCmdNames.last, "group_start", "the start follows the seek")
+            XCTAssertEqual(transport.sentGroupStartFrames.last, 54 + 12)
+        }
+    }
+
+    func testStepFromHeldStaticTextReturnsToScrollingEdges() async throws {
+        let rig = try await staticGroupRig()
+        try await playStatic(rig)
+        defer { rig.sessions.sessions.forEach { $0.connection.disconnect() } }
+
+        await rig.coordinator.step(group: rig.group, direction: 1)
+
+        XCTAssertEqual(rig.coordinator.display, .scrolling)
+        try assertHeld(rig, frame: 55, edges: layoutEdges)
+    }
+
+    func testTogglingTheGapWhileHeldResendsTheReclampedFrameWithLayoutEdges() async throws {
+        let rig = try await staticGroupRig()
+        try await playStatic(rig)
+        defer { rig.sessions.sessions.forEach { $0.connection.disconnect() } }
+        let textWidth = try XCTUnwrap(rig.coordinator.playbackSnapshot?.playback.textWidth)
+        await rig.coordinator.showStatic(group: rig.group, ignoringGaps: true, move: .columns(100_000))
+        let gaplessEnd = 54 + textWidth - 2 * MatrixGeometry.cols
+        try assertHeld(rig, frame: gaplessEnd, edges: gaplessEdges)
+
+        await rig.coordinator.showStatic(group: rig.group, ignoringGaps: false, move: .keep)
+
+        // The display is wider with the gap, so the last position is one the text cannot reach any more.
+        let layoutEnd = 54 + textWidth - (2 * MatrixGeometry.cols + Self.gap)
+        XCTAssertLessThan(layoutEnd, gaplessEnd)
+        try assertHeld(rig, frame: layoutEnd, edges: layoutEdges)
+        XCTAssertEqual(rig.coordinator.display, .staticText(ignoringGaps: false))
+
+        await rig.coordinator.showStatic(group: rig.group, ignoringGaps: true, move: .keep)
+        try assertHeld(rig, frame: layoutEnd, edges: gaplessEdges)
+        XCTAssertTrue(rig.transports.allSatisfy { $0.sentGroupStartAtUs.isEmpty })
+    }
+
+    // MARK: A member that comes back while the text is held
+
+    private func reconnect(_ rig: StaticGroupRig, board: BoardSession, as transport: GroupFakeTransport) async {
+        board.connection.disconnect()
+        await waitUntil { board.connection.connectionState != .connected }
+        transport.boardUUID = FakeBoardIdentity.uuid(board === rig.sessionA ? "A" : "B")
+        _ = await board.connection.connect(using: transport)
+    }
+
+    func testReconnectedMemberIsUploadedAndHeldWithoutTouchingTheOtherBoard() async throws {
+        let rig = try await staticGroupRig()
+        try await playStatic(rig)
+        defer { rig.sessions.sessions.forEach { $0.connection.disconnect() } }
+        await rig.coordinator.showStatic(group: rig.group, ignoringGaps: true, move: .columns(24))
+        let held = rig.coordinator.pausedFrame
+        XCTAssertEqual(held, 54 + 24)
+        let aSeeks = rig.a.sentScrollSeeks.count
+        let aCommands = rig.a.receivedCmdNames
+        let aUploads = rig.a.blobBeginCount
+
+        // B restarts and has lost the text.
+        let restarted = GroupFakeTransport()
+        await reconnect(rig, board: rig.sessionB, as: restarted)
+
+        // The one-second loop brings it back; there is no synchronous seam for the held pass.
+        await waitUntil(timeout: 5) { !restarted.sentScrollSeeks.isEmpty && rig.coordinator.isLiveParticipant(rig.group.members[1]) }
+        XCTAssertEqual(restarted.blobBeginCount, 1, "a board that lost the text is uploaded to")
+        XCTAssertEqual(restarted.lastBlobBytes, rig.a.lastBlobBytes)
+        let seek = try XCTUnwrap(restarted.sentScrollSeeks.last)
+        XCTAssertEqual(seek.frame, held)
+        XCTAssertEqual(seek.viewportX, gaplessEdges[1])
+        XCTAssertTrue(seek.hold)
+        XCTAssertTrue(restarted.sentGroupStartAtUs.isEmpty, "a held rejoin sends no group_start")
+        XCTAssertFalse(restarted.receivedCmdNames.contains("clock_sample"))
+        XCTAssertTrue(rig.coordinator.isLiveParticipant(rig.group.members[1]))
+        XCTAssertTrue(rig.coordinator.isPaused)
+        XCTAssertEqual(rig.coordinator.pausedFrame, held)
+        XCTAssertEqual(rig.a.sentScrollSeeks.count, aSeeks, "the other board is not touched")
+        XCTAssertEqual(rig.a.receivedCmdNames, aCommands)
+        XCTAssertEqual(rig.a.blobBeginCount, aUploads)
+    }
+
+    func testStepDuringAHeldRejoinLeavesEveryBoardOnTheNewestFrame() async throws {
+        let rig = try await staticGroupRig()
+        try await playStatic(rig)
+        defer { rig.sessions.sessions.forEach { $0.connection.disconnect() } }
+        let restarted = GroupFakeTransport()
+        // The rejoin's seek is parked, so a step can land while it is in flight.
+        restarted.holdCommands = ["scroll_seek"]
+        await reconnect(rig, board: rig.sessionB, as: restarted)
+        await waitUntil(timeout: 5) { !(restarted.heldCommands["scroll_seek"] ?? []).isEmpty }
+        XCTAssertFalse((restarted.heldCommands["scroll_seek"] ?? []).isEmpty, "the rejoin never reached its seek")
+
+        let step = Task { @MainActor in
+            await rig.coordinator.showStatic(group: rig.group, ignoringGaps: true, move: .columns(36))
+        }
+        try await Task.sleep(for: .milliseconds(100))
+        restarted.releaseCommandReplies("scroll_seek")
+        await step.value
+        await waitUntil(timeout: 5) {
+            restarted.sentScrollSeeks.last?.frame == rig.coordinator.pausedFrame
+                && rig.coordinator.isLiveParticipant(rig.group.members[1])
+        }
+
+        XCTAssertEqual(rig.coordinator.pausedFrame, 54 + 36)
+        for (index, transport) in [rig.a, restarted].enumerated() {
+            let seek = try XCTUnwrap(transport.sentScrollSeeks.last)
+            XCTAssertEqual(seek.frame, 54 + 36, "board \(index) must end on the newest frame")
+            XCTAssertEqual(seek.viewportX, gaplessEdges[index])
+            XCTAssertTrue(seek.hold)
+            XCTAssertTrue(transport.sentGroupStartAtUs.isEmpty)
+        }
+        XCTAssertTrue(rig.coordinator.isPaused)
+    }
+
+    // MARK: Adoption of boards found holding the text
+
+    private func heldMeta(timelineId: String, frameCount: Int, frameIndex: Int, edge: Int) -> [String: Any] {
+        [
+            "ok": true, "scrollTimelineId": timelineId, "hasSourceText": true,
+            "sourceText": Self.staticGroupText, "frameCount": frameCount, "frameIndex": frameIndex,
+            "scrollIntervalMs": 100, "firmwareScrollActive": true, "firmwareScrollPaused": true,
+            "scrollLoop": true, "groupTimed": false, "virtualWidth": 54, "viewportX": edge,
+        ]
+    }
+
+    func testBoardsFoundHeldWithGaplessEdgesAreAdoptedAsStaticTextWithoutAStart() async throws {
+        let rig = try await staticGroupRig()
+        try await rig.coordinator.play(group: rig.group, text: Self.staticGroupText, fps: 10, loop: true)
+        let frameCount = try XCTUnwrap(rig.coordinator.playbackSnapshot?.frameCount)
+        let timelineId = try XCTUnwrap(rig.a.lastBlobBeginMeta?["timelineId"] as? String)
+        rig.coordinator.markSupersededByControl()
+        for (index, transport) in rig.transports.enumerated() {
+            transport.scrollMeta = heldMeta(timelineId: timelineId, frameCount: frameCount, frameIndex: 70,
+                                            edge: gaplessEdges[index])
+        }
+        let uploads = rig.transports.map(\.blobBeginCount)
+        let starts = rig.transports.map { $0.sentGroupStartAtUs.count }
+        let relaunched = BoardGroupCoordinator(store: rig.store, sessions: rig.sessions)
+        defer { rig.sessions.sessions.forEach { $0.connection.disconnect() } }
+
+        let adopted = await relaunched.adoptRunningScroll(group: rig.group, loop: true)
+
+        XCTAssertTrue(adopted)
+        XCTAssertTrue(relaunched.isPaused)
+        XCTAssertFalse(relaunched.isPlaying)
+        XCTAssertEqual(relaunched.display, .staticText(ignoringGaps: true))
+        XCTAssertEqual(relaunched.pausedFrame, 70)
+        XCTAssertEqual(rig.transports.map(\.blobBeginCount), uploads, "adoption must not re-upload")
+        XCTAssertEqual(rig.transports.map { $0.sentGroupStartAtUs.count }, starts, "a held adoption sends no group_start")
+        let seeks = try rig.transports.map { try XCTUnwrap($0.sentScrollSeeks.last) }
+        XCTAssertEqual(seeks.map(\.frame), [70, 70])
+        XCTAssertEqual(seeks.map(\.viewportX), gaplessEdges.map { Optional($0) })
+        XCTAssertTrue(seeks.allSatisfy(\.hold))
+    }
+
+    func testBoardsFoundHeldWithLayoutEdgesAreAdoptedPausedAsScrolling() async throws {
+        let rig = try await staticGroupRig()
+        try await rig.coordinator.play(group: rig.group, text: Self.staticGroupText, fps: 10, loop: true)
+        let frameCount = try XCTUnwrap(rig.coordinator.playbackSnapshot?.frameCount)
+        let timelineId = try XCTUnwrap(rig.a.lastBlobBeginMeta?["timelineId"] as? String)
+        rig.coordinator.markSupersededByControl()
+        for (index, transport) in rig.transports.enumerated() {
+            transport.scrollMeta = heldMeta(timelineId: timelineId, frameCount: frameCount, frameIndex: 70,
+                                            edge: layoutEdges[index])
+        }
+        let starts = rig.transports.map { $0.sentGroupStartAtUs.count }
+        let relaunched = BoardGroupCoordinator(store: rig.store, sessions: rig.sessions)
+        defer { rig.sessions.sessions.forEach { $0.connection.disconnect() } }
+
+        let adopted = await relaunched.adoptRunningScroll(group: rig.group, loop: true)
+
+        XCTAssertTrue(adopted)
+        XCTAssertTrue(relaunched.isPaused)
+        XCTAssertEqual(relaunched.display, .scrolling)
+        XCTAssertEqual(rig.transports.map { $0.sentGroupStartAtUs.count }, starts)
+        XCTAssertEqual(rig.transports.map { $0.sentScrollSeeks.last?.viewportX }, layoutEdges.map { Optional($0) })
     }
 }
