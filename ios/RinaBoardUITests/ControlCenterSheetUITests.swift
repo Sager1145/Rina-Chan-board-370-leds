@@ -255,10 +255,19 @@ final class ControlCenterSheetUITests: XCTestCase {
         sleep(1)
         let saved = app.buttons["control.savedFaces"]
         var swipes = 0
-        while !(saved.exists && saved.isHittable) && swipes < 6 { app.swipeUp(velocity: .slow); swipes += 1 }
+        // Scroll the page by the band between the board (a drag on it
+        // draws) and the sheet (a drag on it moves the sheet).
+        while !(saved.exists && saved.isHittable && saved.frame.maxY <= handle.frame.minY) && swipes < 6 {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.68))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.52)))
+            swipes += 1
+        }
+        expectStop(app, collapsed, "scrolling the page leaves the sheet collapsed")
+        XCTAssertTrue(saved.exists && saved.isHittable, "the page's own button is reachable above the sheet")
         if saved.exists && saved.isHittable {
             saved.tap()
             sleep(2)
+            XCTAssertFalse(handle.isHittable, "the page's sheet covers the control centre")
             shot("page-sheet-over-control-centre")
             let close = app.buttons.matching(NSPredicate(format: "label IN %@", ["完成", "关闭", "Done", "Close"])).firstMatch
             if close.exists { close.tap() } else { app.swipeDown(velocity: .fast) }
@@ -288,13 +297,7 @@ final class ControlCenterSheetUITests: XCTestCase {
             XCTAssertTrue(field.isHittable, "the text field stays visible with the keyboard")
             XCTAssertFalse(handle.exists && handle.isHittable, "the collapsed sheet hides while the page types")
             let done = app.buttons.matching(NSPredicate(format: "label IN %@", ["完成", "Done"])).firstMatch
-            if done.exists && done.isHittable {
-                done.tap()
-            } else {
-                // A text editor lets go of the keyboard when dragged down into it.
-                field.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2))
-                    .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.97)))
-            }
+            if done.exists && done.isHittable { done.tap() }
             sleep(2)
             if app.keyboards.firstMatch.exists {
                 // No way to put the keyboard away from here: the return of

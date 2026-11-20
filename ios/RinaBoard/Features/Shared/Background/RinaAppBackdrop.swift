@@ -1,5 +1,24 @@
 import SwiftUI
 
+/// The backdrop's colours without its stars, filling whatever frame it is
+/// given. Laid out at the screen's size it is the ground every page shows.
+struct RinaAppBackdropGround: View {
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        let palette = RinaPalette.resolve(for: colorScheme)
+        ZStack {
+            LinearGradient(colors: [palette.backgroundTop, palette.backgroundMiddle, palette.backgroundBottom],
+                           startPoint: .topLeading, endPoint: .bottomTrailing)
+            RadialGradient(colors: [palette.ambientPink.opacity(palette.ambientPinkOpacity), .clear],
+                           center: .topTrailing, startRadius: 0, endRadius: 520)
+            // A cooler second glow keeps the ground from going uniformly pink.
+            RadialGradient(colors: [palette.ambientLavender.opacity(palette.ambientLavenderOpacity), .clear],
+                           center: .bottomLeading, startRadius: 0, endRadius: 580)
+        }
+    }
+}
+
 /// The app-wide ground: a pink/lavender gradient with rising stars.
 ///
 /// Attached per screen through `rinaScrollBackground()` rather than once under
@@ -23,15 +42,8 @@ struct RinaAppBackdrop: View {
     private static let isFrozen = UserDefaults.standard.bool(forKey: "disableStarAnimation")
 
     var body: some View {
-        let palette = RinaPalette.resolve(for: colorScheme)
         ZStack {
-            LinearGradient(colors: [palette.backgroundTop, palette.backgroundMiddle, palette.backgroundBottom],
-                           startPoint: .topLeading, endPoint: .bottomTrailing)
-            RadialGradient(colors: [palette.ambientPink.opacity(palette.ambientPinkOpacity), .clear],
-                           center: .topTrailing, startRadius: 0, endRadius: 520)
-            // A cooler second glow keeps the ground from going uniformly pink.
-            RadialGradient(colors: [palette.ambientLavender.opacity(palette.ambientLavenderOpacity), .clear],
-                           center: .bottomLeading, startRadius: 0, endRadius: 580)
+            RinaAppBackdropGround()
             RinaStarfield(isFrozen: Self.isFrozen, isPageVisible: isPageVisible, debugTag: debugTag)
         }
         .ignoresSafeArea()

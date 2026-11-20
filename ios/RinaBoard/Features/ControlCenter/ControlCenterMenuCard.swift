@@ -97,7 +97,10 @@ struct ControlCenterMenuCard: ViewModifier {
                     GeometryReader { proxy in
                         ControlCenterSheet(stop: $stop, namespace: namespace,
                                            availableHeight: proxy.size.height,
-                                           bottomInset: proxy.safeAreaInsets.bottom)
+                                           bottomInset: proxy.safeAreaInsets.bottom,
+                                           screenSize: CGSize(
+                                            width: proxy.size.width,
+                                            height: proxy.size.height + proxy.safeAreaInsets.top + proxy.safeAreaInsets.bottom))
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                     }
                     .opacity(stepsAside ? 0 : 1)
@@ -147,6 +150,40 @@ struct ControlCenterBarInset: ViewModifier {
     }
 }
 
+/// The app's ground again, between the page and the sheet, over the tab
+/// bar's part of the screen: nothing a page has scrolled down there shows
+/// through the glass around the tab bar or in the gap around the sheet. It
+/// fades in above the tab bar, so a row sliding under the sheet dims out
+/// instead of being cut.
+///
+/// It is the sheet's own background and only as tall as that band, so it
+/// lies over no control of the page.
+private struct ControlCenterSheetGround: View {
+    let screenSize: CGSize
+    /// The height of the tab bar's part of the screen, under the safe area.
+    let bottomInset: CGFloat
+
+    private static let fade: CGFloat = 28
+
+    var body: some View {
+        // Laid out at the screen's size, as the page's own ground is, so the
+        // colours line up; then cut down to the band at its bottom.
+        RinaAppBackdropGround()
+            .frame(width: screenSize.width, height: screenSize.height)
+            .frame(width: screenSize.width, height: bottomInset + Self.fade, alignment: .bottom)
+            .clipped()
+            .mask {
+                VStack(spacing: 0) {
+                    LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+                        .frame(height: Self.fade)
+                    Color.black
+                }
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
 /// The sheet itself: a grabber, the row of important buttons with the
 /// board-switch button at its trailing end, and under them the control list.
 ///
@@ -164,6 +201,8 @@ private struct ControlCenterSheet: View {
     /// What lies under the page's safe area: the tab bar and the home
     /// indicator, or the keyboard. The sheet's surface is drawn through it.
     let bottomInset: CGFloat
+    /// The whole screen, for the ground under the sheet.
+    let screenSize: CGSize
 
     /// The sheet's height while a finger holds it; nil at rest.
     @State private var draggedHeight: CGFloat?
@@ -173,7 +212,8 @@ private struct ControlCenterSheet: View {
     /// that catches the sheet while it settles takes it from where it is.
     @State private var presented = PresentedHeight()
 
-    /// The gap the sheet keeps from the screen's sides.
+    /// The gap the sheet keeps from the screen's sides and bottom: the same
+    /// on every side, so its corners are concentric with the screen's.
     private static let edgeGap: CGFloat = 6
     /// The gap under the status bar at the full stop.
     private static let topGap: CGFloat = 4
@@ -202,6 +242,9 @@ private struct ControlCenterSheet: View {
                     BoardControlCenterView(onDismiss: { settle(on: .collapsed) }, usesAppBackground: true)
                 }
                 .environment(\.rinaBackdropIsShared, true)
+                // The list goes under the title softly; a hard band would
+                // cut rows across the glass.
+                .scrollEdgeEffectStyle(.soft, for: .top)
                 .frame(height: max(0, height - ControlCenterCardStop.collapsedHeight))
                 .clipped()
                 .opacity(detents.revealProgress(height: Double(height)))
@@ -214,6 +257,10 @@ private struct ControlCenterSheet: View {
         .clipped()
         .modifier(PresentedHeightReader(height: height, presented: presented))
         .background { surface }
+        .background(alignment: .bottom) {
+            ControlCenterSheetGround(screenSize: screenSize, bottomInset: bottomInset)
+                .padding(.bottom, -bottomInset)
+        }
         .contentShape(.rect)
         .gesture(SheetPanGesture(
             scrollsContent: stop == .full,
@@ -229,9 +276,7 @@ private struct ControlCenterSheet: View {
     private var surface: some View {
         Color.clear
             .modifier(ControlCenterSheetSurface())
-            // Down to the screen's edge: a gap under the sheet would show a
-            // strip of whatever the page has scrolled there.
-            .padding(.bottom, -bottomInset)
+            .padding(.bottom, -max(0, bottomInset - Self.edgeGap))
             .accessibilityHidden(true)
     }
 
