@@ -822,13 +822,15 @@ extension BLETransport: CBCentralManagerDelegate {
     }
 
     public nonisolated func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral, advertisementData: [String: Any], rssi RSSI: NSNumber) {
+        // CoreBluetooth merges the scan response into this callback while
+        // actively scanning, so the manufacturer data carrying the name
+        // arrives here. The GAP name (`peripheral.name`) is a constant
+        // "RinaBoard" and may be a cached old name, so it is never read.
+        // Read here, outside the isolated closure: `Data` is Sendable, the
+        // `[String: Any]` dictionary is not.
+        let manufacturerData = advertisementData[CBAdvertisementDataManufacturerDataKey] as? Data
         MainActor.assumeIsolated {
-            // CoreBluetooth merges the scan response into this callback while
-            // actively scanning, so the manufacturer data carrying the name
-            // arrives here. The GAP name (`peripheral.name`) is a constant
-            // "RinaBoard" and may be a cached old name, so it is never read.
-            let resolved = BoardAdvertisedName.parse(
-                manufacturerData: advertisementData[CBAdvertisementDataManufacturerDataKey] as? Data)
+            let resolved = BoardAdvertisedName.parse(manufacturerData: manufacturerData)
             discoveredPeripheralObjects[peripheral.identifier] = peripheral
 
             // A packet without an RSSI sample keeps the row's last value; a

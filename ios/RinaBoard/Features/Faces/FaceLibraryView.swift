@@ -274,8 +274,8 @@ struct FaceLibraryView: View {
                 return succeeded ? nil : (model.errorMessage ?? failedMessage)
             }
         }
-        .confirmationDialog("删除表情？", isPresented: $showDeleteConfirmation,
-                            titleVisibility: .visible, presenting: deletion) { target in
+        .destructiveConfirmation(String(localized: "删除表情？"), isPresented: $showDeleteConfirmation,
+                                 presenting: deletion) { target in
             Button("删除", role: .destructive) {
                 guard valid(target.location, generation: target.generation), cursorStillCurrent(target.cursor) else {
                     model.errorMessage = changedBoardMessage
@@ -291,7 +291,6 @@ struct FaceLibraryView: View {
                     _ = await model.delete(target.faces, from: target.location, connection: link)
                 }
             }
-            Button("取消", role: .cancel) {}
         } message: { target in
             Text("将删除 \(target.faces.count) 个表情")
         }

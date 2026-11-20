@@ -186,8 +186,11 @@ struct ControlView: View {
     /// another mode it asks first, under the labelled "switch" title.
     private func requestSend() {
         guard model.canSend else { return }
+        // The board is the one shown when the send was asked for: a board
+        // switch while the confirmation waits cannot redirect it.
+        let connection = self.connection
         confirmations.request(.showFace) {
-            Task { [connection = self.connection] in await model.send(connection: connection) }
+            Task { await model.send(connection: connection) }
         }
     }
 
@@ -368,12 +371,10 @@ struct ControlView: View {
                     confirmingDiscardPendingSave = true
                 }
                 .disabled(faceLibrary.isSaving)
-                .confirmationDialog("放弃待确认保存？", isPresented: $confirmingDiscardPendingSave,
-                                    titleVisibility: .visible) {
+                .destructiveConfirmation(String(localized: "放弃待确认保存？"), isPresented: $confirmingDiscardPendingSave) {
                     Button("放弃待确认保存", role: .destructive) {
                         Task { await model.discardPendingBoardSave() }
                     }
-                    Button("取消", role: .cancel) {}
                 } message: {
                     Text("不会再核对或重试上次保存，也不会撤回；面板上可能已有该表情，请稍后在其表情列表中检查。当前画面会保留。")
                 }

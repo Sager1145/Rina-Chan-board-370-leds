@@ -22,6 +22,22 @@ extension View {
         }
     }
 
+    /// The same, for a confirmation about `data` (shown while it is non-nil).
+    func destructiveConfirmation<T, A: View, M: View>(
+        _ title: String,
+        isPresented: Binding<Bool>,
+        presenting data: T?,
+        @ViewBuilder actions: (T) -> A,
+        @ViewBuilder message: (T) -> M
+    ) -> some View {
+        alert(title, isPresented: isPresented, presenting: data) { data in
+            actions(data)
+            Button("取消", role: .cancel) {}
+        } message: { data in
+            message(data)
+        }
+    }
+
     func destructiveConfirmation<A: View>(
         _ title: String,
         isPresented: Binding<Bool>,

@@ -80,8 +80,11 @@ struct LipSyncView: View {
     /// frames go out only from here. Over boards in another mode it asks
     /// first.
     private func requestStart() {
+        // The board is the one shown when the start was asked for: a board
+        // switch while the confirmation waits cannot redirect it.
+        let connection = self.connection
         confirmations.request(.startLipSync) {
-            Task { [connection = self.connection] in await model.start(connection: connection) }
+            Task { await model.start(connection: connection) }
         }
     }
 

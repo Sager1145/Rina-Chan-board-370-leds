@@ -486,8 +486,11 @@ struct BoardControlCenterAccessory: View {
     /// frame. Falls back to the ordinary single-board path otherwise (H1).
     /// Like the mode control, it asks before taking boards out of another mode.
     private func stepFace(direction: Int) async {
+        // The board is the one shown when the step was asked for: a board
+        // switch while the confirmation waits cannot redirect it.
+        let connection = self.connection
         confirmations.request(.stepFace) {
-            Task { [connection = self.connection] in await model.step(face: direction, connection: connection, groupSynced: groupControlSynced, cycler: groupAutoCycler) }
+            Task { await model.step(face: direction, connection: connection, groupSynced: groupControlSynced, cycler: groupAutoCycler) }
         }
     }
 

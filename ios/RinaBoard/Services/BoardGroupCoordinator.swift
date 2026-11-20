@@ -960,35 +960,28 @@ public final class BoardGroupCoordinator {
             }
             guard stillValid() else { throw GroupPlayError.aborted }
 
-            let phoneStart: Int64
+            // What each board is sent last, and what it is once that lands:
+            // a held frame (`.ready`) or a scheduled `group_start` (`.playing`).
+            let commands: [String: RinaCommand]
+            let sentStatus: MemberStatus
             let firstFrame: Int
+            // The playing start is planned before sending; a held frame is
+            // stamped once every board holds it.
+            let plannedStart: Int64?
             switch start {
             case .held(let frame):
                 // Every board holds the same frame; nothing runs on a clock.
                 let heldFrame = min(max(frame ?? playback.homeFrame, 0), playback.frameCount - 1)
                 let edges = viewportXs(order: group.members, mode: mode, layout: layout)
-                try await withThrowingTaskGroup(of: Void.self) { taskGroup in
-                    for captured in online {
-                        let id = captured.member.physicalBoardID
-                        let token = tokens[id]!
-                        taskGroup.addTask { @MainActor in
-                            do {
-                                try await captured.session.connection.withOutput(token) {
-                                    _ = try await captured.session.connection.requestReliable(
-                                        .scrollSeek(frameIndex: heldFrame, viewportX: edges[id], hold: true))
-                                }
-                            } catch {
-                                self.memberStatus[id] = .error(RinaErrorText.message(for: error))
-                                throw error
-                            }
-                            self.memberStatus[id] = .ready
-                        }
-                    }
-                    try await taskGroup.waitForAll()
+                var seeks: [String: RinaCommand] = [:]
+                for captured in online {
+                    let id = captured.member.physicalBoardID
+                    seeks[id] = .scrollSeek(frameIndex: heldFrame, viewportX: edges[id], hold: true)
                 }
-                guard stillValid() else { throw GroupPlayError.aborted }
-                phoneStart = nowUs()
+                commands = seeks
+                sentStatus = .ready
                 firstFrame = heldFrame
+                plannedStart = nil
             case .playing(let startFrame):
                 // 8 clock samples per board, sequential per board, boards in parallel.
                 try await withThrowingTaskGroup(of: (String, ClockOffsetEstimator).self) { taskGroup in
@@ -1031,7 +1024,7 @@ public final class BoardGroupCoordinator {
                     let projected = adoption.frameIndex + max(0, elapsedFrames)
                     startingFrame = loop ? projected % adoption.frameCount : min(projected, adoption.frameCount - 1)
                 }
-                let commands = GroupSchedule.startCommands(
+                commands = GroupSchedule.startCommands(
                     phoneStartUs: startUs, estimators: ests, bootIds: bootIds, intervalMs: intervalMs,
                     startFrame: startingFrame, loop: loop,
                     viewportXs: viewportXs(order: group.members, mode: mode, layout: layout)
@@ -1046,32 +1039,36 @@ public final class BoardGroupCoordinator {
                     throw GroupPlayError.buildFailed(String(localized: "时钟同步失败：\(names)"))
                 }
 
-                // H3: partial-start abort. If any board fails to receive
-                // `group_start` (or the captured state went stale), best-effort stop
-                // every board that did start, release their leases, and rethrow —
-                // never leave a mix of started/unstarted boards claiming "playing".
-                try await withThrowingTaskGroup(of: Void.self) { taskGroup in
-                    for captured in online {
-                        guard let cmd = commands[captured.member.physicalBoardID] else { continue }
-                        let token = tokens[captured.member.physicalBoardID]!
-                        taskGroup.addTask { @MainActor in
-                            do {
-                                try await captured.session.connection.withOutput(token) {
-                                    _ = try await captured.session.connection.requestReliable(cmd)
-                                }
-                            } catch {
-                                self.memberStatus[captured.member.physicalBoardID] = .error(RinaErrorText.message(for: error))
-                                throw error
-                            }
-                            self.memberStatus[captured.member.physicalBoardID] = .playing
-                        }
-                    }
-                    try await taskGroup.waitForAll()
-                }
-                guard stillValid() else { throw GroupPlayError.aborted }
-                phoneStart = startUs
+                sentStatus = .playing
                 firstFrame = startingFrame
+                plannedStart = startUs
             }
+
+            // H3: partial-start abort. If any board fails to receive its
+            // `group_start` or held seek (or the captured state went stale),
+            // best-effort stop every board that did start, release their
+            // leases, and rethrow — never leave a mix of started/unstarted
+            // boards claiming "playing".
+            try await withThrowingTaskGroup(of: Void.self) { taskGroup in
+                for captured in online {
+                    guard let cmd = commands[captured.member.physicalBoardID] else { continue }
+                    let token = tokens[captured.member.physicalBoardID]!
+                    taskGroup.addTask { @MainActor in
+                        do {
+                            try await captured.session.connection.withOutput(token) {
+                                _ = try await captured.session.connection.requestReliable(cmd)
+                            }
+                        } catch {
+                            self.memberStatus[captured.member.physicalBoardID] = .error(RinaErrorText.message(for: error))
+                            throw error
+                        }
+                        self.memberStatus[captured.member.physicalBoardID] = sentStatus
+                    }
+                }
+                try await taskGroup.waitForAll()
+            }
+            guard stillValid() else { throw GroupPlayError.aborted }
+            let phoneStart = plannedStart ?? nowUs()
             let held = { if case .held = start { return true } else { return false } }()
 
             activeGroupID = capturedGroupID
