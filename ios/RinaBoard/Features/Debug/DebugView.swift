@@ -79,8 +79,9 @@ struct DebugView: View {
             .accessibilityIdentifier("debug.workspace")
             .modifier(SettingsInsetPadding())
             .padding(.vertical, 10)
-            // Keep the inset transparent; the native segmented picker owns
-            // its rounded surface over the page's shared Rina backdrop.
+            // The list scrolls under this bar; without a surface its rows
+            // show through the segments.
+            .background(.bar)
         }
         // The model outlives this page, so being rebuilt by a Settings
         // layout change is not a new session and does not reload what is
@@ -109,9 +110,9 @@ struct DebugView: View {
     @ViewBuilder
     private var overviewSections: some View {
         Section {
-            // "未连接" is the page header's to say; this row carries a state
-            // the header does not (connecting, retrying, failed, connected).
-            if connection.connectionState != .disconnected {
+            // The page header already says "已连接" and "未连接"; this row only
+            // carries what the header does not (connecting, retrying, failed).
+            if connection.connectionState != .disconnected, connection.connectionState != .connected {
                 HStack {
                     Text("连接")
                     Spacer()
@@ -246,40 +247,49 @@ struct DebugView: View {
     }
 
     private var patternTool: some View {
-        Section {
-            Picker("图案", selection: $vm.selectedPattern) {
-                Text("无").tag(nil as DebugPattern?)
-                ForEach(DebugPattern.allCases) { pattern in
-                    Text(pattern.label).tag(pattern as DebugPattern?)
-                }
-            }
-            .onChange(of: vm.selectedPattern) { _, pattern in
-                if let pattern { vm.previewPattern(pattern, connection: connection) }
-            }
-
-            BoardPreviewRow(frame: vm.debugFrame,
-                            color: .rinaPink,
-                            brightness: vm.statusSnapshot?.renderer?.brightness ?? 50,
-                            holdsForLaunchSync: false)
-
-            // The confirmation is attached in `SettingsView`, above the
-            // layout switch, so a resize cannot dismiss it.
-            Button("发送当前预览") {
-                guard let pattern = vm.selectedPattern else { return }
-                if pattern == .allOn {
-                    settings.confirmDebugAllOn = true
-                } else {
-                    settings.takeOutput(of: settingsBoard, runtimes: runtimes) { connection in
-                        Task { await vm.sendPattern(pattern, connection: connection) }
+        Group {
+            Section {
+                Picker("图案", selection: $vm.selectedPattern) {
+                    Text("无").tag(nil as DebugPattern?)
+                    ForEach(DebugPattern.allCases) { pattern in
+                        Text(pattern.label).tag(pattern as DebugPattern?)
                     }
                 }
+                .onChange(of: vm.selectedPattern) { _, pattern in
+                    if let pattern { vm.previewPattern(pattern, connection: connection) }
+                }
+            } header: {
+                Text("测试图案").smallSectionHeading()
             }
-            .buttonStyle(.pill)
-            .disabled(vm.selectedPattern == nil || !isConnected)
-        } header: {
-            Text("测试图案").smallSectionHeading()
-        } footer: {
-            Text("选择图案只更新本机预览；发送后才会显示在璃奈板上。")
+
+            // Its own section, as on the other tabs: the row draws the board
+            // photo edge to edge with no cell background, so it cannot share
+            // a card with the picker and the button.
+            Section {
+                BoardPreviewRow(frame: vm.debugFrame,
+                                color: .rinaPink,
+                                brightness: vm.statusSnapshot?.renderer?.brightness ?? 50,
+                                holdsForLaunchSync: false)
+            }
+
+            Section {
+                // The confirmation is attached in `SettingsView`, above the
+                // layout switch, so a resize cannot dismiss it.
+                Button("发送当前预览") {
+                    guard let pattern = vm.selectedPattern else { return }
+                    if pattern == .allOn {
+                        settings.confirmDebugAllOn = true
+                    } else {
+                        settings.takeOutput(of: settingsBoard, runtimes: runtimes) { connection in
+                            Task { await vm.sendPattern(pattern, connection: connection) }
+                        }
+                    }
+                }
+                .buttonStyle(.pill)
+                .disabled(vm.selectedPattern == nil || !isConnected)
+            } footer: {
+                Text("选择图案只更新本机预览；发送后才会显示在璃奈板上。")
+            }
         }
     }
 
@@ -330,10 +340,12 @@ struct DebugView: View {
                 Label(error, systemImage: "xmark.circle")
                     .font(.caption)
                     .foregroundStyle(.red)
+                    .separatorFromRowEdge()
             } else if let frame = vm.packedLabValid {
                 Label("有效帧，点亮 \(frame.litCount) 颗", systemImage: "checkmark.circle")
                     .font(.caption)
                     .foregroundStyle(.green)
+                    .separatorFromRowEdge()
             }
             HStack {
                 Button("校验") { vm.parsePackedLab() }

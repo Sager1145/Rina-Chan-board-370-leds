@@ -23807,7 +23807,7 @@
         }
       }
     },
-    "重启「%@」？" : {
+    "重启“%@”？" : {
       "comment" : "reboot confirmation, board name",
       "localizations" : {
         "en" : {
@@ -31909,7 +31909,7 @@
         }
       }
     },
-    "清空「%@」的用户表情？" : {
+    "清空“%@”的用户表情？" : {
       "comment" : "clear user faces confirmation, board name",
       "localizations" : {
         "en" : {
@@ -31954,7 +31954,7 @@
         }
       }
     },
-    "恢复「%@」的默认名称？" : {
+    "恢复“%@”的默认名称？" : {
       "comment" : "restore default name confirmation, board name",
       "localizations" : {
         "en" : {
@@ -31977,7 +31977,7 @@
         }
       }
     },
-    "让「%@」忘记家庭 Wi-Fi？" : {
+    "让“%@”忘记家庭 Wi-Fi？" : {
       "comment" : "forget home Wi-Fi confirmation, board name",
       "localizations" : {
         "en" : {
@@ -32022,7 +32022,7 @@
         }
       }
     },
-    "向「%@」发送全亮图案？" : {
+    "向“%@”发送全亮图案？" : {
       "comment" : "all-on test pattern confirmation, board name",
       "localizations" : {
         "en" : {
@@ -32045,7 +32045,7 @@
         }
       }
     },
-    "重置「%@」的最低电压？" : {
+    "重置“%@”的最低电压？" : {
       "comment" : "reset minimum battery voltage confirmation, board name",
       "localizations" : {
         "en" : {
@@ -32068,7 +32068,7 @@
         }
       }
     },
-    "重置「%@」的最高电压？" : {
+    "重置“%@”的最高电压？" : {
       "comment" : "reset maximum battery voltage confirmation, board name",
       "localizations" : {
         "en" : {
@@ -32091,7 +32091,7 @@
         }
       }
     },
-    "向「%@」发送此指令？" : {
+    "向“%@”发送此指令？" : {
       "comment" : "destructive terminal command confirmation, board name",
       "localizations" : {
         "en" : {
@@ -32136,12 +32136,12 @@
         }
       }
     },
-    "接管「%@」的输出？" : {
+    "接管“%@”的输出？" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Take over output on \"%@\"?"
+            "value" : "Take over output on “%@”?"
           }
         },
         "ja" : {
@@ -32422,12 +32422,12 @@
         }
       }
     },
-    "「%@」正在拼接播放" : {
+    "“%@”正在拼接播放" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "\"%@\" is playing in a stitch"
+            "value" : "“%@” is playing in a stitch"
           }
         },
         "ja" : {
@@ -32444,12 +32444,12 @@
         }
       }
     },
-    "切换连接方式会让它暂时离开「%@」的拼接画面，完成后自动回到同步。" : {
+    "切换连接方式会让它暂时离开“%@”的拼接画面，完成后自动回到同步。" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Switching how it connects takes it out of the picture of \"%@\" for a moment; it rejoins in sync when done."
+            "value" : "Switching how it connects takes it out of the picture of “%@” for a moment; it rejoins in sync when done."
           }
         },
         "ja" : {
@@ -32488,12 +32488,12 @@
         }
       }
     },
-    "它是「%@」的一部分。断开后拼接画面会缺少这一块，其余面板继续播放；重新连接后会自动回到同步。" : {
+    "它是“%@”的一部分。断开后拼接画面会缺少这一块，其余面板继续播放；重新连接后会自动回到同步。" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "It is part of \"%@\". After disconnecting, the stitched picture will miss this piece and the other boards keep playing; after it reconnects it rejoins in sync automatically."
+            "value" : "It is part of “%@”. After disconnecting, the stitched picture will miss this piece and the other boards keep playing; after it reconnects it rejoins in sync automatically."
           }
         },
         "ja" : {
@@ -32510,12 +32510,12 @@
         }
       }
     },
-    "断开「%@」？" : {
+    "断开“%@”？" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Disconnect \"%@\"?"
+            "value" : "Disconnect “%@”?"
           }
         },
         "ja" : {
@@ -32532,12 +32532,12 @@
         }
       }
     },
-    "更改 Wi-Fi 会让它暂时离开「%@」的拼接画面，完成后自动回到同步。" : {
+    "更改 Wi-Fi 会让它暂时离开“%@”的拼接画面，完成后自动回到同步。" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Changing Wi-Fi takes it out of the picture of \"%@\" for a moment; it rejoins in sync when done."
+            "value" : "Changing Wi-Fi takes it out of the picture of “%@” for a moment; it rejoins in sync when done."
           }
         },
         "ja" : {

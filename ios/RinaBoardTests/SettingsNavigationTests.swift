@@ -227,8 +227,8 @@ final class SettingsNavigationTests: XCTestCase {
     // would show the Simplified Chinese title.
     func testConfirmationTitlesNameTheBoardInEveryLanguage() throws {
         let keys = [
-            "重启「%@」？", "清空「%@」的用户表情？", "恢复「%@」的默认名称？", "让「%@」忘记家庭 Wi-Fi？",
-            "向「%@」发送全亮图案？", "重置「%@」的最低电压？", "重置「%@」的最高电压？", "向「%@」发送此指令？",
+            "重启“%@”？", "清空“%@”的用户表情？", "恢复“%@”的默认名称？", "让“%@”忘记家庭 Wi-Fi？",
+            "向“%@”发送全亮图案？", "重置“%@”的最低电压？", "重置“%@”的最高电压？", "向“%@”发送此指令？",
         ]
         for language in ["en", "ja", "zh-Hant"] {
             let path = try XCTUnwrap(Bundle.main.path(forResource: language, ofType: "lproj"), language)

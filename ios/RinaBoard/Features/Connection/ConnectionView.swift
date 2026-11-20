@@ -47,12 +47,11 @@ struct ConnectionView: View {
             // join; refresh that cache whenever the page (re)appears.
             await HotspotJoiner.revalidateLastJoinedSSID()
         }
-        .confirmationDialog(forgetTitle, isPresented: Binding(
+        .destructiveConfirmation(forgetTitle, isPresented: Binding(
             get: { pendingForget != nil },
             set: { if !$0 { pendingForget = nil } }
-        ), titleVisibility: .visible) {
+        )) {
             Button("忘记", role: .destructive) { confirmForget() }
-            Button("取消", role: .cancel) {}
         } message: {
             if let pendingForget, pendingForget.groupCount > 0 {
                 Text("它也会从 \(pendingForget.groupCount) 个多板组中移除")
