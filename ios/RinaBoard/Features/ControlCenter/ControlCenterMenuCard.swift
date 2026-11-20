@@ -393,17 +393,16 @@ private final class PresentedHeight {
 }
 
 /// Reads the height through an animation: SwiftUI sets `animatableData` to
-/// every in-between value it draws.
+/// every in-between value it draws and runs `body` with each, which is
+/// where the value is recorded.
 private struct PresentedHeightReader: ViewModifier, Animatable {
     var height: CGFloat
     let presented: PresentedHeight
 
-    var animatableData: CGFloat {
+    // Animatable is not main-actor isolated; a view modifier is.
+    nonisolated var animatableData: CGFloat {
         get { height }
-        set {
-            height = newValue
-            presented.value = newValue
-        }
+        set { height = newValue }
     }
 
     func body(content: Content) -> some View {
