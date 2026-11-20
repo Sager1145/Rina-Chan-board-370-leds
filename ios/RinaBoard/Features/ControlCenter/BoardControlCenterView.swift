@@ -292,9 +292,15 @@ struct BoardControlCenterView: View {
                 LabeledContent("连接状态") {
                     // State is never communicated by colour alone (§7, §41).
                     HStack(spacing: 10) {
-                        Label(connectionStateText, systemImage: connectionStateSymbol)
+                        // The greeting after a connection ("已连接到璃奈板",
+                        // "已重新连接") is this row's own text for its few
+                        // seconds, not a row that comes and goes under it (N1).
+                        Label(isConnected ? model.connectionGreeting ?? connectionStateText : connectionStateText,
+                              systemImage: connectionStateSymbol)
                             .labelStyle(.titleAndIcon)
                             .foregroundStyle(connectionStateTint)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
                         // Also stops a connect or reconnect loop in progress:
                         // `disconnect()` cancels the retry task too.
                         if canDisconnect {
@@ -302,14 +308,10 @@ struct BoardControlCenterView: View {
                                 connection.disconnect(userInitiated: true)
                             }
                             .buttonStyle(.borderless)
+                            .fixedSize()
                             .accessibilityIdentifier("controlCenter.disconnect")
                         }
                     }
-                }
-                if let greeting = model.connectionGreeting {
-                    Text(greeting)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
                 }
                 if let error = connection.lastError, !isConnected {
                     Text(error)

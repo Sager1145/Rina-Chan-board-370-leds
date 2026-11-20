@@ -36179,6 +36179,50 @@
           }
         }
       }
+    },
+    "草稿为空，不会发送" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Draft is empty; nothing is sent"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下書きが空のため送信しません"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "草稿為空，不會傳送"
+          }
+        }
+      }
+    },
+    "现在没有可显示的板上画面" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No board picture to show right now"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "いま表示できるボードの画面はありません"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "現在沒有可顯示的板上畫面"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

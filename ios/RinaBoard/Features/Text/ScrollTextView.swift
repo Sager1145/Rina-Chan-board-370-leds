@@ -180,11 +180,13 @@ struct ScrollTextView: View {
                         BoardNoticeOverlay(page: .text, isEnabled: canSend, action: requestSend)
                     }
                 }
+                .layoutProbe("previewPicture")
                 // Not driven by this app's coordinator (a face, another device's
                 // run, a scroll started before): the dark row says what the
                 // boards do instead of staying blank (A4). One line under the
-                // row, not across the boards' pictures.
-                GroupPreviewDarkNote(group: group)
+                // row, not across the boards' pictures. In the room the 板上 /
+                // 草稿 row has under one board, with or without the note (N1).
+                PreviewSourceRowSlot { GroupPreviewDarkNote(group: group) }
             }
         } else {
             // `.inert` by default: the scroll preview mirrors the board's

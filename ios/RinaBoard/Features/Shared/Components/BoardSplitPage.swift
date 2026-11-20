@@ -158,7 +158,7 @@ struct BoardSplitPage<Board: View, Status: View, Controls: View>: View {
         .environment(\.controlCenterSharesPageList, true)
     }
     #else
-    /// The phone page: the board takes about 30% of the screen, and the end
+    /// The phone page: the board takes about 35% of the screen, and the end
     /// of the list clears the floating Control Center card (the card's own
     /// inset stops at the tab's navigation stack).
     private var singleColumn: some View {
@@ -177,9 +177,7 @@ struct BoardSplitPage<Board: View, Status: View, Controls: View>: View {
                 }
                 .rinaTranslucentRows()
             }
-            .environment(\.boardPreviewMaximumHeight,
-                         PhonePreviewHeight.cap(screenHeight: screen,
-                                                footerHeight: previewFooterHeight * (dynamicTypeSize.isAccessibilitySize ? 2 : 1)))
+            .environment(\.boardPreviewMaximumHeight, PhonePreviewHeight.cap(screenHeight: screen))
             .modifier(ControlCenterCardClearance())
         }
     }
@@ -397,19 +395,17 @@ private struct ScrollViewLink: UIViewRepresentable {
     }
 }
 
-/// The tallest the board picture may be on a phone: about 30% of the screen,
-/// so the controls under it are in reach. The preview's caption (the status
-/// line under the board) counts toward the 30%: `footerHeight` is what the
-/// caption takes beyond the 34 pt one default-size line, so large text does
-/// not push the whole preview past a third of the screen. Rounded to whole
-/// points, and never below 80 pt.
+/// The tallest the board picture may be on a phone: about 35% of the screen,
+/// so the controls under it stay in reach. Decided from the screen alone
+/// (owner): the lines under the board (the 板上 / 草稿 row, the status line),
+/// however many and at whatever text size, take their room from the page
+/// below and never from the picture. Rounded to whole points, and never
+/// below 80 pt.
 enum PhonePreviewHeight {
-    static let defaultFooterHeight: CGFloat = 34
+    static let screenShare: CGFloat = 0.35
 
-    static func cap(screenHeight: CGFloat, footerHeight: CGFloat = defaultFooterHeight) -> CGFloat {
-        let share = screenHeight * 0.30
-        let extra = max(0, footerHeight - defaultFooterHeight)
-        return max(80, (share - extra).rounded())
+    static func cap(screenHeight: CGFloat) -> CGFloat {
+        max(80, (screenHeight * screenShare).rounded())
     }
 }
 

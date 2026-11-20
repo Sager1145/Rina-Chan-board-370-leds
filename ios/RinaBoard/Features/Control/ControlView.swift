@@ -147,7 +147,7 @@ struct ControlView: View {
                          choice: $previewChoice, entrySnapshot: $openedOnEmptyDraft,
                          isEnabled: isConnected && !model.isSending && model.canSend,
                          disabledReason: model.canSend ? nil : ControlViewModel.emptyDraftReason,
-                         action: requestSend) { editorBoard }
+                         action: requestSend) { editorBoard.overlay(alignment: .bottom) { drawingHint } }
             .bootReveal(index: 0)
     }
 
@@ -208,67 +208,95 @@ struct ControlView: View {
         }
     }
 
-    /// The line under the preview describes the picture on screen. Draft
+    /// The one line under the preview describes the picture on screen. Draft
     /// state is never shown as board-confirmed state (§37), so an unsent
     /// draft wins over every other state, and "已同步" needs a real send
-    /// that the board's last read bears out (C7).
+    /// that the board's last read bears out (C7). One line in every state
+    /// (N1): what else there is to say takes the place of the number at its
+    /// end (`statusDetail`), never a line of its own.
     @ViewBuilder
     private var previewStatus: some View {
         let litCount = Text("点亮 \(model.draftFrame.litCount) / \(PackedFrame.ledCount)")
         let showsDraft = PagePreviewChoice.showsDraft(choice: previewChoice, page: .control, scope: scope,
                                                       draftIsEmpty: openedOnEmptyDraft ?? (model.draftFrame.litCount == 0))
-        VStack(alignment: .leading, spacing: 4) {
+        Group {
             if !showsDraft {
                 boardPictureStatus.statusProbe("controlStatusBoard")
             } else if model.hasUnsentChanges {
-                BoardPreviewStatus("未发送", systemImage: "pencil.circle", tone: .pending) { litCount }
+                BoardPreviewStatus("未发送", systemImage: "pencil.circle", tone: .pending) { statusDetail(litCount) }
             } else if !isConnected {
-                BoardPreviewDetailOnly { litCount }
+                BoardPreviewDetailOnly { statusDetail(litCount) }
             } else if let source = connection.output.source, source != .manual {
                 // Identify the feature whose current frame the preview follows.
                 BoardOwnerStatus(source: source)
             } else {
                 let status = model.syncStatus(connection: connection)
                 if status.state == .synced {
-                    BoardPreviewStatus("已同步", systemImage: "checkmark.circle", tone: .live) { litCount }
+                    BoardPreviewStatus("已同步", systemImage: "checkmark.circle", tone: .live) { statusDetail(litCount) }
                 } else if status.state == .fromBoard {
-                    BoardPreviewStatus("来自面板", systemImage: "square.and.arrow.down", tone: .neutral) { litCount }
+                    BoardPreviewStatus("来自面板", systemImage: "square.and.arrow.down", tone: .neutral) {
+                        statusDetail(litCount)
+                    }
                 } else if status.state == .boardChanged {
                     BoardPreviewStatus("面板已改变", systemImage: "exclamationmark.arrow.triangle.2.circlepath",
-                                       tone: .pending) { litCount }
+                                       tone: .pending) { statusDetail(litCount) }
                 } else {
                     BoardPreviewStatus("未同步", systemImage: "arrow.triangle.2.circlepath", tone: .pending) {
-                        readDetail(status.readAt, fallback: litCount)
+                        statusDetail(readDetail(status.readAt, fallback: litCount))
                     }
                 }
             }
-            if showsDraft { Color.clear.frame(width: 0, height: 0).statusProbe("controlStatusDraft") }
-            if syncFailures > 0 {
-                Text("有 \(syncFailures) 块面板读取失败")
-                    .font(.caption)
-                    .foregroundStyle(.red)
-            }
-            // A caption for the empty-canvas / new-face state only: a fresh
-            // editor that has never been assigned a saved-face identity and
-            // has nothing drawn on it yet.
-            if model.editingFaceId == nil, model.draftFrame.litCount == 0 {
-                Text("在面板上点按或拖动即可绘制表情")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            if ControlViewModel.statusShowsEmptyDraftReason(
-                canSend: model.canSend, isConnected: isConnected,
-                stateCardHasSwitchButton: scope?.switchTitle(for: .control) != nil) {
-                Text(verbatim: ControlViewModel.emptyDraftReason)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .accessibilityIdentifier("control.emptyDraftReason")
-            }
-            if let confirmation = model.sendConfirmationMessage {
-                Text(confirmation)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
+        }
+        .background { if showsDraft { Color.clear.statusProbe("controlStatusDraft") } }
+    }
+
+    /// The end of the status line: its usual number, or for as long as it
+    /// holds the one more pressing thing, in this order: a read that failed,
+    /// the send the board just confirmed, why an empty face is not sent.
+    /// Under the board's picture (`aboutDraft` false) only the failed read
+    /// applies: the other two are about the draft, and the line describes the
+    /// picture on screen.
+    @ViewBuilder
+    private func statusDetail(_ usual: Text, aboutDraft: Bool = true) -> some View {
+        if syncFailures > 0 {
+            Text("有 \(syncFailures) 块面板读取失败").foregroundStyle(.red)
+        } else if !aboutDraft {
+            usual
+        } else if let confirmation = model.sendConfirmationMessage {
+            Text(confirmation)
+        } else if ControlViewModel.statusShowsEmptyDraftReason(
+            canSend: model.canSend, isConnected: isConnected,
+            stateCardHasSwitchButton: scope?.switchTitle(for: .control) != nil) {
+            // The short form: the whole sentence is the send button's hint
+            // and the notice's detail.
+            Text("草稿为空，不会发送")
+        } else {
+            usual
+        }
+    }
+
+    /// How to start, written in the empty editor itself (owner: a hint must
+    /// not cost a line under the preview): only on a new face with nothing
+    /// drawn, gone with the first LED. Touches pass through it.
+    @ViewBuilder
+    private var drawingHint: some View {
+        if model.editingFaceId == nil, model.draftFrame.litCount == 0 {
+            Text("在面板上点按或拖动即可绘制表情")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .background(Color.white.opacity(0.85), in: Capsule())
+                .environment(\.colorScheme, .light)
+                // Text in the picture, not a row of the page.
+                .dynamicTypeSize(...DynamicTypeSize.xLarge)
+                .padding(.horizontal, 12)
+                .padding(.bottom, 8)
+                .allowsHitTesting(false)
+                .accessibilityIdentifier("control.drawingHint")
+                .statusProbe("controlDrawingHint")
         }
     }
 
@@ -285,11 +313,11 @@ struct ControlView: View {
         let lit = Text("点亮 \(shown?.currentFrame.litCount ?? 0) / \(PackedFrame.ledCount)")
         if status.state == .synced {
             BoardPreviewStatus("同步", systemImage: "checkmark.circle", tone: .live) {
-                readDetail(status.readAt, fallback: lit)
+                statusDetail(readDetail(status.readAt, fallback: lit), aboutDraft: false)
             }
         } else {
             BoardPreviewStatus("未同步", systemImage: "arrow.triangle.2.circlepath", tone: .pending) {
-                readDetail(status.readAt, fallback: lit)
+                statusDetail(readDetail(status.readAt, fallback: lit), aboutDraft: false)
             }
         }
     }
