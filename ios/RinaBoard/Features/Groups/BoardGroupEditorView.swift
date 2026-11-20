@@ -221,7 +221,7 @@ struct BoardGroupEditorView: View {
             Button {
                 moveMember(group: group, slot: slot, delta: -1)
             } label: {
-                Image(systemName: "chevron.left")
+                Image(systemName: "arrow.left")
                     .imageScale(.large)
                     .frame(minWidth: PillMetrics.height, minHeight: PillMetrics.height)
                     .contentShape(Rectangle())
@@ -232,7 +232,7 @@ struct BoardGroupEditorView: View {
             Button {
                 moveMember(group: group, slot: slot, delta: 1)
             } label: {
-                Image(systemName: "chevron.right")
+                Image(systemName: "arrow.right")
                     .imageScale(.large)
                     .frame(minWidth: PillMetrics.height, minHeight: PillMetrics.height)
                     .contentShape(Rectangle())

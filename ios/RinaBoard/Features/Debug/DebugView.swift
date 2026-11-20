@@ -262,14 +262,17 @@ struct DebugView: View {
                 Text("测试图案").smallSectionHeading()
             }
 
-            // Its own section, as on the other tabs: the row draws the board
-            // photo edge to edge with no cell background, so it cannot share
-            // a card with the picker and the button.
+            // Its own section, as on the other tabs. The row is nested in a
+            // container so its own zero-inset, clear-background row modifiers
+            // do not reach the cell: the cell keeps the standard insets and
+            // card background, as the Control tab's preview does.
             Section {
-                BoardPreviewRow(frame: vm.debugFrame,
-                                color: .rinaPink,
-                                brightness: vm.statusSnapshot?.renderer?.brightness ?? 50,
-                                holdsForLaunchSync: false)
+                VStack {
+                    BoardPreviewRow(frame: vm.debugFrame,
+                                    color: .rinaPink,
+                                    brightness: vm.statusSnapshot?.renderer?.brightness ?? 50,
+                                    holdsForLaunchSync: false)
+                }
             }
 
             Section {
@@ -359,6 +362,7 @@ struct DebugView: View {
                     .disabled(!isConnected)
             }
             .buttonStyle(.pill)
+            .separatorFromRowEdge()
             Button("复制预览帧") { vm.copyPreviewFrame() }
         } header: {
             Text("帧数据测试").smallSectionHeading()

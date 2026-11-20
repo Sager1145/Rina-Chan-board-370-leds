@@ -321,6 +321,7 @@ enum LogChipMetrics {
 
 private struct LogChip: ViewModifier {
     let isOn: Bool
+    @Environment(\.isEnabled) private var isEnabled
 
     func body(content: Content) -> some View {
         content
@@ -330,6 +331,7 @@ private struct LogChip: ViewModifier {
             .padding(.horizontal, 12)
             .frame(minHeight: LogChipMetrics.capsuleHeight)
             .background(isOn ? Color.rinaPink.opacity(0.18) : Color.primary.opacity(0.08), in: .capsule)
+            .opacity(isEnabled ? 1 : 0.4)
             .frame(minHeight: LogChipMetrics.tapHeight)
             .contentShape(.rect)
     }

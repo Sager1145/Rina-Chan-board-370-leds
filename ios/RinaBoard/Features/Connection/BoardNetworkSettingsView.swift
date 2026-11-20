@@ -53,7 +53,7 @@ struct BoardNetworkSettingsView: View {
             // join; refresh that cache whenever the page (re)appears.
             await HotspotJoiner.revalidateLastJoinedSSID()
         }
-        .destructiveConfirmation("更改 Wi-Fi 模式？", isPresented: Binding(
+        .destructiveConfirmation(String(localized: "更改 Wi-Fi 模式？"), isPresented: Binding(
             get: { pendingMode != nil },
             set: { if !$0 { pendingMode = nil } }
         )) {
@@ -108,7 +108,7 @@ struct BoardNetworkSettingsView: View {
                 LabeledContent("已连接网络", value: (wifi?.staConnected == true ? wifi?.ssid : nil) ?? "—")
                 LabeledContent("家庭 Wi-Fi IP", value: wifi?.ip ?? "—")
                 LabeledContent("信号", value: wifi?.rssi.map { "\($0) dBm" } ?? "—")
-                LabeledContent("热点状态", value: wifi == nil ? "—" : (wifi?.apActive == true ? String(localized: "开启") : String(localized: "关闭")))
+                LabeledContent("热点状态", value: wifi?.apActive.map { $0 ? String(localized: "开启") : String(localized: "关闭") } ?? "—")
                 LabeledContent("热点 IP", value: wifi?.apIp ?? "—")
             }
             .monospacedDigit()
