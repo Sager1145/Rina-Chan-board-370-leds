@@ -46,6 +46,11 @@ public final class BonjourBrowser {
 
     public init() {}
 
+    #if DEBUG
+    /// Whether a browse is running, for tests.
+    var isBrowsing: Bool { browser != nil }
+    #endif
+
     /// Idempotent: a second call while browsing keeps the one browser.
     public func start() {
         guard browser == nil else { return }
