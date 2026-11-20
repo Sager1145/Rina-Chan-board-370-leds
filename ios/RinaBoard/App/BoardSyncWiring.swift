@@ -12,7 +12,8 @@ import RinaCore
 /// sync coordinator's rule, and the tests of "viewing is not claiming" hold it
 /// to that through this wiring.
 struct BoardSyncWiring: ViewModifier {
-    @Environment(BoardConnection.self) private var connection
+    @Environment(BoardSessionStore.self) private var sessions
+    private var connection: BoardConnection { sessions.active.connection }
     @Environment(AppRouter.self) private var router
     @Environment(BoardStore.self) private var boardStore
     @Environment(ControlViewModel.self) private var editor

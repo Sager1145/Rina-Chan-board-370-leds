@@ -13,7 +13,8 @@ import RinaCore
 struct PresetLiveView: View {
     let part: PerformancePagePart
 
-    @Environment(BoardConnection.self) private var connection
+    @Environment(BoardSessionStore.self) private var sessions
+    private var connection: BoardConnection { sessions.active.connection }
     @Environment(PresetLiveModel.self) private var model
     /// Optional, like every object a preview or a test host may leave out.
     @Environment(PageScope.self) private var scope: PageScope?

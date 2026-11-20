@@ -271,7 +271,8 @@ struct BoardPreviewDetailOnly<Detail: View>: View {
 struct BoardOwnerStatus: View {
     var source: BoardOutputSource
 
-    @Environment(BoardConnection.self) private var connection
+    @Environment(BoardSessionStore.self) private var sessions
+    private var connection: BoardConnection { sessions.active.connection }
     @Environment(PresetLiveModel.self) private var presetLiveModel
     @Environment(VideoPlayerModel.self) private var videoModel
     @Environment(LipSyncModel.self) private var lipSyncModel

@@ -8,7 +8,8 @@ import RinaCore
 /// the way every other tab in this app is: a `List` of `Section`s under a
 /// hidden navigation bar, with the whole-board preview as the first row.
 struct LipSyncView: View {
-    @Environment(BoardConnection.self) private var connection
+    @Environment(BoardSessionStore.self) private var sessions
+    private var connection: BoardConnection { sessions.active.connection }
     @Environment(LipSyncModel.self) private var model
     @Environment(BoardControlCenterModel.self) private var controlCenter
     /// Optional, like every object a preview or a test host may leave out.
@@ -80,7 +81,7 @@ struct LipSyncView: View {
     /// first.
     private func requestStart() {
         confirmations.request(.startLipSync) {
-            Task { await model.start(connection: connection) }
+            Task { [connection = self.connection] in await model.start(connection: connection) }
         }
     }
 

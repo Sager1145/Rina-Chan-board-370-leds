@@ -63,7 +63,7 @@ struct RootTabView: View {
     @Environment(PresetLiveModel.self) private var performance
     @Environment(VideoPlayerModel.self) private var video
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(BoardConnection.self) private var connection
+    private var connection: BoardConnection { sessions.active.connection }
     @Environment(BoardStore.self) private var boardStore
     @Environment(BootLoaderModel.self) private var bootLoader
     @Environment(ControlViewModel.self) private var editor

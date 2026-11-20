@@ -7,7 +7,7 @@ import RinaCore
 /// belong to the Control Center (§63).
 struct ControlView: View {
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(BoardConnection.self) private var connection
+    private var connection: BoardConnection { sessions.active.connection }
     @Environment(BoardSessionStore.self) private var sessions
     @Environment(ControlViewModel.self) private var model
     @Environment(BoardControlCenterModel.self) private var controlCenter
@@ -187,7 +187,7 @@ struct ControlView: View {
     private func requestSend() {
         guard model.canSend else { return }
         confirmations.request(.showFace) {
-            Task { await model.send(connection: connection) }
+            Task { [connection = self.connection] in await model.send(connection: connection) }
         }
     }
 
@@ -458,7 +458,8 @@ struct ControlView: View {
     /// The 实时预览 switch. Its own view: whether it shows on depends on what
     /// the boards report, and only this pill should be redrawn for that.
     private struct LivePreviewToggle: View {
-        @Environment(BoardConnection.self) private var connection
+        @Environment(BoardSessionStore.self) private var sessions
+        private var connection: BoardConnection { sessions.active.connection }
         @Environment(ControlViewModel.self) private var model
         @Environment(ConfirmationPresenter.self) private var confirmations: ConfirmationPresenter?
 

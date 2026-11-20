@@ -174,14 +174,18 @@ final class TargetSwitchCostTests: XCTestCase {
     }
 
     static let budgets: [String: Budget] = [
-        // The first visit to B also loads its whole face library.
-        // Measured at dfcecec (counted views only): 26 bodies, 9 sizings;
-        // 18-20 / 0; 8-10 / 22-23; 23-24 / 44-50. About 10% headroom for
-        // replies that land in a different run-loop turn.
-        "first A->B": Budget(bodies: 29, sizings: 10),
-        "board->board": Budget(bodies: 22, sizings: 0),
+        // Counted views only, on a fresh install of the host app (pages the
+        // host app's own saved settings switch on change these counts).
+        // dfcecec: first visit 24-26 bodies / 9 sizings; board->board 17-20 / 0;
+        // board->group 7-10 / 22-23; group->board 23-24 / 44-50.
+        // Pages reading the board through the session store: 18-30 / 0-9; 14-15 / 0;
+        // 7-9 / 22-25; 16-21 / 31-50. About 10% headroom for replies that land
+        // in a different run-loop turn; the first visit's 55-page library read
+        // spreads over a varying number of turns.
+        "first A->B": Budget(bodies: 33, sizings: 10),
+        "board->board": Budget(bodies: 16, sizings: 0),
         "board->group": Budget(bodies: 11, sizings: 25),
-        "group->board": Budget(bodies: 27, sizings: 55),
+        "group->board": Budget(bodies: 23, sizings: 55),
     ]
 
     static func kind(of label: String) -> String? {
@@ -206,6 +210,12 @@ final class TargetSwitchCostTests: XCTestCase {
             if kind == "board->board" || kind == "first A->B" {
                 // Both boards show the same rows.
                 XCTAssertEqual(cost.insertsOrDeletes, 0, "\(cost.label): rows \(cost.listEvents)")
+            }
+            if kind == "board->board" {
+                // The root reads the board only in tasks and actions. (On the
+                // first visit B's library also loads, which the root reads.)
+                let root = cost.top.filter { $0.name == "RootTabView" }.reduce(0) { $0 + $1.count }
+                XCTAssertEqual(root, 0, "\(cost.label): RootTabView re-ran")
             }
         }
     }
