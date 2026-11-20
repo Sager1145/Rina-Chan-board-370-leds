@@ -89,24 +89,14 @@ final class TargetSwitchCostTests: XCTestCase {
             let bleID = "ble:\(UUID().uuidString)"
             let session = rig.boards.sessions.session(for: bleID, name: "board \(id)")
             let transport = GroupControlFakeTransport()
-            transport.wifiBoardId = id
+            transport.boardUUID = FakeBoardIdentity.uuid(id)
             transport.caps.append("faces_conditional_read_v1")
             transport.facesDocument = faces
             _ = await session.connection.connect(using: transport)
             rig.boards.adopt(transport, as: id)
-            rig.knownBoards.upsert(KnownBoard(id: bleID, name: "board \(id)", physicalBoardID: id))
+            rig.knownBoards.upsert(KnownBoard(id: bleID, name: "board \(id)", physicalBoardID: FakeBoardIdentity.uuid(id)))
         }
         let group = try rig.boards.target(["AAAA", "BBBB"], mode: .stitched)
-        // A group that has been used before already knows its members' saved
-        // ids and names: record them as the auto-connector does on the first
-        // visit, so the switches below measure a group as it usually is.
-        for id in ["AAAA", "BBBB"] {
-            let proven = try XCTUnwrap(rig.boards.sessions.session(matchingGroupMember: id))
-            for knownID in proven.knownIdentifiers {
-                rig.boards.groups.rememberKnownBoardID(knownID, forPhysicalBoardID: id,
-                                                       name: proven.connection.deviceName)
-            }
-        }
         rig.boards.selection.target = .single
         rig.boards.sessions.select(rig.boards.session("AAAA"))
         let settingsBoards = SettingsBoardStore(sessions: rig.boards.sessions, boardStore: rig.knownBoards,
@@ -134,8 +124,8 @@ final class TargetSwitchCostTests: XCTestCase {
         if let root = rig.hostController?.view { findCell(root) }
         ListActivity.install(cellClass: cellClass)
         let switcher = rig.targetSwitcher
-        let boardA = try XCTUnwrap(rig.knownBoards.boards.first { $0.physicalBoardID == "AAAA" }?.id)
-        let boardB = try XCTUnwrap(rig.knownBoards.boards.first { $0.physicalBoardID == "BBBB" }?.id)
+        let boardA = try XCTUnwrap(rig.knownBoards.boards.first { $0.physicalBoardID == FakeBoardIdentity.uuid("AAAA") }?.id)
+        let boardB = try XCTUnwrap(rig.knownBoards.boards.first { $0.physicalBoardID == FakeBoardIdentity.uuid("BBBB") }?.id)
         let steps: [(String, ControlTargetChoice)] = [
             ("A->B", .board(boardB)), ("B->A", .board(boardA)),
             ("A->group", .group(group.id)), ("group->B", .board(boardB)),

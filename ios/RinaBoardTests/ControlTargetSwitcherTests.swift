@@ -109,7 +109,7 @@ final class ControlTargetSwitcherTests: XCTestCase {
     /// saved-board dial never reads browse results, so it starts no browse.
     func testTheFirstBoardSwitchStartsNoBonjourBrowse() async throws {
         let rig = try await makeRig()
-        rig.knownBoards.upsert(KnownBoard(id: "saved-BBBB", name: "board BBBB", physicalBoardID: "BBBB"))
+        rig.knownBoards.upsert(KnownBoard(id: "saved-BBBB", name: "board BBBB", physicalBoardID: FakeBoardIdentity.uuid("BBBB")))
         XCTAssertNil(rig.targetSwitcher.connecting)
 
         rig.targetSwitcher.select(.board("saved-BBBB"))
