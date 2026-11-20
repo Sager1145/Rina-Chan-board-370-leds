@@ -45,10 +45,32 @@ enum SimulatorBoardGroupFixtures {
 
     static var requested: Bool { argument("seedTestGroups") == "YES" }
 
+    /// The saved record `-saveTestBoards YES` keeps for emulator `index`:
+    /// its id is the id of the session `prepare` connects, so the record is
+    /// that session's row in the board lists.
+    static func savedBoard(_ index: Int) -> KnownBoard {
+        KnownBoard(id: "simulator-test-board-\(index)", name: "Test board \(index)", preferredTransport: "wifi",
+                   lastHost: "127.0.0.1", physicalBoardID: emulatorUUID(index))
+    }
+
+    /// A saved board no emulator answers for: the lists' offline line.
+    static let offlineSavedBoard = KnownBoard(
+        id: "simulator-test-board-offline", name: "Test board 9", preferredTransport: "wifi",
+        lastHost: "127.0.0.9", physicalBoardID: emulatorUUID(9))
+
     static func prepare(store: BoardGroupStore, sessions: BoardSessionStore,
-                        coordinator: BoardGroupPlayback, textModel: TextViewModel) async {
+                        coordinator: BoardGroupPlayback, textModel: TextViewModel,
+                        boardStore: BoardStore? = nil) async {
         guard requested, argument("connectTestBoards") == "YES" else { return }
         let port = argument("testBoardPort").flatMap(UInt16.init) ?? 15370
+        // `-saveTestBoards YES`: the connected test boards are saved boards
+        // too, plus one that is offline, so the board lists have lines.
+        if argument("saveTestBoards") == "YES", let boardStore {
+            for index in 1...max(1, min(5, argument("testBoardCount").flatMap(Int.init) ?? 5)) {
+                boardStore.upsert(savedBoard(index))
+            }
+            boardStore.upsert(offlineSavedBoard)
+        }
         // `-testBoardCount 1` is the one-known-board case.
         for index in 1...max(1, min(5, argument("testBoardCount").flatMap(Int.init) ?? 5)) {
             let session = sessions.session(for: "simulator-test-board-\(index)", name: "Test board \(index)")

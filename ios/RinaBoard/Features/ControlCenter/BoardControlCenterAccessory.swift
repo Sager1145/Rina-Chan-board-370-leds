@@ -120,6 +120,7 @@ struct BoardControlCenterAccessory: View {
                 else { onExpand() }
             } label: { toolbarStatus }
             .modifier(AccessoryButtonChrome(isToolbar: true))
+            .controlSize(.large)
             .accessibilityLabel(Text(accessibilityTitle))
             .accessibilityValue(Text(accessibilitySummary))
             .accessibilityHint("展开控制中心")
@@ -127,8 +128,15 @@ struct BoardControlCenterAccessory: View {
 
     }
 
+    /// The label slot every toolbar button gives the native chrome, so the
+    /// chrome is the same full-size circle whatever is drawn in it: a wider
+    /// label makes the glass button grow past the others.
+    static let toolbarLabelSlot = CGSize(width: 12, height: 16)
+
     private var toolbarStatus: some View {
-        statusBadge
+        Color.clear
+            .frame(width: Self.toolbarLabelSlot.width, height: Self.toolbarLabelSlot.height)
+            .overlay { statusBadge.fixedSize() }
             .contentShape(.circle)
     }
 
@@ -293,7 +301,7 @@ struct BoardControlCenterAccessory: View {
             // The label slot determines native chrome size; the overlay
             // keeps the same 22pt swatch used by every other color control.
             Color.clear
-                .frame(width: 16, height: 16)
+                .frame(width: Self.toolbarLabelSlot.width, height: Self.toolbarLabelSlot.height)
                 .overlay {
                     swatchImage(hex: model.colorHexDraft)
                         .renderingMode(.original)
