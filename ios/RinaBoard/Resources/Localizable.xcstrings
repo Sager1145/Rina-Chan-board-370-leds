@@ -36134,6 +36134,52 @@
           }
         }
       }
+    },
+    "切换面板" : {
+      "comment" : "Control centre: the round button that pops up the list of boards and groups",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Switch Board"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ボードを切り替え"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "切換面板"
+          }
+        }
+      }
+    },
+    "还没有保存的面板" : {
+      "comment" : "Board-switch list: shown when no board has been saved yet",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No saved boards yet"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存済みのボードはまだありません"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "還沒有已儲存的面板"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

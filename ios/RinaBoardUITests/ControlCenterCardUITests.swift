@@ -5,7 +5,9 @@ final class ControlCenterCardUITests: XCTestCase {
     @MainActor
     func testCardDragsThroughThreeStopsWithoutCoveringNavigation() throws {
         let app = XCUIApplication()
-        app.launchArguments = ["-initialTab", "control", "-disableStarAnimation", "YES"]
+        // The stops are read by their Chinese names, whatever the simulator's language.
+        app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN",
+                               "-initialTab", "control", "-disableStarAnimation", "YES"]
         app.launch()
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone
                           && app.windows.firstMatch.frame.width < 600,

@@ -522,8 +522,11 @@ struct ControlCenterCardClearance: ViewModifier {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.duoWorkspace) private var duoWorkspace
     @Environment(\.foldedDuo) private var foldedDuo
+    @Environment(\.controlCenterSheetStepsAside) private var sheetStepsAside
 
     private var height: CGFloat {
+        // The sheet is hidden for the keyboard: no room is kept for it.
+        if sheetStepsAside { return 0 }
         let placement = ControlCenterPlacement.resolve(
             splitLayout: BoardPageColumns.isSplit(horizontalSizeClass, duoWorkspace: duoWorkspace),
             foldedDuo: foldedDuo)
@@ -533,9 +536,7 @@ struct ControlCenterCardClearance: ViewModifier {
     }
 
     func body(content: Content) -> some View {
-        content.safeAreaInset(edge: .bottom, spacing: 0) {
-            Color.clear.frame(height: height)
-        }
+        content.modifier(ControlCenterBarInset(height: height))
     }
 }
 

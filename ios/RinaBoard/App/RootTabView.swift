@@ -9,7 +9,7 @@ enum AppTab: String, CaseIterable {
     /// read this, so the two can never differ again.
     static let settingsTitle = LocalizedStringResource("设置")
 
-    /// Whether the floating control-centre card is drawn over this tab.
+    /// Whether the pull-up control-centre sheet is drawn over this tab.
     /// Settings has its own board picker and keeps the whole screen.
     var hasControlCenterCard: Bool { self != .settings }
 
@@ -53,7 +53,8 @@ enum AppTab: String, CaseIterable {
 /// plus the global Control Center.
 ///
 /// The Control Center never replaces the selected tab. On iOS 26 it is a
-/// draggable menu card above the native tab bar. On iOS 17–25 it lives at
+/// pull-up sheet that wraps the native tab bar, with a collapsed, a half and
+/// a full stop (`ControlCenterMenuCard`). On iOS 17–25 it lives at
 /// the top of Settings. The two-column iPad layout has neither: every
 /// page carries the panel under its own board preview — see
 /// `ControlCenterPlacement`.
@@ -125,7 +126,11 @@ struct RootTabView: View {
                         get: { showControlCenter || (controlCenterCardStop != .collapsed && selectedTab.hasControlCenterCard) },
                         set: { presented in
                             showControlCenter = presented
-                            if !presented { controlCenterCardStop = .collapsed }
+                            if !presented {
+                                withAnimation(ControlCenterCardStop.settleAnimation(reduceMotion: reduceMotion)) {
+                                    controlCenterCardStop = .collapsed
+                                }
+                            }
                         })))
                 // 演出 and 视频 both play sound on the phone. Taking the board
                 // already pauses the other while connected; this covers the
@@ -440,7 +445,7 @@ private struct ControlCenterPresenter: ViewModifier {
 /// the OS version alone: the two-column iPad layout has a home for it on every
 /// page and therefore wants neither the accessory nor the Settings link.
 enum ControlCenterPlacement {
-    /// A draggable card above the native tab bar (iOS 26+, single column).
+    /// A pull-up sheet around the native tab bar (iOS 26+, single column).
     case menuCard
     /// One status-only button in Duo’s native vertical bar.
     case statusToolbar
@@ -468,7 +473,7 @@ enum ControlCenterPlacement {
     }
 }
 
-/// Puts the floating control-centre card on a tab that has one.
+/// Puts the pull-up control-centre sheet on a tab that has one.
 struct ControlCenterTabCard: ViewModifier {
     let tab: AppTab
     @Binding var stop: ControlCenterCardStop
