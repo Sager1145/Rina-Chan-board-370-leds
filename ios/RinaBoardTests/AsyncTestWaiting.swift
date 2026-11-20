@@ -35,11 +35,41 @@ func waitUntilTrue(
 extension XCTestCase {
     func makeIsolatedDefaults(prefix: String = "RinaBoardTests") -> UserDefaults {
         let suite = "\(prefix).\(UUID().uuidString)"
-        guard let defaults = UserDefaults(suiteName: suite) else {
+        guard let defaults = CountingUserDefaults(suiteName: suite) else {
             preconditionFailure("Could not create isolated defaults suite \(suite)")
         }
         defaults.removePersistentDomain(forName: suite)
         addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
         return defaults
+    }
+}
+
+/// Defaults that record every write: the key and whether it ran on the main
+/// thread, so a test can say which saves an action caused and where.
+final class CountingUserDefaults: UserDefaults, @unchecked Sendable {
+    struct Write: Equatable {
+        let key: String
+        let onMain: Bool
+    }
+
+    private let lock = NSLock()
+    private var recorded: [Write] = []
+
+    /// Every write since the suite was made, oldest first.
+    var writes: [Write] { lock.withLock { recorded } }
+
+    private func record(_ key: String) {
+        let write = Write(key: key, onMain: Thread.isMainThread)
+        lock.withLock { recorded.append(write) }
+    }
+
+    override func set(_ value: Any?, forKey defaultName: String) {
+        record(defaultName)
+        super.set(value, forKey: defaultName)
+    }
+
+    override func removeObject(forKey defaultName: String) {
+        record(defaultName)
+        super.removeObject(forKey: defaultName)
     }
 }

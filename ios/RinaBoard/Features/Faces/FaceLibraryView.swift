@@ -6,7 +6,8 @@ import RinaCore
 /// import/export, and an explicit copy flow for preserved legacy local data.
 /// Editing hands a board-scoped snapshot to Control through `requestEdit`.
 struct FaceLibraryView: View {
-    @Environment(BoardConnection.self) private var connection
+    @Environment(BoardSessionStore.self) private var sessions
+    private var connection: BoardConnection { sessions.active.connection }
     @Environment(FaceLibraryModel.self) private var model
     @Environment(ConfirmationPresenter.self) private var confirmations: ConfirmationPresenter?
     @Environment(\.dismiss) private var dismiss
@@ -106,6 +107,9 @@ struct FaceLibraryView: View {
     }
 
     var body: some View {
+#if DEBUG // VBC
+        let _ = ViewBodyCounter.hit(Self.self) // VBC
+#endif // VBC
         let all = displayedFaces
         let visible = all.filter(matchesSearch)
         // Rank comes from the entire displayed order, never the search subset.
@@ -209,7 +213,7 @@ struct FaceLibraryView: View {
         // `.task(id:)`: the flag clears when the read lands, which would cancel it.
         .onChange(of: connection.facesDocumentIsStale && !model.isSaving) { _, reload in
             guard reload, isConnected else { return }
-            Task { await model.reload(connection: connection) }
+            Task { [connection = self.connection] in await model.reload(connection: connection) }
         }
         .onChange(of: isConnected) { _, connected in if !connected { dismiss() } }
         .onChange(of: connection.connectionGeneration) { _, _ in dismiss() }
@@ -482,6 +486,9 @@ private struct FaceLibrarySearchPlacement: ViewModifier {
     let inMenu: Bool
 
     @ViewBuilder func body(content: Content) -> some View {
+#if DEBUG // VBC
+        let _ = ViewBodyCounter.hit(Self.self) // VBC
+#endif // VBC
         if inMenu { content }
         else { content.searchable(text: $text, prompt: "搜索表情") }
     }
@@ -491,7 +498,8 @@ private struct FaceLibrarySearchPlacement: ViewModifier {
 /// The legacy store is visible only through this explicit connected-board copy
 /// flow. Its source snapshots remain intact regardless of cancellation/failure.
 private struct LegacyFaceMigrationView: View {
-    @Environment(BoardConnection.self) private var connection
+    @Environment(BoardSessionStore.self) private var sessions
+    private var connection: BoardConnection { sessions.active.connection }
     @Environment(FaceLibraryModel.self) private var library
     @Environment(\.dismiss) private var dismiss
     @State private var faces: [SavedFace] = []
@@ -502,6 +510,9 @@ private struct LegacyFaceMigrationView: View {
     @State private var message: String?
 
     var body: some View {
+#if DEBUG // VBC
+        let _ = ViewBodyCounter.hit(Self.self) // VBC
+#endif // VBC
         NavigationStack {
             List {
                 Section {
@@ -532,7 +543,7 @@ private struct LegacyFaceMigrationView: View {
                     Button("复制到当前面板") {
                         guard let target else { return }
                         copying = true
-                        Task {
+                        Task { [connection = self.connection] in
                             let result = await library.migrateLegacyFaces(
                                 faces.filter { selected.contains($0.id) }, to: target, connection: connection)
                             message = library.operationMessage ?? library.errorMessage

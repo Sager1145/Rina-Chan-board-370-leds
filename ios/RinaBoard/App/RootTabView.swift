@@ -63,7 +63,7 @@ struct RootTabView: View {
     @Environment(PresetLiveModel.self) private var performance
     @Environment(VideoPlayerModel.self) private var video
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(BoardConnection.self) private var connection
+    private var connection: BoardConnection { sessions.active.connection }
     @Environment(BoardStore.self) private var boardStore
     @Environment(BootLoaderModel.self) private var bootLoader
     @Environment(ControlViewModel.self) private var editor
@@ -106,6 +106,9 @@ struct RootTabView: View {
     @State private var controlCenterColumnScroll = ControlCenterColumnScroll()
 
     var body: some View {
+#if DEBUG // VBC
+        let _ = ViewBodyCounter.hit(Self.self) // VBC
+#endif // VBC
         ZStack {
             if contentReady {
                 tabs
@@ -345,6 +348,9 @@ struct RootTabView: View {
 private struct MacWindowScrollEdges: ViewModifier {
     @ViewBuilder
     func body(content: Content) -> some View {
+#if DEBUG // VBC
+        let _ = ViewBodyCounter.hit(Self.self) // VBC
+#endif // VBC
         if #available(iOS 26.0, *) {
             content.scrollEdgeEffectHidden(true, for: .top)
                 // The lists' bounds extend under Catalyst's native titlebar.
@@ -379,6 +385,9 @@ private struct ControlCenterPresenter: ViewModifier {
     }
 
     func body(content: Content) -> some View {
+#if DEBUG // VBC
+        let _ = ViewBodyCounter.hit(Self.self) // VBC
+#endif // VBC
         if #available(iOS 26.0, *), placement != .settingsLink {
             content
                 .environment(\.boardControlCenterLauncher, (placement == .statusToolbar || duoWorkspace)
@@ -476,6 +485,9 @@ struct ControlCenterTabCard: ViewModifier {
 
     @ViewBuilder
     func body(content: Content) -> some View {
+#if DEBUG // VBC
+        let _ = ViewBodyCounter.hit(Self.self) // VBC
+#endif // VBC
         if tab.hasControlCenterCard {
             content.modifier(ControlCenterMenuCard(stop: $stop, namespace: namespace))
         } else {

@@ -40,7 +40,7 @@ final class ControlTargetSwitcher {
     /// The stitches the app is starting or playing, which name their boards too.
     private let engagedGroups: () -> [BoardGroup]
     /// Built on the first switch, as the control centre's own was.
-    private var connecting: ConnectionViewModel?
+    private(set) var connecting: ConnectionViewModel?
 
     init(boardStore: BoardStore, sessions: BoardSessionStore,
          groups: BoardGroupStore, selection: BoardSelectionStore,
@@ -75,7 +75,9 @@ final class ControlTargetSwitcher {
 
     private var connectingModel: ConnectionViewModel {
         if let connecting { return connecting }
-        let model = ConnectionViewModel()
+        // A saved-board dial rebuilds the endpoint from the saved record
+        // and never reads browse results, so the switch starts no browse.
+        let model = ConnectionViewModel(startBonjourBrowsing: false)
         connecting = model
         return model
     }

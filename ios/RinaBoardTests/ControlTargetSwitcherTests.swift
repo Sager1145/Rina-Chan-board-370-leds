@@ -105,6 +105,21 @@ final class ControlTargetSwitcherTests: XCTestCase {
         XCTAssertEqual(rig.leases(["AAAA", "BBBB"]), leases)
     }
 
+    /// The first board switch builds the switcher's connection model; a
+    /// saved-board dial never reads browse results, so it starts no browse.
+    func testTheFirstBoardSwitchStartsNoBonjourBrowse() async throws {
+        let rig = try await makeRig()
+        rig.knownBoards.upsert(KnownBoard(id: "saved-BBBB", name: "board BBBB", physicalBoardID: "BBBB"))
+        XCTAssertNil(rig.targetSwitcher.connecting)
+
+        rig.targetSwitcher.select(.board("saved-BBBB"))
+
+        let model = try XCTUnwrap(rig.targetSwitcher.connecting, "the switch builds its model")
+        XCTAssertFalse(model.bonjour.isBrowsing)
+        await rig.settle()
+        XCTAssertFalse(model.bonjour.isBrowsing)
+    }
+
     func testChoosingAnUnknownBoardChangesNothing() async throws {
         let rig = try await makeRig()
         let group = rig.boards.groups.create(name: "pair")

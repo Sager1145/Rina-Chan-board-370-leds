@@ -330,6 +330,29 @@ final class FaceLibraryModel {
     }
     #endif
 
+    /// Checks and decodes a board's library reply. Tests replace it to hold
+    /// a parse in flight.
+    @ObservationIgnored var boardLibraryDecoder: @Sendable (Data) throws -> FaceDocument = {
+        try FaceLibraryModel.decodeBoardLibrary($0)
+    }
+
+    /// The library a board sent, or `fileReadCorruptFile` when it is not one
+    /// whole, well-formed document. Pure, so it can run off the main actor.
+    nonisolated static func decodeBoardLibrary(_ data: Data) throws -> FaceDocument {
+        guard let envelope = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              envelope["category"] as? String == FaceDocument.expectedCategory,
+              envelope["faces"] is [[String: Any]] else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        let parsed = try FaceDocument.decodedForImport(jsonData: data)
+        guard parsed.skippedFaceCount == 0,
+              parsed.document.faces.allSatisfy({ $0.packedFrame != nil }),
+              Set(parsed.document.faces.map(\.id)).count == parsed.document.faces.count else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        return parsed.document
+    }
+
     @discardableResult
     func reload(connection: BoardConnection, bundle: Bundle = .main) async -> Bool {
         _ = bundle // Source-compatible with older callers and test bundles.
@@ -354,22 +377,27 @@ final class FaceLibraryModel {
             let data = try await connection.getFaces()
             guard generation == connection.connectionGeneration,
                   revision == boardLoadRevision else { return false }
-            guard let envelope = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  envelope["category"] as? String == FaceDocument.expectedCategory,
-                  envelope["faces"] is [[String: Any]] else {
-                throw CocoaError(.fileReadCorruptFile)
+            // The generation and boot this document was read at, before the
+            // parse below suspends.
+            let readGen = connection.currentFacesGeneration
+            let readBoot = connection.bootId
+            // Parsed off the main actor: it runs on every board visit.
+            let decode = boardLibraryDecoder
+            let document = try await Task.detached(priority: .userInitiated) { try decode(data) }.value
+            // A newer read, or another link, may have started meanwhile.
+            guard generation == connection.connectionGeneration,
+                  revision == boardLoadRevision else { return false }
+            // A face write confirmed during the parse: this document is older
+            // than the board, so read it again.
+            guard connection.currentFacesGeneration == readGen,
+                  connection.bootId == readBoot else {
+                return await reload(connection: connection, bundle: bundle)
             }
-            let parsed = try FaceDocument.decodedForImport(jsonData: data)
-            guard parsed.skippedFaceCount == 0,
-                  parsed.document.faces.allSatisfy({ $0.packedFrame != nil }),
-                  Set(parsed.document.faces.map(\.id)).count == parsed.document.faces.count else {
-                throw CocoaError(.fileReadCorruptFile)
-            }
-            faceDocument = parsed.document
+            faceDocument = document
             boardID = currentBoardID
             boardGeneration = generation
-            boardBootId = connection.bootId
-            boardFacesGen = connection.currentFacesGeneration
+            boardBootId = readBoot
+            boardFacesGen = readGen
             return true
         } catch is CancellationError {
             return false

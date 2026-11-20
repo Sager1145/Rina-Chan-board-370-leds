@@ -31,6 +31,7 @@ final class PageRig {
     let video = VideoPlayerModel()
     let connector: GroupAutoConnector
     let targetSwitcher: ControlTargetSwitcher
+    let bootLoader = BootLoaderModel()
     let peerSettings: PeerSettingsDispatcher
     /// The app's own connection-lifecycle sync, which `RootTabView` runs for
     /// whichever board the pages look at.
@@ -152,7 +153,7 @@ final class PageRig {
             .environment(peerSettings)
             .environment(scope)
             .environment(confirmations)
-            .environment(BootLoaderModel())
+            .environment(bootLoader)
             .environment(controlCenter)
             .environment(SettingsWorkspace())
             .environment(faceLibrary)
@@ -195,8 +196,15 @@ private struct ActiveBoardEnvironment<Content: View>: View {
     let sessions: BoardSessionStore
     let content: Content
 
+    /// Measurement aid (TargetSwitchCostTests): RINA_FREEZE_CONNECTION_ENV
+    /// keeps the first board in the environment while the stores move on,
+    /// to tell what swapping the environment object costs by itself.
+    @State private var frozen: BoardConnection?
+
     var body: some View {
-        content.environment(sessions.active.connection)
+        let freezes = ProcessInfo.processInfo.environment["RINA_FREEZE_CONNECTION_ENV"] != nil
+        content.environment(freezes ? (frozen ?? sessions.active.connection) : sessions.active.connection)
+            .onAppear { if freezes, frozen == nil { frozen = sessions.active.connection } }
     }
 }
 

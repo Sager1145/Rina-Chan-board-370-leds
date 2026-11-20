@@ -40,7 +40,8 @@ extension BoardConnection {
 /// the same height whatever the state, so the controls below it never shift
 /// when a power report arrives or the board disconnects.
 struct BoardBatteryRow: View {
-    @Environment(BoardConnection.self) private var connection
+    @Environment(BoardSessionStore.self) private var sessions
+    private var connection: BoardConnection { sessions.active.connection }
 
     var body: some View {
         let reading = connection.batteryReading

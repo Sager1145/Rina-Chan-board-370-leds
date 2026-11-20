@@ -6,7 +6,8 @@ import RinaCore
 /// face or colour never also expands the card. Only the status button opens it.
 @available(iOS 26.0, *)
 struct BoardControlCenterAccessory: View {
-    @Environment(BoardConnection.self) private var connection
+    @Environment(BoardSessionStore.self) private var sessions
+    private var connection: BoardConnection { sessions.active.connection }
     @Environment(BoardControlCenterModel.self) private var model
     @Environment(BoardGroupStore.self) private var groupStore
     @Environment(BoardGroupPlayback.self) private var groupCoordinator
@@ -340,7 +341,7 @@ struct BoardControlCenterAccessory: View {
     private func toolbarColorRow(name: String, hex: String) -> some View {
         Button {
             showsToolbarColors = false
-            Task { await model.setColor(hex: hex, connection: connection) }
+            Task { [connection = self.connection] in await model.setColor(hex: hex, connection: connection) }
         } label: {
             Label {
                 Text(ColorPresets.displayName(name))
@@ -486,7 +487,7 @@ struct BoardControlCenterAccessory: View {
     /// Like the mode control, it asks before taking boards out of another mode.
     private func stepFace(direction: Int) async {
         confirmations.request(.stepFace) {
-            Task { await model.step(face: direction, connection: connection, groupSynced: groupControlSynced, cycler: groupAutoCycler) }
+            Task { [connection = self.connection] in await model.step(face: direction, connection: connection, groupSynced: groupControlSynced, cycler: groupAutoCycler) }
         }
     }
 
@@ -554,7 +555,7 @@ struct BoardControlCenterAccessory: View {
     private func colorMenuItem(name: String, hex: String) -> some View {
         Toggle(isOn: Binding(
             get: { isCurrentColor(hex) },
-            set: { _ in Task { await model.setColor(hex: hex, connection: connection) } }
+            set: { _ in Task { [connection = self.connection] in await model.setColor(hex: hex, connection: connection) } }
         )) {
             Label {
                 Text(name)

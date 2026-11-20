@@ -101,7 +101,8 @@ private struct RevealedTrailingMargin: ViewModifier, Animatable {
     let margin: CGFloat
     let barInset: CGFloat
     var reveal: CGFloat
-    var animatableData: CGFloat {
+    // Animatable's requirement is nonisolated; ViewModifier makes the type main-actor.
+    nonisolated var animatableData: CGFloat {
         get { reveal }
         set { reveal = newValue }
     }
@@ -302,7 +303,8 @@ private struct SettingsCategoryRows: View {
     @Environment(SettingsWorkspace.self) private var workspace
     @Environment(SettingsBoardStore.self) private var settingsBoard
     /// The controlled board, for the Control Center row's summary only.
-    @Environment(BoardConnection.self) private var connection
+    @Environment(BoardSessionStore.self) private var sessions
+    private var connection: BoardConnection { sessions.active.connection }
     @Environment(BoardGroupStore.self) private var groupStore
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
@@ -654,7 +656,7 @@ private struct SettingsDialogs: ViewModifier {
             .confirmationDialog(title(NSLocalizedString("向「%@」发送全亮图案？", comment: "all-on test pattern confirmation, board name")),
                                 isPresented: $workspace.confirmDebugAllOn, titleVisibility: .visible) {
                 Button("发送全亮", role: .destructive) {
-                    Task { await debug.sendPattern(.allOn, connection: connection) }
+                    Task { [connection = self.connection] in await debug.sendPattern(.allOn, connection: connection) }
                 }
                 Button("取消", role: .cancel) {}
             } message: {
@@ -663,7 +665,7 @@ private struct SettingsDialogs: ViewModifier {
             .confirmationDialog(title(NSLocalizedString("重置「%@」的最低电压？", comment: "reset minimum battery voltage confirmation, board name")),
                                 isPresented: $workspace.confirmDebugResetMin, titleVisibility: .visible) {
                 Button("重置", role: .destructive) {
-                    Task { await debug.runCommand(.resetBatteryMin, connection: connection) }
+                    Task { [connection = self.connection] in await debug.runCommand(.resetBatteryMin, connection: connection) }
                 }
                 Button("取消", role: .cancel) {}
             } message: {
@@ -672,7 +674,7 @@ private struct SettingsDialogs: ViewModifier {
             .confirmationDialog(title(NSLocalizedString("重置「%@」的最高电压？", comment: "reset maximum battery voltage confirmation, board name")),
                                 isPresented: $workspace.confirmDebugResetMax, titleVisibility: .visible) {
                 Button("重置", role: .destructive) {
-                    Task { await debug.runCommand(.resetBatteryMax, connection: connection) }
+                    Task { [connection = self.connection] in await debug.runCommand(.resetBatteryMax, connection: connection) }
                 }
                 Button("取消", role: .cancel) {}
             } message: {
@@ -684,7 +686,7 @@ private struct SettingsDialogs: ViewModifier {
                     // The confirmation covers the text on screen: the model
                     // drops it as soon as the input changes.
                     debug.monitorDestructiveConfirmed = true
-                    Task { await debug.sendMonitorCommand(connection: connection) }
+                    Task { [connection = self.connection] in await debug.sendMonitorCommand(connection: connection) }
                 }
                 Button("取消", role: .cancel) {}
             } message: {

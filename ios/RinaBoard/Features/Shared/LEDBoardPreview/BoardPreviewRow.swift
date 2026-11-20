@@ -102,6 +102,9 @@ struct BoardPreviewRow: View {
     }
 
     var body: some View {
+#if DEBUG // VBC
+        let _ = ViewBodyCounter.hit(Self.self) // VBC
+#endif // VBC
         let holding = isHoldingForLaunch
         let shown = pausedFrame.resolve(live: frame, paused: isPaused)
         LEDBoardPreview(frame: holding ? PackedFrame() : shown,
@@ -201,6 +204,9 @@ struct BoardPreviewStatus<Detail: View>: View {
     /// current width would flip between one and two lines as it ticks, making
     /// everything below the footer jump.
     var body: some View {
+#if DEBUG // VBC
+        let _ = ViewBodyCounter.hit(Self.self) // VBC
+#endif // VBC
         let layout = dynamicTypeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
             : AnyLayout(HStackLayout(spacing: 8))
@@ -239,6 +245,9 @@ struct BoardPreviewDetailOnly<Detail: View>: View {
     init(@ViewBuilder detail: () -> Detail) { self.detail = detail() }
 
     var body: some View {
+#if DEBUG // VBC
+        let _ = ViewBodyCounter.hit(Self.self) // VBC
+#endif // VBC
         detail
             .foregroundStyle(.secondary)
             .lineLimit(1)
@@ -262,13 +271,17 @@ struct BoardPreviewDetailOnly<Detail: View>: View {
 struct BoardOwnerStatus: View {
     var source: BoardOutputSource
 
-    @Environment(BoardConnection.self) private var connection
+    @Environment(BoardSessionStore.self) private var sessions
+    private var connection: BoardConnection { sessions.active.connection }
     @Environment(PresetLiveModel.self) private var presetLiveModel
     @Environment(VideoPlayerModel.self) private var videoModel
     @Environment(LipSyncModel.self) private var lipSyncModel
     @Environment(TextViewModel.self) private var textModel
 
     var body: some View {
+#if DEBUG // VBC
+        let _ = ViewBodyCounter.hit(Self.self) // VBC
+#endif // VBC
         switch source {
         case .performance:
             let playing = presetLiveModel.isPlaying
