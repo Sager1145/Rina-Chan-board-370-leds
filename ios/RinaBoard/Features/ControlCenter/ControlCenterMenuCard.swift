@@ -246,7 +246,17 @@ private struct ControlCenterSheet: View {
                 // cut rows across the glass.
                 .scrollEdgeEffectStyle(.soft, for: .top)
                 .frame(height: max(0, height - ControlCenterCardStop.collapsedHeight))
-                .clipped()
+                // Rows leave the list's area dimmed out, under the row of
+                // buttons above and over the tab bar below, never cut flat.
+                .mask {
+                    VStack(spacing: 0) {
+                        LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+                            .frame(height: 12)
+                        Color.black
+                        LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+                            .frame(height: 16)
+                    }
+                }
                 .opacity(detents.revealProgress(height: Double(height)))
                 .transition(.opacity)
             }
