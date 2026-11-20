@@ -24,6 +24,8 @@ HOST = os.environ.get("RINA_EMU_HOST", "0.0.0.0")
 PORT = int(os.environ.get("RINA_EMU_PORT", "5370"))
 BOARD_ID = os.environ.get("RINA_EMU_BOARD_ID")
 BOARD_NAME = os.environ.get("RINA_EMU_BOARD_NAME")
+# The board's only identity (firmware get_info/status `uuid`); the app refuses a board without one.
+BOARD_UUID = os.environ.get("RINA_EMU_UUID", "00000000-0000-0000-0000-000000000001")
 def stored_face_frame(index):
     return bytes([index & 0xFF]) + bytes(46)
 FACES = [{"id": "face%d" % i, "frame": stored_face_frame(i)} for i in range(5)]
@@ -60,7 +62,7 @@ CONNS = []
 def _status():
     ident = getattr(IDENT, "id", "EMU-1")
     playback = scroll_meta()
-    return {"ok": True, "power": {"ok": True, "batteryPercent": 73, "batteryValid": True, "charging": False},
+    return {"ok": True, "uuid": BOARD_UUID, "power": {"ok": True, "batteryPercent": 73, "batteryValid": True, "charging": False},
             "wifi": {"ip": ident, "boardId": BOARD_ID or "EMU-" + ident},
             "renderer": {"mode": current_state()["mode"], "brightness": current_state()["brightness"], "color": current_state()["color"],
                          "autoIntervalMs": current_state()["autoIntervalMs"], "autoFaceIndex": current_state()["autoFaceIndex"],
@@ -173,7 +175,7 @@ def _handle_cmd(obj):
     if c == "get_info":
         changed = False
         ident = getattr(IDENT, "id", "EMU-1")
-        return {"ok": True, "proto": 1, "name": BOARD_NAME or "模拟板 " + ident, "defaultName": "模拟板 " + ident, "bootId": "deadbeef",
+        return {"ok": True, "proto": 1, "name": BOARD_NAME or "模拟板 " + ident, "defaultName": "模拟板 " + ident, "uuid": BOARD_UUID, "bootId": "deadbeef",
                 "caps": ["identify", "clock_sample", "scroll_viewport", "group_start", "group_60fps", "apply_face_frame"]}, changed
     if c == "set_brightness": current_state()["brightness"] = int(obj.get("raw", current_state()["brightness"]))
     elif c == "set_color": current_state()["color"] = obj.get("hex", current_state()["color"])
