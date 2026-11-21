@@ -56,7 +56,14 @@ struct PresetLiveView: View {
 
     @ViewBuilder
     private var previewBoard: some View {
-        BoardPagePreview(page: .performance, isEnabled: !model.isPlaying && model.canPlay, action: requestPlay) {
+        BoardPagePreview(page: .performance, isEnabled: !model.isPlaying && model.canPlay,
+                         disabledReason: NoticeActionText.text(
+                            for: PageActionBlock.performance(
+                                isPlaying: model.isPlaying, hasScript: model.script != nil,
+                                hasAudio: model.hasAudio,
+                                hasSelection: model.selectedBuiltIn != nil || model.isCustomMode),
+                            page: .performance),
+                         action: requestPlay) {
             BoardPreviewRow(
                 frame: model.previewFrame,
                 accessibilityDescription: previewAccessibilityDescription
@@ -89,7 +96,14 @@ struct PresetLiveView: View {
         } else if isConnected, let source = connection.output.source, source != .performance {
             // Some other feature owns board output right now: show the
             // board's real mode instead of "已暂停" or "未播放".
-            BoardOwnerStatus(source: source)
+            BoardOwnerStatus(source: source) {
+                // While a group's output drives the boards, the page's own
+                // state stays beside what they do.
+                HStack(spacing: 4) {
+                    Text(model.hasPlaybackProgress ? "已暂停" : "未播放")
+                    PresetLiveKeyframeCounterView()
+                }
+            }
         } else if model.hasPlaybackProgress {
             BoardPreviewStatus("已暂停", systemImage: "pause.circle", tone: .neutral) {
                 PresetLiveKeyframeCounterView()

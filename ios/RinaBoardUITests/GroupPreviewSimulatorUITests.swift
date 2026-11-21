@@ -90,7 +90,7 @@ final class GroupPreviewSimulatorUITests: XCTestCase {
                 let previews = cells.allElementsBoundByIndex
                 return previews.count == count && previews.allSatisfy {
                     plays ? ($0.label.contains("Playing") || $0.label.contains("播放中") || $0.label.contains("Ready") || $0.label.contains("就绪"))
-                        : !($0.label.contains("Offline") || $0.label.contains("离线"))
+                        : !($0.label.contains("Not connected") || $0.label.contains("未连接"))
                 }
             }
             XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: ready, object: app)], timeout: 30), .completed,
@@ -112,7 +112,7 @@ final class GroupPreviewSimulatorUITests: XCTestCase {
             for cell in initial {
                 XCTAssertGreaterThanOrEqual(cell.frame.width, 65)
                 XCTAssertGreaterThan(cell.frame.height, 44)
-                XCTAssertFalse(cell.label.contains("Offline"))
+                XCTAssertFalse(cell.label.contains("Not connected") || cell.label.contains("未连接"))
             }
             // Freeze identities before dragging: index-bound XCUIElements
             // resolve again after reorder and would otherwise change the expected order.

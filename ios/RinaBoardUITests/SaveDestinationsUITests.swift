@@ -34,7 +34,7 @@ final class SaveDestinationsUITests: XCTestCase {
         let connected = NSPredicate { _, _ in
             let members = previews.allElementsBoundByIndex
             return members.count == 5 && members.allSatisfy {
-                !$0.label.contains("Offline") && !$0.label.contains("离线")
+                !$0.label.contains("Not connected") && !$0.label.contains("未连接")
             }
         }
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: connected, object: nil)],

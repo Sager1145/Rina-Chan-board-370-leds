@@ -74,4 +74,71 @@ public enum NoticeLayoutRules {
     public static func bottomInset(cardIsFloating: Bool, cardHeight: Double) -> Double {
         cardIsFloating ? cardHeight + controlCenterCardGap : 0
     }
+
+    // MARK: What the notice says about its action
+
+    /// The second line of the strip, and the body of the details: what the
+    /// page's action would do, or why it cannot run now. A disabled action is
+    /// never described as available.
+    public enum ActionLine: Equatable, Sendable {
+        /// The action is available: say what it would do.
+        case consequence
+        /// The action is off; this is why (the page's own reason).
+        case reason(String)
+        /// The action is off and the page gave no reason of its own.
+        case unavailable
+        /// The boards' modes have not been read yet.
+        case reading
+    }
+
+    /// - Parameters:
+    ///   - hasAction: the notice offers the page's action at all.
+    ///   - isEnabled: the page says the action can run now.
+    ///   - isReading: a board in scope has not said what it is doing yet,
+    ///     which also disables the button.
+    ///   - disabledReason: the page's words for why it cannot run.
+    public static func actionLine(hasAction: Bool, isEnabled: Bool, isReading: Bool,
+                                  disabledReason: String?) -> ActionLine {
+        guard hasAction else { return .consequence }
+        if !isEnabled {
+            if let disabledReason, !disabledReason.isEmpty { return .reason(disabledReason) }
+            return isReading ? .reading : .unavailable
+        }
+        return isReading ? .reading : .consequence
+    }
+
+    /// Whether the action's button can be pressed: the inverse of every case
+    /// of `actionLine` that is not `.consequence`.
+    public static func actionIsAvailable(hasAction: Bool, isEnabled: Bool, isReading: Bool) -> Bool {
+        hasAction && isEnabled && !isReading
+    }
+
+    /// The details popover's title: the notice's own headline, without the
+    /// trailing ellipsis of a truncated or "asks first" phrase ("…", "...").
+    public static func detailsTitle(headline: String) -> String {
+        var title = headline.trimmingCharacters(in: .whitespacesAndNewlines)
+        while title.hasSuffix("…") || title.hasSuffix("...") {
+            title = String(title.dropLast(title.hasSuffix("…") ? 1 : 3))
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return title
+    }
+
+    // MARK: The board's picture while it stitches text
+
+    /// What a short caption inside the On Board picture says when the board
+    /// has no frame to draw.
+    public enum OnBoardCaption: Equatable, Sendable {
+        case none
+        /// The board shows scrolling text from the Text page as part of a stitch.
+        case stitchedText
+    }
+
+    /// The caption of the On Board picture: only for a board that stitches
+    /// text, and only while the picture's own placeholder text (which already
+    /// says what the board does) is not drawn.
+    public static func onBoardCaption(mode: OutputArbitration.BoardMode, placeholderTextShown: Bool) -> OnBoardCaption {
+        guard !placeholderTextShown, case .stitched = mode else { return .none }
+        return .stitchedText
+    }
 }

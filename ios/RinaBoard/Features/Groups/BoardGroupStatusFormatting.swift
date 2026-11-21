@@ -6,7 +6,7 @@ import RinaCore
 enum BoardGroupStatusFormatting {
     static func text(_ status: BoardGroupCoordinator.MemberStatus) -> String {
         switch status {
-        case .offline: return String(localized: "离线")
+        case .offline: return String(localized: "未连接")
         case .connected: return String(localized: "已连接")
         case .unsupported: return String(localized: "不支持")
         case .uploading(let progress): return String(localized: "上传中 \(Int(progress * 100))%")

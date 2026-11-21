@@ -93,7 +93,7 @@ final class ModeBannerTests: XCTestCase {
         XCTAssertTrue(banner.listsEachBoard)
         let same = ModeBanner.resolve(page: .control, boards: [boards[0], B(id: "C", name: "C", mode: .manualFace)])
         XCTAssertEqual(same.activity, .manualFace)
-        XCTAssertFalse(same.listsEachBoard)
+        XCTAssertTrue(same.listsEachBoard, "several boards are listed whether or not they agree")
     }
 
     func testTwoBoardsInTheSameOtherModeAreNotMixed() {
@@ -119,7 +119,21 @@ final class ModeBannerTests: XCTestCase {
         XCTAssertEqual(ModeBanner.resolve(page: .text, boards: []).tone, .notConnected)
     }
 
-    func testEachBoardGetsALineOnlyWhenTheBoardsDifferOrOneIsAwayOrStitched() {
+    func testTheRowsOfATargetDoNotChangeWhenABoardChangesMode() {
+        typealias B = PageModeStatus.Board
+        let modes: [OutputArbitration.BoardMode] = [.manualFace, .textScroll, .offline, .stitched(slot: 0, phase: .playing), .auto]
+        for page in ContentPage.allCases {
+            for mode in modes {
+                let banner = ModeBanner.resolve(page: page, boards: [B(id: "A", name: "A", mode: .manualFace),
+                                                                     B(id: "B", name: "B", mode: mode)])
+                if banner.tone == .notConnected { continue }
+                XCTAssertEqual(banner.lines.count, 2, "\(page) \(mode)")
+                XCTAssertTrue(banner.listsEachBoard, "\(page) \(mode)")
+            }
+        }
+    }
+
+    func testEachBoardGetsALineWheneverSeveralAreInScopeWhateverTheirModes() {
         typealias B = PageModeStatus.Board
         let manual = B(id: "A", name: "A", mode: .manualFace)
         let manualB = B(id: "B", name: "B", mode: .manualFace)
@@ -127,7 +141,7 @@ final class ModeBannerTests: XCTestCase {
         let away = B(id: "B", name: "B", mode: .offline)
         let stitched = B(id: "B", name: "B", mode: .stitched(slot: 1, phase: .playing), stitchSize: 2)
         XCTAssertFalse(ModeBanner.resolve(page: .control, boards: [manual]).listsEachBoard, "one board")
-        XCTAssertFalse(ModeBanner.resolve(page: .control, boards: [manual, manualB]).listsEachBoard, "same mode")
+        XCTAssertTrue(ModeBanner.resolve(page: .control, boards: [manual, manualB]).listsEachBoard, "same mode")
         XCTAssertTrue(ModeBanner.resolve(page: .control, boards: [manual, text]).listsEachBoard, "mixed")
         XCTAssertTrue(ModeBanner.resolve(page: .control, boards: [manual, away]).listsEachBoard, "one away")
         XCTAssertTrue(ModeBanner.resolve(page: .control, boards: [manual, stitched]).listsEachBoard, "one stitched")
