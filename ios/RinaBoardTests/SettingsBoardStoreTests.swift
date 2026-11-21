@@ -112,6 +112,22 @@ final class SettingsBoardStoreTests: XCTestCase {
         XCTAssertEqual(store.current?.id, "b.local")
     }
 
+    func testBoardPageFromAPageHeaderPushesOnTopOfIt() {
+        let workspace = SettingsWorkspace(initialSelection: .board)
+        XCTAssertEqual(workspace.stackPath, [.board])
+        workspace.boardPickerOrigin = .board
+        workspace.selection = .configBoard
+        XCTAssertEqual(workspace.stackPath, [.board, .configBoard])
+        workspace.setStackPath([.board])   // Back
+        XCTAssertEqual(workspace.selection, .board)
+        workspace.boardPickerOrigin = .board
+        workspace.selection = .configBoard
+        workspace.returnFromBoardPage()    // a board chosen
+        XCTAssertEqual(workspace.stackPath, [.board])
+        workspace.selection = .configBoard // from the category list
+        XCTAssertEqual(workspace.stackPath, [.configBoard])
+    }
+
     func testReturningFromTheBoardPageGoesBackToThePageThatOpenedIt() {
         let workspace = SettingsWorkspace(initialSelection: .board)
         workspace.boardPickerOrigin = .board

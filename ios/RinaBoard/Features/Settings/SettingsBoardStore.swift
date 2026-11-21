@@ -116,6 +116,12 @@ final class SettingsBoardStore {
         return true
     }
 
+    /// The config board's name for the "正在设置" rows: F1 labelled with its
+    /// group and place when it is in one of `labelGroups`, or the empty-state text.
+    func configBoardName(labelGroups: [BoardGroup]) -> String {
+        current?.labelledName(in: labelGroups) ?? String(localized: "还没有璃奈板")
+    }
+
     /// What the board page lists, built from one pass over the boards: plain
     /// values, so the rows do no lookups of their own. `groups` are the saved
     /// groups, for the membership text.

@@ -273,15 +273,8 @@ private struct SettingsStackLayout: View {
         .toolbarTitleDisplayMode(.inline)
     }
 
-    /// The stack is a projection of `selection`: one page deep, or the list.
     private var path: Binding<[SettingsCategory]> {
-        Binding(get: { workspace.selection.map { [$0] } ?? [] },
-                set: {
-                    // Back on the list, nothing is open: a group the split
-                    // layout was editing must not reopen with the next push.
-                    if $0.isEmpty { workspace.editingGroupID = nil }
-                    workspace.selection = $0.last
-                })
+        Binding(get: { workspace.stackPath }, set: { workspace.setStackPath($0) })
     }
 }
 
@@ -312,6 +305,7 @@ private struct SettingsCategoryRows: View {
     /// §3), so the row that pushes it can show which one is active — on
     /// iOS 17–25 there is no tab-bar accessory to show it instead.
     @Environment(BoardSelectionStore.self) private var selectionStore
+    @Environment(BoardRuntimeStore.self) private var runtimes
 
     private var controlCenterInSettings: Bool {
         ControlCenterPlacement.resolve(
@@ -381,7 +375,8 @@ private struct SettingsCategoryRows: View {
             // The row that names the board the pages below it are about; it
             // opens the list of boards, like any other row opens its page.
             SettingsBoardPickerLabel(title: String(localized: "正在设置"),
-                                     boardName: settingsBoard.current?.name ?? String(localized: "还没有璃奈板"),
+                                     boardName: settingsBoard.configBoardName(
+                                        labelGroups: [selectionStore.targetedGroup].compactMap { $0 } + runtimes.engagedGroups()),
                                      systemImage: category.systemImage,
                                      fixedHeight: SettingsColumnMetrics.isMac)
                 .statusProbe("configBoardListPicker")

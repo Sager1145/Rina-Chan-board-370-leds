@@ -11,6 +11,8 @@ struct SettingsBoardPickerRow: View {
 
     @Environment(SettingsBoardStore.self) private var settingsBoard
     @Environment(SettingsWorkspace.self) private var workspace
+    /// F1: the name with its group and place, computed once by the page.
+    let boardName: String
 
     var body: some View {
         Button {
@@ -18,7 +20,7 @@ struct SettingsBoardPickerRow: View {
             workspace.selection = .configBoard
         } label: {
             SettingsBoardPickerLabel(title: String(localized: "正在设置"),
-                                     boardName: settingsBoard.current?.name ?? String(localized: "还没有璃奈板"),
+                                     boardName: boardName,
                                      showsDisclosure: true)
                 .contentShape(Rectangle())
         }
@@ -155,13 +157,15 @@ struct SettingsBoardHeaderSection: View {
     @Environment(SettingsBoardStore.self) private var settingsBoard
     @Environment(SettingsWorkspace.self) private var workspace
     @Environment(BoardRuntimeStore.self) private var runtimes
+    @Environment(BoardSelectionStore.self) private var selectionStore
     @Environment(\.settingsSidebarIsVisible) private var sidebarIsVisible
 
     var body: some View {
         Section {
             // With the sidebar beside this page, its row is the one picker.
             if !sidebarIsVisible {
-                SettingsBoardPickerRow(page: page)
+                SettingsBoardPickerRow(page: page, boardName: settingsBoard.configBoardName(
+                    labelGroups: [selectionStore.targetedGroup].compactMap { $0 } + runtimes.engagedGroups()))
             }
             // The config board is not the scope, and its record id is not a
             // physical board id: its mode is read by its link. An offline

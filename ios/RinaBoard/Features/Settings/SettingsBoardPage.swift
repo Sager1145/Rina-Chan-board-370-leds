@@ -23,13 +23,13 @@ struct SettingsBoardPage: View {
                 } else {
                     Section {
                         ForEach(rows) { row in boardRow(row) }
-                    } footer: {
-                        Text("这里只决定设置页显示哪一块璃奈板的设置，不改变其他页面控制的对象。")
                     }
-                    Section {
-                        Button("添加璃奈板…", systemImage: "plus") { workspace.isAddingBoard = true }
-                            .accessibilityIdentifier("settings.configBoardPicker.add")
-                    }
+                }
+                Section {
+                    Button("添加璃奈板…", systemImage: "plus") { workspace.isAddingBoard = true }
+                        .accessibilityIdentifier("settings.configBoardPicker.add")
+                } footer: {
+                    Text("这里只决定设置页显示哪一块璃奈板的设置，不改变其他页面控制的对象。")
                 }
             }
             .rinaTranslucentRows()
@@ -72,12 +72,34 @@ struct SettingsBoardPage: View {
     }
 
     private func choose(_ id: String) {
-        settingsBoard.choose(id: id)
+        Self.choose(id, in: settingsBoard, workspace: workspace, sidebarIsVisible: sidebarIsVisible)
+    }
+
+    /// Makes `id` the Settings board; alone in the one-column layout the
+    /// page then goes back.
+    static func choose(_ id: String, in store: SettingsBoardStore, workspace: SettingsWorkspace,
+                       sidebarIsVisible: Bool) {
+        store.choose(id: id)
         if !sidebarIsVisible { workspace.returnFromBoardPage() }
     }
 }
 
 extension SettingsWorkspace {
+    /// The one-column stack as a projection of `selection`: the list, one
+    /// page, or two while the board page is open from a page's header, so it
+    /// pushes on top of that page and Back returns to it.
+    var stackPath: [SettingsCategory] {
+        if selection == .configBoard, let boardPickerOrigin { return [boardPickerOrigin, .configBoard] }
+        return selection.map { [$0] } ?? []
+    }
+
+    func setStackPath(_ path: [SettingsCategory]) {
+        // Back on the list, nothing is open: a group the split layout was
+        // editing must not reopen with the next push.
+        if path.isEmpty { editingGroupID = nil }
+        selection = path.last
+    }
+
     /// Leaves the board page in the one-column layout: back to the page
     /// whose header opened it, or to the category list.
     func returnFromBoardPage() {

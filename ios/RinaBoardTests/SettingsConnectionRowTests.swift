@@ -358,7 +358,10 @@ final class SettingsConnectionRowTests: XCTestCase {
             XCTAssertEqual(BoardStatusProbe.count("configBoardRow"), 1, "layout: \(mode)")
 
             // Choosing the other board moves the check; the list stays up.
-            store.choose(id: "b.local")
+            SettingsBoardPage.choose("b.local", in: store, workspace: workspace,
+                                     sidebarIsVisible: mode == .split)
+            XCTAssertEqual(workspace.selection, mode == .split ? .configBoard : nil, "layout: \(mode)")
+            if mode == .compact { workspace.selection = .configBoard }
             await waitUntilTrue("the check never moved in \(mode)", timeout: 10) {
                 store.rowSnapshots(groups: []).first(where: \.isCurrent)?.id == "b.local"
                     && BoardStatusProbe.count("configBoardRowChecked") == 1
