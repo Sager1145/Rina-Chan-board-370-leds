@@ -185,6 +185,9 @@ struct RinaBoardApp: App {
     var body: some Scene {
         WindowGroup {
             RootTabView()
+                #if DEBUG
+                .environment(\.statusProbeExcluded, true)
+                #endif
                 #if targetEnvironment(macCatalyst)
                 .modifier(MacWindowLayout())
                 #endif

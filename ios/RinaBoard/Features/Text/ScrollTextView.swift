@@ -181,8 +181,11 @@ struct ScrollTextView: View {
                 // whole group; a member alone out of mode carries the notice
                 // on its own tile (`GroupScrollPreview`).
                 .overlay {
-                    if scope?.showsGroupPreviewNotice == true {
-                        BoardNoticeOverlay(page: .text, isEnabled: canSend, action: requestSend)
+                    // The window's error takes the strip's place while it shows.
+                    WindowErrorOverlay {
+                        if scope?.showsGroupPreviewNotice == true {
+                            BoardNoticeOverlay(page: .text, isEnabled: canSend, action: requestSend)
+                        }
                     }
                 }
                 .layoutProbe("previewPicture")

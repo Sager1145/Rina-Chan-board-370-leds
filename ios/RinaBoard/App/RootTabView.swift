@@ -73,7 +73,9 @@ struct RootTabView: View {
     @Environment(BoardControlCenterModel.self) private var controlCenter
     @Environment(PeerSettingsDispatcher.self) private var peerSettings
     @Environment(FaceLibraryModel.self) private var faceLibrary
+    @Environment(PageScope.self) private var scope: PageScope?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var windowError = WindowError()
 
     @AppStorage(AppSettingsKey.keepScreenAwake) private var keepScreenAwake = false
     @AppStorage(AppSettingsKey.restoreLastTab) private var restoreLastTab = false
@@ -113,6 +115,11 @@ struct RootTabView: View {
     /// loader alone, so it turns with the system's rotation instead of being
     /// shown stretched while the tabs' first layout at the new size holds the
     /// main thread.
+    /// The Control Center's popup, or its card pulled up over this tab.
+    private var controlCenterIsUp: Bool {
+        showControlCenter || (controlCenterCardStop != .collapsed && selectedTab.hasControlCenterCard)
+    }
+
     private var contentMounted: Bool {
         contentReady && bootLoader.allowsContentMount
     }
@@ -150,7 +157,7 @@ struct RootTabView: View {
                     resumeGeneration: resumeGeneration, isBackgrounded: scenePhase == .background,
                     scenePhase: { liveScenePhase },
                     showControlCenter: Binding(
-                        get: { showControlCenter || (controlCenterCardStop != .collapsed && selectedTab.hasControlCenterCard) },
+                        get: { controlCenterIsUp },
                         set: { presented in
                             showControlCenter = presented
                             if !presented {
@@ -181,6 +188,17 @@ struct RootTabView: View {
             faceLibrary.consumePendingEditRequest(id: request.id)
         }
         .errorAlert($reconnectModel.lastErrorMessage)
+        // Said once per window, not by each tab's copy of the strip.
+        .onChange(of: windowError.message) { _, message in
+            if let message { AccessibilityNotification.Announcement(message).post() }
+        }
+        // The window's error names no board: a read or Control Center error
+        // goes with the boards it was about, so another board's page never
+        // shows it. A failed switch is about the switch itself and stays.
+        .onChange(of: scope?.boards.map(\.id) ?? []) { _, _ in
+            controlCenter.errorMessage = nil
+            faceLibrary.errorMessage = nil
+        }
         .confirmationHost()
         .groupSheetsHost(id: AppRouter.windowSheetHost)
         .onChange(of: scenePhase, initial: true) { _, phase in
@@ -309,6 +327,9 @@ struct RootTabView: View {
                 .tag(AppTab.settings)
         }
         .environment(controlCenterColumnScroll)
+        // The Control Center's own list states the window's error while it
+        // is up; the preview behind it steps aside.
+        .environment(\.windowErrorOnPreview, !controlCenterIsUp)
         #if targetEnvironment(macCatalyst)
         .modifier(MacWindowScrollEdges())
         #endif

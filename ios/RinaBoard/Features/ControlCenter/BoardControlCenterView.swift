@@ -192,7 +192,7 @@ struct BoardControlCenterView: View {
     @ViewBuilder
     private var content: some View {
         if isEmbedded {
-            // The lifecycle (sheets, alert, tasks) rides the status
+            // The lifecycle (sheets, tasks) rides the status
             // section's first row — see `statusSection`. It cannot sit on a
             // `Section`: a modifier there is applied to every row in it, so
             // each row carried its own copy of the four group sheets, and a
@@ -222,6 +222,10 @@ struct BoardControlCenterView: View {
     private var ownList: some View {
         List {
             Group {
+                // No preview in this list's window to draw the error on
+                // (Settings), or the preview's copy steps aside while this
+                // list is up (the card, the popup): it is stated here.
+                WindowErrorSection()
                 statusSection
                 groupControlSection
                 brightnessSection
@@ -235,7 +239,6 @@ struct BoardControlCenterView: View {
         // Pushed from Settings before iOS 26; with `onDismiss` it is the
         // tab-bar accessory's sheet, which keeps its presentation background.
         .rinaScrollBackground(onDismiss == nil || usesAppBackground)
-        .errorAlert(errorMessage)
         .navigationTitle("面板控制")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -271,9 +274,9 @@ struct BoardControlCenterView: View {
         Section {
             if isEmbedded {
                 // The one row that hosts the embedded panel's lifecycle:
-                // exactly one copy of each sheet, alert and task (`content`).
+                // exactly one copy of each sheet and task (`content`). Its
+                // errors are on the preview beside it (`WindowErrorOverlay`).
                 controlTargetRow
-                    .errorAlert(errorMessage)
                     .task { await loadPanelContents() }
                     .task { await HotspotJoiner.revalidateLastJoinedSSID() }
             } else {
@@ -350,16 +353,6 @@ struct BoardControlCenterView: View {
             // title already says what this is.
             if isEmbedded { Text("面板控制") }
         }
-    }
-
-    /// Either model's error, one alert at a time; dismissing clears both.
-    private var errorMessage: Binding<String?> {
-        Binding(
-            // Held while a group sheet is up: on Mac the notice is a sheet of
-            // its own, and a second one from the same row fights the first.
-            get: { router.hasGroupSheet ? nil : (switcher.lastErrorMessage ?? model.errorMessage ?? faceLibrary.errorMessage) },
-            set: { if $0 == nil { switcher.lastErrorMessage = nil; model.errorMessage = nil; faceLibrary.errorMessage = nil } }
-        )
     }
 
     /// The "控制对象" row: the title is plain text and only the trailing value

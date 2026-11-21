@@ -182,7 +182,12 @@ final class FaceSaveController: Identifiable {
         let p = presentation
         let success = await model.saveEditedFace(name: name, asNew: asNew, to: .board, library: faceLibrary,
                                                  connection: p.connection, expectedBoard: p.boardSource)
-        if success { shouldDismiss = true } else { fail(faceLibrary.errorMessage) }
+        guard !success else { shouldDismiss = true; return }
+        // The sheet states the failure itself: taken from the library, so
+        // the strip on the preview behind does not say it a second time.
+        let message = faceLibrary.errorMessage
+        faceLibrary.errorMessage = nil
+        fail(message)
     }
 
     private func runMultiBoard(name: String, snapshot: MultiBoardFaceSaveSnapshot?,

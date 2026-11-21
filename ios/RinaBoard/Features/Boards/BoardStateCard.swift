@@ -127,12 +127,17 @@ struct BoardStateCard: View {
     @Environment(BoardGroupPlayback.self) private var groupPlayback
     @Environment(\.controlCenterSharesPageList) private var sharesPageList
     @Environment(\.boardNoticeOnPreview) private var noticeOnPreview
+    @Environment(\.windowErrorOnPreview) private var errorOnPreview
+    private var windowError = WindowError()
 
     var body: some View {
         if let scope {
             let banner = scope.banner(for: page)
+            // The window's error takes the preview's strip (`WindowErrorOverlay`),
+            // so the notice and its button come back here meanwhile.
+            let errorHasTheStrip = errorOnPreview && windowError.message != nil
             // Drawn on the preview instead (`BoardNoticeOverlay`).
-            let noticeIsOnPreview = noticeOnPreview && banner.showsNotice
+            let noticeIsOnPreview = noticeOnPreview && banner.showsNotice && !errorHasTheStrip
             // One line per board when the boards differ (mixed, or one is away
             // or in a stitch) is the banner's own content, so the name-and-mode
             // row would say the same again (A3).
@@ -550,6 +555,93 @@ enum PagePreviewChoice {
     }
 }
 
+extension View {
+    /// The light strip a notice is drawn in, the board-mode notice and the
+    /// window's error alike. Light in either appearance (owner: never a
+    /// black block): the material and the text are drawn light.
+    func noticeStripChrome(tint: Color, minimal: Bool) -> some View {
+        padding(.horizontal, 10)
+            .padding(.vertical, minimal ? 1 : 6)
+            .background(tint.opacity(0.18), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .background(Color.white.opacity(0.72), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(tint.opacity(0.5), lineWidth: 1))
+            .environment(\.colorScheme, .light)
+    }
+
+    /// Where a strip sits over a preview: at its top, never taller than a
+    /// quarter of it (`NoticeLayoutRules`).
+    func noticeStripPlacement(previewHeight: Double, minimal: Bool) -> some View {
+        let topPadding: Double = minimal ? 2 : 6
+        return frame(maxHeight: max(0, NoticeLayoutRules.maxStripHeight(previewHeight: previewHeight) - topPadding),
+                     alignment: .top)
+            .padding(.horizontal, 8)
+            .padding(.top, topPadding)
+            // Text on the picture, not a row of the page: the page's own
+            // lines carry the large text sizes.
+            .dynamicTypeSize(...DynamicTypeSize.xLarge)
+            .accessibilityElement(children: .contain)
+    }
+}
+
+/// What a notice strip holds, the board-mode notice and the window's error
+/// alike: the icon and headline, one caption line while it fits, the strip's
+/// own buttons, the details button with its popover, and an optional last
+/// button (the error's close). Drawn in `noticeStripChrome`.
+struct NoticeStripContent<Detail: View, Actions: View, Details: View, Closer: View>: View {
+    let icon: String
+    let tint: Color
+    let headline: Text
+    var showsDetail = true
+    var minimal = false
+    let detailsIdentifier: String
+    @ViewBuilder var detail: Detail
+    @ViewBuilder var actions: Actions
+    @ViewBuilder var details: Details
+    @ViewBuilder var closer: Closer
+
+    @State private var showsDetails = false
+    /// The app's appearance, read outside the strip (which forces light).
+    @Environment(\.colorScheme) private var appColorScheme
+
+    var body: some View {
+        HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 1) {
+                // Dark text on the light strip; only the icon carries the tint
+                // (tinted text on the tinted strip was hard to read).
+                Label { headline.lineLimit(1).minimumScaleFactor(0.75).foregroundStyle(.primary) }
+                    icon: { Image(systemName: icon).foregroundStyle(tint) }
+                    .font(minimal ? .caption.weight(.semibold) : .subheadline.weight(.semibold))
+                if showsDetail {
+                    detail
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            actions
+                .controlSize(minimal ? .mini : .regular)
+            Button { showsDetails = true } label: { Image(systemName: "info.circle") }
+                .buttonStyle(.borderless)
+                .accessibilityLabel(Text("详情"))
+                .accessibilityIdentifier(detailsIdentifier)
+                // Anchored at the button itself, its arrow on the strip's
+                // side (O2); attached to the whole strip it opened as a box
+                // over the middle of the preview.
+                .popover(isPresented: $showsDetails, arrowEdge: .top) {
+                    details
+                        // The strip is drawn light; the popover follows the app.
+                        .environment(\.colorScheme, appColorScheme)
+                        .presentationCompactAdaptation(.popover)
+                }
+            closer
+                .controlSize(minimal ? .mini : .regular)
+        }
+        .noticeStripChrome(tint: tint, minimal: minimal)
+    }
+}
+
 /// The notice about a board in another mode (or another device's run), drawn
 /// over the page's preview instead of as a card above the controls: a strip
 /// at the preview's top edge on every platform (M3, J5b), at most two lines
@@ -570,9 +662,6 @@ struct BoardNoticeOverlay: View {
     var action: (() -> Void)?
 
     @Environment(PageScope.self) private var scope: PageScope?
-    @State private var showsDetails = false
-    /// The app's appearance, read outside the strip (which forces light).
-    @Environment(\.colorScheme) private var appColorScheme
     /// The preview's measured height, which decides the line count; read
     /// from a background so nothing over the picture takes its presses.
     @State private var previewHeight: CGFloat = 0
@@ -597,56 +686,23 @@ struct BoardNoticeOverlay: View {
         let layout = NoticeLayoutRules.stripLayout(previewHeight: height)
         let showsReason = layout == .twoLine
         let minimal = layout == .minimal
-        let topPadding: Double = minimal ? 2 : 6
-        return HStack(spacing: 8) {
-            VStack(alignment: .leading, spacing: 1) {
-                // Dark text on the light strip; only the icon carries the tint
-                // (orange text on the tinted strip was hard to read).
-                // The whole headline is the details' title when this one runs out of room.
-                Label { Text(verbatim: presentation.headline).lineLimit(1).minimumScaleFactor(0.75).foregroundStyle(.primary) }
-                    icon: { Image(systemName: icon).foregroundStyle(tint) }
-                    .font(minimal ? .caption.weight(.semibold) : .subheadline.weight(.semibold))
-                if showsReason {
-                    Text(verbatim: shortReason(banner: banner, line: actionLine))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+        return NoticeStripContent(
+            icon: icon, tint: tint,
+            // The whole headline is the details' title when this one runs out of room.
+            headline: Text(verbatim: presentation.headline),
+            showsDetail: showsReason, minimal: minimal,
+            detailsIdentifier: "board.notice.details"
+        ) {
+            Text(verbatim: shortReason(banner: banner, line: actionLine))
+        } actions: {
             BoardNoticeButtons(page: page, banner: banner, scope: scope, isEnabled: isEnabled, action: action,
                                compact: true)
-                .controlSize(minimal ? .mini : .regular)
-            Button { showsDetails = true } label: { Image(systemName: "info.circle") }
-                .buttonStyle(.borderless)
-                .accessibilityLabel(Text("详情"))
-                .accessibilityIdentifier("board.notice.details")
-                // Anchored at the button itself, its arrow on the strip's
-                // side (O2); attached to the whole strip it opened as a box
-                // over the middle of the preview.
-                .popover(isPresented: $showsDetails, arrowEdge: .top) {
-                    details(banner: banner, presentation: presentation, hasAction: hasAction, line: actionLine)
-                        // The strip is drawn light; the popover follows the app.
-                        .environment(\.colorScheme, appColorScheme)
-                        .presentationCompactAdaptation(.popover)
-                }
+        } details: {
+            details(banner: banner, presentation: presentation, hasAction: hasAction, line: actionLine)
+        } closer: {
+            EmptyView()
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, minimal ? 1 : 6)
-        .background(tint.opacity(0.18), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .background(Color.white.opacity(0.72), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(tint.opacity(0.5), lineWidth: 1))
-        // A light strip in either appearance (owner: never a black block):
-        // the material and the text are drawn light.
-        .environment(\.colorScheme, .light)
-        .frame(maxHeight: max(0, NoticeLayoutRules.maxStripHeight(previewHeight: height) - topPadding), alignment: .top)
-        .padding(.horizontal, 8)
-        .padding(.top, topPadding)
-        // Text on the picture, not a row of the page: the page's own lines
-        // carry the large text sizes.
-        .dynamicTypeSize(...DynamicTypeSize.xLarge)
-        .accessibilityElement(children: .contain)
+        .noticeStripPlacement(previewHeight: height, minimal: minimal)
         .accessibilityIdentifier("board.stateCard")
         .statusProbe("notice")
     }
@@ -777,8 +833,11 @@ struct BoardPagePreview<Draft: View>: View {
             // page, which offers no board picture) sits over the picture.
             .overlay {
                 if noticeOnPreview {
-                    BoardNoticeOverlay(page: page, isEnabled: isEnabled,
-                                       disabledReason: disabledReason, action: action)
+                    // The window's error takes the strip's place while it shows.
+                    WindowErrorOverlay {
+                        BoardNoticeOverlay(page: page, isEnabled: isEnabled,
+                                           disabledReason: disabledReason, action: action)
+                    }
                 }
             }
             .layoutProbe("previewPicture")
@@ -1204,14 +1263,21 @@ struct BoardModeLine: View {
     static func reset() { live.removeAll(); appearances.removeAll(); generation += 1 }
 }
 
+extension EnvironmentValues {
+    /// Set on the app's own window so a hosted test counts only the window
+    /// it mounted: the test host shows the real app beside it.
+    @Entry var statusProbeExcluded = false
+}
+
 /// Counts its view in `BoardStatusProbe` from appearance to disappearance.
 private struct StatusProbeModifier: ViewModifier {
     let name: String
+    @Environment(\.statusProbeExcluded) private var excluded
     @State private var appearedIn: Int?
 
     func body(content: Content) -> some View {
         content
-            .onAppear { appearedIn = BoardStatusProbe.appear(name) }
+            .onAppear { if !excluded { appearedIn = BoardStatusProbe.appear(name) } }
             .onDisappear {
                 if let appearedIn { BoardStatusProbe.disappear(name, appearedIn: appearedIn) }
                 appearedIn = nil

@@ -16,6 +16,9 @@ struct ControlView: View {
     /// Optional, like every object a preview or a test host may leave out.
     @Environment(PageScope.self) private var scope: PageScope?
     @Environment(ConfirmationPresenter.self) private var confirmations: ConfirmationPresenter?
+    /// False while the Control Center is up (`RootTabView`); this page only
+    /// narrows it further.
+    @Environment(\.windowErrorOnPreview) private var parentErrorOnPreview
 
     @AppStorage(AppSettingsKey.hapticsEnabled) private var hapticsEnabled = true
 
@@ -68,6 +71,9 @@ struct ControlView: View {
             }
             .listSectionSpacing(.compact)
             .rinaScrollBackground()
+            // The face library sheet states the window's error itself, and so
+            // does the Control Center while it is up.
+            .environment(\.windowErrorOnPreview, parentErrorOnPreview && !isShowingSavedFaces)
             .scrollDisabled(isTouchingBoard)
             // Every finger up ends the drag stroke, so the next one is its
             // own undo step.

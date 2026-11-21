@@ -13,6 +13,9 @@ final class PeerOutputRig {
     let coordinator: BoardGroupPlayback
     let selection: BoardSelectionStore
     private(set) var transports: [String: GroupControlFakeTransport] = [:]
+    /// The library every board linked from here serves to `get_faces`; nil
+    /// leaves the fake's own answer, which is no faces document.
+    var facesDocument: Data?
 
     init(defaults: UserDefaults) {
         self.defaults = defaults
@@ -58,6 +61,7 @@ final class PeerOutputRig {
                       configure: (GroupControlFakeTransport) -> Void = { _ in }) async {
         let transport = GroupControlFakeTransport()
         transport.boardUUID = FakeBoardIdentity.uuid(id)
+        transport.facesDocument = facesDocument
         configure(transport)
         _ = await session.connection.connect(using: transport)
         transports[id] = transport

@@ -1,5 +1,6 @@
 import Foundation
 import CryptoKit
+import os
 import RinaCore
 
 enum FaceLibraryLocation: String, CaseIterable, Codable, Hashable, Identifiable {
@@ -80,6 +81,9 @@ final class FaceLibraryModel {
     var renamingFace: SavedFace?
     var renameText = ""
     var errorMessage: String?
+    /// The last read of the board's library failed: its faces are unknown,
+    /// not none, even once the error itself is closed.
+    private(set) var boardReadFailed = false
     var operationMessage: String?
     var pendingEditRequest: FaceEditRequest?
 
@@ -339,25 +343,81 @@ final class FaceLibraryModel {
     /// The library a board sent, or `fileReadCorruptFile` when it is not one
     /// whole, well-formed document. Pure, so it can run off the main actor.
     nonisolated static func decodeBoardLibrary(_ data: Data) throws -> FaceDocument {
-        guard let envelope = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+        let envelope: Any
+        do {
+            envelope = try JSONSerialization.jsonObject(with: data)
+        } catch {
+            logBoardLibraryFailure("not JSON", error: error, data: data)
+            throw error
+        }
+        guard let envelope = envelope as? [String: Any],
               envelope["category"] as? String == FaceDocument.expectedCategory,
               envelope["faces"] is [[String: Any]] else {
+            logBoardLibraryFailure("no faces envelope", error: nil, data: data)
             throw CocoaError(.fileReadCorruptFile)
         }
-        let parsed = try FaceDocument.decodedForImport(jsonData: data)
+        let parsed: (document: FaceDocument, skippedFaceCount: Int)
+        do {
+            parsed = try FaceDocument.decodedForImport(jsonData: data)
+        } catch {
+            logBoardLibraryFailure("faces did not decode", error: error, data: data)
+            throw error
+        }
         guard parsed.skippedFaceCount == 0,
               parsed.document.faces.allSatisfy({ $0.packedFrame != nil }),
               Set(parsed.document.faces.map(\.id)).count == parsed.document.faces.count else {
+            logBoardLibraryFailure("skipped=\(parsed.skippedFaceCount) faces=\(parsed.document.faces.count)",
+                                   error: nil, data: data)
             throw CocoaError(.fileReadCorruptFile)
         }
         return parsed.document
     }
 
+    private nonisolated static let boardLibraryLog = Logger(subsystem: "com.rinachan.board", category: "Faces")
+
+    /// Names why a board's library did not read, so the next failure says
+    /// more than "isn't in the correct format": the JSON parser's own reason
+    /// and byte index, or the decoding path. The bytes near the index may
+    /// hold face names, so they are private.
+    private nonisolated static func logBoardLibraryFailure(_ stage: String, error: (any Error)?, data: Data) {
+        var detail = ""
+        var window = ""
+        if let error = error as? DecodingError {
+            let context: DecodingError.Context? = switch error {
+            case .typeMismatch(_, let c), .valueNotFound(_, let c), .keyNotFound(_, let c), .dataCorrupted(let c): c
+            @unknown default: nil
+            }
+            let path = context?.codingPath.map { $0.intValue.map(String.init) ?? $0.stringValue }.joined(separator: ".")
+            detail = "decoding path=\(path ?? "-") reason=\(context?.debugDescription ?? "\(error)")"
+        } else if let error {
+            let ns = error as NSError
+            let index = ns.userInfo["NSJSONSerializationErrorIndex"] as? Int
+            detail = "domain=\(ns.domain) code=\(ns.code) index=\(index.map(String.init) ?? "-") "
+                + "reason=\((ns.userInfo[NSDebugDescriptionErrorKey] as? String) ?? "-")"
+            if let index, !data.isEmpty {
+                let lower = max(0, min(index, data.count) - 32), upper = min(data.count, index + 32)
+                window = data[data.startIndex + lower ..< data.startIndex + upper]
+                    .map { String(format: "%02x", $0) }.joined()
+            }
+        }
+        boardLibraryLog.error(
+            "board faces read failed: \(stage, privacy: .public) bytes=\(data.count, privacy: .public) \(detail, privacy: .public) near=\(window, privacy: .private)"
+        )
+    }
+
     @discardableResult
     func reload(connection: BoardConnection, bundle: Bundle = .main) async -> Bool {
         _ = bundle // Source-compatible with older callers and test bundles.
-        errorMessage = nil
+        // The error standing when the read starts stays up while it runs, so
+        // an automatic re-read does not take it down and put it back. It goes
+        // when this read ends without a new one, unless something replaced it
+        // meanwhile or a newer read took over.
+        let standingError = errorMessage
+        func clearStandingError() {
+            if errorMessage == standingError { errorMessage = nil }
+        }
         guard connection.connectionState == .connected else {
+            clearStandingError()
             synchronizeBoardGeneration(connection.connectionGeneration)
             return false
         }
@@ -376,7 +436,10 @@ final class FaceLibraryModel {
         do {
             let data = try await connection.getFaces()
             guard generation == connection.connectionGeneration,
-                  revision == boardLoadRevision else { return false }
+                  revision == boardLoadRevision else {
+                if revision == boardLoadRevision { clearStandingError() }
+                return false
+            }
             // The generation and boot this document was read at, before the
             // parse below suspends.
             let readGen = connection.currentFacesGeneration
@@ -386,7 +449,10 @@ final class FaceLibraryModel {
             let document = try await Task.detached(priority: .userInitiated) { try decode(data) }.value
             // A newer read, or another link, may have started meanwhile.
             guard generation == connection.connectionGeneration,
-                  revision == boardLoadRevision else { return false }
+                  revision == boardLoadRevision else {
+                if revision == boardLoadRevision { clearStandingError() }
+                return false
+            }
             // A face write confirmed during the parse: this document is older
             // than the board, so read it again.
             guard connection.currentFacesGeneration == readGen,
@@ -398,12 +464,19 @@ final class FaceLibraryModel {
             boardGeneration = generation
             boardBootId = readBoot
             boardFacesGen = readGen
+            boardReadFailed = false
+            clearStandingError()
             return true
         } catch is CancellationError {
+            if revision == boardLoadRevision { clearStandingError() }
             return false
         } catch {
             guard generation == connection.connectionGeneration,
-                  revision == boardLoadRevision else { return false }
+                  revision == boardLoadRevision else {
+                if revision == boardLoadRevision { clearStandingError() }
+                return false
+            }
+            boardReadFailed = true
             errorMessage = String(
                 format: NSLocalizedString("读取面板表情失败：%@", comment: "board face library load failed"),
                 error.rinaUserMessage
@@ -1494,8 +1567,8 @@ final class FaceLibraryModel {
                 )
                 : RinaErrorText.boardMessage(linkError.error, code: code)
             await reload(connection: connection)
-            // `reload` clears `errorMessage` at entry and may set its own on
-            // failure. The original rejection reason must not disappear
+            // `reload` clears `errorMessage` when it ends and may set its own
+            // on failure. The original rejection reason must not disappear
             // behind a successful (or differently-worded failed) refresh.
             if let refreshError = errorMessage {
                 errorMessage = originalMessage + "\n" + refreshError

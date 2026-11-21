@@ -60,7 +60,18 @@ final class PageRig {
         peerSettings = PeerSettingsDispatcher(groups: boards.groups, selection: boards.selection, defaults: defaults)
         targetSwitcher = ControlTargetSwitcher(boardStore: knownBoards, sessions: boards.sessions,
                                                groups: boards.groups, selection: boards.selection)
+        // A real board answers the pages' library read with its library, here
+        // an empty one; without it every page showed a failed read.
+        boards.facesDocument = Self.emptyFacesDocument
     }
+
+    private static let emptyFacesDocument: Data? = {
+        guard let url = Bundle.main.url(forResource: "default_faces", withExtension: "json"),
+              let data = try? Data(contentsOf: url),
+              var object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        object["faces"] = [[String: Any]]()
+        return try? JSONSerialization.data(withJSONObject: object)
+    }()
 
     /// The board the pages show.
     var current: BoardConnection { boards.sessions.active.connection }
@@ -173,6 +184,10 @@ final class PageRig {
 
     func unmount() {
         try? FileManager.default.removeItem(at: draftDirectory)
+        // Take the page down before hiding: Mac Catalyst keeps a hidden
+        // window alive past the next test's setUp, and a live page in it
+        // would still react to the disconnects below.
+        window?.rootViewController = nil
         window?.isHidden = true
         window = nil
         lipSync.stop()

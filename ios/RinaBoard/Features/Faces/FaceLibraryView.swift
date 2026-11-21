@@ -147,9 +147,9 @@ struct FaceLibraryView: View {
                 }
             }
 
-            if let message = model.errorMessage {
-                Section { Text(message).foregroundStyle(.red) }
-            }
+            // The window's error, in the notice strip: this sheet covers the
+            // preview's copy (`ControlView`).
+            WindowErrorSection()
             if let message = model.operationMessage {
                 Section { Text(message).font(.footnote).foregroundStyle(.secondary) }
             }
@@ -180,11 +180,15 @@ struct FaceLibraryView: View {
 
             // A row of the list, under whatever cards sit above it: an
             // overlay would draw on top of them (the group card on a phone).
-            if visible.isEmpty && !isLoading && model.errorMessage == nil {
-                let emptyTitle: LocalizedStringKey = isSearching ? "没有匹配的表情" : "暂无"
+            // A failed read is never shown as an empty library, also once its
+            // error is closed.
+            let readFailed = model.boardReadFailed && !isSearching
+            if visible.isEmpty && !isLoading && (model.errorMessage == nil || readFailed) {
+                let emptyTitle: LocalizedStringKey = readFailed ? "读取失败" : isSearching ? "没有匹配的表情" : "暂无"
                 Section {
                     ContentUnavailableView(emptyTitle,
-                                           systemImage: isSearching ? "magnifyingglass" : "face.smiling")
+                                           systemImage: readFailed ? "exclamationmark.triangle"
+                                               : isSearching ? "magnifyingglass" : "face.smiling")
                         .frame(maxWidth: .infinity)
                         .listRowBackground(Color.clear)
                         .accessibilityIdentifier("faces.empty")
