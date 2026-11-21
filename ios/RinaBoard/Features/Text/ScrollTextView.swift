@@ -36,7 +36,11 @@ import RinaCore
 /// `TextMeasuredFpsRow`/`TextSyncDiagnosticsRows` below (perf PR-9), so this
 /// parent body is not re-evaluated on every tick.
 struct ScrollTextView: View {
-    @Environment(BoardConnection.self) private var connection
+    /// The board in view, read through the session store so a board switch
+    /// redraws only what reads it. A closure that must stay on the board it
+    /// started with takes `connection` first.
+    @Environment(BoardSessionStore.self) private var sessions
+    private var connection: BoardConnection { sessions.active.connection }
     @Environment(TextViewModel.self) private var model
     @Environment(BoardGroupStore.self) private var groupStore
     @Environment(BoardGroupPlayback.self) private var groupCoordinator
@@ -135,6 +139,7 @@ struct ScrollTextView: View {
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
+                let connection = connection
                 Task { await model.refreshPreview(connection: connection) }
             } else {
                 model.suspendPreviewLoop()
@@ -290,11 +295,12 @@ struct ScrollTextView: View {
                 onSend: requestSend,
                 onPlay: { Task { if await adoptIfOrphaned(group) { await groupCoordinator.resume(group: group) } } },
                 onPause: { Task { if await adoptIfOrphaned(group) { await groupCoordinator.pause(group: group) } } },
-                onStop: { Task { await stopOrStopGroup() } },
+                onStop: { stopOrStopGroup() },
                 onStepBackward: { Task { if await adoptIfOrphaned(group) { await groupCoordinator.step(group: group, direction: -1) } } },
                 onStepForward: { Task { if await adoptIfOrphaned(group) { await groupCoordinator.step(group: group, direction: 1) } } },
                 canStop: starting || playing || paused || orphaned,
-                sendTitle: scope?.switchTitle(for: .text)
+                sendTitle: scope?.switchTitle(for: .text),
+                isSwitching: paused && engine.isResuming
             )
             }
             if playing && engine.allMembersOffline {
@@ -322,7 +328,8 @@ struct ScrollTextView: View {
                 set: { mode in
                     guard mode != model.displayMode else { return }
                     model.displayMode = mode
-                    Task { await applyDisplayMode() }
+                    let connection = connection
+                    Task { await applyDisplayMode(on: connection) }
                 }
             ),
             isDisabled: model.isUploading || previewGroup.map { groupCoordinator.isStarting($0.id) } == true
@@ -332,7 +339,7 @@ struct ScrollTextView: View {
     /// Moves the text on the boards to what the selector now says. Only a
     /// playback this app drives is touched: looking at a page never changes
     /// what a board shows.
-    private func applyDisplayMode() async {
+    private func applyDisplayMode(on connection: BoardConnection) async {
         guard let group = previewGroup else {
             await model.applyDisplayMode(on: connection)
             return
@@ -437,6 +444,7 @@ struct ScrollTextView: View {
     private func requestTakeOver() {
         let id = scope?.boards.first { scope?.connection(of: $0.id) === connection }?.id ?? connection.boardKey
         guard let id else { return }
+        let connection = connection
         confirmations.requestTakeOver(boards: [id]) { model.takeOverControl(connection: connection) }
     }
 
@@ -474,16 +482,17 @@ struct ScrollTextView: View {
                     get: { model.loopPlayback },
                     set: { loop in
                         model.loopPlayback = loop
+                        let connection = connection
                         Task { await model.setLoopPlayback(loop, connection: connection) }
                     }
                 ),
                 loopDisabled: loopUnsupported,
                 onSend: requestSend,
-                onPlay: { Task { await model.resume(connection: connection) } },
-                onPause: { Task { await model.pause(connection: connection) } },
-                onStop: { Task { await stopOrStopGroup() } },
-                onStepBackward: { Task { await model.stepFrame(direction: -1, connection: connection) } },
-                onStepForward: { Task { await model.stepFrame(direction: 1, connection: connection) } },
+                onPlay: { let connection = connection; Task { await model.resume(connection: connection) } },
+                onPause: { let connection = connection; Task { await model.pause(connection: connection) } },
+                onStop: { stopOrStopGroup() },
+                onStepBackward: { let connection = connection; Task { await model.stepFrame(direction: -1, connection: connection) } },
+                onStepForward: { let connection = connection; Task { await model.stepFrame(direction: 1, connection: connection) } },
                 sendTitle: scope?.switchTitle(for: .text),
                 observingForeign: foreignScroll
             )
@@ -536,8 +545,9 @@ struct ScrollTextView: View {
     /// it asks first; a group plays as a whole, so it cannot be narrowed to
     /// the boards already scrolling.
     private func requestSend() {
+        let connection = connection
         confirmations.request(.sendText) {
-            Task { await sendOrPlayGroup() }
+            Task { await sendOrPlayGroup(connection: connection) }
         }
     }
 
@@ -545,7 +555,7 @@ struct ScrollTextView: View {
     /// viewed member plays in) when there is one, otherwise the
     /// single-board `model.send(connection:)` — byte-for-byte unchanged in
     /// that case.
-    private func sendOrPlayGroup() async {
+    private func sendOrPlayGroup(connection: BoardConnection) async {
         guard let group = previewGroup else {
             await model.send(connection: connection)
             return
@@ -564,8 +574,13 @@ struct ScrollTextView: View {
     }
 
     /// Stop: stops the targeted group when one is set, otherwise the
-    /// single-board `model.stop(connection:)`.
-    private func stopOrStopGroup() async {
+    /// single-board `model.stop(connection:)`, on the board in view at the tap.
+    private func stopOrStopGroup() {
+        let connection = connection
+        Task { await stopOrStopGroup(connection: connection) }
+    }
+
+    private func stopOrStopGroup(connection: BoardConnection) async {
         guard let group = previewGroup else {
             await model.stop(connection: connection)
             return
@@ -780,6 +795,7 @@ struct ScrollTextView: View {
     /// settled value.
     private func scheduleFpsCommit() {
         fpsCommitTask?.cancel()
+        let connection = connection
         fpsCommitTask = Task {
             try? await Task.sleep(nanoseconds: 100_000_000)
             guard !Task.isCancelled, !fpsEditing, let value = fpsDraft else { return }

@@ -536,6 +536,10 @@ final class GroupPreviewDragTests: XCTestCase {
             // that frame's time; the bug moved whole pitches at once.
             XCTAssertLessThanOrEqual(measured.worstStepExcess, 1, "\(item.name): a board jumps further than the spring steps")
             XCTAssertLessThanOrEqual(measured.neighbourMoveAfterRelease, 1, "\(item.name): a neighbour moves after the release")
+            // Z1: the drop glides. A drop that lost its animation drew the
+            // board in its slot on the first frame after the release.
+            XCTAssertGreaterThanOrEqual(measured.glideTicks, Self.minimumGlideTicks,
+                                        "\(item.name): the board snaps into its slot instead of gliding")
             XCTAssertLessThanOrEqual(measured.trackingError, 1, "\(item.name): the board leaves the pointer")
             // O6: a layer that left the window is a board the samples could
             // not see, so its motion is unchecked; and the 1.4 s after the
@@ -590,7 +594,14 @@ final class GroupPreviewDragTests: XCTestCase {
         /// The longest frame gap while the dropped board was still more than
         /// 1 pt from its slot: a stall there is a visible freeze (O5).
         var longestGapWhileMoving: Double = 0
+        /// Frames after the release on which the dropped board was still
+        /// more than 1 pt from its slot: none when it snapped there (Z1).
+        var glideTicks = 0
     }
+
+    /// The drop spring runs about 0.4 s: even a loaded simulator draws a
+    /// handful of frames of it. A snap draws none.
+    private static let minimumGlideTicks = 3
 
     private func mountStoreFollowing(_ ids: [String], commitDelay: Double?,
                                      container: StoreFollowingPreview.Container = .bare) async throws -> BoardGroup {
@@ -783,6 +794,7 @@ final class GroupPreviewDragTests: XCTestCase {
             var tickBefore = 0.0
             var last: (Double, CGPoint)?
             for (t, c) in samples {
+                if index == 0, t > 0, hypot(c.x - final.x, c.y - final.y) > 1 { m.glideTicks += 1 }
                 if index == 0, let last, hypot(last.1.x - final.x, last.1.y - final.y) > 1 {
                     m.longestGapWhileMoving = max(m.longestGapWhileMoving, (t - last.0) * 1000)
                 }
@@ -808,7 +820,8 @@ final class GroupPreviewDragTests: XCTestCase {
                                 id, role, first.x, first.y, final.x, final.y, travel, overshoot, recoil, maxJump.0, maxJump.1 * 1000,
                                 maxAway.0, maxAway.1 * 1000, settled.map { String(format: "%.0f ms", $0 * 1000) } ?? "never"))
             if index == 0 {
-                lines.append(String(format: "  longest frame gap while the dropped board still moved: %.0f ms", m.longestGapWhileMoving))
+                lines.append(String(format: "  longest frame gap while the dropped board still moved: %.0f ms; frames still gliding after the release: %d",
+                                    m.longestGapWhileMoving, m.glideTicks))
             }
             lines.append("  picture ms:dx,dy from final " + samples.prefix(45).map {
                 String(format: "%.0f:%.1f,%.1f", $0.0 * 1000, $0.1.x - final.x, $0.1.y - final.y)

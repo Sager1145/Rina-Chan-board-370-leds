@@ -35,6 +35,10 @@ struct TextPlaybackControls: View {
     /// The scroll on the board was started by another device: the transport
     /// stays off until the person takes it over.
     var observingForeign = false
+    /// A change of play state is being sent (a group resuming, after the
+    /// Scrolling / Static switch or a tap): the first pill spins instead of
+    /// offering a "Resume" that is already under way.
+    var isSwitching = false
 
     /// Stepping, pausing and stopping act on the board's scroll session, so
     /// they only need one to exist there, not a timeline bound in the app.
@@ -69,6 +73,16 @@ struct TextPlaybackControls: View {
 
     /// What the first pill does right now.
     private enum PrimaryAction { case send, play, pause }
+
+    /// The first pill shows the spinner: an upload before anything scrolls,
+    /// or a play-state change being sent.
+    static func showsBusy(hasBoardScroll: Bool, isUploading: Bool, isSwitching: Bool) -> Bool {
+        hasBoardScroll ? isSwitching : isUploading
+    }
+
+    private var showsBusy: Bool {
+        Self.showsBusy(hasBoardScroll: hasBoardScroll, isUploading: isUploading, isSwitching: isSwitching)
+    }
 
     private var primaryAction: PrimaryAction {
         hasBoardScroll ? (isPaused ? .play : .pause) : .send
@@ -107,11 +121,11 @@ struct TextPlaybackControls: View {
     private var playPauseControl: some View {
         Button(action: performPrimaryAction) {
             Group {
-                if !hasBoardScroll && isUploading {
+                if showsBusy {
                     // N6: a determinate ring when we know how far along
                     // the upload is, so there's no separate progress row
                     // in either single-board or group mode.
-                    if let uploadProgress {
+                    if !hasBoardScroll, let uploadProgress {
                         ProgressView(value: uploadProgress)
                             .progressViewStyle(.circular)
                             .controlSize(.mini)
@@ -127,14 +141,15 @@ struct TextPlaybackControls: View {
                 }
             }
             .frame(maxWidth: .infinity)
-            .animation(.stateSwap, value: isUploading)
+            .animation(.stateSwap, value: showsBusy)
         }
         .buttonStyle(PillButtonStyle(onPressChanged: pressChanged))
         .accessibilityLabel(hasBoardScroll
-                            ? Text(isPaused ? LocalizedStringKey("继续") : LocalizedStringKey("暂停"))
+                            ? isSwitching ? Text("正在切换…")
+                            : Text(isPaused ? LocalizedStringKey("继续") : LocalizedStringKey("暂停"))
                             : isGeneratingFont ? Text("加载字体…")
                             : sendTitle.map { Text(verbatim: $0) } ?? Text("发送并播放"))
-        .disabled(hasBoardScroll ? !transportEnabled : (!isConnected || isUploading || !canSend))
+        .disabled(hasBoardScroll ? (!transportEnabled || isSwitching) : (!isConnected || isUploading || !canSend))
     }
 
     private func control(_ symbol: String, label: LocalizedStringKey, action: @escaping () -> Void) -> some View {
