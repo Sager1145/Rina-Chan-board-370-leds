@@ -61,7 +61,7 @@ final class MenuWalkUITests: XCTestCase {
         walkLipSyncPage()
         walkPresetLivePage()
         openTab("control")
-        walkCard(fromSingle: false)
+        walkCard()
         // 切回单板 left the group: the single-board pages.
         setState("2 boards, single-board target", tag: "2b-single")
         walkTextPage(preview: "single")
@@ -308,135 +308,248 @@ final class MenuWalkUITests: XCTestCase {
         scrollToTop()
     }
 
-    // MARK: Control centre card
+    // MARK: Control centre sheet
 
     private var handle: XCUIElement { app.buttons["controlCenter.card.handle"] }
 
-    private func walkCardCollapsedAndFull() {
-        guard handle.waitForExistence(timeout: 5) else { miss("card", "no card handle"); return }
-        shot("card-collapsed", "card collapsed")
-        drag(handle, by: -700)
-        shot("card-full", "card full")
-        scrollWalk("card", maxPages: 6)
-        collapseCard()
+    /// The sheet's three stops, as its handle says them.
+    private enum SheetStop: String {
+        case collapsed = "已收起", half = "半屏", full = "全屏"
+        var rank: Int { self == .collapsed ? 0 : self == .half ? 1 : 2 }
     }
 
-    private func walkCard(fromSingle: Bool) {
-        guard handle.waitForExistence(timeout: 5) else { miss("card", "no card handle"); return }
-        shot("card-collapsed", "card collapsed (toolbar)")
-        if tap(element("controlCenter.toolbar.color"), "card toolbar colour") {
-            sleep(1)
-            shot("card-toolbar-color", "card toolbar: colour menu/popover")
-            closeMenu()
+    private var sheetStop: SheetStop? { (handle.value as? String).flatMap(SheetStop.init(rawValue:)) }
+
+    /// Drags the handle until the sheet rests on `target`. A pull down from the
+    /// top of the list lowers the sheet, so every scroll below checks the stop.
+    private func setStop(_ target: SheetStop) {
+        for _ in 0..<4 {
+            guard handle.waitForExistence(timeout: 3), let now = sheetStop, now != target else { return }
+            let up = target.rank > now.rank
+            drag(handle, by: up ? (target == .full ? -700 : -220) : (target == .collapsed ? 900 : 300))
         }
-        if tap(element("controlCenter.toolbar.mode"), "card toolbar auto mode") {
-            sleep(1)
-            shot("card-toolbar-mode", "card toolbar: after auto-mode tap")
-            if app.alerts.count + app.sheets.count > 0 { cancelDialog("auto mode") } else if element("controlCenter.toolbar.mode").isHittable {
-                element("controlCenter.toolbar.mode").tap(); sleep(1)
-                shot("card-toolbar-mode-back", "card toolbar: auto mode back off")
+    }
+
+    /// The bottom of the list: the tab bar's top edge.
+    private var listBottom: CGFloat {
+        app.tabBars.firstMatch.exists ? app.tabBars.firstMatch.frame.minY : app.windows.firstMatch.frame.maxY
+    }
+
+    /// `target` is on screen in the sheet's list, under its row of buttons and
+    /// above the tab bar.
+    private func inSheetList(_ target: XCUIElement) -> Bool {
+        target.exists && target.isHittable && target.frame.minY > handle.frame.maxY + 52 && target.frame.maxY < listBottom
+    }
+
+    /// Scrolls the sheet's list to its first row without pulling the sheet down:
+    /// the first row (the 控制对象 menu) is the stop signal.
+    private func sheetScrollToTop() {
+        setStop(.full)
+        for _ in 0..<10 {
+            if inSheetList(element("controlCenter.controlTargetSelector")) { return }
+            dragScreen(from: 0.45, to: 0.72)
+            setStop(.full)
+        }
+    }
+
+    /// Brings `target` into the sheet's list at the full stop, scrolling inside
+    /// the sheet only.
+    @discardableResult
+    private func revealInSheet(_ target: XCUIElement) -> Bool {
+        setStop(.full)
+        if target.waitForExistence(timeout: 2), inSheetList(target) { return true }
+        for _ in 0..<8 {
+            dragScreen(from: 0.7, to: 0.4)
+            setStop(.full)
+            if inSheetList(target) { return true }
+        }
+        sheetScrollToTop()
+        for _ in 0..<8 {
+            if inSheetList(target) { return true }
+            dragScreen(from: 0.7, to: 0.4)
+            setStop(.full)
+        }
+        return inSheetList(target)
+    }
+
+    @discardableResult
+    private func tapInSheet(_ target: XCUIElement, _ what: String, at dx: CGFloat = 0.5) -> Bool {
+        guard revealInSheet(target) else { miss(what, "not reachable in the sheet at the full stop"); return false }
+        guard target.isEnabled else { miss(what, "disabled in this state"); return false }
+        target.coordinate(withNormalizedOffset: CGVector(dx: dx, dy: 0.5)).tap()
+        sleep(1)
+        return true
+    }
+
+    /// A line of an open menu, by the start of its label.
+    private func menuLine(_ prefix: String) -> XCUIElement {
+        let predicate = NSPredicate(format: "label BEGINSWITH %@", prefix)
+        for query in [app.buttons, app.switches, app.menuItems] {
+            let match = query.matching(predicate).firstMatch
+            if match.exists { return match }
+        }
+        return app.buttons.matching(predicate).firstMatch
+    }
+
+    /// The round board-switch button's popup: open, pick another target, pick
+    /// the first one back, a picture each time.
+    private func walkBoardSwitch(back: String, other: String, at stop: String) {
+        guard tap(element("controlCenter.boardSwitch"), "sheet \(stop): board-switch button") else { return }
+        shot("card-switch-list-\(stop)", "sheet \(stop): board-switch list open")
+        let another = menuLine(other)
+        if another.exists, another.isHittable {
+            another.tap(); sleep(3)
+            shot("card-switch-other-\(stop)", "sheet \(stop): after picking \(other)")
+            if tap(element("controlCenter.boardSwitch"), "sheet \(stop): board-switch button again") {
+                shot("card-switch-list-other-\(stop)", "sheet \(stop): board-switch list with \(other) checked")
+                let original = menuLine(back)
+                if original.exists, original.isHittable {
+                    original.tap(); sleep(3)
+                    shot("card-switch-back-\(stop)", "sheet \(stop): after picking \(back) again")
+                } else {
+                    closeMenu()
+                    miss("sheet \(stop): pick \(back) back", "no menu line starting with it")
+                }
             }
-        }
-        drag(handle, by: -220)
-        shot("card-half", "card at the half stop")
-        drag(handle, by: -500)
-        shot("card-full", "card at the full stop")
-        // Control target menu.
-        if tap(element("controlCenter.controlTargetSelector"), "card: control target menu") {
-            sleep(1)
-            shot("card-target-menu", "card: control target menu open")
-            closeMenu()
-        }
-        // Every section, one scroll position at a time.
-        scrollWalk("card", maxPages: 6)
-        scrollCardToTop()
-        if reveal(element("controlCenter.groupStatus")) { shot("card-group-row", "card: group row") } else { miss("card group row", "controlCenter.groupStatus not reachable") }
-        // Show numbers (识别编号) is a switch; it turns itself off after 3 s.
-        if tap(app.switches["group.showNumbers"].firstMatch, "card: 识别编号 (Show numbers) switch", at: 0.92) {
-            shot("card-show-numbers", "card: right after switching Show numbers on")
-            sleep(4)
-            shot("card-show-numbers-later", "card: 4 s later, Show numbers off by itself")
-        }
-        if tap(labelled("编辑组"), "card: 编辑组") {
-            sleep(1)
-            shot("card-edit-group-sheet", "card: group editor sheet")
-            scrollWalk("card-edit-group-sheet", maxPages: 3)
-            dismissSheet("group editor sheet")
-            ensureCardFull()
-            shot("card-after-edit-group", "card: group editor closed")
-        }
-        let brightness = app.sliders["亮度"]
-        if reveal(brightness) {
-            brightness.adjust(toNormalizedSliderPosition: 0.5)
-            sleep(1)
-            shot("card-brightness", "card: brightness slider moved")
-        } else { miss("card brightness", "亮度 slider not reachable") }
-        let anyWell = app.buttons.matching(NSPredicate(format: "label == %@ AND identifier != %@", "面板颜色", "controlCenter.toolbar.color")).firstMatch
-        if tap(anyWell, "card: colour well", at: 0.95) {
-            sleep(1)
-            shot("card-color-picker", "card: system colour picker")
-            dismissSheet("colour picker", quiet: true)
-            ensureCardFull()
-        } else { miss("card colour well", "no ColorPicker reachable") }
-        for (label, name) in [("配色组", "palette"), ("颜色", "color")] {
-            let picker = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", label)).firstMatch
-            if tap(picker, "card: \(label) picker", at: Self.pickerValue) {
-                shot("card-picker-\(name)", "card: \(label) picker open")
-                closeMenu()
-            }
-        }
-        let interval = app.sliders["自动切换间隔"]
-        if reveal(interval) { shot("card-mode-section", "card: mode section") } else { miss("card mode section", "自动切换间隔 not reachable") }
-        ensureCardFull()
-        scrollWalk("card-end", maxPages: 6)
-        // Add board: offered in the target menu or the card.
-        scrollCardToTop()
-        var addBoard = labelled("添加璃奈板…")
-        if !addBoard.exists, tap(element("controlCenter.controlTargetSelector"), "card: target menu for add board") {
-            sleep(1)
-            addBoard = labelled("添加璃奈板…")
-        }
-        if addBoard.exists, addBoard.isHittable {
-            addBoard.tap(); sleep(2)
-            shot("card-add-board-sheet", "card: add-board sheet")
-            dismissSheet("add-board sheet")
         } else {
             closeMenu()
-            miss("card add-board sheet", "no 添加璃奈板… in the card or its target menu")
+            miss("sheet \(stop): pick \(other)", "no menu line starting with it")
         }
+    }
+
+    private func walkCardCollapsedAndFull() {
+        guard handle.waitForExistence(timeout: 5) else { miss("card", "no card handle"); return }
+        setStop(.collapsed)
+        shot("card-collapsed", "sheet collapsed")
+        setStop(.half)
+        shot("card-half", "sheet at the half stop")
+        setStop(.full)
+        shot("card-full", "sheet full")
+        sheetScrollToTop()
+        scrollWalk("card", maxPages: 6)
+        setStop(.collapsed)
+    }
+
+    /// The sheet at all three stops with a group as the control target: the
+    /// toolbar, the board-switch popup, the target menu and every control of
+    /// the list, each opened where it can be reached.
+    private func walkCard() {
+        guard handle.waitForExistence(timeout: 5) else { miss("card", "no card handle"); return }
+        setStop(.collapsed)
+        shot("card-collapsed", "sheet collapsed (row of buttons)")
+        if tap(element("controlCenter.toolbar.color"), "sheet toolbar colour") {
+            sleep(1)
+            shot("card-toolbar-color", "sheet toolbar: colour menu/popover")
+            closeMenu()
+        }
+        if tap(element("controlCenter.toolbar.mode"), "sheet toolbar auto mode") {
+            sleep(1)
+            shot("card-toolbar-mode", "sheet toolbar: after auto-mode tap")
+            if app.alerts.count + app.sheets.count > 0 { cancelDialog("auto mode") } else if element("controlCenter.toolbar.mode").isHittable {
+                element("controlCenter.toolbar.mode").tap(); sleep(1)
+                shot("card-toolbar-mode-back", "sheet toolbar: auto mode back off")
+            }
+        }
+        // The popup lists every saved board and group; from a group, pick a
+        // board and then the group again.
+        walkBoardSwitch(back: "Test · 3 boards", other: "Test board 2", at: "collapsed")
+
+        setStop(.half)
+        shot("card-half", "sheet at the half stop")
+        if tap(element("controlCenter.controlTargetSelector"), "sheet half: control target menu") {
+            sleep(1)
+            shot("card-target-menu-half", "sheet half: control target menu open")
+            closeMenu()
+        }
+
+        setStop(.full)
+        shot("card-full", "sheet at the full stop")
+        walkBoardSwitch(back: "Test · 3 boards", other: "Test board 2", at: "full")
+        setStop(.full)
+        sheetScrollToTop()
+        if tap(element("controlCenter.controlTargetSelector"), "sheet full: control target menu") {
+            sleep(1)
+            shot("card-target-menu", "sheet full: control target menu open (one line per board and group)")
+            closeMenu()
+        }
+        scrollWalk("card", maxPages: 6)
+
+        // Every control, one at a time.
+        if revealInSheet(element("controlCenter.groupStatus")) { shot("card-group-row", "sheet: group row") } else { miss("sheet group row", "controlCenter.groupStatus not reachable") }
+        // Show numbers (识别编号) is a switch; it turns itself off after 3 s.
+        if tapInSheet(app.switches["group.showNumbers"].firstMatch, "sheet: 识别编号 (Show numbers) switch", at: 0.92) {
+            shot("card-show-numbers", "sheet: right after switching Show numbers on")
+            sleep(4)
+            shot("card-show-numbers-later", "sheet: 4 s later, Show numbers off by itself")
+        }
+        if tapInSheet(element("controlCenter.editGroup"), "sheet: 编辑组") {
+            sleep(1)
+            shot("card-edit-group-sheet", "sheet: group editor sheet")
+            scrollWalk("card-edit-group-sheet", maxPages: 3)
+            dismissSheet("group editor sheet")
+            setStop(.full)
+            shot("card-after-edit-group", "sheet: group editor closed")
+        }
+        walkSheetSettingsControls()
+        // Add board is not a control of the sheet: the target menu offers 新建/管理 only.
+        sheetScrollToTop()
+        if tap(element("controlCenter.controlTargetSelector"), "sheet: target menu for add board") {
+            sleep(1)
+            let addBoard = labelled("添加璃奈板…")
+            if addBoard.exists, addBoard.isHittable {
+                addBoard.tap(); sleep(2)
+                shot("card-add-board-sheet", "sheet: add-board sheet")
+                dismissSheet("add-board sheet")
+            } else {
+                closeMenu()
+                miss("sheet add-board sheet", "the sheet and its target menu offer no 添加璃奈板… (it is on Settings)")
+            }
+        }
+        setStop(.full)
         // 多板播放 goes to the Text tab.
-        if tap(labelled("多板播放"), "card: 多板播放") {
+        if tapInSheet(element("controlCenter.playOnGroup"), "sheet: 多板播放") {
             sleep(2)
             shot("card-group-play", "after 多板播放: Text tab")
             openTab("control")
-            if handle.waitForExistence(timeout: 3), handle.value as? String != "全屏" { drag(handle, by: -700) }
+            setStop(.full)
         }
-        if tap(labelled("切回单板"), "card: 切回单板") {
+        if tapInSheet(element("controlCenter.backToSingle"), "sheet: 切回单板") {
             sleep(2)
-            shot("card-single", "card: after 切回单板")
+            shot("card-single", "sheet: after 切回单板")
+            sheetScrollToTop()
             scrollWalk("card-single", maxPages: 6)
         }
-        collapseCard()
-        shot("card-collapsed-again", "card collapsed again")
+        setStop(.collapsed)
+        shot("card-collapsed-again", "sheet collapsed again")
+    }
+
+    /// Brightness, colour, pickers and the auto-switch interval.
+    private func walkSheetSettingsControls() {
+        let brightness = app.sliders["controlCenter.brightness"]
+        if revealInSheet(brightness) {
+            brightness.adjust(toNormalizedSliderPosition: 0.5)
+            sleep(1)
+            shot("card-brightness", "sheet: brightness slider moved")
+        } else { miss("sheet brightness", "controlCenter.brightness not reachable") }
+        if tapInSheet(element("controlCenter.colorWell"), "sheet: colour well", at: 0.95) {
+            sleep(1)
+            shot("card-color-picker", "sheet: system colour picker")
+            dismissSheet("colour picker", quiet: true)
+            setStop(.full)
+        }
+        for (id, name) in [("controlCenter.palettePicker", "palette"), ("controlCenter.colorPicker", "color")] {
+            if tapInSheet(element(id), "sheet: \(name) picker", at: Self.pickerValue) {
+                shot("card-picker-\(name)", "sheet: \(name) picker open")
+                closeMenu()
+                setStop(.full)
+            }
+        }
+        let interval = app.sliders["controlCenter.autoInterval"]
+        if revealInSheet(interval) { shot("card-mode-section", "sheet: mode section, auto-switch interval") } else { miss("sheet mode section", "controlCenter.autoInterval not reachable") }
     }
 
     /// A row picker opens from its trailing value, not its title.
     private static let pickerValue: CGFloat = 0.85
-
-    /// A swipe meant for a sheet can collapse the card: put it back.
-    private func ensureCardFull() {
-        if handle.exists, handle.value as? String != "全屏" { drag(handle, by: -700) }
-    }
-
-    private func collapseCard() {
-        let done = app.buttons["完成"].firstMatch
-        if done.exists, done.isHittable { done.tap(); sleep(1); return }
-        if handle.exists { drag(handle, by: 900) }
-    }
-
-    private func scrollCardToTop() {
-        for _ in 0..<6 { dragScreen(from: 0.35, to: 0.8) }
-    }
 
     // MARK: Settings
 
@@ -599,7 +712,7 @@ final class MenuWalkUITests: XCTestCase {
         app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN", "-initialTab", tab,
                                "-disableStarAnimation", "YES", "-seedTestGroups", "YES", "-connectTestBoards", "YES",
-                               "-testBoardPort", "15370", "-testBoardCount", "\(boards)", "-testGroupName", "Test · 3 boards",
+                               "-saveTestBoards", "YES", "-testBoardPort", "15370", "-testBoardCount", "\(boards)", "-testGroupName", "Test · 3 boards",
                                "-playTestGroup", play ? "YES" : "NO"]
         app.launch()
         addUIInterruptionMonitor(withDescription: "system alert") { [self] alert in

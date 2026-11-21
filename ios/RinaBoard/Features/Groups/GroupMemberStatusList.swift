@@ -41,22 +41,28 @@ struct GroupMemberStatusList: View {
             VStack(alignment: .leading, spacing: 6) {
                 header(index: index, name: name)
                 statusLine(status, connection: connection, member: member)
+                actionButton(connection: connection, member: member)
                 JoinStitchButton(boardID: member.physicalBoardID, groupID: group.id, showsProgress: false)
                 batteryLine(connection, member: member)
                 errorLine(error)
                 BoardSettingDifferences(boardID: member.physicalBoardID)
             }
         } else {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 8) {
-                    header(index: index, name: name)
-                    Spacer(minLength: 8)
-                    statusLine(status, connection: connection, member: member)
+            // The action sits beside the lines, centred on the row; its
+            // standard-size tap target is a hit area only and adds no height.
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 8) {
+                        header(index: index, name: name)
+                        Spacer(minLength: 8)
+                        statusLine(status, connection: connection, member: member)
+                    }
+                    JoinStitchButton(boardID: member.physicalBoardID, groupID: group.id, showsProgress: false)
+                    batteryLine(connection, member: member)
+                    errorLine(error)
+                    BoardSettingDifferences(boardID: member.physicalBoardID)
                 }
-                JoinStitchButton(boardID: member.physicalBoardID, groupID: group.id, showsProgress: false)
-                batteryLine(connection, member: member)
-                errorLine(error)
-                BoardSettingDifferences(boardID: member.physicalBoardID)
+                actionButton(connection: connection, member: member)
             }
         }
     }
@@ -67,41 +73,41 @@ struct GroupMemberStatusList: View {
             .truncationMode(.middle)
     }
 
-    /// Connection state — "连接中"/"已连接"/"离线"/etc — plus a button: "断开"
-    /// while connected (calls the same user-disconnect path as the single-
-    /// board Control Center, so `GroupAutoConnector` stops redialing this
-    /// member), or "连接" while offline, which kicks `GroupAutoConnector` for
-    /// just this member instead of waiting out its backoff (user requirement:
-    /// "需要显示多条电池信息，连接信息"). No button while a connect is already in
-    /// flight. Once actually connected the state text falls back to the
-    /// coordinator's richer play-state text ("播放中"/"上传中 N%"/etc), same as
-    /// before.
-    @ViewBuilder
+    /// Connection state text — "连接中"/"已连接"/"离线"/etc. Once actually
+    /// connected it falls back to the coordinator's richer play-state text
+    /// ("播放中"/"上传中 N%"/etc).
     private func statusLine(_ status: BoardGroupCoordinator.MemberStatus, connection: BoardConnection?, member: BoardGroup.Member) -> some View {
-        HStack(spacing: 8) {
-            Text(connectionStateText(status: status, connection: connection, member: member))
-                .font(.caption)
-                .foregroundStyle(BoardGroupStatusFormatting.color(status))
-                // A long state ("limit reached, disconnect one first", a set's
-                // name) wraps and wins the width over the board name.
-                .fixedSize(horizontal: false, vertical: true)
-                .layoutPriority(1)
-            switch connection?.connectionState {
-            case .connected:
-                Button("断开", role: .destructive) {
-                    connection?.disconnect(userInitiated: true)
-                }
-                .font(.caption)
-                .buttonStyle(.borderless)
-            case .disconnected, .failed, nil:
-                Button("连接") {
-                    autoConnector.connectNow(member)
-                }
-                .font(.caption)
-                .buttonStyle(.borderless)
-            case .connecting, .reconnecting:
-                EmptyView()
+        Text(connectionStateText(status: status, connection: connection, member: member))
+            .font(.caption)
+            .foregroundStyle(BoardGroupStatusFormatting.color(status))
+            // A long state ("limit reached, disconnect one first", a set's
+            // name) wraps and wins the width over the board name.
+            .fixedSize(horizontal: false, vertical: true)
+            .layoutPriority(1)
+    }
+
+    /// "断开" while connected (calls the same user-disconnect path as the
+    /// single-board Control Center, so `GroupAutoConnector` stops redialing
+    /// this member), or "连接" while offline, which kicks `GroupAutoConnector`
+    /// for just this member instead of waiting out its backoff (user
+    /// requirement: "需要显示多条电池信息，连接信息"). No button while a
+    /// connect is already in flight.
+    @ViewBuilder
+    private func actionButton(connection: BoardConnection?, member: BoardGroup.Member) -> some View {
+        switch connection?.connectionState {
+        case .connected:
+            RowActionButton("断开", role: .destructive) {
+                connection?.disconnect(userInitiated: true)
             }
+        case .disconnected, .failed, nil:
+            RowActionButton("连接") {
+                autoConnector.connectNow(member)
+            }
+        case .connecting, .reconnecting:
+            // Keeps the button's place, so the row's lines do not shift
+            // when the connection settles.
+            RowActionButton("断开") {}
+                .hidden()
         }
     }
 
