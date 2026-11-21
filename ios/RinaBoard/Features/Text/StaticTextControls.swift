@@ -86,40 +86,19 @@ struct StaticTextControls: View {
     }
 }
 
-/// The Scrolling / Static selector: two pills, the chosen one filled. A pill
-/// row like the transport row under it, so it has that row's height and
-/// edges and no list card behind it.
+/// The Scrolling / Static selector: the same segmented switch as the
+/// 演出 | 视频 one on the Live page, with no list card behind it.
 struct TextDisplayModeSelector: View {
     @Binding var mode: TextDisplayMode
     var isDisabled = false
 
     var body: some View {
-        HStack(spacing: 8) {
-            option(.scrolling, title: "滚动", identifier: "text.displayMode.scrolling")
-            option(.staticText, title: "静态", identifier: "text.displayMode.static")
+        Picker("显示方式", selection: $mode) {
+            Text("滚动").tag(TextDisplayMode.scrolling)
+            Text("静态").tag(TextDisplayMode.staticText)
         }
-        .frame(minHeight: PillMetrics.height)
-        .fixedSize(horizontal: false, vertical: true)
-        .pillButtonRow()
+        .rinaSegmentedRow()
         .disabled(isDisabled)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("显示方式")
         .accessibilityIdentifier("text.displayMode")
-    }
-
-    private func option(_ value: TextDisplayMode, title: LocalizedStringKey, identifier: String) -> some View {
-        Toggle(isOn: Binding(
-            get: { mode == value },
-            // A pill that is already chosen stays chosen.
-            set: { isOn in if isOn { mode = value } }
-        )) {
-            Text(title)
-                .font(.footnote)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-                .frame(maxWidth: .infinity, minHeight: PillMetrics.labelHeight)
-        }
-        .toggleStyle(.pill)
-        .accessibilityIdentifier(identifier)
     }
 }

@@ -3,8 +3,8 @@ import SwiftUI
 import UIKit
 @testable import RinaBoard
 
-/// The Scrolling / Static selector is a pill row like the transport row under
-/// it: the same height, the same left and right edges, nothing clipped.
+/// The Scrolling / Static selector is a segmented switch over the transport
+/// row: the same left and right edges, nothing clipped.
 @MainActor
 final class TextSelectorLayoutTests: XCTestCase {
     func testSelectorLinesUpWithTheTransportRowAtEveryWidth() {
@@ -47,9 +47,7 @@ final class TextSelectorLayoutTests: XCTestCase {
                 }
                 XCTAssertEqual(selector.minX, row.minX, accuracy: 0.5, "left edge at \(width) \(mode)")
                 XCTAssertEqual(selector.maxX, row.maxX, accuracy: 0.5, "right edge at \(width) \(mode)")
-                // Both cells are one height (a Mac list cell is taller than a pill).
-                XCTAssertEqual(selector.height, row.height, accuracy: 0.5, "one height at \(width)")
-                XCTAssertGreaterThanOrEqual(selector.height, PillMetrics.height - 0.5, "pill height at \(width)")
+                XCTAssertGreaterThan(selector.height, 20, "selector has a height at \(width)")
                 XCTAssertTrue(container.contains(selector), "selector inside its container at \(width)")
                 XCTAssertLessThanOrEqual(selector.maxY, row.minY, "selector above the row, not under it, at \(width)")
                 window.isHidden = true

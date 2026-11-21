@@ -246,6 +246,7 @@ struct ScrollTextView: View {
         // single-board state would read idle (play) and stop nothing.
         if let group = previewGroup {
             groupPlaybackSection(group)
+            groupGapSection(group)
         } else {
             singleBoardPlaybackSection
         }
@@ -380,18 +381,27 @@ struct ScrollTextView: View {
             onFrameForward: { moveGroupStatic(group, columns: 1) },
             sendTitle: scope?.switchTitle(for: .text)
         )
-        if group.mode == .stitched {
-            Toggle("忽略板间间隔", isOn: Binding(
-                get: { model.ignoreGroupGap },
-                set: { ignore in
-                    guard ignore != model.ignoreGroupGap else { return }
-                    model.ignoreGroupGap = ignore
-                    // Held static text takes the new edges at once, in place.
-                    guard groupCoordinator.isActive(group.id), engine.isPaused, engine.display.isStatic else { return }
-                    Task { await groupCoordinator.showStatic(group: group, ignoringGaps: ignore, move: .keep) }
-                }
-            ))
-            .accessibilityIdentifier("text.static.ignoreGap")
+    }
+
+    /// "忽略板间间隔" in a section of its own: sharing the pill row's section,
+    /// which has no card, left its card looking cut off at the top.
+    @ViewBuilder
+    private func groupGapSection(_ group: BoardGroup) -> some View {
+        if model.displayMode == .staticText, group.mode == .stitched {
+            let engine = groupCoordinator.engine(for: group.id)
+            Section {
+                Toggle("忽略板间间隔", isOn: Binding(
+                    get: { model.ignoreGroupGap },
+                    set: { ignore in
+                        guard ignore != model.ignoreGroupGap else { return }
+                        model.ignoreGroupGap = ignore
+                        // Held static text takes the new edges at once, in place.
+                        guard groupCoordinator.isActive(group.id), engine.isPaused, engine.display.isStatic else { return }
+                        Task { await groupCoordinator.showStatic(group: group, ignoringGaps: ignore, move: .keep) }
+                    }
+                ))
+                .accessibilityIdentifier("text.static.ignoreGap")
+            }
         }
     }
 

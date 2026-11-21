@@ -205,10 +205,11 @@ final class MenuWalkUITests: XCTestCase {
     /// The Scrolling / Static selector: Static, its send pill and four moves
     /// (after a send, if `send`), then back to Scrolling.
     private func walkStaticText(preview: String, send: Bool) {
-        let staticOption = element("text.displayMode.static")
-        guard reveal(staticOption) else { miss("text Scrolling / Static selector", "text.displayMode.static not reachable"); return }
+        // A segmented switch: Scrolling is its left half, Static its right.
+        let selector = element("text.displayMode")
+        guard reveal(selector) else { miss("text Scrolling / Static selector", "text.displayMode not reachable"); return }
         shot("text-mode-selector-\(preview)", "text: Scrolling / Static selector")
-        guard tap(staticOption, "text: Static") else { return }
+        guard tap(selector, "text: Static", at: 0.75) else { return }
         shot("text-static-\(preview)", "text: Static selected, static transport row")
         if send, tap(element("text.static.send"), "text: static send") {
             sleep(2)
@@ -222,7 +223,7 @@ final class MenuWalkUITests: XCTestCase {
         for (label, name) in [("后退一个字", "char-back"), ("前进一个字", "char-forward"), ("上一帧", "frame-back"), ("下一帧", "frame-forward")] {
             if tap(app.buttons[label].firstMatch, "text: static \(label)") { shot("text-static-\(name)", "text: static after \(label)") }
         }
-        if tap(element("text.displayMode.scrolling"), "text: back to Scrolling") {
+        if tap(selector, "text: back to Scrolling", at: 0.25) {
             shot("text-scrolling-again-\(preview)", "text: Scrolling selected again")
         }
     }
