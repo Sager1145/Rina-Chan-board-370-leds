@@ -11,7 +11,7 @@ import RinaCore
 /// runs, how busy the main run loop is afterwards, the body evaluations per
 /// view type, and the reads each board was asked.
 ///
-/// Part of the default run. Since the root no longer puts the viewed
+/// Part of the default run on the phone (skipped on the Mac). Since the root no longer puts the viewed
 /// board's connection into the environment (item V step 4), the counts are
 /// the same whether the class runs alone or after other test classes; only
 /// when board B's first library read lands (the first switch or the one
@@ -71,6 +71,9 @@ final class TargetSwitchCostTests: XCTestCase {
         #if !DEBUG
         throw XCTSkip("needs the DEBUG body counter")
         #else
+        // The budgets are the phone layout's (one column, the sheet over the
+        // page); the Mac's columns count differently.
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "budgets measured on the phone layout")
         try XCTSkipUnless(UIApplication.shared.applicationState == .active,
                           "requires the host app to be foregrounded for real render passes")
         let defaults = try XCTUnwrap(makeIsolatedDefaults() as? CountingUserDefaults)

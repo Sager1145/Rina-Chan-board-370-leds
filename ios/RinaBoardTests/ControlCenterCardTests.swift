@@ -159,7 +159,9 @@ final class ControlCenterCardTests: XCTestCase {
                 if withButton { RowActionButton("连接") {} }
             }).height
         }
-        for content in [CGFloat(20), 60] {
+        // A row is never shorter than its own text: the label is 20 pt on the
+        // phone and 21 pt in the Mac's text size.
+        for content in [text.height, 60] {
             XCTAssertEqual(row(contentHeight: content, withButton: true),
                            row(contentHeight: content, withButton: false), accuracy: 0.5)
         }
