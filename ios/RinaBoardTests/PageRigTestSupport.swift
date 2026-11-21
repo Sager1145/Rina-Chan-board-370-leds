@@ -162,7 +162,7 @@ final class PageRig {
             .environment(lipSync)
             .environment(performance)
             .environment(video)
-        window.rootViewController = UIHostingController(rootView: ActiveBoardEnvironment(sessions: boards.sessions, content: root))
+        window.rootViewController = UIHostingController(rootView: root)
         window.isHidden = false
         window.rootViewController?.view.layoutIfNeeded()
         self.window = window
@@ -186,25 +186,6 @@ final class PageRig {
     /// a wait on a condition.
     func settle() async {
         try? await Task.sleep(for: .milliseconds(300))
-    }
-}
-
-/// Hands the pages the board the pages look at now, as `RinaBoardApp` does:
-/// the environment follows `sessions.active` instead of freezing the board
-/// that was current when the view was mounted.
-private struct ActiveBoardEnvironment<Content: View>: View {
-    let sessions: BoardSessionStore
-    let content: Content
-
-    /// Measurement aid (TargetSwitchCostTests): RINA_FREEZE_CONNECTION_ENV
-    /// keeps the first board in the environment while the stores move on,
-    /// to tell what swapping the environment object costs by itself.
-    @State private var frozen: BoardConnection?
-
-    var body: some View {
-        let freezes = ProcessInfo.processInfo.environment["RINA_FREEZE_CONNECTION_ENV"] != nil
-        content.environment(freezes ? (frozen ?? sessions.active.connection) : sessions.active.connection)
-            .onAppear { if freezes, frozen == nil { frozen = sessions.active.connection } }
     }
 }
 

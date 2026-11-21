@@ -129,7 +129,7 @@ final class SettingsColumnStabilityTests: XCTestCase {
             .environment(\.horizontalSizeClass, .regular)
             .frame(width: width, height: 800).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .environment(selection).environment(runtimes).environment(workspace)
-            .environment(store).environment(sessions).environment(sessions.active.connection)
+            .environment(store).environment(sessions)
             .environment(boards).environment(groups).environment(coordinator)
             .environment(AppRouter()).environment(BootLoaderModel()))
         window.isHidden = true

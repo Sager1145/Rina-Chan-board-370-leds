@@ -85,7 +85,6 @@ final class TextPreviewInvalidationTests: XCTestCase {
         controlCenter.peerSettings = peerSettings
         let hosting = UIHostingController(
             rootView: ScrollTextView()
-                .environment(connection)
                 .environment(model)
                 .environment(groupStore)
                 .environment(groupCoordinator)

@@ -11,17 +11,11 @@ import RinaCore
 /// runs, how busy the main run loop is afterwards, the body evaluations per
 /// view type, and the reads each board was asked.
 ///
-/// Opt-in (`RINA_PERF_GATE=1`; on a simulator pass
-/// `TEST_RUNNER_RINA_PERF_GATE=1` to xcodebuild), and run on its own. Its
-/// counts are not repeatable yet. Run first in the host process it usually
-/// meets the budgets, but on a loaded machine the first visit's library read
-/// can spill into the next switch. After any other test, even one that
-/// mounts nothing, the same switches cost 22-54 bodies and RootTabView
-/// re-runs with "@self changed", most likely because
-/// its parent still supplies a new connection on every switch (item V
-/// step 4, not done). Saved defaults are not the cause: the host's saved
-/// settings are the same in both runs.
-/// Back in the default plan once the counts stop depending on order.
+/// Part of the default run. Since the root no longer puts the viewed
+/// board's connection into the environment (item V step 4), the counts are
+/// the same whether the class runs alone or after other test classes; only
+/// when board B's first library read lands (the first switch or the one
+/// after it) varies, so both of those count as the first visit.
 @MainActor
 final class TargetSwitchCostTests: XCTestCase {
     private var rig: PageRig?
@@ -77,8 +71,6 @@ final class TargetSwitchCostTests: XCTestCase {
         #if !DEBUG
         throw XCTSkip("needs the DEBUG body counter")
         #else
-        try XCTSkipUnless(ProcessInfo.processInfo.environment["RINA_PERF_GATE"] == "1",
-                          "RINA_PERF_GATE not set; the counts depend on test order (see the class comment)")
         try XCTSkipUnless(UIApplication.shared.applicationState == .active,
                           "requires the host app to be foregrounded for real render passes")
         let defaults = try XCTUnwrap(makeIsolatedDefaults() as? CountingUserDefaults)
@@ -183,18 +175,21 @@ final class TargetSwitchCostTests: XCTestCase {
         // dfcecec: first visit 24-26 bodies / 9 sizings; board->board 17-20 / 0;
         // board->group 7-10 / 22-23; group->board 23-24 / 44-50.
         // Pages reading the board through the session store: 18-30 / 0-9; 14-15 / 0;
-        // 7-9 / 22-25; 16-21 / 31-50. About 10% headroom for replies that land
-        // in a different run-loop turn; the first visit's 55-page library read
-        // spreads over a varying number of turns.
-        "first A->B": Budget(bodies: 33, sizings: 10),
-        "board->board": Budget(bodies: 16, sizings: 0),
-        "board->group": Budget(bodies: 11, sizings: 25),
-        "group->board": Budget(bodies: 23, sizings: 55),
+        // 7-9 / 22-25; 16-21 / 31-50.
+        // No connection in the environment (batch-j), four runs, alone and
+        // after other classes: first visit (r0 A->B, r0 B->A) 14-21 / 0;
+        // board->board 14 / 0; board->group 7-9 / 21-28; group->board 16-18 / 19-21.
+        "first visit": Budget(bodies: 21, sizings: 0),
+        "board->board": Budget(bodies: 14, sizings: 0),
+        "board->group": Budget(bodies: 9, sizings: 28),
+        "group->board": Budget(bodies: 18, sizings: 21),
     ]
 
     static func kind(of label: String) -> String? {
         guard label.hasPrefix("r") else { return nil }
-        if label == "r0 A->B" { return "first A->B" }
+        // B's library (55 pages) is read on the first visit and can finish
+        // in the switch after it.
+        if label == "r0 A->B" || label == "r0 B->A" { return "first visit" }
         if label.hasSuffix("->group") { return "board->group" }
         if label.contains("group->") { return "group->board" }
         return "board->board"
@@ -211,7 +206,7 @@ final class TargetSwitchCostTests: XCTestCase {
             }
             XCTAssertLessThanOrEqual(cost.bodies, budget.bodies, "\(cost.label): page bodies")
             XCTAssertLessThanOrEqual(cost.sizings, budget.sizings, "\(cost.label): cell self-sizings")
-            if kind == "board->board" || kind == "first A->B" {
+            if kind == "board->board" || kind == "first visit" {
                 // Both boards show the same rows.
                 XCTAssertEqual(cost.insertsOrDeletes, 0, "\(cost.label): rows \(cost.listEvents)")
             }

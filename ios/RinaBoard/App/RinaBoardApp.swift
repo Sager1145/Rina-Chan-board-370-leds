@@ -190,7 +190,6 @@ struct RinaBoardApp: App {
                 #endif
                 .background { KeyboardDismissal().allowsHitTesting(false) }
                 .environment(sessions)
-                .environment(sessions.active.connection)
                 .environment(router)
                 .environment(boardStore)
                 .environment(boardGroupStore)
