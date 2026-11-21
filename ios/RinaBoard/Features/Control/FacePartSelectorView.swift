@@ -34,7 +34,7 @@ struct FacePartSelectorView: View {
 #endif // VBC
         ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 10) {
+                LazyHStack(spacing: 10) {
                     ForEach(Array(library.ids(for: group).enumerated()), id: \.element) { index, id in
                         option(id: id, number: index)
                             .id(id)

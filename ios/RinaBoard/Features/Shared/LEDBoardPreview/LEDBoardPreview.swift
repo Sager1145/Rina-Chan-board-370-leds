@@ -98,6 +98,97 @@ struct LEDBoardPreview: View {
     /// Overrides the VoiceOver summary; defaults to a lit-count description.
     var accessibilityDescription: String? = nil
 
+    var body: some View {
+        // A display-only board (part thumbnails, Text, video, groups) never
+        // fades, strokes or tracks a pencil, so it skips all of that state:
+        // the stateless view is much cheaper to build and to lay out at a new
+        // size, which every list of thumbnails does on rotation.
+        if interaction.isInteractive {
+            EditableLEDBoardPreview(frame: frame, color: color, brightness: brightness,
+                                    showBoardImage: showBoardImage, bloom: bloom,
+                                    showsUnlitCells: showsUnlitCells, region: region,
+                                    interaction: interaction,
+                                    accessibilityDescription: accessibilityDescription)
+        } else {
+            StaticLEDBoardPreview(frame: frame, color: color, brightness: brightness,
+                                  showBoardImage: showBoardImage, bloom: bloom,
+                                  showsUnlitCells: showsUnlitCells, region: region,
+                                  accessibilityDescription: accessibilityDescription)
+        }
+    }
+}
+
+/// An `.inert` board: what `EditableLEDBoardPreview` draws with no fade in
+/// flight and no pencil hovering, which is all an inert board ever shows.
+private struct StaticLEDBoardPreview: View {
+    var frame: PackedFrame
+    var color: Color
+    var brightness: Int
+    var showBoardImage: Bool
+    var bloom: Bool
+    var showsUnlitCells: Bool
+    var region: LEDBoardRegion
+    var accessibilityDescription: String?
+
+    private var usePhoto: Bool { LEDBoardPreview.drawsPhoto(showBoardImage: showBoardImage) }
+
+    var body: some View {
+        GeometryReader { geo in
+            let layout = usePhoto
+                ? LEDBoardLayout.make(in: geo.size, usePhoto: true)
+                : LEDBoardLayout.make(in: geo.size, region: region)
+            ZStack(alignment: .topLeading) {
+                if usePhoto, let image = LEDBoardPreview.boardImage {
+                    Image(uiImage: image)
+                        .resizable()
+                        .frame(width: layout.stage.width, height: layout.stage.height)
+                        .offset(x: layout.stage.minX, y: layout.stage.minY)
+                }
+                Canvas(opaque: false, rendersAsynchronously: false) { context, _ in
+                    LEDBoardPreview.draw(in: &context, layout: layout, frame: frame, color: color,
+                                         brightness: brightness, bloom: bloom,
+                                         showsUnlitCells: showsUnlitCells && !usePhoto,
+                                         fading: [:], hoverLEDs: [])
+                }
+                .contentShape(Rectangle())
+                .accessibilityHidden(true)
+            }
+        }
+        .aspectRatio(LEDBoardLayout.aspectRatio(usePhoto: usePhoto, region: region), contentMode: .fit)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(accessibilityDescription ?? LEDBoardPreview.accessibilitySummary(frame))
+    }
+}
+
+/// The editable board (the Control tab's): strokes, taps, Apple Pencil hover
+/// and the per-LED fade.
+private struct EditableLEDBoardPreview: View {
+    /// The frame to draw (logical LED index → lit).
+    var frame: PackedFrame
+    /// Current global board colour. The firmware stores one RGB value for the
+    /// whole board, so every lit LED uses it — the UI never implies per-LED
+    /// colour (§16).
+    var color: Color = .rinaPink
+    /// Raw firmware brightness, 10…200.
+    var brightness: Int = 50
+    /// Draw the photo of the physical board behind the matrix.
+    var showBoardImage: Bool = true
+    /// Perimeter bloom (§14). Off for small thumbnails, where it only smears.
+    var bloom: Bool = true
+    /// Draw the unlit LEDs as a faint grid behind the lit ones. Only makes
+    /// sense without the board photo, where there is otherwise nothing to show
+    /// the matrix an unlit part sits in — an empty thumbnail would read as a
+    /// blank tile rather than as a dark board.
+    var showsUnlitCells: Bool = false
+    /// Draw only this window of the grid, e.g. one eye for a part thumbnail.
+    var region: LEDBoardRegion = .wholeBoard
+    /// Whether the matrix answers touch: `.editable` reports taps and drag
+    /// strokes on physically valid LEDs separately, `.inert` (the default)
+    /// leaves the preview a pure display.
+    var interaction: LEDBoardInteraction = .inert
+    /// Overrides the VoiceOver summary; defaults to a lit-count description.
+    var accessibilityDescription: String? = nil
+
     /// LEDs already reported during the stroke in progress, so a finger that
     /// wanders back over a cell cannot report it twice — with a paint brush
     /// that is invisible, but the handler is free to count edits.
@@ -158,12 +249,8 @@ struct LEDBoardPreview: View {
         paintingSuspended || paintSuspension?.isSuspended == true
     }
 
-    private var usePhoto: Bool { showBoardImage && Self.boardImage != nil }
+    private var usePhoto: Bool { LEDBoardPreview.drawsPhoto(showBoardImage: showBoardImage) }
     private var isInteractive: Bool { interaction.isInteractive }
-
-    /// Very small gap between neighbouring LEDs — the matrix must still read
-    /// as a dense physical panel (§13).
-    private let gapRatio: CGFloat = 0.16
 
     var body: some View {
         GeometryReader { geo in
@@ -187,7 +274,7 @@ struct LEDBoardPreview: View {
                     )
                     .frame(width: geo.size.width, height: geo.size.height)
                 }
-                if usePhoto, let image = Self.boardImage {
+                if usePhoto, let image = LEDBoardPreview.boardImage {
                     Image(uiImage: image)
                         .resizable()
                         .frame(width: layout.stage.width, height: layout.stage.height)
@@ -197,8 +284,12 @@ struct LEDBoardPreview: View {
                     Canvas(opaque: false, rendersAsynchronously: false) { context, _ in
                         // A paused timeline's date is stale: with no fade
                         // in flight, draw as of "every fade is over".
-                        draw(in: &context, layout: layout,
-                             at: fadeEnd == nil ? .distantFuture : timeline.date)
+                        let date = fadeEnd == nil ? Date.distantFuture : timeline.date
+                        LEDBoardPreview.draw(in: &context, layout: layout, frame: frame, color: color,
+                                             brightness: brightness, bloom: bloom,
+                                             showsUnlitCells: showsUnlitCells && !usePhoto,
+                                             fading: fader.levels(at: date.timeIntervalSinceReferenceDate),
+                                             hoverLEDs: pencilHoverLEDs)
                     }
                 }
                 .contentShape(Rectangle())
@@ -224,103 +315,8 @@ struct LEDBoardPreview: View {
             self.fadeEnd = nil
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(accessibilityDescription ?? defaultAccessibilityLabel)
+        .accessibilityLabel(accessibilityDescription ?? LEDBoardPreview.accessibilitySummary(frame))
         .accessibilityAddTraits(isInteractive ? .isButton : [])
-    }
-
-    // MARK: Drawing
-
-    private func draw(in context: inout GraphicsContext, layout: LEDBoardLayout, at date: Date) {
-        guard layout.cell > 0 else { return }
-        let state = RinaPerf.signposter.beginInterval("LEDBoardPreviewDraw")
-        #if DEBUG || RINA_PERF_LOG
-        let start = ContinuousClock.now
-        defer {
-            RinaPerf.signposter.endInterval("LEDBoardPreviewDraw", state)
-            BloomFrameTiming.record(stage: "LEDBoardPreviewDraw", elapsed: ContinuousClock.now - start)
-            BloomFrameTiming.drawCompleted()
-        }
-        #else
-        defer { RinaPerf.signposter.endInterval("LEDBoardPreviewDraw", state) }
-        #endif
-        let intensity = Self.intensity(forBrightness: brightness)
-        let fading = fader.levels(at: date.timeIntervalSinceReferenceDate)
-
-        if bloom {
-            // A fading LED joins the glowing region once it is half lit. Those
-            // in-between masks are never seen again, so they skip the cache.
-            var glowing = frame
-            for (led, level) in fading { glowing[led] = level > 0.5 }
-            let contours = LEDBloomRenderer.contourPath(frame: glowing, layout: layout,
-                                                        cached: fading.isEmpty)
-            // Bloom keeps a visible floor across the brightness range: even a
-            // dim board glows a little, it just never becomes a neon halo.
-            LEDBloomRenderer.drawBloom(path: contours,
-                                       in: &context,
-                                       layout: layout,
-                                       color: color,
-                                       intensity: 0.35 + 0.65 * intensity)
-        }
-
-        // Unlit cells, when asked for: the same squares as the lit ones, in a
-        // dim neutral tone so the thumbnail reads as a piece of the board.
-        if showsUnlitCells, !usePhoto {
-            // A cropped window (a part thumbnail) fills its whole rectangle,
-            // including grid positions where no LED physically exists: the
-            // cheek window reaches into rows 13–14, which are two cells
-            // narrower, so drawing only real LEDs would leave a notch in the
-            // tile's corner. These filler squares are purely visual — they
-            // carry no LED index, so hit testing and the frame are untouched.
-            let region = layout.region
-            let fillsWholeWindow = region != .wholeBoard
-            var unlit = Path()
-            for gridY in region.y..<(region.y + region.height) {
-                for gridX in region.x..<(region.x + region.width) {
-                    if let led = LEDBoardGeometry.ledIndex(gridX: gridX, gridY: gridY) {
-                        guard !frame[led] || fading[led] != nil else { continue }
-                    } else {
-                        guard fillsWholeWindow else { continue }
-                    }
-                    let rect = layout.ledRect(gridX: gridX, gridY: gridY, gapRatio: gapRatio)
-                    unlit.addPath(Path(roundedRect: rect, cornerRadius: layout.cell * 0.12))
-                }
-            }
-            context.fill(unlit, with: .color(.primary.opacity(0.10)))
-        }
-
-        // Only lit cores are drawn. An unlit LED is fully transparent: no
-        // fill, no surface behind it, so the board photo (or whatever is
-        // behind the preview) shows through unmodified and no bloom can be
-        // mistaken for an unlit LED glowing.
-        let litColor = color.opacity(0.45 + 0.55 * intensity)
-        let cornerRadius = layout.cell * 0.12
-
-        let hoverLEDs = pencilHoverLEDs
-        var lit = Path()
-        for cell in LEDBoardGeometry.cells
-        where frame[cell.id] && fading[cell.id] == nil && !hoverLEDs.contains(cell.id) {
-            let rect = layout.ledRect(gridX: cell.gridX, gridY: cell.gridY, gapRatio: gapRatio)
-            lit.addPath(Path(roundedRect: rect, cornerRadius: cornerRadius))
-        }
-        context.fill(lit, with: .color(litColor))
-
-        // LEDs mid-fade, each at its own level — lighting up or going out.
-        for cell in LEDBoardGeometry.cells where !hoverLEDs.contains(cell.id) {
-            guard let level = fading[cell.id], level > 0 else { continue }
-            let rect = layout.ledRect(gridX: cell.gridX, gridY: cell.gridY, gapRatio: gapRatio)
-            context.fill(Path(roundedRect: rect, cornerRadius: cornerRadius),
-                         with: .color(color.opacity((0.45 + 0.55 * intensity) * level)))
-        }
-
-        // The LED under a hovering Apple Pencil glows at half the board's
-        // brightness whether it is lit or not, so the pencil shows which LED a
-        // touch would toggle without the drawing changing.
-        var hover = Path()
-        for cell in LEDBoardGeometry.cells where hoverLEDs.contains(cell.id) {
-            let rect = layout.ledRect(gridX: cell.gridX, gridY: cell.gridY, gapRatio: gapRatio)
-            hover.addPath(Path(roundedRect: rect, cornerRadius: cornerRadius))
-        }
-        context.fill(hover, with: .color(color.opacity((0.45 + 0.55 * intensity) * 0.5)))
     }
 
     /// The hovered LED and, while the drawing 镜像 is on, its mirror.
@@ -328,14 +324,6 @@ struct LEDBoardPreview: View {
         guard let led = pencilHoverLED else { return [] }
         if let mirror = interaction.pencilHoverMirror?(led), mirror != led { return [led, mirror] }
         return [led]
-    }
-
-    /// Approximate perceived brightness: the firmware's 10…200 range maps to
-    /// 0…1, so the preview tracks the physical board without ever going fully
-    /// dark at the minimum (§13).
-    static func intensity(forBrightness raw: Int) -> Double {
-        let clamped = Double(min(200, max(10, raw)))
-        return (clamped - 10) / 190
     }
 
     // MARK: Interaction
@@ -502,8 +490,120 @@ struct LEDBoardPreview: View {
             return CGPoint(x: from.x + dx * t, y: from.y + dy * t)
         }
     }
+}
 
-    private var defaultAccessibilityLabel: String {
+extension LEDBoardPreview {
+    // MARK: Drawing
+
+    /// Very small gap between neighbouring LEDs — the matrix must still read
+    /// as a dense physical panel (§13).
+    static let gapRatio: CGFloat = 0.16
+
+    /// Draws one frame of the board. `fading` holds the eased level of every
+    /// LED mid-fade and `hoverLEDs` the LEDs under a hovering Apple Pencil;
+    /// both are empty on a display-only board.
+    static func draw(in context: inout GraphicsContext, layout: LEDBoardLayout, frame: PackedFrame,
+                     color: Color, brightness: Int, bloom: Bool, showsUnlitCells: Bool,
+                     fading: [Int: Double], hoverLEDs: [Int]) {
+        guard layout.cell > 0 else { return }
+        let state = RinaPerf.signposter.beginInterval("LEDBoardPreviewDraw")
+        #if DEBUG || RINA_PERF_LOG
+        let start = ContinuousClock.now
+        defer {
+            RinaPerf.signposter.endInterval("LEDBoardPreviewDraw", state)
+            BloomFrameTiming.record(stage: "LEDBoardPreviewDraw", elapsed: ContinuousClock.now - start)
+            BloomFrameTiming.drawCompleted()
+        }
+        #else
+        defer { RinaPerf.signposter.endInterval("LEDBoardPreviewDraw", state) }
+        #endif
+        let intensity = Self.intensity(forBrightness: brightness)
+
+        if bloom {
+            // A fading LED joins the glowing region once it is half lit. Those
+            // in-between masks are never seen again, so they skip the cache.
+            var glowing = frame
+            for (led, level) in fading { glowing[led] = level > 0.5 }
+            let contours = LEDBloomRenderer.contourPath(frame: glowing, layout: layout,
+                                                        cached: fading.isEmpty)
+            // Bloom keeps a visible floor across the brightness range: even a
+            // dim board glows a little, it just never becomes a neon halo.
+            LEDBloomRenderer.drawBloom(path: contours,
+                                       in: &context,
+                                       layout: layout,
+                                       color: color,
+                                       intensity: 0.35 + 0.65 * intensity)
+        }
+
+        // Unlit cells, when asked for: the same squares as the lit ones, in a
+        // dim neutral tone so the thumbnail reads as a piece of the board.
+        if showsUnlitCells {
+            // A cropped window (a part thumbnail) fills its whole rectangle,
+            // including grid positions where no LED physically exists: the
+            // cheek window reaches into rows 13–14, which are two cells
+            // narrower, so drawing only real LEDs would leave a notch in the
+            // tile's corner. These filler squares are purely visual — they
+            // carry no LED index, so hit testing and the frame are untouched.
+            let region = layout.region
+            let fillsWholeWindow = region != .wholeBoard
+            var unlit = Path()
+            for gridY in region.y..<(region.y + region.height) {
+                for gridX in region.x..<(region.x + region.width) {
+                    if let led = LEDBoardGeometry.ledIndex(gridX: gridX, gridY: gridY) {
+                        guard !frame[led] || fading[led] != nil else { continue }
+                    } else {
+                        guard fillsWholeWindow else { continue }
+                    }
+                    let rect = layout.ledRect(gridX: gridX, gridY: gridY, gapRatio: gapRatio)
+                    unlit.addPath(Path(roundedRect: rect, cornerRadius: layout.cell * 0.12))
+                }
+            }
+            context.fill(unlit, with: .color(.primary.opacity(0.10)))
+        }
+
+        // Only lit cores are drawn. An unlit LED is fully transparent: no
+        // fill, no surface behind it, so the board photo (or whatever is
+        // behind the preview) shows through unmodified and no bloom can be
+        // mistaken for an unlit LED glowing.
+        let litColor = color.opacity(0.45 + 0.55 * intensity)
+        let cornerRadius = layout.cell * 0.12
+
+        var lit = Path()
+        for cell in LEDBoardGeometry.cells
+        where frame[cell.id] && fading[cell.id] == nil && !hoverLEDs.contains(cell.id) {
+            let rect = layout.ledRect(gridX: cell.gridX, gridY: cell.gridY, gapRatio: gapRatio)
+            lit.addPath(Path(roundedRect: rect, cornerRadius: cornerRadius))
+        }
+        context.fill(lit, with: .color(litColor))
+
+        // LEDs mid-fade, each at its own level — lighting up or going out.
+        for cell in LEDBoardGeometry.cells where !hoverLEDs.contains(cell.id) {
+            guard let level = fading[cell.id], level > 0 else { continue }
+            let rect = layout.ledRect(gridX: cell.gridX, gridY: cell.gridY, gapRatio: gapRatio)
+            context.fill(Path(roundedRect: rect, cornerRadius: cornerRadius),
+                         with: .color(color.opacity((0.45 + 0.55 * intensity) * level)))
+        }
+
+        // The LED under a hovering Apple Pencil glows at half the board's
+        // brightness whether it is lit or not, so the pencil shows which LED a
+        // touch would toggle without the drawing changing.
+        var hover = Path()
+        for cell in LEDBoardGeometry.cells where hoverLEDs.contains(cell.id) {
+            let rect = layout.ledRect(gridX: cell.gridX, gridY: cell.gridY, gapRatio: gapRatio)
+            hover.addPath(Path(roundedRect: rect, cornerRadius: cornerRadius))
+        }
+        context.fill(hover, with: .color(color.opacity((0.45 + 0.55 * intensity) * 0.5)))
+    }
+
+    /// Approximate perceived brightness: the firmware's 10…200 range maps to
+    /// 0…1, so the preview tracks the physical board without ever going fully
+    /// dark at the minimum (§13).
+    static func intensity(forBrightness raw: Int) -> Double {
+        let clamped = Double(min(200, max(10, raw)))
+        return (clamped - 10) / 190
+    }
+
+    static func accessibilitySummary(_ frame: PackedFrame) -> String {
         String(format: NSLocalizedString("面板预览，%1$lld/%2$lld 颗 LED 点亮",
                                          comment: "LED board preview accessibility summary"),
                frame.litCount, PackedFrame.ledCount)
@@ -511,7 +611,7 @@ struct LEDBoardPreview: View {
 
     // MARK: Resources
 
-    private static let boardImage: UIImage? = {
+    fileprivate static let boardImage: UIImage? = {
         guard let url = Bundle.main.url(forResource: "rinaboard", withExtension: "png") else { return nil }
         return UIImage(contentsOfFile: url.path)
     }()
