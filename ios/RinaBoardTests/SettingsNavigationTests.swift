@@ -123,10 +123,11 @@ final class SettingsNavigationTests: XCTestCase {
         // All boards, then the pages about one board, then the app's own,
         // then the log, which covers every board and the app.
         let listed = SettingsWorkspace(initialSelection: nil).categories(controlCenterInSettings: false)
-        XCTAssertEqual(listed, [.connection, .groups, .board, .network, .debug, .application, .about, .log])
+        XCTAssertEqual(listed, [.connection, .groups, .configBoard, .board, .network, .debug, .application, .about, .log])
         let grouped = Dictionary(grouping: listed, by: \.section)
         XCTAssertEqual(grouped[.boards], [.connection, .groups])
-        XCTAssertEqual(grouped[.thisBoard], [.board, .network, .debug])
+        // The board page heads the group, under the row that names the board.
+        XCTAssertEqual(grouped[.thisBoard], [.configBoard, .board, .network, .debug])
         XCTAssertEqual(grouped[.app], [.application, .about])
         XCTAssertEqual(grouped[.diagnostics], [.log])
         // Each group's rows are adjacent, in the order of the groups.

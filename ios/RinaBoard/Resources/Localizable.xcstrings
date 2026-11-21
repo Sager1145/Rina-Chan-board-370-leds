@@ -36600,6 +36600,28 @@
           }
         }
       }
+    },
+    "在“连接”页添加璃奈板后，就可以在这里选择它。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add a board on the Connection page, then pick it here."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「接続」ページでボードを追加すると、ここで選べます。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在「連線」頁新增璃奈板後，就能在這裡選擇它。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

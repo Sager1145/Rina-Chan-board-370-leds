@@ -273,15 +273,8 @@ private struct SettingsStackLayout: View {
         .toolbarTitleDisplayMode(.inline)
     }
 
-    /// The stack is a projection of `selection`: one page deep, or the list.
     private var path: Binding<[SettingsCategory]> {
-        Binding(get: { workspace.selection.map { [$0] } ?? [] },
-                set: {
-                    // Back on the list, nothing is open: a group the split
-                    // layout was editing must not reopen with the next push.
-                    if $0.isEmpty { workspace.editingGroupID = nil }
-                    workspace.selection = $0.last
-                })
+        Binding(get: { workspace.stackPath }, set: { workspace.setStackPath($0) })
     }
 }
 
@@ -312,6 +305,7 @@ private struct SettingsCategoryRows: View {
     /// §3), so the row that pushes it can show which one is active — on
     /// iOS 17–25 there is no tab-bar accessory to show it instead.
     @Environment(BoardSelectionStore.self) private var selectionStore
+    @Environment(BoardRuntimeStore.self) private var runtimes
 
     private var controlCenterInSettings: Bool {
         ControlCenterPlacement.resolve(
@@ -330,15 +324,8 @@ private struct SettingsCategoryRows: View {
                     // The selected row of the selection list gets its own
                     // highlight as the row ground: a row ground is clipped to
                     // the rounded card, a native full-width bar is not.
-                    Group {
-                        // A row of its own, not the heading: it opens the
-                        // list of boards these pages can be about.
-                        if section == .thisBoard {
-                            SettingsBoardPickerRow(inCategoryList: true).rinaTranslucentRows()
-                        }
-                        ForEach(rows) { category in
-                            row(category).listRowBackground(rowGround(category))
-                        }
+                    ForEach(rows) { category in
+                        row(category).listRowBackground(rowGround(category))
                     }
                 } header: {
                     if let title = section.title { Text(title).smallSectionHeading() }
@@ -382,7 +369,23 @@ private struct SettingsCategoryRows: View {
         }
     }
 
+    @ViewBuilder
     private func rowLabel(_ category: SettingsCategory) -> some View {
+        if category == .configBoard {
+            // The row that names the board the pages below it are about; it
+            // opens the list of boards, like any other row opens its page.
+            SettingsBoardPickerLabel(title: String(localized: "正在设置"),
+                                     boardName: settingsBoard.configBoardName(
+                                        labelGroups: [selectionStore.targetedGroup].compactMap { $0 } + runtimes.engagedGroups()),
+                                     systemImage: category.systemImage,
+                                     fixedHeight: SettingsColumnMetrics.isMac)
+                .statusProbe("configBoardListPicker")
+        } else {
+            plainRowLabel(category)
+        }
+    }
+
+    private func plainRowLabel(_ category: SettingsCategory) -> some View {
         HStack {
             Label(category.title, systemImage: category.systemImage)
             if let value = value(for: category) {
@@ -479,6 +482,7 @@ private struct SettingsDetail: View {
                 } else {
                     BoardGroupListView(editing: Bindable(workspace).editingGroupID, workspace: workspace)
                 }
+            case .configBoard: SettingsBoardPage()
             case .board: BoardSettingsView(isPassive: isPassive)
             case .network: BoardNetworkSettingsView(workspace: workspace)
             case .application: ApplicationSettingsView()

@@ -65,6 +65,83 @@ final class SettingsBoardStoreTests: XCTestCase {
         XCTAssertNil(defaults.data(forKey: BoardSelectionStore.selectionKey))
     }
 
+    // MARK: Board page
+
+    func testBoardPageRowsAreValuesWithTheCurrentOneChecked() async throws {
+        let a = await connectBoard("a.local", name: "A")
+        boards.upsert(KnownBoard(id: "b.local", name: "B", preferredTransport: "wifi", lastHost: "b.local"))
+        let group = BoardGroupStore(defaults: defaults)
+        let made = group.create(name: "Stage")
+        try group.addMember(groupID: made.id, member: .init(physicalBoardID: "a.local", displayName: "A"))
+        let store = makeStore()
+
+        let rows = store.rowSnapshots(groups: group.groups)
+
+        XCTAssertEqual(rows.map(\.id), ["a.local", "b.local"])
+        XCTAssertEqual(rows.map(\.name), ["A", "B"])
+        XCTAssertEqual(rows.map(\.link), [.online, .offline])
+        XCTAssertEqual(rows.map(\.isCurrent), [true, false])
+        XCTAssertEqual(rows[0].kind, a.session.connection.transportKind?.linkLabel)
+        XCTAssertNil(rows[1].kind)
+        XCTAssertNil(rows[1].group)
+        XCTAssertTrue(rows[0].detail.contains(String(localized: "已连接")))
+        XCTAssertTrue(rows[1].detail.contains(String(localized: "未连接")))
+        // Equal values: the page can be rebuilt without redrawing unchanged rows.
+        XCTAssertEqual(rows, store.rowSnapshots(groups: group.groups))
+    }
+
+    func testChoosingFromTheBoardPageChangesOnlyTheSettingsBoardAndSendsNothing() async throws {
+        let a = await connectBoard("a.local", name: "A")
+        let b = await connectBoard("b.local", name: "B")
+        let store = makeStore()
+        let sentA = a.wire.sendCount
+        let sentB = b.wire.sendCount
+        let target = BoardSelectionStore(groups: BoardGroupStore(defaults: defaults), sessions: sessions,
+                                         boards: boards, defaults: defaults, lastBoardID: nil).target
+
+        XCTAssertTrue(store.choose(id: "b.local"))
+
+        XCTAssertEqual(store.rowSnapshots(groups: []).map(\.isCurrent), [false, true])
+        XCTAssertTrue(sessions.active === a.session, "the control target moved")
+        XCTAssertEqual(a.wire.sendCount, sentA)
+        XCTAssertEqual(b.wire.sendCount, sentB)
+        XCTAssertNil(defaults.string(forKey: BoardSelectionStore.targetGroupKey))
+        XCTAssertEqual(BoardSelectionStore(groups: BoardGroupStore(defaults: defaults), sessions: sessions,
+                                           boards: boards, defaults: defaults, lastBoardID: nil).target, target)
+        XCTAssertFalse(store.choose(id: "gone.local"))
+        XCTAssertEqual(store.current?.id, "b.local")
+    }
+
+    func testBoardPageFromAPageHeaderPushesOnTopOfIt() {
+        let workspace = SettingsWorkspace(initialSelection: .board)
+        XCTAssertEqual(workspace.stackPath, [.board])
+        workspace.boardPickerOrigin = .board
+        workspace.selection = .configBoard
+        XCTAssertEqual(workspace.stackPath, [.board, .configBoard])
+        workspace.setStackPath([.board])   // Back
+        XCTAssertEqual(workspace.selection, .board)
+        workspace.boardPickerOrigin = .board
+        workspace.selection = .configBoard
+        workspace.returnFromBoardPage()    // a board chosen
+        XCTAssertEqual(workspace.stackPath, [.board])
+        workspace.selection = .configBoard // from the category list
+        XCTAssertEqual(workspace.stackPath, [.configBoard])
+    }
+
+    func testReturningFromTheBoardPageGoesBackToThePageThatOpenedIt() {
+        let workspace = SettingsWorkspace(initialSelection: .board)
+        workspace.boardPickerOrigin = .board
+        workspace.selection = .configBoard
+        XCTAssertEqual(workspace.boardPickerOrigin, .board)
+        workspace.returnFromBoardPage()
+        XCTAssertEqual(workspace.selection, .board)
+        XCTAssertNil(workspace.boardPickerOrigin)
+
+        workspace.selection = .configBoard   // opened from the category list
+        workspace.returnFromBoardPage()
+        XCTAssertNil(workspace.selection)
+    }
+
     func testAnOfflineSavedBoardCanBeChosenWithoutMakingASession() throws {
         boards.upsert(KnownBoard(id: "a.local", name: "A", preferredTransport: "wifi", lastHost: "a.local"))
         boards.upsert(KnownBoard(id: "b.local", name: "B", preferredTransport: "wifi", lastHost: "b.local"))

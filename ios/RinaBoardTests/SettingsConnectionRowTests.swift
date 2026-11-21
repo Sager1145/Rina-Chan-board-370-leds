@@ -303,6 +303,74 @@ final class SettingsConnectionRowTests: XCTestCase {
             window.isHidden = true
         }
     }
+
+    /// The "正在设置" row is a row of the category list that opens a page in
+    /// the place every other page opens: the stack pushes it, the split
+    /// layout shows it in the detail column with the sidebar row still there.
+    /// The page lists the saved boards with the current one checked.
+    func testConfigBoardRowOpensAPageListingTheSavedBoards() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        boards.upsert(KnownBoard(id: "a.local", name: "A", preferredTransport: "wifi", lastHost: "a.local"))
+        boards.upsert(KnownBoard(id: "b.local", name: "B", preferredTransport: "wifi", lastHost: "b.local"))
+        XCTAssertEqual(SettingsCategory.configBoard.section, .thisBoard)
+        for (target, mode) in [(SettingsLayoutPolicy.leaveSplitWidth - 300, SettingsLayoutMode.compact),
+                               (SettingsLayoutPolicy.enterSplitWidth + 100, .split)] {
+            BoardStatusProbe.reset()
+            let workspace = SettingsWorkspace(initialSelection: nil)
+            let groups = BoardGroupStore(defaults: defaults)
+            let coordinator = BoardGroupPlayback(store: groups, sessions: sessions)
+            let selection = BoardSelectionStore(groups: groups, sessions: sessions, boards: boards,
+                                                defaults: defaults, lastBoardID: nil)
+            let runtimes = BoardRuntimeStore(sessions: sessions, groups: groups, coordinator: coordinator,
+                                             isInSyncedAuto: { _ in false })
+            let store = SettingsBoardStore(sessions: sessions, boardStore: boards, defaults: defaults)
+            let host = UIHostingController(rootView: SettingsLayoutHost(width: SettingsHostWidth(target))
+                .environment(selection)
+                .environment(runtimes)
+                .environment(workspace)
+                .environment(store)
+                .environment(sessions)
+                .environment(sessions.active.connection)
+                .environment(boards)
+                .environment(groups)
+                .environment(coordinator)
+                .environment(AppRouter()))
+            let window = UIWindow(windowScene: scene)
+            window.rootViewController = host
+            window.isHidden = false
+            await waitUntilTrue("Settings never laid out as \(mode)", timeout: 10) { workspace.layoutMode == mode }
+            workspace.selection = nil
+            try await Task.sleep(for: .milliseconds(300))
+            if mode == .compact {
+                // The list's row is there; the page is not yet.
+                await waitUntilTrue("the row never appeared", timeout: 10) {
+                    BoardStatusProbe.count("configBoardListPicker") == 1
+                }
+                XCTAssertEqual(BoardStatusProbe.count("configBoardRow") + BoardStatusProbe.count("configBoardRowChecked"), 0)
+            }
+            workspace.selection = .configBoard
+            await waitUntilTrue("the board page never came up in \(mode)", timeout: 10) {
+                BoardStatusProbe.count("configBoardRow") + BoardStatusProbe.count("configBoardRowChecked") == 2
+            }
+            XCTAssertEqual(BoardStatusProbe.count("configBoardRowChecked"), 1, "layout: \(mode)")
+            XCTAssertEqual(BoardStatusProbe.count("configBoardRow"), 1, "layout: \(mode)")
+
+            // Choosing the other board moves the check; the list stays up.
+            SettingsBoardPage.choose("b.local", in: store, workspace: workspace,
+                                     sidebarIsVisible: mode == .split)
+            XCTAssertEqual(workspace.selection, mode == .split ? .configBoard : nil, "layout: \(mode)")
+            if mode == .compact { workspace.selection = .configBoard }
+            await waitUntilTrue("the check never moved in \(mode)", timeout: 10) {
+                store.rowSnapshots(groups: []).first(where: \.isCurrent)?.id == "b.local"
+                    && BoardStatusProbe.count("configBoardRowChecked") == 1
+            }
+            XCTAssertEqual(BoardStatusProbe.count("configBoardRow"), 1, "layout: \(mode)")
+            if mode == .split { XCTAssertEqual(BoardStatusProbe.count("configBoardListPicker"), 1) }
+            window.isHidden = true
+            // A board the other test layout reads is a different one.
+            store.choose(id: "a.local")
+        }
+    }
 }
 
 @Observable @MainActor

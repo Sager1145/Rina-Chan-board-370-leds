@@ -1,51 +1,36 @@
 import SwiftUI
 import RinaCore
 
-/// The "正在设置 ‹板名›" row: says which board the "此璃奈板" pages are about
-/// and opens the list to pick another. It reads and writes
-/// `SettingsBoardStore` only — the board the other pages control is neither
-/// consulted nor changed, and picking sends nothing to any board.
+/// The "正在设置 ‹板名›" row at the top of a per-board page in the one-column
+/// layout (beside the category list its sidebar row says it instead): says
+/// which board the page is about and opens the board page like any other
+/// row opens its page. It reads `SettingsBoardStore` only.
 struct SettingsBoardPickerRow: View {
-    /// In the category list the row carries an icon like the categories
-    /// around it; at the top of a page it is a plain row.
-    var inCategoryList = false
+    /// The page the row sits on; picking a board returns to it.
+    let page: SettingsCategory
 
     @Environment(SettingsBoardStore.self) private var settingsBoard
-    @Environment(BoardSelectionStore.self) private var selectionStore
-    @Environment(BoardRuntimeStore.self) private var runtimes: BoardRuntimeStore?
-    @State private var isPicking = false
-
-    /// F1: the group of the control target and any group this app runs.
-    private var labelGroups: [BoardGroup] {
-        [selectionStore.targetedGroup].compactMap { $0 } + (runtimes?.engagedGroups() ?? [])
-    }
+    @Environment(SettingsWorkspace.self) private var workspace
+    /// F1: the name with its group and place, computed once by the page.
+    let boardName: String
 
     var body: some View {
-        Button { isPicking = true } label: {
+        Button {
+            workspace.boardPickerOrigin = page
+            workspace.selection = .configBoard
+        } label: {
             SettingsBoardPickerLabel(title: String(localized: "正在设置"),
-                                     boardName: settingsBoard.current?.labelledName(in: labelGroups) ?? String(localized: "还没有璃奈板"),
-                                     systemImage: inCategoryList ? "rectangle.badge.checkmark" : nil,
-                                     fixedHeight: inCategoryList && SettingsColumnMetrics.isMac)
+                                     boardName: boardName,
+                                     showsDisclosure: true)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .hoverEffect(SettingsColumnMetrics.isMac ? .highlight : .automatic)
         .accessibilityIdentifier("settings.configBoardPicker")
-        // The category list's row (the split layout's sidebar) and the page
-        // header's are counted apart: the stack keeps its list under the page.
-        .statusProbe(inCategoryList ? "configBoardListPicker" : "configBoardPicker")
-        .popover(isPresented: $isPicking) {
-            SettingsBoardPickerList()
-                .frame(minWidth: 300, minHeight: 320)
-                // A few boards fit a popover on a phone too; with every slot
-                // taken the rows need the height of a sheet.
-                .presentationCompactAdaptation(settingsBoard.boards.count >= BoardGroup.maxMembers ? .sheet : .popover)
-                .presentationDetents([.medium, .large])
-        }
+        .statusProbe("configBoardPicker")
     }
 }
 
-/// What the picker row shows: "正在设置  ‹板名› ▾" on one line where both fit,
+/// What the picker row shows: "正在设置  ‹板名›" on one line where both fit,
 /// else the name on a line of its own under the caption. The category column
 /// is narrow and this row is the only thing in it that says which board
 /// Settings is about, so the name must not be squeezed to a few letters by a
@@ -59,6 +44,9 @@ struct SettingsBoardPickerLabel: View {
     /// height does not depend on which board is chosen and the rows below it
     /// stay where they are. The Mac category column uses it.
     var fixedHeight = false
+    /// A chevron at the trailing edge, for a row that is not inside a
+    /// navigation link.
+    var showsDisclosure = false
 
     var body: some View {
         HStack {
@@ -67,10 +55,12 @@ struct SettingsBoardPickerLabel: View {
             } else {
                 texts
             }
-            Image(systemName: "chevron.up.chevron.down")
-                .font(.footnote)
-                .foregroundStyle(.tertiary)
-                .accessibilityHidden(true)
+            if showsDisclosure {
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
+            }
         }
     }
 
@@ -116,73 +106,6 @@ struct SettingsBoardPickerLabel: View {
     }
 }
 
-/// Every known board, connected ones first. Board groups are not listed:
-/// a group is set up on the 多板组 page, one board at a time here.
-private struct SettingsBoardPickerList: View {
-    @Environment(SettingsBoardStore.self) private var settingsBoard
-    @Environment(SettingsWorkspace.self) private var workspace
-    @Environment(BoardGroupStore.self) private var groupStore
-    @Environment(BoardSelectionStore.self) private var selectionStore
-    @Environment(BoardRuntimeStore.self) private var runtimes: BoardRuntimeStore?
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        let connected = settingsBoard.connected
-        let offline = settingsBoard.offline
-        List {
-            if !connected.isEmpty {
-                Section { rows(connected) } header: { Text("已连接").smallSectionHeading() }
-            }
-            if !offline.isEmpty {
-                Section { rows(offline) } header: { Text("未连接").smallSectionHeading() }
-            }
-            Section {
-                Button("添加璃奈板…", systemImage: "plus") {
-                    dismiss()
-                    workspace.isAddingBoard = true
-                }
-                .accessibilityIdentifier("settings.configBoardPicker.add")
-            } footer: {
-                Text("这里只决定设置页显示哪一块璃奈板的设置，不改变其他页面控制的对象。")
-            }
-        }
-        .listStyle(.insetGrouped)
-        .listSectionSpacing(.compact)
-        .accessibilityIdentifier("settings.configBoardPicker.list")
-    }
-
-    private func rows(_ boards: [SettingsBoard]) -> some View {
-        let target = selectionStore.resolvedTarget
-        let currentID = settingsBoard.current?.id
-        return ForEach(boards) { board in
-            TargetRow(title: title(for: board), subtitle: subtitle(for: board),
-                      isSelected: board.id == currentID,
-                      note: settingsBoard.isControlled(board, target: target, groups: groupStore.groups)
-                          ? "控制中" : nil) {
-                settingsBoard.choose(board)
-                dismiss()
-            }
-            .accessibilityIdentifier("settings.configBoard.\(board.id)")
-        }
-    }
-
-    /// F1: a board of the targeted or a running group is named with it.
-    private func title(for board: SettingsBoard) -> String {
-        let groups = [selectionStore.targetedGroup].compactMap { $0 } + (runtimes?.engagedGroups() ?? [])
-        return board.labelledName(in: groups)
-    }
-
-    /// The link and battery ("蓝牙 · 86%"), else "未连接".
-    private func subtitle(for board: SettingsBoard) -> String {
-        guard board.isConnected, let connection = board.session?.connection else {
-            return String(localized: "未连接")
-        }
-        var parts = [connection.transportKind?.linkLabel ?? String(localized: "已连接")]
-        if case .level(let percent) = connection.batteryReading { parts.append("\(percent)%") }
-        return parts.joined(separator: " · ")
-    }
-}
-
 /// A row of a list that picks one of several boards: a title, an optional
 /// line about it and read-only note, and the checkmark on the chosen one.
 struct TargetRow: View {
@@ -225,7 +148,7 @@ struct TargetRow: View {
 }
 
 /// The top of every "此璃奈板" page: which board the page is about, with the
-/// picker to change it in place. While the board is offline it says so and
+/// row that opens the board page to change it. While the board is offline it says so and
 /// leads to 连接方式与网络, the one per-board page that connects it.
 struct SettingsBoardHeaderSection: View {
     /// The page the section is on.
@@ -234,13 +157,15 @@ struct SettingsBoardHeaderSection: View {
     @Environment(SettingsBoardStore.self) private var settingsBoard
     @Environment(SettingsWorkspace.self) private var workspace
     @Environment(BoardRuntimeStore.self) private var runtimes
+    @Environment(BoardSelectionStore.self) private var selectionStore
     @Environment(\.settingsSidebarIsVisible) private var sidebarIsVisible
 
     var body: some View {
         Section {
             // With the sidebar beside this page, its row is the one picker.
             if !sidebarIsVisible {
-                SettingsBoardPickerRow()
+                SettingsBoardPickerRow(page: page, boardName: settingsBoard.configBoardName(
+                    labelGroups: [selectionStore.targetedGroup].compactMap { $0 } + runtimes.engagedGroups()))
             }
             // The config board is not the scope, and its record id is not a
             // physical board id: its mode is read by its link. An offline
