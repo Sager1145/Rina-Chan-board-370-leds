@@ -14,11 +14,12 @@ struct RowActionButton: View {
     let action: () -> Void
 
     /// The smallest width and height of the button's tap target.
-    static let minimumSize = AppLayout.minimumTapTarget
+    nonisolated static let minimumSize = AppLayout.minimumTapTarget
 
     /// The tap target for a label of `label` size: never smaller than the
-    /// standard size, never smaller than the label.
-    static func hitSize(for label: CGSize) -> CGSize {
+    /// standard size, never smaller than the label. Nonisolated: the hit-area
+    /// layout calls it from `Layout.placeSubviews`.
+    nonisolated static func hitSize(for label: CGSize) -> CGSize {
         CGSize(width: max(label.width, minimumSize), height: max(label.height, minimumSize))
     }
 
