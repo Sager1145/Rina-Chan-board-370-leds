@@ -112,11 +112,18 @@ final class TextGroupPreviewTests: XCTestCase {
         let clearance = CGFloat(NoticeLayoutRules.bottomInset(
             cardIsFloating: true, cardHeight: Double(ControlCenterCardStop.collapsed.height(in: .infinity))))
         XCTAssertGreaterThanOrEqual(list.adjustedContentInset.bottom, clearance - 0.5, "the page keeps room for the sheet")
-        let end = max(-list.adjustedContentInset.top,
-                      list.contentSize.height + list.adjustedContentInset.bottom - list.bounds.height)
-        list.setContentOffset(CGPoint(x: 0, y: end), animated: false)
-        list.layoutIfNeeded()
-        await rig.settle()
+        // Rows size themselves as they come on screen, so the content grows
+        // after the first scroll (1118.7 -> 1177.7 pt with every branch
+        // merged): scroll to the end again until its height holds.
+        var measured: CGFloat = -1
+        for _ in 0..<5 where list.contentSize.height != measured {
+            measured = list.contentSize.height
+            let end = max(-list.adjustedContentInset.top,
+                          list.contentSize.height + list.adjustedContentInset.bottom - list.bounds.height)
+            list.setContentOffset(CGPoint(x: 0, y: end), animated: false)
+            list.layoutIfNeeded()
+            await rig.settle()
+        }
         let sheetTop = list.convert(list.bounds, to: nil).maxY - clearance
         let lastRow = try XCTUnwrap(list.visibleCells.map { $0.convert($0.bounds, to: nil) }.max { $0.maxY < $1.maxY })
         print("W-d sheet top \(sheetTop), last row \(lastRow), inset \(list.adjustedContentInset.bottom)")
