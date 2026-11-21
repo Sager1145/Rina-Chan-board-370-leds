@@ -48,20 +48,20 @@ struct GroupMemberStatusList: View {
                 BoardSettingDifferences(boardID: member.physicalBoardID)
             }
         } else {
-            // The action sits beside the lines, centred on the row; its
-            // standard-size tap target is a hit area only and adds no height.
+            // The state and the action sit beside the lines, both centred on
+            // the row; the action's standard-size tap target is a hit area
+            // only and adds no height.
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 8) {
-                        header(index: index, name: name)
-                        Spacer(minLength: 8)
-                        statusLine(status, connection: connection, member: member)
-                    }
+                    header(index: index, name: name)
                     JoinStitchButton(boardID: member.physicalBoardID, groupID: group.id, showsProgress: false)
                     batteryLine(connection, member: member)
                     errorLine(error)
                     BoardSettingDifferences(boardID: member.physicalBoardID)
                 }
+                Spacer(minLength: 8)
+                statusLine(status, connection: connection, member: member)
+                    .multilineTextAlignment(.trailing)
                 actionButton(connection: connection, member: member)
             }
         }
