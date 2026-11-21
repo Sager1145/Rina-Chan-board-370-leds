@@ -8,6 +8,9 @@ enum SettingsCategory: String, CaseIterable, Codable, Hashable, Identifiable {
     case controlCenter
     case connection
     case groups
+    /// Which board the "此璃奈板" pages are about: a page like the others,
+    /// listed first in that group under the row that names the board.
+    case configBoard
     case board
     case network
     case debug
@@ -22,6 +25,7 @@ enum SettingsCategory: String, CaseIterable, Codable, Hashable, Identifiable {
         case .controlCenter: "面板控制中心"
         case .connection: "连接"
         case .groups: "多板组"
+        case .configBoard: "正在设置"
         case .board: "璃奈板信息"
         case .network: "连接方式与网络"
         case .debug: "调试工具"
@@ -36,6 +40,7 @@ enum SettingsCategory: String, CaseIterable, Codable, Hashable, Identifiable {
         case .controlCenter: "slider.horizontal.below.rectangle"
         case .connection: "antenna.radiowaves.left.and.right"
         case .groups: "rectangle.split.3x1"
+        case .configBoard: "rectangle.badge.checkmark"
         case .board: "rectangle.grid.3x2"
         case .network: "wifi"
         case .debug: "ladybug"
@@ -50,7 +55,7 @@ enum SettingsCategory: String, CaseIterable, Codable, Hashable, Identifiable {
         switch self {
         case .controlCenter: .controlCenter
         case .connection, .groups: .boards
-        case .board, .network, .debug: .thisBoard
+        case .configBoard, .board, .network, .debug: .thisBoard
         case .application, .about: .app
         case .log: .diagnostics
         }

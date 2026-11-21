@@ -29,17 +29,19 @@ final class SettingsConfigBoardUITests: XCTestCase {
         for _ in 0..<6 where !element.isHittable { app.swipeUp() }
     }
 
-    func testPickerHeadsThisBoardGroupAndOpensTheBoardList() {
+    func testBoardRowHeadsThisBoardGroupAndOpensTheBoardPage() {
         launch(initialTab: "settings")
-        let picker = app.buttons["settings.configBoardPicker"].firstMatch
-        XCTAssertTrue(picker.waitForExistence(timeout: 10))
+        let row = app.buttons["settings.category.configBoard"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
         // A row of the group, above its first page.
         let boardInfo = app.buttons["settings.category.board"].firstMatch
         XCTAssertTrue(boardInfo.exists)
-        XCTAssertLessThan(picker.frame.minY, boardInfo.frame.minY)
-        XCTAssertTrue(picker.label.contains("正在设置"))
+        XCTAssertLessThan(row.frame.minY, boardInfo.frame.minY)
+        XCTAssertTrue(row.label.contains("正在设置"))
 
-        picker.tap()
+        // A page like the others, not a pop-up menu.
+        row.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["settings.detail.configBoard"].waitForExistence(timeout: 5))
         let add = app.buttons["settings.configBoardPicker.add"]
         XCTAssertTrue(add.waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["这里只决定设置页显示哪一块璃奈板的设置，不改变其他页面控制的对象。"].exists)
@@ -49,7 +51,7 @@ final class SettingsConfigBoardUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["settings.addBoard"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.textFields["bluetooth.deviceFilter"].exists)
         app.buttons["settings.addBoard.done"].tap()
-        XCTAssertTrue(picker.waitForExistence(timeout: 5))
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["settings.category.addBoard"].exists)
     }
 
@@ -104,7 +106,7 @@ final class SettingsConfigBoardUITests: XCTestCase {
             // page carries its own.
             let sidebar = app.descendants(matching: .any)["settings.sidebar"]
             if sidebar.exists {
-                XCTAssertTrue(sidebar.buttons["settings.configBoardPicker"].waitForExistence(timeout: 5),
+                XCTAssertTrue(sidebar.buttons["settings.category.configBoard"].waitForExistence(timeout: 5),
                               "the sidebar does not say which board Settings is about")
                 XCTAssertFalse(page.buttons["settings.configBoardPicker"].exists,
                                "\(category) repeats the sidebar's board row")

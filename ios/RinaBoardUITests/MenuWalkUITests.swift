@@ -445,11 +445,7 @@ final class MenuWalkUITests: XCTestCase {
         shot("settings", "settings at rest")
         scrollWalk("settings")
         scrollToTop()
-        if tap(element("settings.configBoardPicker"), "settings: board picker") {
-            sleep(1)
-            shot("settings-board-picker", "settings: which-board picker")
-            closeMenu()
-        }
+        category("configBoard") {}
         category("connection") {
             let more = self.app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "connection.boardMore.")).firstMatch
             if self.tap(more, "connection: board ⋯ menu") {

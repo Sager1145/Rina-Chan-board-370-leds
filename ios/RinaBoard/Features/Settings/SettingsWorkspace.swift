@@ -19,12 +19,17 @@ final class SettingsWorkspace {
     var selection: SettingsCategory? {
         didSet {
             if let selection { lastVisited = selection }
+            // Only a page that opened the board page is returned to.
+            if selection != .configBoard { boardPickerOrigin = nil }
             // Another category starts at its root; a layout change never
             // gets here, so it keeps the editor open.
             if selection != oldValue, selection != .groups { editingGroupID = nil }
         }
     }
     private(set) var lastVisited: SettingsCategory
+    /// The page whose header opened the board page in the one-column
+    /// layout; choosing a board goes back to it.
+    var boardPickerOrigin: SettingsCategory?
     /// The group whose editor is pushed on the 多板组 page. Settings' one
     /// second-level page, kept here so crossing between the layouts, which
     /// rebuilds the stack, reopens it.

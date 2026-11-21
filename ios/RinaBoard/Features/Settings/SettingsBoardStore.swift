@@ -108,6 +108,33 @@ final class SettingsBoardStore {
         if storedID != board.id { storedID = board.id }
     }
 
+    /// Chooses the listed board `id`; `false` when it is no longer known.
+    @discardableResult
+    func choose(id: String) -> Bool {
+        guard let board = boards.first(where: { $0.id == id }) else { return false }
+        choose(board)
+        return true
+    }
+
+    /// What the board page lists, built from one pass over the boards: plain
+    /// values, so the rows do no lookups of their own. `groups` are the saved
+    /// groups, for the membership text.
+    func rowSnapshots(groups: [BoardGroup]) -> [SettingsBoardRowSnapshot] {
+        let boards = boards
+        let currentID = (chosenBoard(in: boards) ?? defaultBoard(in: boards))?.id
+        return boards.map { board in
+            let state = board.session?.connection.connectionState
+            let link: SettingsBoardRowSnapshot.Link = board.isConnected ? .online
+                : (state?.isInProgress == true ? .connecting : .offline)
+            let membership = BoardGroupLabel.membership(groups: groups) { board.slot(in: $0) }
+            return SettingsBoardRowSnapshot(
+                id: board.id, name: board.name, link: link,
+                kind: link == .offline ? nil : board.session?.connection.transportKind?.linkLabel,
+                group: membership.map { $0.isStitched ? "\($0.groupName) \($0.slot)/\($0.size)" : $0.groupName },
+                isCurrent: board.id == currentID)
+        }
+    }
+
     /// Writes down the board `current` falls back to, so that it stops
     /// following the fallback rule: the first time a board is controlled, and
     /// after the chosen board was forgotten. Also re-keys the choice when a
@@ -160,5 +187,30 @@ final class SettingsBoardStore {
             guard let group = groups.first(where: { $0.id == id }) else { return false }
             return board.slot(in: group) != nil
         }
+    }
+}
+
+/// One row of the board page as plain values.
+struct SettingsBoardRowSnapshot: Identifiable, Equatable {
+    enum Link: Equatable { case online, connecting, offline }
+
+    let id: String
+    let name: String
+    let link: Link
+    /// "蓝牙" / "家庭 Wi-Fi" / "热点直连" while the board has a link.
+    let kind: String?
+    /// The group the board is in, with its place in a stitch.
+    let group: String?
+    let isCurrent: Bool
+
+    /// "已连接 · 蓝牙 · 客厅 1/2".
+    var detail: String {
+        let state: String
+        switch link {
+        case .online: state = String(localized: "已连接")
+        case .connecting: state = String(localized: "连接中…")
+        case .offline: state = String(localized: "未连接")
+        }
+        return [state, kind, group].compactMap { $0 }.joined(separator: " · ")
     }
 }
