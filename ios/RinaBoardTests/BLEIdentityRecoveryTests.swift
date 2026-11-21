@@ -94,8 +94,21 @@ final class BLEIdentityRecoveryTests: XCTestCase {
         sightings.append(BLERecoverySighting(id: excluded, rssi: -11, lastSeen: now))
         sightings.append(BLERecoverySighting(id: old, rssi: -12, lastSeen: now.addingTimeInterval(-10)))
         let picked = BLEIdentityRecoveryPolicy.candidates(
-            from: sightings.shuffled(), staleID: stale, excluded: [excluded], now: now)
+            from: sightings.shuffled(), staleID: stale, excluded: [excluded], reported: [:],
+            boardUUID: wanted, now: now)
         XCTAssertEqual(picked, Array(ids.prefix(BLEIdentityRecoveryPolicy.maxCandidates)))
+    }
+
+    func testAKnownMatchGoesFirstAndOnlyAnotherBoardsPeripheralIsSkipped() {
+        let now = Date()
+        let strong = UUID(), knownMine = UUID(), knownOther = UUID()
+        let sightings = [BLERecoverySighting(id: strong, rssi: -30, lastSeen: now),
+                         BLERecoverySighting(id: knownMine, rssi: -80, lastSeen: now),
+                         BLERecoverySighting(id: knownOther, rssi: -20, lastSeen: now)]
+        let picked = BLEIdentityRecoveryPolicy.candidates(
+            from: sightings, staleID: UUID(), excluded: [],
+            reported: [knownMine: wanted, knownOther: other], boardUUID: wanted, now: now)
+        XCTAssertEqual(picked, [knownMine, strong])
     }
 
     func testOneRecoveryPerBoardPerCooldown() {
@@ -160,7 +173,7 @@ final class BLEIdentityRecoveryTests: XCTestCase {
         }
         XCTAssertEqual(radio.probed.count, BLEIdentityRecoveryPolicy.maxCandidates)
         XCTAssertEqual(Set(radio.released), Set(radio.probed))
-        XCTAssertEqual(ledger.mismatched, Set(radio.probed))
+        XCTAssertEqual(ledger.reportedUUIDs, Dictionary(uniqueKeysWithValues: radio.probed.map { ($0, other) }))
 
         // The next automatic retry inside the cooldown probes nobody.
         radio.probed = []
@@ -171,6 +184,69 @@ final class BLEIdentityRecoveryTests: XCTestCase {
             XCTFail("a recovery inside the cooldown should not run: \(error)")
         }
         XCTAssertEqual(radio.probed, [])
+    }
+
+    func testOneBoardsProbeOfAnotherHelpsThatBoardsOwnRecovery() async throws {
+        // A reset Bluetooth database: both saved boards have stale ids.
+        let boardA = wanted, boardB = other
+        let newA = UUID(), newB = UUID()
+        let radio = RecoveryRadio(boards: [newA: boardA, newB: boardB])
+        radio.sightings = [sighting(newB, rssi: -30), sighting(newA, rssi: -60)]
+        let ledger = BLEIdentityRecoveryLedger()
+
+        let foundA = try await recoverer(radio, ledger).recover(
+            staleID: UUID(), recovery: recovery(for: boardA), isCurrent: { true })
+        XCTAssertEqual(foundA, newA)
+        XCTAssertEqual(radio.probed, [newB, newA])
+
+        // A now holds newA; B's recovery must still reach newB, and first.
+        radio.probed = []
+        radio.inUseElsewhere = [newA]
+        let foundB = try await recoverer(radio, ledger).recover(
+            staleID: UUID(), recovery: recovery(for: boardB), isCurrent: { true })
+        XCTAssertEqual(foundB, newB)
+        XCTAssertEqual(radio.probed, [newB])
+    }
+
+    func testABoardTakenByAnotherSessionDuringTheSearchIsNotProbed() async throws {
+        let first = UUID(), second = UUID(), mine = UUID()
+        let radio = RecoveryRadio(boards: [first: other, second: other, mine: wanted])
+        radio.sightings = [sighting(first, rssi: -30), sighting(second, rssi: -40), sighting(mine, rssi: -50)]
+        radio.onProbe = { _ in radio.inUseElsewhere = [second] }
+        let found = try await recoverer(radio).recover(staleID: UUID(), recovery: recovery(), isCurrent: { true })
+        XCTAssertEqual(found, mine)
+        XCTAssertEqual(radio.probed, [first, mine])
+    }
+
+    func testNoProbeStartsThatCouldEndAfterTheDeadline() async {
+        var now = Date()
+        let ledger = BLEIdentityRecoveryLedger(now: { now })
+        let ids = (0..<3).map { _ in UUID() }
+        let radio = RecoveryRadio(boards: Dictionary(uniqueKeysWithValues: ids.map { ($0, other) }))
+        radio.sightings = ids.enumerated().map { BLERecoverySighting(id: $1, rssi: -40 - $0, lastSeen: now) }
+        radio.onProbe = { _ in now = now.addingTimeInterval(BLEIdentityRecoveryPolicy.probeCost) }
+        let deadline = now.addingTimeInterval(BLEIdentityRecoveryPolicy.probeCost * 2)
+        do {
+            _ = try await BLEIdentityRecoverer(radio: radio, ledger: ledger, deadline: deadline)
+                .recover(staleID: UUID(), recovery: recovery(), isCurrent: { true })
+            XCTFail("expected not found")
+        } catch {
+            XCTAssertEqual(RinaErrorText.message(for: error), BLEIdentityRecoverer.notFoundMessage)
+        }
+        XCTAssertEqual(radio.probed, Array(ids.prefix(2)))
+    }
+
+    func testARecoveryOutOfTimeBeforeAnyProbeLeavesNoCooldown() async throws {
+        let near = UUID()
+        let radio = RecoveryRadio(boards: [near: wanted])
+        radio.sightings = [sighting(near, rssi: -40)]
+        let ledger = BLEIdentityRecoveryLedger()
+        let late = try await BLEIdentityRecoverer(radio: radio, ledger: ledger, deadline: Date())
+            .recover(staleID: UUID(), recovery: recovery(), isCurrent: { true })
+        XCTAssertNil(late)
+        XCTAssertEqual(radio.probed, [])
+        let found = try await recoverer(radio, ledger).recover(staleID: UUID(), recovery: recovery(), isCurrent: { true })
+        XCTAssertEqual(found, near)
     }
 
     func testUserDisconnectMeansNoFallback() async {
@@ -299,13 +375,14 @@ final class BLEIdentityRecoveryTests: XCTestCase {
         BLERecoverySighting(id: id, rssi: rssi, lastSeen: Date())
     }
 
-    private func recovery(excluding: Set<UUID> = []) -> BLEIdentityRecovery {
-        BLEIdentityRecovery(boardUUID: wanted, excludedPeripheralIDs: { excluding }, onRecovered: { _, _ in })
+    private func recovery(for boardUUID: String? = nil, excluding: Set<UUID> = []) -> BLEIdentityRecovery {
+        BLEIdentityRecovery(boardUUID: boardUUID ?? wanted, excludedPeripheralIDs: { excluding },
+                            onRecovered: { _, _ in })
     }
 
     private func recoverer(_ radio: RecoveryRadio,
                            _ ledger: BLEIdentityRecoveryLedger? = nil) -> BLEIdentityRecoverer {
-        BLEIdentityRecoverer(radio: radio, ledger: ledger ?? BLEIdentityRecoveryLedger())
+        BLEIdentityRecoverer(radio: radio, ledger: ledger ?? BLEIdentityRecoveryLedger(), deadline: .distantFuture)
     }
 
     private func makeStore() -> BoardStore {

@@ -103,8 +103,6 @@ public final class BLETransport: NSObject, @MainActor RinaTransport, @MainActor 
     /// session holds, is connecting to or targets.
     private static let liveTransports = NSHashTable<BLETransport>.weakObjects()
     private static let recoveryLedger = BLEIdentityRecoveryLedger.shared
-    private static let probeConnectTimeout: Duration = .seconds(3)
-    private static let probeReadTimeout: Duration = .seconds(2)
 
     /// A short link opened only to read one board's INFO characteristic.
     private final class IdentityProbe {
@@ -411,6 +409,7 @@ public final class BLETransport: NSObject, @MainActor RinaTransport, @MainActor 
     }
 
     private func connectSelectedPeripheral(attempt: UUID) async throws {
+        let recoveryDeadline = Date().addingTimeInterval(BLEIdentityRecoveryPolicy.recoveryWindow)
         guard connectContinuation == nil else {
             logger.error("BLE connect rejected because another connection attempt is active")
             throw RinaTransportError.cancelled
@@ -437,7 +436,7 @@ public final class BLETransport: NSObject, @MainActor RinaTransport, @MainActor 
         emitState(.connecting)
         guard let (peripheral, source) = try await resolvePeripheral(identifier, attempt: attempt) else {
             // The saved identifier did not advertise during a full scan.
-            if let link = try await recoverIdentity(from: identifier, attempt: attempt) {
+            if let link = try await recoverIdentity(from: identifier, attempt: attempt, deadline: recoveryDeadline) {
                 try await openLink(link.peripheral, adopting: link.service, attempt: attempt)
                 return
             }
@@ -508,7 +507,7 @@ public final class BLETransport: NSObject, @MainActor RinaTransport, @MainActor 
             try await openLink(peripheral, adopting: nil, attempt: attempt)
         } catch RinaTransportError.timeout where source == .retrieved {
             // CoreBluetooth still knew the identifier, but nothing answered it.
-            guard let link = try await recoverIdentity(from: identifier, attempt: attempt) else {
+            guard let link = try await recoverIdentity(from: identifier, attempt: attempt, deadline: recoveryDeadline) else {
                 throw RinaTransportError.timeout
             }
             try await openLink(link.peripheral, adopting: link.service, attempt: attempt)
@@ -599,17 +598,19 @@ public final class BLETransport: NSObject, @MainActor RinaTransport, @MainActor 
     }
 
     /// Looks for the saved board by its UUID among nearby boards. nil when
-    /// this attempt has no recovery or may not run one now.
-    private func recoverIdentity(from staleID: UUID, attempt: UUID) async throws -> (peripheral: CBPeripheral, service: CBService)? {
+    /// this attempt has no recovery or may not run one now. No probe starts
+    /// that could end after `deadline`.
+    private func recoverIdentity(from staleID: UUID, attempt: UUID,
+                                 deadline: Date) async throws -> (peripheral: CBPeripheral, service: CBService)? {
         guard let recovery = identityRecovery else { return nil }
-        let recoverer = BLEIdentityRecoverer(radio: self, ledger: Self.recoveryLedger)
+        let recoverer = BLEIdentityRecoverer(radio: self, ledger: Self.recoveryLedger, deadline: deadline)
         logger.notice("BLE identity recovery considered for saved \(staleID.uuidString, privacy: .public)")
         let found: UUID
         do {
             guard let match = try await recoverer.recover(staleID: staleID, recovery: recovery, isCurrent: {
                 self.connectAttemptID == attempt && self.peripheralIdentifier == staleID
             }) else {
-                logger.notice("BLE identity recovery not run for \(staleID.uuidString, privacy: .public) (Bluetooth not ready or cooldown)")
+                logger.notice("BLE identity recovery not run for \(staleID.uuidString, privacy: .public) (Bluetooth not ready, cooldown or no time left)")
                 return nil
             }
             found = match
@@ -1082,7 +1083,7 @@ extension BLETransport: CBCentralManagerDelegate {
                 return
             }
             if let probe = identityProbe, probe.peripheral === peripheral {
-                armProbeTimeout(probe, Self.probeReadTimeout)
+                armProbeTimeout(probe, BLEIdentityRecoveryPolicy.probeReadTimeout)
                 peripheral.discoverServices([serviceCBUUID])
                 return
             }
@@ -1359,7 +1360,7 @@ extension BLETransport: BLEIdentityRecoveryRadio {
         // releases it and resumes this wait.
         let reported = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<String?, Error>) in
             probe.continuation = continuation
-            armProbeTimeout(probe, Self.probeConnectTimeout)
+            armProbeTimeout(probe, BLEIdentityRecoveryPolicy.probeConnectTimeout)
             centralManager.connect(peripheral, options: nil)
         }
         logger.notice("BLE identity probe of \(id.uuidString, privacy: .public) read uuid=\(reported ?? "none", privacy: .public)")

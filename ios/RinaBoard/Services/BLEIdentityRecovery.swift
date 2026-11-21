@@ -56,13 +56,15 @@ protocol BLEIdentityRecoveryRadio: AnyObject {
 }
 
 /// What this app run remembers across recoveries: when each board was last
-/// looked for, and which peripherals turned out to be another board.
+/// looked for, and the board UUID each probed peripheral reported. A
+/// peripheral is skipped only by a recovery for a different UUID than it
+/// reported, so one board's probe of another never hides that other board.
 @MainActor
 final class BLEIdentityRecoveryLedger {
     static let shared = BLEIdentityRecoveryLedger()
 
     private var lastAttempt: [String: Date] = [:]
-    private(set) var mismatched: Set<UUID> = []
+    private(set) var reportedUUIDs: [UUID: String] = [:]
     let now: () -> Date
 
     init(now: @escaping () -> Date = Date.init) {
@@ -74,7 +76,7 @@ final class BLEIdentityRecoveryLedger {
     }
 
     func noteAttempt(_ boardUUID: String) { lastAttempt[boardUUID] = now() }
-    func noteMismatch(_ id: UUID) { mismatched.insert(id) }
+    func noteReport(_ id: UUID, boardUUID: String) { reportedUUIDs[id] = boardUUID }
 }
 
 enum BLEIdentityRecoveryPolicy {
@@ -87,20 +89,40 @@ enum BLEIdentityRecoveryPolicy {
     static let cooldown: TimeInterval = 60
     /// Scan length when no fresh sighting is at hand.
     static let gatherDuration: Duration = .seconds(3)
+    /// A probe gives up when the link is not up after `probeConnectTimeout`,
+    /// or INFO is not read `probeReadTimeout` after that.
+    static let probeConnectTimeout: Duration = .seconds(3)
+    static let probeReadTimeout: Duration = .seconds(2)
+    /// Longest a single probe takes.
+    static var probeCost: TimeInterval {
+        TimeInterval((probeConnectTimeout + probeReadTimeout).components.seconds)
+    }
+    /// Probes run only inside this window from the start of the connect, so
+    /// the adopted link (up to 15 s) is up before a group dial gives up on
+    /// the connect at 45 s.
+    static let recoveryWindow: TimeInterval = 28
 
     static func mayAttempt(lastAttempt: Date?, now: Date) -> Bool {
         guard let lastAttempt else { return true }
         return now.timeIntervalSince(lastAttempt) >= cooldown
     }
 
-    /// Fresh sightings other than the stale identifier and the excluded ones,
-    /// strongest signal first, at most `maxCandidates`.
+    /// Fresh sightings other than the stale identifier, the excluded ones and
+    /// those that reported a UUID other than `boardUUID`; those already known
+    /// to report `boardUUID` first, then strongest signal first; at most
+    /// `maxCandidates`.
     static func candidates(from sightings: [BLERecoverySighting], staleID: UUID,
-                           excluded: Set<UUID>, now: Date) -> [UUID] {
+                           excluded: Set<UUID>, reported: [UUID: String],
+                           boardUUID: String, now: Date) -> [UUID] {
         sightings
             .filter { $0.id != staleID && !excluded.contains($0.id)
+                && (reported[$0.id] ?? boardUUID) == boardUUID
                 && now.timeIntervalSince($0.lastSeen) <= sightingFreshness }
-            .sorted { $0.rssi == $1.rssi ? $0.id.uuidString < $1.id.uuidString : $0.rssi > $1.rssi }
+            .sorted {
+                let known0 = reported[$0.id] != nil, known1 = reported[$1.id] != nil
+                if known0 != known1 { return known0 }
+                return $0.rssi == $1.rssi ? $0.id.uuidString < $1.id.uuidString : $0.rssi > $1.rssi
+            }
             .prefix(maxCandidates)
             .map(\.id)
     }
@@ -110,10 +132,14 @@ enum BLEIdentityRecoveryPolicy {
 struct BLEIdentityRecoverer {
     let radio: any BLEIdentityRecoveryRadio
     let ledger: BLEIdentityRecoveryLedger
+    /// No probe starts unless it can end by then.
+    let deadline: Date
 
     /// Probes nearby boards one at a time for `recovery.boardUUID`.
     /// - Returns: the matching identifier with its probe link still open, or
-    ///   nil when no recovery may run now (Bluetooth not ready, cooldown).
+    ///   nil when no recovery may run now (Bluetooth not ready, cooldown) or
+    ///   the time ran out before any probe. Only a recovery that probed
+    ///   starts the cooldown.
     /// - Throws: `notFoundMessage` when every candidate was another board or
     ///   unreadable; `RinaTransportError.cancelled` once `isCurrent` is false.
     func recover(staleID: UUID, recovery: BLEIdentityRecovery,
@@ -121,18 +147,30 @@ struct BLEIdentityRecoverer {
         guard isCurrent() else { throw RinaTransportError.cancelled }
         guard let uuid = BoardUUID.canonical(recovery.boardUUID), radio.isReadyForRecovery,
               ledger.mayAttempt(uuid) else { return nil }
-        ledger.noteAttempt(uuid)
-        let excluded = recovery.excludedPeripheralIDs()
-            .union(radio.peripheralIDsInUseElsewhere())
-        var candidates = candidateIDs(staleID: staleID, excluded: excluded)
+        var candidates = candidateIDs(staleID: staleID, boardUUID: uuid, recovery: recovery)
         if candidates.isEmpty {
-            try await radio.gatherRecoverySightings(for: BLEIdentityRecoveryPolicy.gatherDuration)
+            let gather = BLEIdentityRecoveryPolicy.gatherDuration
+            guard hasTime(for: TimeInterval(gather.components.seconds) + BLEIdentityRecoveryPolicy.probeCost) else {
+                return nil
+            }
+            try await radio.gatherRecoverySightings(for: gather)
             guard isCurrent() else { throw RinaTransportError.cancelled }
-            candidates = candidateIDs(staleID: staleID, excluded: excluded)
+            candidates = candidateIDs(staleID: staleID, boardUUID: uuid, recovery: recovery)
         }
+        var probedAny = false
         for id in candidates {
             guard isCurrent() else { throw RinaTransportError.cancelled }
             guard radio.isReadyForRecovery else { break }
+            guard hasTime(for: BLEIdentityRecoveryPolicy.probeCost) else {
+                if probedAny { break }
+                return nil
+            }
+            // Another session may have started on this board since the list was made.
+            if radio.peripheralIDsInUseElsewhere().contains(id) { continue }
+            if !probedAny {
+                probedAny = true
+                ledger.noteAttempt(uuid)
+            }
             let reported: String?
             do {
                 reported = try await radio.probeBoardUUID(id)
@@ -140,6 +178,8 @@ struct BLEIdentityRecoverer {
                 radio.releaseProbe(id)
                 throw error
             }
+            // An unreadable board may still be this one, so only a read UUID is kept.
+            if let reported { ledger.noteReport(id, boardUUID: reported) }
             if reported == uuid {
                 guard isCurrent() else {
                     radio.releaseProbe(id)
@@ -148,17 +188,19 @@ struct BLEIdentityRecoverer {
                 return id
             }
             radio.releaseProbe(id)
-            // An unreadable board may still be this one; only a board that
-            // reported another UUID is skipped for the rest of the run.
-            if reported != nil { ledger.noteMismatch(id) }
         }
         throw RinaTransportError.underlying(Self.notFoundMessage)
     }
 
-    private func candidateIDs(staleID: UUID, excluded: Set<UUID>) -> [UUID] {
+    private func hasTime(for seconds: TimeInterval) -> Bool {
+        ledger.now().addingTimeInterval(seconds) <= deadline
+    }
+
+    private func candidateIDs(staleID: UUID, boardUUID: String, recovery: BLEIdentityRecovery) -> [UUID] {
         BLEIdentityRecoveryPolicy.candidates(
             from: radio.recoverySightings(), staleID: staleID,
-            excluded: excluded.union(ledger.mismatched), now: ledger.now())
+            excluded: recovery.excludedPeripheralIDs().union(radio.peripheralIDsInUseElsewhere()),
+            reported: ledger.reportedUUIDs, boardUUID: boardUUID, now: ledger.now())
     }
 
     static var notFoundMessage: String {
