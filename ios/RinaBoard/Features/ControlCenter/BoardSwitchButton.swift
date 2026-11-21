@@ -109,12 +109,17 @@ struct BoardSwitchMenuSections: View {
     }
 
     /// A Toggle is a native checkmark line in a menu. A tap on the line that is
-    /// already checked does nothing (it would re-dial a saved board that is
-    /// not connected); a tap on any other line selects it.
+    /// checked NOW does nothing (it would re-dial a saved board that is not
+    /// connected); a tap on any other line selects it. "Now" is read from the
+    /// switcher at the tap, not from the row drawn when the menu opened, so a
+    /// target that changed while the menu was open cannot swallow the pick.
     private func line(_ row: BoardSwitchRow, systemImage: String) -> some View {
         Toggle(isOn: Binding(
             get: { row.isChecked },
-            set: { if $0 { switcher.select(row.choice) } }
+            set: { _ in
+                guard switcher.entries.first(where: \.isChecked)?.choice != row.choice else { return }
+                switcher.select(row.choice)
+            }
         )) {
             // In a menu a second Text is the line's subtitle.
             Text(verbatim: row.title)

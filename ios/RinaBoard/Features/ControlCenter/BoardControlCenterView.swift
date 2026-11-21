@@ -151,7 +151,7 @@ struct BoardControlCenterView: View {
     ///
     /// The mode control is an explicit output action on every page: over
     /// boards that are not showing faces it asks before switching them.
-    private func toggleAutoMode() async {
+    private func toggleAutoMode() {
         model.requestAutoToggle(isOn: isAutoModeOn, connection: connection, groupSynced: groupControlSynced,
                                 cycler: groupAutoCycler, confirmations: confirmations)
     }
@@ -159,7 +159,7 @@ struct BoardControlCenterView: View {
     /// Routes prev/next to the synced cycle's own index while several
     /// boards are controlled, so every one receives the identical frame. Falls back to the ordinary single-board path otherwise (H1).
     /// Like the mode control, it asks before taking boards out of another mode.
-    private func stepFace(direction: Int) async {
+    private func stepFace(direction: Int) {
         let viewed = connection
         confirmations.request(.stepFace) {
             Task { await model.step(face: direction, connection: viewed, groupSynced: groupControlSynced, cycler: groupAutoCycler) }
@@ -753,7 +753,7 @@ struct BoardControlCenterView: View {
             HStack(spacing: 10) {
                 Button {
                     controlTicks += 1
-                    Task { await stepFace(direction: -1) }
+                    stepFace(direction: -1)
                 } label: {
                     Image(systemName: "chevron.left")
                         .frame(maxWidth: .infinity, minHeight: 22)
@@ -764,7 +764,7 @@ struct BoardControlCenterView: View {
                     get: { isAutoModeOn },
                     set: { _ in
                         controlTicks += 1
-                        Task { await toggleAutoMode() }
+                        toggleAutoMode()
                     }
                 )) {
                     // Glyph + title, so the state never rests on the fill
@@ -783,7 +783,7 @@ struct BoardControlCenterView: View {
 
                 Button {
                     controlTicks += 1
-                    Task { await stepFace(direction: 1) }
+                    stepFace(direction: 1)
                 } label: {
                     Image(systemName: "chevron.right")
                         .frame(maxWidth: .infinity, minHeight: 22)
