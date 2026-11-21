@@ -340,7 +340,9 @@ struct BoardControlCenterAccessory: View {
                 }
             }
             .rinaScrollBackground()
-            .frame(width: 320, height: 380)
+            // An ideal size, not a fixed one: beside a button near the screen
+            // edge the popover is narrower, and a fixed width would be cut off.
+            .frame(idealWidth: 320, idealHeight: 380)
             .tint(Color("AccentColor"))
             .presentationCompactAdaptation(.popover)
         }

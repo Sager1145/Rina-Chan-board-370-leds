@@ -177,23 +177,24 @@ struct FaceLibraryView: View {
                     prepareDelete(faces)
                 }
             }
+
+            // A row of the list, under whatever cards sit above it: an
+            // overlay would draw on top of them (the group card on a phone).
+            if visible.isEmpty && !isLoading && model.errorMessage == nil {
+                let emptyTitle: LocalizedStringKey = isSearching ? "没有匹配的表情" : "暂无"
+                Section {
+                    ContentUnavailableView(emptyTitle,
+                                           systemImage: isSearching ? "magnifyingglass" : "face.smiling")
+                        .frame(maxWidth: .infinity)
+                        .listRowBackground(Color.clear)
+                        .accessibilityIdentifier("faces.empty")
+                }
+            }
         }
         .listStyle(.insetGrouped)
         // The floating search field sits over the bottom of the list: leave
         // room so the empty state and the last real row clear it.
         .contentMargins(.bottom, Self.bottomClearance(searchFloatsAtBottom: searchFloatsAtBottom), for: .scrollContent)
-        // Centred in the visible area, above the search field, not a list row
-        // that scrolls under it.
-        .overlay(alignment: .bottom) {
-            if visible.isEmpty && !isLoading && model.errorMessage == nil {
-                let emptyTitle: LocalizedStringKey = isSearching ? "没有匹配的表情" : "暂无"
-                ContentUnavailableView(emptyTitle,
-                                       systemImage: isSearching ? "magnifyingglass" : "face.smiling")
-                    .padding(.bottom, Self.bottomClearance(searchFloatsAtBottom: searchFloatsAtBottom))
-                    .allowsHitTesting(false)
-                    .accessibilityIdentifier("faces.empty")
-            }
-        }
         .navigationTitle("板上表情")
         .navigationBarTitleDisplayMode(.inline)
         .modifier(FaceLibrarySearchPlacement(text: $searchText, inMenu: keepsActionsInMenu))
