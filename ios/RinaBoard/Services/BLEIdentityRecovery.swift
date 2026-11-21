@@ -185,6 +185,11 @@ struct BLEIdentityRecoverer {
                     radio.releaseProbe(id)
                     throw RinaTransportError.cancelled
                 }
+                // Another session may have dialled this board while the probe ran.
+                if radio.peripheralIDsInUseElsewhere().contains(id) {
+                    radio.releaseProbe(id)
+                    continue
+                }
                 return id
             }
             radio.releaseProbe(id)

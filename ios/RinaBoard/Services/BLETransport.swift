@@ -399,6 +399,8 @@ public final class BLETransport: NSObject, @MainActor RinaTransport, @MainActor 
             }
         } catch {
             if connectAttemptID == attempt {
+                // A recovery that did not end in a link must not be reported by a later connect.
+                pendingRecoveryReport = nil
                 let peripheral = targetPeripheral
                 clearConnectionTarget()
                 if let peripheral { cancelLink(peripheral) }
@@ -848,6 +850,7 @@ public final class BLETransport: NSObject, @MainActor RinaTransport, @MainActor 
 
     public func disconnect() {
         connectAttemptID = UUID()
+        pendingRecoveryReport = nil
         // Free the single-flight slot immediately so a `connect()` called
         // right after this (e.g. `BoardConnection` switching boards in the
         // same main-actor turn) can start its new attempt without waiting for
