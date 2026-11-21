@@ -14,6 +14,30 @@ final class BootAnimationResizeTests: XCTestCase {
         try assertResizeSequence(startingAt: CGSize(width: 466, height: 678))
     }
 
+    /// A resize inside a UIKit animation (rotation, fold, window resize)
+    /// must move the loader's centre *with* that animation, on its curve, so
+    /// the avatar is centred in every frame rather than jumping to the final
+    /// centre while the stage is still the old size.
+    func testCentreFollowsAnAnimatedResize() throws {
+        let stage = BootStageView(frame: CGRect(x: 0, y: 0, width: 669, height: 951))
+        stage.layoutIfNeeded()
+        let avatar = try XCTUnwrap(Self.descendants(of: stage).first { $0.layer.cornerRadius == 53 })
+        let group = try XCTUnwrap(avatar.superview)
+        XCTAssertNotIdentical(group, stage, "Avatar sits in a centred group, not directly on the stage")
+
+        UIView.animate(withDuration: 0.3) {
+            stage.frame = CGRect(x: 0, y: 0, width: 951, height: 669)
+            stage.layoutIfNeeded()
+        }
+        XCTAssertEqual(group.center, CGPoint(x: 475.5, y: 334.5))
+        XCTAssertNotNil(group.layer.animation(forKey: "position"),
+                        "The centre must ride the resize animation, not jump")
+    }
+
+    private static func descendants(of view: UIView) -> [UIView] {
+        view.subviews + view.subviews.flatMap { descendants(of: $0) }
+    }
+
     private func assertResizeSequence(startingAt size: CGSize) throws {
         let stage = BootStageView(frame: CGRect(origin: .zero, size: size))
         stage.setNeedsLayout()
@@ -43,9 +67,11 @@ final class BootAnimationResizeTests: XCTestCase {
                                  hypot(size.width / 2, size.height / 2), "Reveal must clear every corner")
             XCTAssertEqual(blur.frame.size, size)
             XCTAssertEqual(mask.frame.size, size)
-            let avatar = try XCTUnwrap(stage.subviews.first { $0.layer.cornerRadius == 53 })
+            let avatar = try XCTUnwrap(Self.descendants(of: stage).first { $0.layer.cornerRadius == 53 })
             XCTAssertEqual(avatar.bounds.size, CGSize(width: 106, height: 106))
-            XCTAssertEqual(avatar.center, CGPoint(x: size.width / 2, y: size.height / 2))
+            let centre = try XCTUnwrap(avatar.superview).convert(avatar.center, to: stage)
+            XCTAssertEqual(centre.x, size.width / 2, accuracy: 0.001, "Avatar must stay centred")
+            XCTAssertEqual(centre.y, size.height / 2, accuracy: 0.001, "Avatar must stay centred")
         }
     }
 }

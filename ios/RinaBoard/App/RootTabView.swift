@@ -87,8 +87,8 @@ struct RootTabView: View {
     @State private var controlCenterCardStop: ControlCenterCardStop = UserDefaults.standard.bool(forKey: "openControlCenter") ? .half : .collapsed
     /// Shared identity for native Control Center buttons in cards and Duo toolbars.
     @Namespace private var controlCenterNamespace
-    /// The loader is the first frame; the tabs mount one frame later so
-    /// nothing is built before the animation is on screen.
+    /// Launch defaults are loaded and the loader's first frame is out. The
+    /// tabs themselves wait for `contentMounted`.
     @State private var contentReady = false
     @State private var draftsRestored = false
     @State private var wasBackgrounded = false
@@ -106,14 +106,38 @@ struct RootTabView: View {
     /// `BoardSplitPage` shows on iPad, so the column stays put across tabs.
     @State private var controlCenterColumnScroll = ControlCenterColumnScroll()
 
+    /// The tabs are in the hierarchy: launch defaults are loaded *and* the
+    /// boot loader allows it (`BootLoaderModel.allowsContentMount`: launch
+    /// loading done, minimum display passed). Keeping them out while the
+    /// loader breathes means a rotation, fold or resize then lays out the
+    /// loader alone, so it turns with the system's rotation instead of being
+    /// shown stretched while the tabs' first layout at the new size holds the
+    /// main thread.
+    private var contentMounted: Bool {
+        contentReady && bootLoader.allowsContentMount
+    }
+
     var body: some View {
 #if DEBUG // VBC
         let _ = ViewBodyCounter.hit(Self.self) // VBC
 #endif // VBC
         ZStack {
-            if contentReady {
+            if !contentMounted {
+                // The ground the tabs will paint, so the frosted loader looks
+                // the same with nothing mounted behind it. Cheap to resize.
+                RinaAppBackdrop()
+            }
+            if contentMounted {
                 tabs
                 .accessibilityIdentifier("app.content")
+                .task {
+                    // `onAppear`/`task` run before the first render commits;
+                    // a timer hop lands after the tabs' first build and draw
+                    // (the build holds the main thread), which is what the
+                    // boot loader's outro waits for.
+                    try? await Task.sleep(for: .milliseconds(32))
+                    bootLoader.markContentMounted()
+                }
                 .modifier(ControlCenterPresenter(isPresented: $showControlCenter,
                                                  namespace: controlCenterNamespace))
                 .tint(Color("AccentColor"))
@@ -193,8 +217,9 @@ struct RootTabView: View {
             guard !Task.isCancelled else { return }
             controlCenter.loadDefaultsIfNeeded()
             textModel.loadDefaultsIfNeeded()
-            // Mount the tabs first: the first page builds and runs its
-            // waterfall while the disk reads below are in flight.
+            // The tabs mount once this is set *and* the loader allows it
+            // (`contentMounted`); the disk reads below run while the loader
+            // breathes.
             contentReady = true
             RinaPerf.signposter.emitEvent("ContentReady")
             // PR-14 measurement: one summary line covering every model's
@@ -249,7 +274,7 @@ struct RootTabView: View {
             // Absent the argument this task returns immediately and touches
             // nothing.
             guard UserDefaults.standard.string(forKey: "perfProbeScenario") == "textHighFps" else { return }
-            while !contentReady { try? await Task.sleep(for: .milliseconds(16)); if Task.isCancelled { return } }
+            while !contentMounted { try? await Task.sleep(for: .milliseconds(16)); if Task.isCancelled { return } }
             await textModel.debugBootstrapPreviewLoop()
         }
         #endif
@@ -296,8 +321,8 @@ struct RootTabView: View {
         }.value
         async let scrollFont: Void = textModel.prewarmFont()
         _ = await (inputFont, scrollFont)
-        // Parses on the main actor, so it goes last: the tabs have mounted
-        // and the first-page waterfall is under way by now.
+        // Parses on the main actor, so it goes last, after the fonts; the
+        // loader is still breathing and the tabs are not mounted yet.
         let mode = PerformanceTabMode.stored
         mode.restore(presetLive: performance, video: video)
         if mode == .video { await video.waitForRestore() }

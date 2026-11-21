@@ -11,6 +11,17 @@ import Observation
 /// The outro is held until the app's launch loading has finished
 /// (`markLoadingComplete`), so nothing is still loading when the loader goes
 /// away. It never waits on the board.
+///
+/// The app's tabs are not mounted behind the breathing loader until launch
+/// loading is done and the minimum display has passed (`allowsContentMount`);
+/// the outro then waits for them to report they have drawn
+/// (`markContentMounted`), so its reveal still opens onto the app. Until
+/// then a rotation, fold or window resize lays out only the loader, so the
+/// app answers the system's rotation at once and the loader turns with iOS's
+/// own rotation animation. With the tabs mounted, their first layout at each
+/// new size held the main thread for ≈0.4–0.6 s, and the system shows the
+/// old frame stretched to the new screen until the app commits — the round
+/// avatar became an ellipse.
 @Observable
 @MainActor
 final class BootLoaderModel {
@@ -34,6 +45,12 @@ final class BootLoaderModel {
     private(set) var interceptsTouches = true
     /// Bumped by `replay()`; the overlay keys its stage view on it.
     private(set) var runID = 0
+    /// The app's tabs may be mounted. Set once launch loading is done and the
+    /// minimum display has passed, while the loader still breathes; stays
+    /// true for good, including across `replay()`.
+    private(set) var allowsContentMount = false
+    /// The mounted tabs have appeared and drawn (`markContentMounted`).
+    private(set) var contentMounted = false
 
     var isVisible: Bool { phase != .done }
 
@@ -53,7 +70,6 @@ final class BootLoaderModel {
 
     private var sequence: Task<Void, Never>?
     private var waterfall: Task<Void, Never>?
-    private var safetyNet: Task<Void, Never>?
     /// A finish requested before `start` (legacy `finishQueued`): the first
     /// screen's `onAppear` can run ahead of the root's.
     private var finishQueued = false
@@ -65,6 +81,9 @@ final class BootLoaderModel {
     private var loadTimeout: Task<Void, Never>?
     /// Card count of the last waterfall, so a replay can re-run it.
     private var waterfallCount = 3
+    /// Longest the outro waits for the tabs to draw after allowing them to
+    /// mount, so a stuck first page cannot strand the user behind the loader.
+    static let maxContentMountWait: TimeInterval = 3.0
 
     func isCardRevealed(index: Int) -> Bool {
         revealsAllCards || revealedCount > index
@@ -86,29 +105,17 @@ final class BootLoaderModel {
             }
         }
 
-        if finishQueued {
-            finishQueued = false
-            requestFinish()
-            return
-        }
-
-        // The waterfall is kicked off by the first screen's `onAppear`. If the
-        // app launches onto a tab that never calls it, finish anyway so the
-        // overlay can't strand the user behind a permanently breathing halo.
-        safetyNet = Task { [weak self] in
-            do { try await Task.sleep(for: .seconds(1.5)) } catch { return }
-            guard let self, case .breathing = self.phase else { return }
-            // A waterfall already running owns the handoff; cutting in here
-            // would truncate it on a slow launch.
-            guard self.waterfall == nil else { return }
-            self.revealsAllCards = true
-            self.requestFinish()
-        }
+        // Nothing behind the loader drives the finish any more (the tabs
+        // mount with the outro), so ask for it now: `requestFinish` still
+        // waits for launch loading, the minimum display and a near peak.
+        finishQueued = false
+        requestFinish()
     }
 
-    /// Waterfall reveal of the first page's cards; requests the outro once it
-    /// settles. Runs while the loader still covers the screen — its reveal
-    /// mask is what shows the result.
+    /// Waterfall reveal of the first page's cards. Runs under the breathing
+    /// loader as soon as the first page mounts; its reveal mask shows the
+    /// result. Its trailing `requestFinish` is a no-op once a finish is under
+    /// way.
     func beginWaterfall(count: Int) {
         guard waterfall == nil, count > 0 else { return }
         waterfallCount = count
@@ -143,20 +150,32 @@ final class BootLoaderModel {
             finishAwaitingLoad = true
             return
         }
-        safetyNet?.cancel()
 
         sequence = Task { [weak self] in
             guard let self else { return }
             let period = self.breathPeriod
 
             // Hold the loader for at least `minDisplay` so a fast launch does
-            // not flash it, then land the outro on a halo peak if one is near.
-            let shown = Date().timeIntervalSince(since)
-            let minWait = max(0, minimumDisplay - shown)
-            let peakWait = BootTimeline.delayToHaloPeak(elapsed: shown + minWait, period: period)
-            let wait = minWait + peakWait
-            if wait > 0 {
-                do { try await Task.sleep(for: .seconds(wait)) } catch { return }
+            // not flash it.
+            let minWait = max(0, minimumDisplay - Date().timeIntervalSince(since))
+            if minWait > 0 {
+                do { try await Task.sleep(for: .seconds(minWait)) } catch { return }
+            }
+
+            // Mount the tabs behind the still-breathing loader and wait for
+            // them to draw: their build holds the main thread, but the breath
+            // is a render-server animation and keeps going.
+            self.allowsContentMount = true
+            let mountDeadline = Date().addingTimeInterval(Self.maxContentMountWait)
+            while !self.contentMounted, Date() < mountDeadline {
+                do { try await Task.sleep(for: .milliseconds(16)) } catch { return }
+            }
+
+            // Land the outro on a halo peak if one is near.
+            let peakWait = BootTimeline.delayToHaloPeak(elapsed: Date().timeIntervalSince(since),
+                                                        period: period)
+            if peakWait > 0 {
+                do { try await Task.sleep(for: .seconds(peakWait)) } catch { return }
             }
 
             self.phase = .outro(since: Date())
@@ -167,6 +186,12 @@ final class BootLoaderModel {
             } catch { return }
             self.finish()
         }
+    }
+
+    /// The tabs have appeared and drawn; releases an outro waiting on them.
+    /// Idempotent.
+    func markContentMounted() {
+        contentMounted = true
     }
 
     /// The app's launch loading is done; releases a finish that was waiting
@@ -186,7 +211,6 @@ final class BootLoaderModel {
     func replay() {
         sequence?.cancel(); sequence = nil
         waterfall?.cancel(); waterfall = nil
-        safetyNet?.cancel(); safetyNet = nil
         finishQueued = false
         finishAwaitingLoad = false
         revealedCount = 0
