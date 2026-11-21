@@ -310,6 +310,7 @@ private class ReconnectWire: RinaTransport {
 @MainActor
 private final class ReconnectBLECarrier: ReconnectWire, BLEConnecting {
     var peripheralIdentifier: UUID?
+    var identityRecovery: BLEIdentityRecovery?
     var connectingPeripheralID: UUID? { nil }
     var connectedPeripheralID: UUID? { nil }
     var connectedPeripheralName: String? { nil }

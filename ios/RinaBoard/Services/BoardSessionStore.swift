@@ -81,6 +81,8 @@ public final class BoardSession: Identifiable {
                 bleTransport.peripheralIdentifier = uuid
             }
             guard bleTransport.peripheralIdentifier != nil else { return [] }
+            // An alternate carrier dials the known identifier only.
+            bleTransport.identityRecovery = nil
             return [BoardReconnectCandidate(transport: bleTransport, expectedBoardIdentity: identity)]
         case .bluetooth:
             if wifi?.staConnected == true,

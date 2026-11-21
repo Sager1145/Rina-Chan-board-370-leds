@@ -201,6 +201,7 @@ private class Fix44Wire: RinaTransport {
 @MainActor
 private final class Fix44BLECarrier: Fix44Wire, BLEConnecting {
     var peripheralIdentifier: UUID?
+    var identityRecovery: BLEIdentityRecovery?
     var connectingPeripheralID: UUID? { nil }
     var connectedPeripheralID: UUID? { nil }
     var connectedPeripheralName: String? { nil }

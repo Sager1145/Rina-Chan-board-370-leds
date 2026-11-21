@@ -82,6 +82,10 @@ struct AddBoardView: View {
             }
             .accessibilityLabel(sessions.scanner.isScanning ? "停止扫描" : "扫描附近的璃奈板")
             .disabled(viewModel.isConnectingBLE)
+            // A scan that waited for Bluetooth to start can still fail.
+            .onChange(of: sessions.scanner.isScanning) {
+                viewModel.scanStateChanged(scanner: sessions.scanner)
+            }
 
             if sessions.scanner.isScanning && sessions.scanner.discoveredPeripherals.isEmpty {
                 // The button already shows a spinner; a second one here would

@@ -92,6 +92,30 @@ public final class BLETransport: NSObject, @MainActor RinaTransport, @MainActor 
 
     /// A specific peripheral to connect to, set before calling `connect()`.
     public var peripheralIdentifier: UUID?
+    /// Set for a saved board with a verified UUID: when `peripheralIdentifier`
+    /// no longer reaches it, the connect looks for it by UUID among nearby
+    /// boards (`BLEIdentityRecoverer`) and moves to the identifier it finds.
+    public var identityRecovery: BLEIdentityRecovery?
+
+    // MARK: identity recovery
+
+    /// Every live transport, so a recovery never probes a board another
+    /// session holds, is connecting to or targets.
+    private static let liveTransports = NSHashTable<BLETransport>.weakObjects()
+    private static let recoveryLedger = BLEIdentityRecoveryLedger.shared
+
+    /// A short link opened only to read one board's INFO characteristic.
+    private final class IdentityProbe {
+        let peripheral: CBPeripheral
+        var service: CBService?
+        var continuation: CheckedContinuation<String?, Error>?
+        var timeoutTask: Task<Void, Never>?
+        init(_ peripheral: CBPeripheral) { self.peripheral = peripheral }
+    }
+    private var identityProbe: IdentityProbe?
+    /// A recovery whose link has not reported ready yet: the saved record moves
+    /// to `new` once this transport is connected to `new`.
+    private var pendingRecoveryReport: (old: UUID, new: UUID, onRecovered: @MainActor (UUID, UUID) -> Void)?
 
     public var preferredChunkBytes: Int {
         let mtu = targetPeripheral?.maximumWriteValueLength(for: .withoutResponse) ?? 20
@@ -108,7 +132,6 @@ public final class BLETransport: NSObject, @MainActor RinaTransport, @MainActor 
     /// The connect attempt whose saved-board fallback scan is running, if any.
     private var resolverScanAttempt: UUID?
     private var connectSlot = BLEConnectAttemptSlot()
-    private var isConnectInProgress: Bool { connectSlot.inProgressAttempt != nil }
     private let disconnectGate = BLEDisconnectGate()
     /// Retains the `CBPeripheral` for a cancel that is still pending a
     /// terminal CoreBluetooth callback. Without this, callers clear
@@ -153,6 +176,7 @@ public final class BLETransport: NSObject, @MainActor RinaTransport, @MainActor 
     override public init() {
         super.init()
         centralManager = CBCentralManager(delegate: self, queue: .main)
+        Self.liveTransports.add(self)
     }
 
     public func stateStream() -> AsyncStream<TransportState> {
@@ -187,18 +211,51 @@ public final class BLETransport: NSObject, @MainActor RinaTransport, @MainActor 
         for continuation in incomingContinuations.values { continuation.yield(data) }
     }
 
+    /// A scan requested while the manager is still starting (or asking for
+    /// permission) waits here; `isScanning` is already true so the spinner
+    /// shows and Stop cancels it.
+    private var isWaitingToScan = false
+    private var scanWaitTask: Task<Void, Never>?
+
     public func startScan() {
-        guard centralManager.state == .poweredOn else {
-            lastError = bluetoothUnavailableMessage(centralManager.state)
-            logger.error("BLE scan rejected: \(self.lastError ?? "Bluetooth unavailable", privacy: .public), state=\(self.centralManager.state.rawValue), authorization=\(CBManager.authorization.rawValue)")
-            return
-        }
         guard !isScanning else { return }
         lastError = nil
         scanDidTimeOut = false
         discoveredPeripherals.removeAll()
         discoveredPeripheralObjects.removeAll()
         isScanning = true
+        waitToScan(since: Date())
+    }
+
+    /// Starts the scan once Bluetooth is ready, keeps waiting while it is
+    /// starting, and fails only for a terminal state or a spent wait.
+    private func waitToScan(since started: Date) {
+        switch Self.readiness(state: centralManager.state, authorization: CBManager.authorization,
+                              waited: Date().timeIntervalSince(started)) {
+        case .ready:
+            beginScan()
+        case .unavailable(let message):
+            stopScan()
+            lastError = message
+            logger.error("BLE scan rejected: \(message, privacy: .public), state=\(self.centralManager.state.rawValue), authorization=\(CBManager.authorization.rawValue)")
+        case .wait(let seconds):
+            if !isWaitingToScan {
+                logger.notice("BLE scan waiting for Bluetooth: state=\(self.centralManager.state.rawValue), authorization=\(CBManager.authorization.rawValue)")
+            }
+            isWaitingToScan = true
+            scanWaitTask?.cancel()
+            scanWaitTask = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(seconds))
+                guard let self, !Task.isCancelled, self.isWaitingToScan else { return }
+                self.waitToScan(since: started)
+            }
+        }
+    }
+
+    private func beginScan() {
+        isWaitingToScan = false
+        scanWaitTask?.cancel()
+        scanWaitTask = nil
         // allowDuplicates keeps RSSI live and gives `lastSeen` something to
         // advance, which is what makes stale pruning work.
         centralManager.scanForPeripherals(
@@ -210,11 +267,15 @@ public final class BLETransport: NSObject, @MainActor RinaTransport, @MainActor 
     }
 
     public func stopScan() {
-        centralManager.stopScan()
+        // CoreBluetooth only accepts the command while powered on.
+        if centralManager.state == .poweredOn { centralManager.stopScan() }
         if isScanning {
             logger.info("BLE scan stopped; \(self.discoveredPeripherals.count) board(s) visible")
         }
         isScanning = false
+        isWaitingToScan = false
+        scanWaitTask?.cancel()
+        scanWaitTask = nil
         pruneTask?.cancel()
         pruneTask = nil
         scanTimeoutTask?.cancel()
@@ -265,7 +326,47 @@ public final class BLETransport: NSObject, @MainActor RinaTransport, @MainActor 
         }
     }
 
-    private func bluetoothUnavailableMessage(_ state: CBManagerState) -> String {
+    enum BluetoothReadiness: Equatable {
+        case ready
+        /// Still starting or asking for permission: check again after this many seconds.
+        case wait(TimeInterval)
+        case unavailable(String)
+    }
+
+    /// How long a scan or connect waits for a manager that is starting or
+    /// resetting once permission is decided.
+    nonisolated static let startupWaitSeconds: TimeInterval = 5
+    /// How long it waits while the system is still asking for permission.
+    nonisolated static let permissionWaitSeconds: TimeInterval = 60
+
+    /// The one decision for a scan or connect requested before Bluetooth is
+    /// powered on. Only off, not allowed and unsupported fail at once.
+    nonisolated static func readiness(state: CBManagerState, authorization: CBManagerAuthorization,
+                                      waited: TimeInterval) -> BluetoothReadiness {
+        switch state {
+        case .poweredOn:
+            return .ready
+        case .poweredOff, .unauthorized, .unsupported:
+            return .unavailable(bluetoothUnavailableMessage(state))
+        default:
+            break
+        }
+        let limit: TimeInterval
+        switch authorization {
+        case .denied, .restricted:
+            return .unavailable(bluetoothUnavailableMessage(.unauthorized))
+        case .notDetermined:
+            limit = permissionWaitSeconds
+        default:
+            limit = startupWaitSeconds
+        }
+        if waited < limit { return .wait(limit - waited) }
+        return .unavailable(authorization == .notDetermined
+            ? NSLocalizedString("仍在等待蓝牙权限，请在系统提示中允许使用蓝牙后重试", comment: "Bluetooth permission prompt still unanswered")
+            : bluetoothUnavailableMessage(state))
+    }
+
+    nonisolated static func bluetoothUnavailableMessage(_ state: CBManagerState) -> String {
         switch state {
         case .poweredOff: return NSLocalizedString("蓝牙已关闭，请在控制中心或设置中打开", comment: "Bluetooth connection status or error")
         case .unauthorized: return NSLocalizedString("未获得蓝牙权限，请在 设置 › 隐私与安全性 › 蓝牙 中允许", comment: "Bluetooth connection status or error")
@@ -308,6 +409,7 @@ public final class BLETransport: NSObject, @MainActor RinaTransport, @MainActor 
     }
 
     private func connectSelectedPeripheral(attempt: UUID) async throws {
+        let recoveryDeadline = Date().addingTimeInterval(BLEIdentityRecoveryPolicy.recoveryWindow)
         guard connectContinuation == nil else {
             logger.error("BLE connect rejected because another connection attempt is active")
             throw RinaTransportError.cancelled
@@ -332,7 +434,15 @@ public final class BLETransport: NSObject, @MainActor RinaTransport, @MainActor 
         clearConnectionTarget()
         connectingPeripheralID = identifier
         emitState(.connecting)
-        let peripheral = try await resolvePeripheral(identifier, attempt: attempt)
+        guard let (peripheral, source) = try await resolvePeripheral(identifier, attempt: attempt) else {
+            // The saved identifier did not advertise during a full scan.
+            if let link = try await recoverIdentity(from: identifier, attempt: attempt, deadline: recoveryDeadline) {
+                try await openLink(link.peripheral, adopting: link.service, attempt: attempt)
+                return
+            }
+            logger.notice("BLE saved board \(identifier.uuidString, privacy: .public) not found by identifier")
+            throw RinaTransportError.underlying(BLEIdentityRecoverer.notFoundMessage)
+        }
         let waitResult = try await disconnectGate.wait(for: peripheral.identifier)
         try Task.checkCancellation()
         // Explicit even though the attempt-ID guard right below would also
@@ -391,15 +501,35 @@ public final class BLETransport: NSObject, @MainActor RinaTransport, @MainActor 
             }
         }
         guard centralManager.state == .poweredOn else {
-            throw RinaTransportError.underlying(bluetoothUnavailableMessage(centralManager.state))
+            throw RinaTransportError.underlying(Self.bluetoothUnavailableMessage(centralManager.state))
         }
+        do {
+            try await openLink(peripheral, adopting: nil, attempt: attempt)
+        } catch RinaTransportError.timeout where source == .retrieved {
+            // CoreBluetooth still knew the identifier, but nothing answered it.
+            guard let link = try await recoverIdentity(from: identifier, attempt: attempt, deadline: recoveryDeadline) else {
+                throw RinaTransportError.timeout
+            }
+            try await openLink(link.peripheral, adopting: link.service, attempt: attempt)
+        }
+    }
+
+    /// Connects `peripheral` and sets up RX/TX/INFO. With `service`, the link
+    /// is a recovery probe that is already up: only the characteristics are
+    /// left to discover.
+    private func openLink(_ peripheral: CBPeripheral, adopting service: CBService?, attempt: UUID) async throws {
+        guard connectAttemptID == attempt else { throw RinaTransportError.cancelled }
         targetPeripheral = peripheral
         peripheral.delegate = self
         connectingPeripheralID = peripheral.identifier
         lastError = nil
         stopScan()
         emitState(.connecting)
-        logger.info("BLE connecting to \(identifier.uuidString, privacy: .public) name=\(self.displayName(for: identifier), privacy: .public)")
+        if service != nil {
+            gateRecovery.onDidConnect(id: peripheral.identifier)
+            hasConnectedLink = true
+        }
+        logger.info("BLE connecting to \(peripheral.identifier.uuidString, privacy: .public) name=\(self.displayName(for: peripheral.identifier), privacy: .public) adopted=\(service != nil)")
 
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             self.connectContinuation = continuation
@@ -409,22 +539,33 @@ public final class BLETransport: NSObject, @MainActor RinaTransport, @MainActor 
                 self.cancelLink(peripheral)
                 self.resumeConnect(.failure(RinaTransportError.timeout))
             }
-            centralManager.connect(peripheral, options: nil)
+            if let service {
+                peripheral.discoverCharacteristics([rxCBUUID, txCBUUID, infoCBUUID], for: service)
+            } else {
+                centralManager.connect(peripheral, options: nil)
+            }
         }
     }
+
+    private enum PeripheralSource: String { case discovered, retrieved, scanned }
 
     /// A new app process has no discovery objects, and CoreBluetooth may no
     /// longer have the saved peripheral cached. Retry by discovering that
     /// exact UUID; never pick a similarly named board or the first result.
-    private func resolvePeripheral(_ identifier: UUID, attempt: UUID) async throws -> CBPeripheral {
-        if let peripheral = discoveredPeripheralObjects[identifier]
-            ?? centralManager.retrievePeripherals(withIdentifiers: [identifier]).first
+    /// - Returns: nil when the identifier did not advertise during the scan.
+    private func resolvePeripheral(_ identifier: UUID, attempt: UUID) async throws -> (CBPeripheral, PeripheralSource)? {
+        if let peripheral = discoveredPeripheralObjects[identifier] {
+            logger.notice("BLE saved board \(identifier.uuidString, privacy: .public) resolved from this scan")
+            return (peripheral, .discovered)
+        }
+        if let peripheral = centralManager.retrievePeripherals(withIdentifiers: [identifier]).first
             ?? centralManager.retrieveConnectedPeripherals(withServices: [serviceCBUUID])
                 .first(where: { $0.identifier == identifier }) {
-            return peripheral
+            logger.notice("BLE saved board \(identifier.uuidString, privacy: .public) resolved by CoreBluetooth retrieve")
+            return (peripheral, .retrieved)
         }
 
-        logger.info("Saved BLE peripheral is not cached; scanning for \(identifier.uuidString, privacy: .public)")
+        logger.notice("Saved BLE peripheral is not cached; scanning for \(identifier.uuidString, privacy: .public)")
         // The fallback scan belongs to this attempt. `disconnect()` stops it
         // when it supersedes the attempt, so the replacement starts its own
         // and this attempt's unwind cannot stop a scan it no longer owns.
@@ -445,12 +586,48 @@ public final class BLETransport: NSObject, @MainActor RinaTransport, @MainActor 
                 throw RinaTransportError.cancelled
             }
             guard centralManager.state == .poweredOn else {
-                throw RinaTransportError.underlying(bluetoothUnavailableMessage(centralManager.state))
+                throw RinaTransportError.underlying(Self.bluetoothUnavailableMessage(centralManager.state))
             }
-            if let peripheral = discoveredPeripheralObjects[identifier] { return peripheral }
+            if let peripheral = discoveredPeripheralObjects[identifier] {
+                logger.notice("BLE saved board \(identifier.uuidString, privacy: .public) resolved by scan")
+                return (peripheral, .scanned)
+            }
             try await Task.sleep(for: .milliseconds(100))
         }
-        throw RinaTransportError.underlying(NSLocalizedString("未找到已保存的璃奈板，请确认板子已开机并在附近", comment: "Bluetooth connection status or error"))
+        return nil
+    }
+
+    /// Looks for the saved board by its UUID among nearby boards. nil when
+    /// this attempt has no recovery or may not run one now. No probe starts
+    /// that could end after `deadline`.
+    private func recoverIdentity(from staleID: UUID, attempt: UUID,
+                                 deadline: Date) async throws -> (peripheral: CBPeripheral, service: CBService)? {
+        guard let recovery = identityRecovery else { return nil }
+        let recoverer = BLEIdentityRecoverer(radio: self, ledger: Self.recoveryLedger, deadline: deadline)
+        logger.notice("BLE identity recovery considered for saved \(staleID.uuidString, privacy: .public)")
+        let found: UUID
+        do {
+            guard let match = try await recoverer.recover(staleID: staleID, recovery: recovery, isCurrent: {
+                self.connectAttemptID == attempt && self.peripheralIdentifier == staleID
+            }) else {
+                logger.notice("BLE identity recovery not run for \(staleID.uuidString, privacy: .public) (Bluetooth not ready, cooldown or no time left)")
+                return nil
+            }
+            found = match
+        } catch {
+            logger.notice("BLE identity recovery for \(staleID.uuidString, privacy: .public) ended: \(error.localizedDescription, privacy: .public)")
+            throw error
+        }
+        guard let probe = identityProbe, probe.peripheral.identifier == found, let service = probe.service,
+              probe.peripheral.state == .connected else {
+            releaseProbe(found)
+            throw RinaTransportError.underlying(BLEIdentityRecoverer.notFoundMessage)
+        }
+        identityProbe = nil
+        peripheralIdentifier = found
+        pendingRecoveryReport = (staleID, found, recovery.onRecovered)
+        logger.notice("BLE identity recovery: saved \(staleID.uuidString, privacy: .public) answers as \(found.uuidString, privacy: .public)")
+        return (probe.peripheral, service)
     }
 
     /// A3: never overwrite a still-pending `poweredOnContinuation` — resume
@@ -467,24 +644,35 @@ public final class BLETransport: NSObject, @MainActor RinaTransport, @MainActor 
         }
     }
 
+    /// Waits while the manager is starting, resetting or asking for
+    /// permission (`readiness`). A spent wait reports Bluetooth's own state,
+    /// never "the board did not respond": no board was contacted.
     private func waitForPoweredOn() async throws {
-        switch centralManager.state {
-        case .poweredOn:
-            return
-        case .unauthorized, .unsupported, .poweredOff:
-            throw RinaTransportError.underlying(bluetoothUnavailableMessage(centralManager.state))
-        default:
-            break
+        let started = Date()
+        while true {
+            switch Self.readiness(state: centralManager.state, authorization: CBManager.authorization,
+                                  waited: Date().timeIntervalSince(started)) {
+            case .ready:
+                return
+            case .unavailable(let message):
+                throw RinaTransportError.underlying(message)
+            case .wait(let seconds):
+                try await waitForStateChange(upTo: seconds)
+            }
         }
+    }
+
+    /// Returns on the next state update or after `seconds`, whichever is first.
+    private func waitForStateChange(upTo seconds: TimeInterval) async throws {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             if poweredOnContinuation != nil {
                 resumePoweredOn(.failure(RinaTransportError.cancelled))
             }
             self.poweredOnContinuation = continuation
             self.poweredOnTimeoutTask = Task { [weak self] in
-                try? await Task.sleep(nanoseconds: 10_000_000_000)
+                try? await Task.sleep(for: .seconds(seconds))
                 guard let self, !Task.isCancelled else { return }
-                self.resumePoweredOn(.failure(RinaTransportError.timeout))
+                self.resumePoweredOn(.success(()))
             }
         }
     }
@@ -504,6 +692,10 @@ public final class BLETransport: NSObject, @MainActor RinaTransport, @MainActor 
             emitState(.connected)
             if let id = connectedPeripheralID {
                 logger.info("BLE ready: \(id.uuidString, privacy: .public) name=\(self.connectedPeripheralName ?? "unknown", privacy: .public) writeMTU=\(self.preferredChunkBytes)")
+            }
+            if let report = pendingRecoveryReport, report.new == connectedPeripheralID {
+                pendingRecoveryReport = nil
+                report.onRecovered(report.old, report.new)
             }
             continuation.resume()
         case .failure(let error):
@@ -605,24 +797,52 @@ public final class BLETransport: NSObject, @MainActor RinaTransport, @MainActor 
         centralManager.cancelPeripheralConnection(peripheral)
     }
 
-    /// Shared teardown for `.unauthorized`/`.unsupported`/`.poweredOff`/
-    /// `.resetting`, and for `.unknown` when it interrupts an in-flight
-    /// connect: resume every pending waiter so nothing hangs forever while
-    /// the radio is unavailable.
+    /// Teardown for `.unauthorized`/`.unsupported`/`.poweredOff`, which stay
+    /// until the user acts: resume every pending waiter so nothing hangs
+    /// forever while the radio is unavailable.
     private func handleBluetoothUnavailable(_ state: CBManagerState) {
-        let message = bluetoothUnavailableMessage(state)
+        let message = Self.bluetoothUnavailableMessage(state)
         resumePoweredOn(.failure(RinaTransportError.underlying(message)))
         lastError = message
         stopScan()
+        tearDownLinks(message: message)
+        logger.error("Bluetooth state became unavailable: \(message, privacy: .public)")
+    }
+
+    /// `.resetting`/`.unknown` pass on their own: the links are gone, but a
+    /// connect or scan waiting for power keeps waiting (`readiness`), and a
+    /// running scan resumes once the manager is back.
+    private func handleBluetoothInterrupted(_ state: CBManagerState) {
+        let message = Self.bluetoothUnavailableMessage(state)
+        if isScanning && !isWaitingToScan {
+            pruneTask?.cancel()
+            pruneTask = nil
+            scanTimeoutTask?.cancel()
+            scanTimeoutTask = nil
+            waitToScan(since: Date())
+        }
+        // Wakes a power-on waiter so it decides again for the new state.
+        resumePoweredOn(.success(()))
+        guard targetPeripheral != nil || connectContinuation != nil || identityProbe != nil else { return }
+        lastError = message
+        tearDownLinks(message: message)
+        logger.error("Bluetooth interrupted: \(message, privacy: .public)")
+    }
+
+    private func tearDownLinks(message: String) {
         if let peripheral = targetPeripheral {
             centralManager.cancelPeripheralConnection(peripheral)
+        }
+        if let probe = identityProbe {
+            identityProbe = nil
+            probe.peripheral.delegate = nil
+            finishProbe(probe, .failure(RinaTransportError.underlying(message)))
         }
         clearConnectionTarget()
         disconnectGate.completeAll()
         cancellingPeripherals.removeAll()
         gateRecovery.onReset()
         resumeConnect(.failure(RinaTransportError.underlying(message)))
-        logger.error("Bluetooth state became unavailable: \(message, privacy: .public)")
         emitState(.failed(message))
     }
 
@@ -648,7 +868,7 @@ public final class BLETransport: NSObject, @MainActor RinaTransport, @MainActor 
         // always correct. Without this, `disconnect()` rotates
         // `connectAttemptID` but the superseded attempt only re-checks it
         // once the gate's own timeout elapses (up to 5 s, or a further 2 s
-        // grace period), keeping `isConnectInProgress` true and rejecting a
+        // grace period), keeping the connect slot taken and rejecting a
         // new `connect()` for that whole window. The pending gate entry
         // itself is left untouched: the underlying cancel may still be
         // genuinely in flight.
@@ -657,6 +877,9 @@ public final class BLETransport: NSObject, @MainActor RinaTransport, @MainActor 
             // The superseded attempt's saved-board fallback scan ends with it.
             resolverScanAttempt = nil
             stopScan()
+        }
+        if let probe = identityProbe {
+            releaseProbe(probe.peripheral.identifier)
         }
         clearConnectionTarget()
         if let peripheral {
@@ -798,25 +1021,18 @@ extension BLETransport: CBCentralManagerDelegate {
             switch central.state {
             case .poweredOn:
                 resumePoweredOn(.success(()))
-            case .unauthorized, .unsupported, .poweredOff, .resetting:
+                if isWaitingToScan { beginScan() }
+            case .unauthorized, .unsupported, .poweredOff:
                 // A3: resume any waiter instead of leaving `connect()` hung
-                // forever when Bluetooth is off/unauthorized/unsupported, and
-                // treat `.resetting` the same way: the radio is about to be
-                // torn down and rebuilt, so any pending gate entry will never
-                // get a terminal callback either.
+                // forever when Bluetooth is off/unauthorized/unsupported.
                 handleBluetoothUnavailable(central.state)
-            case .unknown:
-                // `.unknown` is a transient startup value that can also appear
-                // briefly during a radio reset; only treat it as a failure
-                // when it interrupts an in-flight connect (same handling as
-                // `.resetting`). When idle, do nothing at all — no
-                // `emitState(.failed(...))` either, since that would
-                // spuriously fail state before the app has done anything with
-                // Bluetooth yet.
-                guard isConnectInProgress else { return }
-                handleBluetoothUnavailable(central.state)
+            case .resetting, .unknown:
+                // Transient: the radio is torn down and rebuilt (or still
+                // starting), so live links and pending gate entries are gone,
+                // but a request waiting for power is not failed for it.
+                handleBluetoothInterrupted(central.state)
             @unknown default:
-                emitState(.failed(bluetoothUnavailableMessage(central.state)))
+                handleBluetoothInterrupted(central.state)
             }
         }
     }
@@ -866,6 +1082,11 @@ extension BLETransport: CBCentralManagerDelegate {
                 central.cancelPeripheralConnection(peripheral)
                 return
             }
+            if let probe = identityProbe, probe.peripheral === peripheral {
+                armProbeTimeout(probe, BLEIdentityRecoveryPolicy.probeReadTimeout)
+                peripheral.discoverServices([serviceCBUUID])
+                return
+            }
             guard isCurrent(peripheral) else {
                 logger.notice("Ignoring stale didConnect for \(peripheral.identifier.uuidString, privacy: .public)")
                 central.cancelPeripheralConnection(peripheral)
@@ -892,6 +1113,10 @@ extension BLETransport: CBCentralManagerDelegate {
                 logger.notice("Ignoring late didFailToConnect for previously force-cleared cancel \(peripheral.identifier.uuidString, privacy: .public)")
                 return
             }
+            if let probe = identityProbe, probe.peripheral === peripheral {
+                finishProbe(probe, .success(nil))
+                return
+            }
             guard isCurrent(peripheral) else {
                 logger.notice("Ignoring stale didFailToConnect for \(peripheral.identifier.uuidString, privacy: .public)")
                 return
@@ -912,6 +1137,10 @@ extension BLETransport: CBCentralManagerDelegate {
             }
             if gateRecovery.onTerminal(id: peripheral.identifier) {
                 logger.notice("Ignoring late didDisconnect for previously force-cleared cancel \(peripheral.identifier.uuidString, privacy: .public)")
+                return
+            }
+            if let probe = identityProbe, probe.peripheral === peripheral {
+                finishProbe(probe, .success(nil))
                 return
             }
             guard isCurrent(peripheral) else {
@@ -953,6 +1182,15 @@ extension BLETransport: CBPeripheralDelegate {
 
     public nonisolated func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
         MainActor.assumeIsolated {
+            if let probe = identityProbe, probe.peripheral === peripheral {
+                guard error == nil, let service = peripheral.services?.first(where: { $0.uuid == serviceCBUUID }) else {
+                    finishProbe(probe, .success(nil))
+                    return
+                }
+                probe.service = service
+                peripheral.discoverCharacteristics([infoCBUUID], for: service)
+                return
+            }
             guard isCurrent(peripheral) else {
                 logger.notice("Ignoring stale service discovery for \(peripheral.identifier.uuidString, privacy: .public)")
                 return
@@ -976,6 +1214,14 @@ extension BLETransport: CBPeripheralDelegate {
 
     public nonisolated func peripheral(_ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?) {
         MainActor.assumeIsolated {
+            if let probe = identityProbe, probe.peripheral === peripheral {
+                guard error == nil, let info = service.characteristics?.first(where: { $0.uuid == infoCBUUID }) else {
+                    finishProbe(probe, .success(nil))
+                    return
+                }
+                peripheral.readValue(for: info)
+                return
+            }
             guard isCurrent(peripheral) else {
                 logger.notice("Ignoring stale characteristic discovery for \(peripheral.identifier.uuidString, privacy: .public)")
                 return
@@ -1034,6 +1280,12 @@ extension BLETransport: CBPeripheralDelegate {
 
     public nonisolated func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
         MainActor.assumeIsolated {
+            if let probe = identityProbe, probe.peripheral === peripheral {
+                guard characteristic.uuid == infoCBUUID else { return }
+                let info = error == nil ? characteristic.value.flatMap { try? JSONDecoder().decode(BLEInfo.self, from: $0) } : nil
+                finishProbe(probe, .success(BoardUUID.canonical(info?.uuid)))
+                return
+            }
             guard isCurrent(peripheral) else {
                 logger.notice("Ignoring stale value callback for \(peripheral.identifier.uuidString, privacy: .public)")
                 return
@@ -1061,6 +1313,95 @@ extension BLETransport: CBPeripheralDelegate {
             guard isCurrent(peripheral) else { return }
             resumeWriteReady()
         }
+    }
+}
+
+// MARK: - Identity recovery radio
+
+extension BLETransport: BLEIdentityRecoveryRadio {
+    var isReadyForRecovery: Bool {
+        centralManager.state == .poweredOn && CBManager.authorization == .allowedAlways
+    }
+
+    func recoverySightings() -> [BLERecoverySighting] {
+        discoveredPeripherals.map { BLERecoverySighting(id: $0.id, rssi: $0.rssi, lastSeen: $0.lastSeen) }
+    }
+
+    func gatherRecoverySightings(for duration: Duration) async throws {
+        guard centralManager.state == .poweredOn else { return }
+        let attempt = connectAttemptID
+        if !isScanning {
+            startScan()
+            resolverScanAttempt = attempt
+        }
+        defer {
+            if resolverScanAttempt == attempt {
+                resolverScanAttempt = nil
+                stopScan()
+            }
+        }
+        let deadline = ContinuousClock.now.advanced(by: duration)
+        while ContinuousClock.now < deadline {
+            try Task.checkCancellation()
+            guard connectAttemptID == attempt else { throw RinaTransportError.cancelled }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+    }
+
+    func probeBoardUUID(_ id: UUID) async throws -> String? {
+        guard identityProbe == nil, centralManager.state == .poweredOn,
+              let peripheral = discoveredPeripheralObjects[id],
+              !disconnectGate.contains(id) else { return nil }
+        let probe = IdentityProbe(peripheral)
+        identityProbe = probe
+        peripheral.delegate = self
+        logger.notice("BLE identity probe connecting to \(id.uuidString, privacy: .public)")
+        // A cancelled connect reaches the probe through `disconnect()`, which
+        // releases it and resumes this wait.
+        let reported = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<String?, Error>) in
+            probe.continuation = continuation
+            armProbeTimeout(probe, BLEIdentityRecoveryPolicy.probeConnectTimeout)
+            centralManager.connect(peripheral, options: nil)
+        }
+        logger.notice("BLE identity probe of \(id.uuidString, privacy: .public) read uuid=\(reported ?? "none", privacy: .public)")
+        return reported
+    }
+
+    func releaseProbe(_ id: UUID) {
+        guard let probe = identityProbe, probe.peripheral.identifier == id else { return }
+        identityProbe = nil
+        finishProbe(probe, .failure(RinaTransportError.cancelled))
+        probe.peripheral.delegate = nil
+        cancelLink(probe.peripheral)
+    }
+
+    func peripheralIDsInUseElsewhere() -> Set<UUID> {
+        var ids = Set<UUID>()
+        for transport in Self.liveTransports.allObjects where transport !== self {
+            let held = [transport.peripheralIdentifier, transport.connectingPeripheralID,
+                        transport.connectedPeripheralID, transport.targetPeripheral?.identifier,
+                        transport.identityProbe?.peripheral.identifier]
+            ids.formUnion(held.compactMap { $0 })
+        }
+        return ids
+    }
+
+    private func armProbeTimeout(_ probe: IdentityProbe, _ timeout: Duration) {
+        probe.timeoutTask?.cancel()
+        probe.timeoutTask = Task { [weak self] in
+            try? await Task.sleep(for: timeout)
+            guard let self, !Task.isCancelled else { return }
+            self.finishProbe(probe, .success(nil))
+        }
+    }
+
+    /// Resumes the probe's waiter once; the link itself stays until released or adopted.
+    private func finishProbe(_ probe: IdentityProbe, _ result: Result<String?, Error>) {
+        probe.timeoutTask?.cancel()
+        probe.timeoutTask = nil
+        guard let continuation = probe.continuation else { return }
+        probe.continuation = nil
+        continuation.resume(with: result)
     }
 }
 

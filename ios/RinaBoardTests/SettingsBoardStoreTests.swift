@@ -317,6 +317,7 @@ final class ConfigBoardBLE: BLEConnecting {
     let kind: TransportKind = .bluetooth
     let preferredChunkBytes = 180
     var peripheralIdentifier: UUID?
+    var identityRecovery: BLEIdentityRecovery?
     private(set) var connectingPeripheralID: UUID?
     private(set) var connectedPeripheralID: UUID?
     private(set) var connectedPeripheralName: String?

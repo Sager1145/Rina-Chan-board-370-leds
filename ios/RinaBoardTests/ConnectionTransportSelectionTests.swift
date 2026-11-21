@@ -171,6 +171,7 @@ private final class SelectionBLE: BLEConnecting {
     let kind: TransportKind = .bluetooth
     let preferredChunkBytes = 180
     var peripheralIdentifier: UUID?
+    var identityRecovery: BLEIdentityRecovery?
     var connectingPeripheralID: UUID? { nil }
     var connectedPeripheralID: UUID? { nil }
     var connectedPeripheralName: String? { nil }
