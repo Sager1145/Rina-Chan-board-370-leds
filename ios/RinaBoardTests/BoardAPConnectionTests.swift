@@ -410,6 +410,7 @@ private final class APTestBLE: @MainActor RinaTransport, @MainActor BLEConnectin
     let kind: TransportKind = .bluetooth
     let preferredChunkBytes = 180
     var peripheralIdentifier: UUID?
+    var identityRecovery: BLEIdentityRecovery?
     var connectingPeripheralID: UUID? { nil }
     var connectedPeripheralID: UUID? { peripheralIdentifier }
     var connectedPeripheralName: String? { nil }

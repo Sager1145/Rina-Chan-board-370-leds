@@ -36269,6 +36269,29 @@
           }
         }
       }
+    },
+    "仍在等待蓝牙权限，请在系统提示中允许使用蓝牙后重试" : {
+      "comment" : "Bluetooth permission prompt still unanswered",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Still waiting for Bluetooth permission. Allow Bluetooth in the system prompt, then try again."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bluetooth の許可を待っています。システムの確認で Bluetooth を許可してから、もう一度お試しください"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仍在等待藍牙權限，請在系統提示中允許使用藍牙後再試"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

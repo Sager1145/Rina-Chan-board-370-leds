@@ -83,8 +83,13 @@ public final class ConnectionViewModel {
 
     // MARK: BLE
 
+    /// A scan this page started that has not ended yet. It may still be
+    /// waiting for Bluetooth to start, and fail later (`scanStateChanged`).
+    @ObservationIgnored private var awaitsScanOutcome = false
+
     public func toggleBLEScan(ble: any BoardScanning) {
         if ble.isScanning {
+            awaitsScanOutcome = false
             ble.stopScan()
         } else {
             lastErrorMessage = nil
@@ -92,8 +97,20 @@ public final class ConnectionViewModel {
             // Surface an error instead of silently no-oping (e.g. Bluetooth off).
             if let error = ble.lastError {
                 lastErrorMessage = error
+            } else {
+                awaitsScanOutcome = ble.isScanning
             }
         }
+    }
+
+    /// Called when the scanner's `isScanning` changes. A scan that waited for
+    /// Bluetooth and then met a terminal state (off, not allowed) ends with
+    /// that reason in `lastError`; show it. A scan that ended any other way
+    /// (its timeout, a tapped row) has no error and shows nothing.
+    public func scanStateChanged(scanner: any BoardScanning) {
+        guard awaitsScanOutcome, !scanner.isScanning else { return }
+        awaitsScanOutcome = false
+        if let error = scanner.lastError { lastErrorMessage = error }
     }
 
     public func connectBLE(_ peripheral: DiscoveredPeripheral, ble: any BLEConnecting, connection: BoardConnection, boardStore: BoardStore, sessions: BoardSessionStore? = nil) async {
@@ -134,6 +151,8 @@ public final class ConnectionViewModel {
         ble.stopScan()
         lastErrorMessage = nil
         ble.peripheralIdentifier = peripheral.id
+        // The user picked this exact row: never look for a board elsewhere.
+        ble.identityRecovery = nil
         let connected = await connectTransport(ble)
         // A saved row can be forgotten while its BLE connection is pending.
         // Treat that as intentional cancellation: do not publish an error or
@@ -623,6 +642,7 @@ public final class ConnectionViewModel {
                 return
             }
             target.bleTransport.peripheralIdentifier = bluetoothID
+            target.bleTransport.identityRecovery = nil
             transport = target.bleTransport
         case .wifi:
             guard let host else {
@@ -878,6 +898,7 @@ public final class ConnectionViewModel {
         switch target {
         case .bluetooth(let id):
             ble.peripheralIdentifier = id
+            ble.identityRecovery = Self.identityRecovery(for: board, boardStore: boardStore)
             connected = await connectTransport(ble)
         case .bonjour(let service):
             let endpoint = bonjour.endpoint(for: service)
@@ -921,9 +942,16 @@ public final class ConnectionViewModel {
             connected = await connectTransport(HotspotJoiner.makeTransport(host: host))
         }
 
+        // A recovery by UUID (`BLEIdentityRecovery`) has already moved the
+        // record to the identifier the board answered under.
+        var savedID = board.id
+        if case .bluetooth = target, let current = ble.peripheralIdentifier?.uuidString, current != board.id,
+           boardStore.boards.contains(where: { $0.id == current && $0.physicalBoardID == board.physicalBoardID }) {
+            savedID = current
+        }
         // Forgetting an in-flight connection cancels it intentionally. Do not
         // show a failure or recreate the deleted record when it resumes.
-        guard boardStore.boards.contains(where: { $0.id == board.id }) else { return }
+        guard boardStore.boards.contains(where: { $0.id == savedID }) else { return }
         guard connected else {
             // `false` with no transport error means this attempt was
             // superseded by a newer connect or an intentional disconnect.
@@ -936,6 +964,7 @@ public final class ConnectionViewModel {
             return
         }
         var refreshed = board
+        refreshed.id = savedID
         if let dialedHotspotHost {
             refreshed.hotspotIP = connection.wifi?.apIp.flatMap(BoardAPAddress.canonicalPrivateAddress) ?? dialedHotspotHost
         }
@@ -945,6 +974,28 @@ public final class ConnectionViewModel {
         boardStore.upsert(refreshed)
         await refreshBoardName(connection: connection)
         await refreshSavedAPMetadata(connection: connection, boardStore: boardStore, savedID: refreshed.id)
+    }
+
+    /// The UUID search a saved Bluetooth board may fall back on, or nil when
+    /// the record has no verified UUID to compare (or is not Bluetooth).
+    /// Other saved boards' identifiers are never probed, and a board that is
+    /// forgotten meanwhile is not recreated.
+    static func identityRecovery(for board: KnownBoard, boardStore: BoardStore) -> BLEIdentityRecovery? {
+        guard board.preferredTransport == "bluetooth", UUID(uuidString: board.id) != nil,
+              let uuid = BoardUUID.canonical(board.physicalBoardID) else { return nil }
+        return BLEIdentityRecovery(
+            boardUUID: uuid,
+            excludedPeripheralIDs: { [weak boardStore] in
+                Set((boardStore?.boards ?? [])
+                    .filter { BoardUUID.canonical($0.physicalBoardID) != uuid }
+                    .compactMap { UUID(uuidString: $0.id) })
+            },
+            onRecovered: { [weak boardStore] old, new in
+                guard let boardStore,
+                      var moved = boardStore.boards.first(where: { $0.id == old.uuidString }) else { return }
+                moved.id = new.uuidString
+                boardStore.upsert(moved)
+            })
     }
 
     static let missingHotspotAddressMessage = NSLocalizedString(

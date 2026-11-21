@@ -79,6 +79,9 @@ public protocol BLEConnecting: RinaTransport, BoardScanning {
     /// The peripheral this transport should connect to, set before `connect()`
     /// and cleared when its board is forgotten.
     var peripheralIdentifier: UUID? { get set }
+    /// Lets a saved-board connect find its board by UUID under another
+    /// identifier (`BLEIdentityRecovery`). nil for every other connect.
+    var identityRecovery: BLEIdentityRecovery? { get set }
     /// The peripheral a `connect()` is currently in flight for, so the list can
     /// show progress on the row the user actually tapped.
     var connectingPeripheralID: UUID? { get }
