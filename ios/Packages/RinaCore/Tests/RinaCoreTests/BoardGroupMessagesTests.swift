@@ -52,6 +52,26 @@ final class BoardGroupMessagesTests: XCTestCase {
         XCTAssertEqual(BoardCapability.clockSample.rawValue, "clock_sample")
         XCTAssertEqual(BoardCapability.scrollViewport.rawValue, "scroll_viewport")
         XCTAssertEqual(BoardCapability.groupStart.rawValue, "group_start")
+        XCTAssertEqual(BoardCapability.facesGen.rawValue, "faces_gen")
+        XCTAssertEqual(BoardCapability.groupTimeline.rawValue, "group_timeline")
+    }
+
+    /// RinaLink v1.3: `renderer.facesGen` decodes into `RendererStatus`.
+    func testRendererStatusDecodesFacesGen() throws {
+        let json = """
+        {"color":"#ff0000","facesGen":9}
+        """
+        let renderer = try JSONDecoder().decode(RendererStatus.self, from: Data(json.utf8))
+        XCTAssertEqual(renderer.facesGen, 9)
+    }
+
+    /// Old firmware omits `facesGen` entirely — decoding must still succeed.
+    func testRendererStatusDecodesWithoutFacesGen() throws {
+        let json = """
+        {"color":"#ff0000"}
+        """
+        let renderer = try JSONDecoder().decode(RendererStatus.self, from: Data(json.utf8))
+        XCTAssertNil(renderer.facesGen)
     }
 
     // MARK: - scroll_bitmap END reply echoes (§1.4)

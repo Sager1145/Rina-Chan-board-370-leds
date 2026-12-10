@@ -219,6 +219,21 @@ struct FaceLibraryView: View {
                 await model.reload(connection: connection)
             }
         }
+        .task(id: connection.connectionGeneration) {
+            for await event in connection.events() {
+                if case .facesGenerationChanged(let gen) = event {
+                    await model.handleFacesGenerationChanged(gen, connection: connection)
+                    // A further generation change can arrive while the
+                    // reload above was in flight (delivered via `applyStatus`
+                    // synchronously, so it isn't lost — just not necessarily
+                    // acted on by the reload that was already underway).
+                    // Re-check once more so it isn't silently missed.
+                    if let latest = connection.facesGen, latest != model.boardDocumentGen {
+                        await model.handleFacesGenerationChanged(latest, connection: connection)
+                    }
+                }
+            }
+        }
         .task(id: NumberingKey(scope: currentScope, ids: confirmedFaces.map(\.id))) {
             if let scope = currentScope {
                 numbers.ensureNumbers(for: confirmedFaces.map(\.id), scope: scope)

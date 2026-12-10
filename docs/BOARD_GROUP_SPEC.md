@@ -79,7 +79,7 @@ The client pads: the group bitmap is `[V dark columns][text][V dark columns]`,
 so frame 0 and the last frame are fully dark on every board, and every board
 has the same frameCount.
 
-### 1.5 `CMD group_start{atUs, bootId, intervalMs, startFrame?, loop?}`
+### 1.5 `CMD group_start{atUs, bootId, intervalMs, startFrame?, loop?, timelineId?}`
 
 - `atUs`: u64, **this board's** `esp_timer_get_time()` value at which frame
   `startFrame` (default 0) must be latched. `bootId` must equal the board's
@@ -89,6 +89,12 @@ has the same frameCount.
   default true. The app sends ≥17 ms only when every group member advertises
   `group_60fps`, otherwise it clamps to 20 ms (50 fps).
 - Requires a loaded scroll timeline, else `ERR 409` (`"no_timeline"`).
+- Optional `timelineId` (v1.3, RINALINK_PROTOCOL_V1.md §10, cap
+  `"group_timeline"`): if present and it does not match the board's currently
+  loaded `scrollTimelineId`, the request is rejected with `ERR 409`
+  (`"timeline_mismatch"`) before anything else changes — a leader whose
+  `group_start` raced a member's own timeline replacement can never start the
+  wrong scroll on that member. Omitting it keeps the legacy behaviour.
 - Enters **group-timed playback**: the cursor is computed from absolute time,
   never by per-tick accumulation:
   `elapsed = now − atUs`; if `elapsed < 0` show `startFrame`, held (no

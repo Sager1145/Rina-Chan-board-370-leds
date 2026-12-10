@@ -19713,6 +19713,52 @@
         }
       }
     },
+    "表情库已被其他设备修改，列表已刷新，请重新选择" : {
+      "comment" : "saved face library changed by another client",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The saved face library was changed by another device; the list has been refreshed — please choose again"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "表情ライブラリが他の端末によって変更されたため、リストを更新しました。もう一度選び直してください"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "表情庫已被其他裝置修改，清單已重新整理，請重新選擇"
+          }
+        }
+      }
+    },
+    "表情库已被其他设备修改，未覆盖；列表已刷新" : {
+      "comment" : "faces import refused because the board library changed",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The saved face library was changed by another device; not overwritten. The list has been refreshed"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "表情ライブラリが他の端末によって変更されたため上書きしませんでした。リストを更新しました"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "表情庫已被其他裝置修改，未覆蓋；清單已重新整理"
+          }
+        }
+      }
+    },
     "表情显示" : {
       "localizations" : {
         "en" : {

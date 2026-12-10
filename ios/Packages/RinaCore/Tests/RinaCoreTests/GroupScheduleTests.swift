@@ -19,7 +19,7 @@ final class GroupScheduleTests: XCTestCase {
             phoneStartUs: 1_000_000, estimators: estimators, bootIds: bootIds, intervalMs: 120
         )
         XCTAssertEqual(commands.count, 2)
-        guard case .groupStart(let atUsA, let bootIdA, let intervalMsA, let startFrameA, let loopA)? = commands["A"] else {
+        guard case .groupStart(let atUsA, let bootIdA, let intervalMsA, let startFrameA, let loopA, let timelineIdA)? = commands["A"] else {
             return XCTFail("missing A")
         }
         XCTAssertEqual(atUsA, 1_000_100)
@@ -27,8 +27,22 @@ final class GroupScheduleTests: XCTestCase {
         XCTAssertEqual(intervalMsA, 120)
         XCTAssertNil(startFrameA)
         XCTAssertNil(loopA)
-        guard case .groupStart(let atUsB, _, _, _, _)? = commands["B"] else { return XCTFail("missing B") }
+        XCTAssertNil(timelineIdA)
+        guard case .groupStart(let atUsB, _, _, _, _, _)? = commands["B"] else { return XCTFail("missing B") }
         XCTAssertEqual(atUsB, 999_950)
+    }
+
+    func testStartCommandsPassThroughTimelineId() {
+        let estimators: [String: ClockOffsetEstimator] = ["A": estimator(offsetUs: 100, bootId: "boot-a")]
+        let bootIds = ["A": "boot-a"]
+        let commands = GroupSchedule.startCommands(
+            phoneStartUs: 1_000_000, estimators: estimators, bootIds: bootIds, intervalMs: 120,
+            timelineId: "tl-9"
+        )
+        guard case .groupStart(_, _, _, _, _, let timelineId)? = commands["A"] else {
+            return XCTFail("missing A")
+        }
+        XCTAssertEqual(timelineId, "tl-9")
     }
 
     /// A board with no clock sample yet is omitted, never silently defaulted.
@@ -63,9 +77,9 @@ final class GroupScheduleTests: XCTestCase {
         let bootIds = ["A": "boot-a"]
         let commands = GroupSchedule.reanchorCommands(
             phoneAnchorUs: 500_000, startFrame: 42, intervalMs: 80, loop: false,
-            estimators: estimators, bootIds: bootIds
+            estimators: estimators, bootIds: bootIds, timelineId: "tl-42"
         )
-        guard case .groupStart(let atUs, let bootId, let intervalMs, let startFrame, let loop)? = commands["A"] else {
+        guard case .groupStart(let atUs, let bootId, let intervalMs, let startFrame, let loop, let timelineId)? = commands["A"] else {
             return XCTFail("missing A")
         }
         XCTAssertEqual(atUs, 500_200)
@@ -73,5 +87,6 @@ final class GroupScheduleTests: XCTestCase {
         XCTAssertEqual(intervalMs, 80)
         XCTAssertEqual(startFrame, 42)
         XCTAssertEqual(loop, false)
+        XCTAssertEqual(timelineId, "tl-42")
     }
 }

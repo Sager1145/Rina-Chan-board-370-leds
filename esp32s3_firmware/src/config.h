@@ -36,6 +36,14 @@ constexpr uint32_t TCP_IDLE_TIMEOUT_MS = 20000;
 // above, or isn't idle at all thanks to periodic outbound traffic) still
 // shouldn't be left owning a stale hint LED hover indefinitely.
 constexpr uint32_t TCP_HINT_SILENCE_MS = 12000;
+// Multi-client audit v1.3 (docs/RINALINK_PROTOCOL_V1.md §10): bounded
+// per-connection send queue backing store, one per TCP slot. Max frame is
+// 6 (header) + 4096 (MAX_PAYLOAD_BYTES) bytes, so this holds several
+// preview/status events or GET_FACES pages queued behind a slow peer.
+constexpr size_t TCP_SEND_QUEUE_BYTES = 16384;
+// Per-pass byte budget for draining a slot's send queue in tcpTransportService(),
+// so one congested client can't starve the inbound-read pass for every slot.
+constexpr size_t TCP_SEND_DRAIN_BYTES_PER_PASS = 8192;
 
 #include <IPAddress.h>
 

@@ -189,9 +189,9 @@ Used for **scroll frame sets** and **saved-faces JSON**.
 
 | type | name | request payload | reply |
 |---|---|---|---|
-| 0x20 | `BLOB_BEGIN` | JSON `{"kind":"scroll"|"faces","totalBytes":n, …meta}` — scroll meta = `{append,intervalMs|fps,totalFrames,timelineId,fontId,generatorVersion}` (same semantics as old `/api/scroll` query args) | `{"ok":true,"chunkMax":<bytes>,"offset":<resume offset>}` |
+| 0x20 | `BLOB_BEGIN` | JSON `{"kind":"scroll"|"faces","totalBytes":n, …meta}` — scroll meta = `{append,intervalMs|fps,totalFrames,timelineId,fontId,generatorVersion}` (same semantics as old `/api/scroll` query args); `faces` meta additionally accepts `{expectedGen?,expectedBootId?}` (§10) | `{"ok":true,"chunkMax":<bytes>,"offset":<resume offset>}` |
 | 0x21 | `BLOB_CHUNK` | `u32 offset LE` · bytes (for `scroll` the chunk must be a whole number of 47-byte frames) | `{"ok":true,"offset":<next>,"frames":<count so far>}` |
-| 0x22 | `BLOB_END` | JSON `{"start":bool}` (scroll) / `{}` (faces) | scroll: old `/api/scroll` 200 JSON; faces: `{"ok":true,"v":n,"bytes":n}` after validate + atomic write + hot reload |
+| 0x22 | `BLOB_END` | JSON `{"start":bool}` (scroll) / `{}` (faces) | scroll: old `/api/scroll` 200 JSON; faces: `{"ok":true,"v":n,"bytes":n,"gen":n}` after validate + atomic write + hot reload (§10) |
 | 0x23 | `BLOB_ABORT` | — | `{"ok":true}` |
 | 0x24 | `GET_FACES` | `{"offset":n,"gen"?:n}` | `u32 gen LE` · raw `saved_faces.json` bytes from `offset`, MORE flag set while more remain; last message has MORE=0 |
 
@@ -226,7 +226,7 @@ sets the interval to `round(1000/fps)`, and only a request with neither keeps th
 current interval — clients should send both),
 `scroll_step{direction}`, `scroll_seek{frameIndex}`, `set_scroll_loop{loop}`,
 `pause_scroll`, `resume_scroll`, `stop_scroll{restoreAuto?,clear?}`,
-`pause`, `resume`, `apply_saved_face{index,reason?,playback?}`, `button{button}`,
+`pause`, `resume`, `apply_saved_face{index|id,reason?,playback?,expectedGen?,expectedBootId?}` (§10), `button{button}`,
 `terminate_other_activities{targetMode?}`, `reset_battery_min`, `reset_battery_max`,
 `battery_overlay{singleShot?}` — plus new device commands:
 `reboot`, `get_info` (fw/build/led backend/heap/psram/name), `set_device_name{name}`,
@@ -437,7 +437,8 @@ for the full spec this section summarizes.
 
 ### 9.1 `get_info` additions
 `bootId`: 8 lowercase hex chars from `esp_random()`, generated once at boot/wake (changes
-on every boot). `caps`: `["identify","clock_sample","scroll_viewport","group_start","group_60fps"]`.
+on every boot). `caps`: `["identify","clock_sample","scroll_viewport","group_start","group_60fps","faces_gen","group_timeline"]`
+(the last two are v1.3, §10).
 
 ### 9.2 `CMD identify{number, ttlMs}`
 `number` 1…9, `ttlMs` 0…30000 (default 5000, `0` cancels; out-of-range → `ERR 400`). Draws a
@@ -463,11 +464,15 @@ bitmap pixel `(f+X+x, y)`; columns ≥ W are off. **No rotation** — END reply 
 existing `scroll_bitmap` upload (staging, commit at END, `start`, `timelineId`, …). Without
 the fields, behaviour (including single-board rotation) is unchanged.
 
-### 9.5 `CMD group_start{atUs, bootId, intervalMs, startFrame?, loop?}`
+### 9.5 `CMD group_start{atUs, bootId, intervalMs, startFrame?, loop?, timelineId?}`
 `atUs` (u64): this board's `esp_timer_get_time()` at which frame `startFrame` (default 0)
 latches; `bootId` must match the board's current `bootId` else `ERR 409 boot_mismatch`.
 `intervalMs` 17…2000 (20…2000 on firmware without cap `group_60fps`), `loop` default true. Requires a loaded scroll timeline, else
-`ERR 409 no_timeline`. Enters **group-timed playback**: cursor from absolute time only —
+`ERR 409 no_timeline`. Optional `timelineId` (v1.3, §10): if present and it does not match
+the board's currently loaded `scrollTimelineId`, the request is rejected with
+`ERR 409 timeline_mismatch` before anything is touched, so a leader's stale command can never
+start the wrong scroll on a follower that already replaced its timeline. Enters
+**group-timed playback**: cursor from absolute time only —
 `elapsed = now − atUs`; `elapsed < 0` → hold `startFrame`; else
 `n = startFrame + floor(elapsed / (intervalMs*1000))`, `frame = n mod frameCount` (loop) or
 `min(n, frameCount−1)` + the existing paused-on-last-frame hold (no loop). No per-tick
@@ -482,3 +487,52 @@ already never call the group-timed exit for any button). Every other button (`B1
 `B6`, `B3B1`, `B3B2`) still ends group-timed mode even if that button does not itself
 stop/replace the scroll. `GET_SCROLL_META`, status `renderer`, and `GET_PREVIEW_SYNC` all gain
 `"groupTimed":bool`. Reply: `{"ok":true,"nowUs":u64,"frameCount":n}`.
+
+## 10. v1.3 additions — multi-client preconditions
+
+Two clients can hold the same board open at once (e.g. two phones, or a phone and a
+group leader). Every mutation below now validates its *base* content/target/generation
+before touching anything, so a request built against state that went stale underneath it
+between two clients is rejected instead of silently executing against content it never saw.
+`caps` gains `"faces_gen"` and `"group_timeline"` (§9.1) so the app can detect firmware
+that understands this section.
+
+**Faces full-replace upload (`BLOB_BEGIN{"kind":"faces"}`).** The BEGIN meta accepts optional
+`expectedGen` (u32) and `expectedBootId` (string). If `expectedGen` is present,
+`expectedBootId` must equal the board's current `bootId` else `ERR 409 boot_mismatch`, and
+`expectedGen` must equal the current `saved_faces.json` generation counter else
+`ERR 409 faces_conflict` — checked before any buffer is allocated. Independent of whether the
+client sent `expectedGen`, the board remembers the generation in effect at BEGIN; if the
+`saved_faces.json` generation counter has changed by the time this upload reaches `BLOB_END`
+— from any write that commits in between, including `face_rename`/`face_reorder`/
+`face_delete`/`face_upsert`/`faces_clear_user` or a competing faces upload, on this connection
+or another — END is rejected with `ERR 409 faces_conflict`: no file write, generation counter
+unchanged, blob session reset. A successful `BLOB_END` reply carries `"gen":<new generation>`
+alongside the existing `v`/`bytes` fields.
+
+**`apply_saved_face{index|id,reason?,playback?,expectedGen?,expectedBootId?}`.** Accepts the
+same optional `expectedGen`/`expectedBootId` precondition as faces BLOB_BEGIN, checked first.
+A new optional `id` (string) resolves to whichever index currently holds that saved face
+(searched live, so a concurrent `face_reorder`/`face_delete` is reflected); unknown `id` →
+`ERR 404 face_not_found`. Without `id`, the legacy `index` behaviour (including modulo wrap)
+is unchanged. Every validation (`expectedGen`/`expectedBootId`, `id` lookup) runs before any
+side effect — a rejected request never stops the current scroll, never changes `mode`, and
+never calls into the saved-face apply path, unlike pre-v1.3 firmware which stopped/mode-
+switched unconditionally before even reading `index`.
+
+**Status.** `GET_STATUS`'s `renderer` object (both `lite` and full) gains
+`"facesGen":<u32>` — the same counter `GET_FACES`/faces `BLOB_END` use, so a client can tell
+whether its last-known faces content is still current without a full re-download. It changes
+whenever any face write commits, and rides the existing `EV_STATUS` push (no separate event).
+
+**`group_start`** gains optional `timelineId` (§9.5): if present and it does not match the
+board's currently loaded scroll timeline, the request is rejected with
+`ERR 409 timeline_mismatch` before the schedule is touched.
+
+**TCP transport.** The board's TCP send path no longer blocks `serviceProtocol()` retrying an
+unwritable socket; each connection has a small bounded send queue instead. A reply/data frame
+that cannot be fully written and queued closes the connection (a bounded resource must fail
+explicitly, and a half-written frame can never be left in the stream); a preview/status event
+that cannot be queued at all is simply dropped, leaving the byte stream intact. Refused
+connections (no free slot, no send-queue buffer, or the client registry is full) are logged
+on the board's serial log with a reason.

@@ -17,14 +17,16 @@ public enum GroupSchedule {
         bootIds: [Key: String],
         intervalMs: Int,
         startFrame: Int? = nil,
-        loop: Bool? = nil
+        loop: Bool? = nil,
+        timelineId: String? = nil
     ) -> [Key: RinaCommand] {
         var out: [Key: RinaCommand] = [:]
         for (key, estimator) in estimators {
             guard let bootId = bootIds[key], estimator.bootId == bootId,
                   let atUs = estimator.boardTime(forPhone: phoneStartUs) else { continue }
             out[key] = .groupStart(
-                atUs: atUs, bootId: bootId, intervalMs: intervalMs, startFrame: startFrame, loop: loop
+                atUs: atUs, bootId: bootId, intervalMs: intervalMs, startFrame: startFrame, loop: loop,
+                timelineId: timelineId
             )
         }
         return out
@@ -42,11 +44,12 @@ public enum GroupSchedule {
         intervalMs: Int,
         loop: Bool? = nil,
         estimators: [Key: ClockOffsetEstimator],
-        bootIds: [Key: String]
+        bootIds: [Key: String],
+        timelineId: String? = nil
     ) -> [Key: RinaCommand] {
         startCommands(
             phoneStartUs: phoneAnchorUs, estimators: estimators, bootIds: bootIds,
-            intervalMs: intervalMs, startFrame: startFrame, loop: loop
+            intervalMs: intervalMs, startFrame: startFrame, loop: loop, timelineId: timelineId
         )
     }
 

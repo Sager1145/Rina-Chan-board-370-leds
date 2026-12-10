@@ -1,9 +1,10 @@
 // c++ -std=c++17 -Wall -Wextra -Werror -Iesp32s3_firmware/src esp32s3_firmware/test/host/stream_transport_test.cpp -o /tmp/rina-stream-test
 #include "inbound_frame.h"
-#include "tcp_frame_sender.h"
+#include "tcp_send_queue.h"
 #include <algorithm>
 #include <cassert>
 #include <cstdio>
+#include <cstring>
 #include <vector>
 using namespace rinalink;
 using Bytes = std::vector<uint8_t>;
@@ -12,25 +13,6 @@ Bytes packet(uint8_t type, uint8_t seq, size_t n) {
     for (size_t i = 0; i < n; ++i) b.push_back(static_cast<uint8_t>(i));
     return b;
 }
-struct Socket {
-    uint32_t now = 0;
-    int failures = 0;
-    size_t failAfter = 0;
-    size_t limit = 4096;
-    bool fatal = false;
-    bool connected = true;
-    Bytes received;
-    TcpFrameSendResult send(const Bytes& data, bool event = false) {
-        return sendTcpFrame(data.data(), data.size(), event,
-            [&](const uint8_t* p, size_t n) -> ptrdiff_t {
-                if (fatal) return -2;
-                if (received.size() >= failAfter && failures > 0) { --failures; return -1; }
-                n = std::min(n, limit);
-                received.insert(received.end(), p, p + n);
-                return static_cast<ptrdiff_t>(n);
-            }, [&] { return connected; }, [&](uint32_t ms) { now += ms; }, [&] { return now; });
-    }
-};
 int main() {
     // Exercise every request family, fragmented/coalesced exactly as either
     // BLE ATT writes or TCP reads can arrive. Concurrent appends cannot steal
@@ -105,14 +87,228 @@ int main() {
     assert(popInboundFrame(inbound, length, frame, oversizedRemaining).frameBytes == good.size() &&
            length == 0);
     auto data = packet(0x90, 1, 100);
-    { Socket s; s.failures=40; assert(s.send(data).complete && s.received == data); }
-    { Socket s; s.failures=10000; assert(!s.send(data).complete && s.now == 250); }
-    { Socket s; s.failures=10000; auto r=s.send(data,true); assert(!r.complete && r.bytesSent==0 && s.now==0); }
-    { Socket s; s.limit=20; s.failAfter=20; s.failures=40; assert(s.send(data,true).complete && s.received==data); }
-    { Socket s; s.limit=20; s.failAfter=20; s.failures=10000; auto r=s.send(data,true); assert(!r.complete && r.bytesSent==20 && s.now==250); }
-    { Socket s; s.limit=1; auto r=s.send(maxFrame); assert(!r.complete && r.bytesSent==250 && s.now==250); }
-    { Socket s; s.now=UINT32_MAX-10; s.failures=40; assert(s.send(data).complete && s.received==data); }
-    { Socket s; s.fatal=true; assert(!s.send(data).complete && s.now==0); }
-    { Socket s; s.connected=false; assert(!s.send(data).complete && s.received.empty()); }
-    std::puts("Stream transport: 1000 mixed frames, fragmented maximum frame, resync and 9 TCP fault scenarios passed");
+
+    // --- TcpSendQueue: all-or-nothing push ------------------------------------------
+    {
+        uint8_t buf[16];
+        TcpSendQueue q;
+        q.init(buf, sizeof(buf));
+        uint8_t ten[10] = {0};
+        assert(q.push(ten, 10));
+        assert(q.size() == 10 && q.free() == 6);
+        uint8_t seven[7] = {0};
+        assert(!q.push(seven, 7)); // doesn't fit; must not partially enqueue
+        assert(q.size() == 10);    // untouched
+        uint8_t six[6] = {1, 2, 3, 4, 5, 6};
+        assert(q.push(six, 6));
+        assert(q.size() == 16 && q.free() == 0);
+    }
+
+    // --- FIFO order across wrap-around -----------------------------------------------
+    {
+        uint8_t buf[8];
+        TcpSendQueue q;
+        q.init(buf, sizeof(buf));
+        uint8_t a[5] = {1, 2, 3, 4, 5};
+        assert(q.push(a, 5));
+        Bytes drained;
+        auto drainAll = [&](TcpSendQueue& queue) {
+            auto r = queue.drain([&](const uint8_t* p, size_t n) -> ptrdiff_t {
+                drained.insert(drained.end(), p, p + n);
+                return static_cast<ptrdiff_t>(n);
+            }, 1024);
+            assert(!r.fatal);
+        };
+        // Drain 3 of the 5, then push more so the ring wraps around the end.
+        {
+            auto r = q.drain([&](const uint8_t* p, size_t n) -> ptrdiff_t {
+                size_t take = std::min<size_t>(n, 3);
+                drained.insert(drained.end(), p, p + take);
+                return static_cast<ptrdiff_t>(take);
+            }, 3);
+            assert(!r.fatal && r.bytesWritten == 3);
+        }
+        uint8_t b[6] = {6, 7, 8, 9, 10, 11};
+        assert(q.push(b, 6)); // wraps: 2 remaining of a[] + all of b[]
+        drainAll(q);
+        Bytes expect{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11};
+        assert(drained == expect);
+        assert(q.empty());
+    }
+
+    // --- drain stops at EAGAIN and resumes --------------------------------------------
+    {
+        uint8_t buf[32];
+        TcpSendQueue q;
+        q.init(buf, sizeof(buf));
+        uint8_t payload[10] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9};
+        assert(q.push(payload, 10));
+        bool eagainNow = true;
+        auto write = [&](const uint8_t* p, size_t n) -> ptrdiff_t {
+            if (eagainNow) return -1;
+            (void)p;
+            return static_cast<ptrdiff_t>(n);
+        };
+        auto r1 = q.drain(write, 1024);
+        assert(!r1.fatal && r1.bytesWritten == 0 && q.size() == 10);
+        eagainNow = false;
+        auto r2 = q.drain(write, 1024);
+        assert(!r2.fatal && r2.bytesWritten == 10 && q.empty());
+    }
+
+    // --- drain honours the byte budget --------------------------------------------
+    {
+        uint8_t buf[32];
+        TcpSendQueue q;
+        q.init(buf, sizeof(buf));
+        uint8_t payload[20];
+        for (int i = 0; i < 20; ++i) payload[i] = static_cast<uint8_t>(i);
+        assert(q.push(payload, 20));
+        auto r = q.drain([](const uint8_t*, size_t n) -> ptrdiff_t { return static_cast<ptrdiff_t>(n); }, 7);
+        assert(!r.fatal && r.bytesWritten == 7 && q.size() == 13);
+    }
+
+    // --- fatal propagates --------------------------------------------------------
+    {
+        uint8_t buf[16];
+        TcpSendQueue q;
+        q.init(buf, sizeof(buf));
+        uint8_t payload[4] = {1, 2, 3, 4};
+        assert(q.push(payload, 4));
+        auto r = q.drain([](const uint8_t*, size_t) -> ptrdiff_t { return -2; }, 1024);
+        assert(r.fatal && r.bytesWritten == 0);
+    }
+
+    // --- tcpSendOrQueue: full direct write -> accepted, queue stays empty ------------
+    {
+        uint8_t buf[64];
+        TcpSendQueue q;
+        q.init(buf, sizeof(buf));
+        Bytes sent;
+        auto outcome = tcpSendOrQueue(q, data.data(), data.size(), false,
+            [&](const uint8_t* p, size_t n) -> ptrdiff_t { sent.insert(sent.end(), p, p + n); return static_cast<ptrdiff_t>(n); });
+        assert(outcome.accepted && !outcome.mustDisconnect && outcome.bytesWritten == data.size());
+        assert(q.empty());
+        assert(sent == data);
+    }
+
+    // --- tcpSendOrQueue: partial direct write -> remainder queued, later drain completes it ---
+    {
+        uint8_t buf[512];
+        TcpSendQueue q;
+        q.init(buf, sizeof(buf));
+        Bytes sent;
+        auto outcome = tcpSendOrQueue(q, data.data(), data.size(), false,
+            [&](const uint8_t* p, size_t n) -> ptrdiff_t {
+                size_t take = std::min<size_t>(n, 30);
+                sent.insert(sent.end(), p, p + take);
+                return static_cast<ptrdiff_t>(take);
+            });
+        assert(outcome.accepted && !outcome.mustDisconnect && outcome.bytesWritten == 30);
+        assert(q.size() == data.size() - 30);
+        auto r = q.drain([&](const uint8_t* p, size_t n) -> ptrdiff_t { sent.insert(sent.end(), p, p + n); return static_cast<ptrdiff_t>(n); }, 1024);
+        assert(!r.fatal && q.empty());
+        assert(sent == data);
+    }
+
+    // --- event that cannot fit at all -> dropped, nothing written, queue untouched ---
+    {
+        uint8_t buf[16];
+        TcpSendQueue q;
+        q.init(buf, sizeof(buf));
+        uint8_t already[10] = {0};
+        assert(q.push(already, 10)); // queue non-empty: direct write must not happen
+        bool writeCalled = false;
+        auto outcome = tcpSendOrQueue(q, data.data(), data.size(), true,
+            [&](const uint8_t*, size_t) -> ptrdiff_t { writeCalled = true; return 0; });
+        assert(!outcome.accepted && !outcome.mustDisconnect && outcome.bytesWritten == 0);
+        assert(!writeCalled); // ordering: queue non-empty means never write ahead of it
+        assert(q.size() == 10); // untouched by the dropped event
+    }
+
+    // --- event partially written and remainder does not fit -> mustDisconnect -------
+    {
+        uint8_t buf[16];
+        TcpSendQueue q;
+        q.init(buf, sizeof(buf));
+        auto outcome = tcpSendOrQueue(q, data.data(), data.size(), true,
+            [&](const uint8_t*, size_t) -> ptrdiff_t { return 5; }); // partial write, queue too small for remainder
+        assert(!outcome.accepted && outcome.mustDisconnect && outcome.bytesWritten == 5);
+    }
+
+    // --- reply (non-event) that does not fit -> mustDisconnect -----------------------
+    {
+        uint8_t buf[16];
+        TcpSendQueue q;
+        q.init(buf, sizeof(buf));
+        auto outcome = tcpSendOrQueue(q, data.data(), data.size(), false,
+            [&](const uint8_t*, size_t) -> ptrdiff_t { return 0; });
+        assert(!outcome.accepted && outcome.mustDisconnect);
+    }
+
+    // --- ordering: non-empty queue never lets a new frame jump ahead ------------------
+    {
+        uint8_t buf[256];
+        TcpSendQueue q;
+        q.init(buf, sizeof(buf));
+        uint8_t first[10] = {9, 9, 9, 9, 9, 9, 9, 9, 9, 9};
+        assert(q.push(first, 10));
+        bool writeCalled = false;
+        auto outcome = tcpSendOrQueue(q, data.data(), data.size(), false,
+            [&](const uint8_t*, size_t n) -> ptrdiff_t { writeCalled = true; return static_cast<ptrdiff_t>(n); });
+        assert(outcome.accepted && !writeCalled); // enqueued behind `first`, never written directly
+        Bytes drained;
+        auto r = q.drain([&](const uint8_t* p, size_t n) -> ptrdiff_t { drained.insert(drained.end(), p, p + n); return static_cast<ptrdiff_t>(n); }, 4096);
+        assert(!r.fatal);
+        Bytes expect(first, first + 10);
+        expect.insert(expect.end(), data.begin(), data.end());
+        assert(drained == expect);
+    }
+
+    // --- tcpSendOrQueue: eventReserve leaves headroom for replies -------------------
+    {
+        // Capacity fits the payload exactly; a nonzero eventReserve means an
+        // event's remainder (after a fully-EAGAIN direct write) no longer fits,
+        // even though the queue is otherwise empty and technically has room for
+        // the bytes themselves.
+        uint8_t payload[50];
+        for (int i = 0; i < 50; ++i) payload[i] = static_cast<uint8_t>(i);
+        auto alwaysEagain = [](const uint8_t*, size_t) -> ptrdiff_t { return -1; };
+
+        {
+            uint8_t buf[50];
+            TcpSendQueue q;
+            q.init(buf, sizeof(buf));
+            auto outcome = tcpSendOrQueue(q, payload, sizeof(payload), /*isEvent=*/true, alwaysEagain, /*eventReserve=*/10);
+            assert(!outcome.accepted && !outcome.mustDisconnect && outcome.bytesWritten == 0);
+            assert(q.empty()); // dropped whole; queue untouched
+        }
+        // A same-size, same-capacity reply (isEvent=false) ignores the reserve
+        // and is queued in full.
+        {
+            uint8_t buf[50];
+            TcpSendQueue q;
+            q.init(buf, sizeof(buf));
+            auto outcome = tcpSendOrQueue(q, payload, sizeof(payload), /*isEvent=*/false, alwaysEagain, /*eventReserve=*/10);
+            assert(outcome.accepted && !outcome.mustDisconnect);
+            assert(q.size() == sizeof(payload));
+        }
+        // Same setup but with a queue already non-empty: an event that would
+        // fit the free space but not free-space-minus-reserve is still dropped
+        // without ever attempting to push it.
+        {
+            uint8_t buf[80];
+            TcpSendQueue q;
+            q.init(buf, sizeof(buf));
+            uint8_t already[20] = {0};
+            assert(q.push(already, sizeof(already))); // free() == 60 now
+            auto outcome = tcpSendOrQueue(q, payload, sizeof(payload), /*isEvent=*/true,
+                [](const uint8_t*, size_t) -> ptrdiff_t { return 0; }, /*eventReserve=*/15);
+            // remaining(50) + reserve(15) = 65 > free(60): dropped.
+            assert(!outcome.accepted && !outcome.mustDisconnect && outcome.bytesWritten == 0);
+            assert(q.size() == sizeof(already)); // untouched
+        }
+    }
+
+    std::puts("Stream transport: 1000 mixed frames, fragmented maximum frame, resync, and TcpSendQueue/tcpSendOrQueue scenarios passed");
 }

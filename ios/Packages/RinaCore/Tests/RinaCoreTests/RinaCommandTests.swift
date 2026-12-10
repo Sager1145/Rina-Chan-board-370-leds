@@ -15,6 +15,28 @@ final class RinaCommandTests: XCTestCase {
         XCTAssertEqual(obj?["index"] as? Int, 3)
         XCTAssertEqual(obj?["reason"] as? String, "manual")
         XCTAssertEqual(obj?["playback"] as? String, "idle")
+        XCTAssertNil(obj?["id"])
+        XCTAssertNil(obj?["expectedGen"])
+        XCTAssertNil(obj?["expectedBootId"])
+    }
+
+    func testApplySavedFaceByIdEncodesIdGenAndBootIdWithoutIndex() throws {
+        let data = try RinaCommand.applySavedFace(index: nil, id: "face_07", reason: nil, playback: nil,
+                                                  expectedGen: 5, expectedBootId: "abc123").encode()
+        let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        XCTAssertEqual(obj?["id"] as? String, "face_07")
+        XCTAssertEqual(obj?["expectedGen"] as? Int, 5)
+        XCTAssertEqual(obj?["expectedBootId"] as? String, "abc123")
+        XCTAssertNil(obj?["index"])
+    }
+
+    func testApplySavedFaceByIdWithoutExpectedGenOmitsIt() throws {
+        let data = try RinaCommand.applySavedFace(index: nil, id: "face_07", reason: nil, playback: nil).encode()
+        let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        XCTAssertEqual(obj?["id"] as? String, "face_07")
+        XCTAssertNil(obj?["index"])
+        XCTAssertNil(obj?["expectedGen"])
+        XCTAssertNil(obj?["expectedBootId"])
     }
 
     func testSetHintLEDEncodesLedAndMinusOneToClear() throws {

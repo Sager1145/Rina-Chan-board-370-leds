@@ -78,9 +78,9 @@
   | E5 | 忘记面板 | `sessions.remove(id:)` 断开并移除匹配的会话，同时从已保存列表删除 |
 
 - **板身份**：`BoardConnection.boardIdentity`，握手时从 `wifi.boardId` 或 `get_info.defaultName` 取 MAC 编号。`boardKey` 为 `board:<id>`，取不到时退回 `ble:<UUID>` 或 `wifi:<host>`。会话匹配 `BoardSession.matches` 用的是 `boardID` 加别名集合（BLE UUID、Wi-Fi host），**不用** `boardIdentity`。
-- **已知缺陷**（首轮复现，本计划作回归项）：
-  - **DB-BUG-1（高，MB-10；修复方向已定：目标板已在其他会话在线时，E2 直接选中那个会话）**：用 E2 切到一块已在另一会话连着的板，会在同一条 BLE 链路上建立第二个会话（该板 slot 0 上出现第二次 `subscribe`/`get_info`）。原板被断开，「控制对象」显示 2 块在线但两行都是同一块板。
-  - **DB-BUG-2（中）**：E2 热切换后，会话的 `boardID` 仍是旧板，别名里又加入了新板。点已保存的旧板无任何反应、不报错。按代码推断还有两个后果，尚未验证：扫描列表连旧板会再次热切换同一会话；「忘记」旧板会断开当前的新板。
+- **已知缺陷**（首轮复现，本计划作回归项；**两项均已修复并真机通过**：`connectSavedBoard(_:sessions:boardStore:)` 改为选中目标板自己的会话，回归 DB-SW-04 / DB-ID-06① PASS，见 `docs/stress-dual-run1/REPORT.md`；单测 `BoardSessionStoreTests.testSavedBoardSwitch*`）：
+  - **DB-BUG-1（高，MB-10；已修复：目标板已在其他会话在线时，E2 直接选中那个会话）**：用 E2 切到一块已在另一会话连着的板，会在同一条 BLE 链路上建立第二个会话（该板 slot 0 上出现第二次 `subscribe`/`get_info`）。原板被断开，「控制对象」显示 2 块在线但两行都是同一块板。
+  - **DB-BUG-2（中；已修复，同一改动）**：E2 热切换后，会话的 `boardID` 仍是旧板，别名里又加入了新板。点已保存的旧板无任何反应、不报错。按代码推断还有两个后果，尚未验证：扫描列表连旧板会再次热切换同一会话；「忘记」旧板会断开当前的新板。
   - **遗留风险**：握手时两次读取板身份都失败，同一块板可能被当成另一块，草稿被放弃。
 - **固件**：
   - 每块板的 BLE 名、mDNS 主机名、AP SSID 都带 MAC 后缀。

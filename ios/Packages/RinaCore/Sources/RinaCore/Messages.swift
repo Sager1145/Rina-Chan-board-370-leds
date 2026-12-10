@@ -160,6 +160,9 @@ public struct RendererStatus: Codable, Equatable, Sendable {
     public var scrollLoop: Bool?
     /// True while a multi-board group-timed scroll owns this board's `.text` output.
     public var groupTimed: Bool?
+    /// Saved-faces generation counter (RinaLink v1.3); bumped whenever the
+    /// board's saved-faces document changes, from any client.
+    public var facesGen: Int?
 
     public init(color: String? = nil, brightness: Int? = nil, brightnessMin: Int? = nil, brightnessMax: Int? = nil,
                 mode: String? = nil, playback: String? = nil, paused: Bool? = nil, autoIntervalMs: Int? = nil,
@@ -173,7 +176,7 @@ public struct RendererStatus: Codable, Equatable, Sendable {
                 scrollFrameCount: Int? = nil, scrollFrameIndex: Int? = nil, scrollIntervalMs: Int? = nil,
                 uiFps: Int? = nil, scrollFps: Int? = nil, scrollTimelineId: String? = nil,
                 scrollUploadComplete: Bool? = nil, scrollHasSourceText: Bool? = nil, scrollLoop: Bool? = nil, outputMode: String? = nil,
-                outputStreamID: String? = nil, outputPositionMs: Int? = nil, groupTimed: Bool? = nil) {
+                outputStreamID: String? = nil, outputPositionMs: Int? = nil, groupTimed: Bool? = nil, facesGen: Int? = nil) {
         self.color = color
         self.brightness = brightness
         self.brightnessMin = brightnessMin
@@ -216,6 +219,7 @@ public struct RendererStatus: Codable, Equatable, Sendable {
         self.scrollHasSourceText = scrollHasSourceText
         self.scrollLoop = scrollLoop
         self.groupTimed = groupTimed
+        self.facesGen = facesGen
     }
 
     public init(from decoder: Decoder) throws {
@@ -262,6 +266,7 @@ public struct RendererStatus: Codable, Equatable, Sendable {
         scrollHasSourceText = try? c.decodeIfPresent(Bool.self, forKey: .init("scrollHasSourceText"))
         scrollLoop = try? c.decodeIfPresent(Bool.self, forKey: .init("scrollLoop"))
         groupTimed = try? c.decodeIfPresent(Bool.self, forKey: .init("groupTimed"))
+        facesGen = FlexibleNumber.int(from: c, key: .init("facesGen"))
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -271,7 +276,7 @@ public struct RendererStatus: Codable, Equatable, Sendable {
              ledRefreshFail, autoFaceId, autoFaceName, firmwareScrollActive, firmwareScrollPaused,
              firmwareScrollUserPaused, firmwareScrollSystemPaused, restoreAutoAfterScroll,
              scrollFrameCount, scrollFrameIndex, scrollIntervalMs, uiFps, scrollFps, scrollTimelineId,
-             scrollUploadComplete, scrollHasSourceText, scrollLoop, groupTimed
+             scrollUploadComplete, scrollHasSourceText, scrollLoop, groupTimed, facesGen
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -318,6 +323,7 @@ public struct RendererStatus: Codable, Equatable, Sendable {
         try c.encodeIfPresent(scrollHasSourceText, forKey: .scrollHasSourceText)
         try c.encodeIfPresent(scrollLoop, forKey: .scrollLoop)
         try c.encodeIfPresent(groupTimed, forKey: .groupTimed)
+        try c.encodeIfPresent(facesGen, forKey: .facesGen)
     }
 }
 
@@ -1001,6 +1007,14 @@ public enum BoardCapability: String, Sendable, CaseIterable {
     /// board join a group at all" (e.g. `BoardGroupCoordinator.hasAllCaps`)
     /// must not include it in that set.
     case group60Fps = "group_60fps"
+    /// RinaLink v1.3: board reports `renderer.facesGen` / accepts `id`,
+    /// `expectedGen`, `expectedBootId` on `apply_saved_face` and BLOB_BEGIN
+    /// `kind:"faces"`. Optional — not required for baseline face editing.
+    case facesGen = "faces_gen"
+    /// RinaLink v1.3: `group_start` accepts `timelineId` and rejects with
+    /// 409 `timeline_mismatch` when it doesn't match the loaded timeline.
+    /// Optional — not required for baseline board-group support.
+    case groupTimeline = "group_timeline"
 }
 
 // MARK: - `EV_LOG` (0x94) — `{"level":"I","tag":"…","msg":"…"}`, docs §3.5

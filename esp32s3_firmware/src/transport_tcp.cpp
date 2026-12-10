@@ -6,12 +6,15 @@
 #include <WiFi.h>
 #include <lwip/sockets.h>
 #include <errno.h>
-#include "tcp_frame_sender.h"
+#include <esp_heap_caps.h>
+#include "tcp_send_queue.h"
 #include "led_renderer.h"
 
 using rinalink::Carrier;
 using rinalink::ClientId;
 using rinalink::ITransport;
+using rinalink::TcpSendQueue;
+using rinalink::tcpSendOrQueue;
 
 namespace {
 
@@ -26,6 +29,11 @@ struct TcpSlot {
     // has gone quiet (dropped Wi-Fi, backgrounded app, etc.) loses any hint
     // LED it owns even while we're still pushing frames/status to it.
     uint32_t lastInboundMs = 0;
+    // Bounded per-connection send queue (docs/RINALINK_PROTOCOL_V1.md §10):
+    // allocated once in tcpTransportBegin(); a slot without a buffer refuses
+    // connections. Only ever touched from the loop task.
+    uint8_t* sendQueueBuf = nullptr;
+    TcpSendQueue sendQueue;
 };
 
 TcpSlot g_slots[MAX_TCP_SLOTS];
@@ -53,27 +61,32 @@ class TcpTransport final : public ITransport {
         // NetworkClient inherits Print::availableForWrite(), which returns 0
         // in the pinned Arduino 3.3.9 core. NetworkClient::write() also retries
         // select() internally for seconds, outside any deadline around it.
-        // Use the socket's nonblocking send directly so this layer owns pacing.
+        // Use the socket's nonblocking send directly, once, so this layer
+        // never blocks serviceProtocol() for another client.
         const int socket = s->client.fd();
-        const auto result = rinalink::sendTcpFrame(
-            data, len, isEvent,
+        // Reserve room for one full frame so a burst of dropped-if-needed
+        // events can never fill the queue so tight that a reply/data frame
+        // (which must never be silently dropped) has nowhere left to queue.
+        const auto outcome = tcpSendOrQueue(
+            s->sendQueue, data, len, isEvent,
             [&](const uint8_t* bytes, size_t count) -> ptrdiff_t {
                 const int n = ::send(socket, bytes, count, MSG_DONTWAIT);
                 if (n >= 0)
                     return n;
                 return (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) ? -1 : -2;
             },
-            [&]() { return socket >= 0 && s->client.fd() == socket && s->client.connected(); },
-            [](uint32_t ms) { delay(ms); },
-            []() { return millis(); });
-        if (!result.complete) {
-            if (!isEvent || result.bytesSent > 0)
-                rinalink::transportUnregisterClient(id);
-            else
-                ++g_droppedEvents;
+            rinalink::FRAME_HEADER_BYTES + rinalink::MAX_PAYLOAD_BYTES);
+        if (outcome.mustDisconnect) {
+            rinalink::transportUnregisterClient(id);
             return false;
         }
-        s->lastActivityMs = millis();
+        if (!outcome.accepted) {
+            // Wholly unsent event, dropped cleanly; the byte stream is intact.
+            ++g_droppedEvents;
+            return false;
+        }
+        if (outcome.bytesWritten > 0)
+            s->lastActivityMs = millis();
         return true;
     }
 
@@ -85,6 +98,9 @@ class TcpTransport final : public ITransport {
             return;
         s->client.stop();
         s->registered = false;
+        // Nothing queued for this connection may reach whatever claims the
+        // slot next.
+        s->sendQueue.clear();
     }
 };
 
@@ -96,13 +112,30 @@ void closeSlot(TcpSlot& s) {
         s.registered = false;
     }
     s.client.stop();
+    // Nothing queued for the connection that just closed may ever reach a
+    // future connection claiming this same slot array index. Send-queue
+    // fields are only touched on the loop task, same as this function.
+    s.sendQueue.clear();
 }
 
 } // namespace
 
 void tcpTransportBegin() {
-    // Server (re)start happens lazily in service() once Wi-Fi is up; nothing to
-    // do here besides making sure the port is configured.
+    // Server (re)start happens lazily in service() once Wi-Fi is up.
+    // Allocate each slot's send-queue backing buffer once, eagerly, here
+    // (loop task) -- same pattern as protocolBegin()'s inbound buffers -- so a
+    // slot that never got a usable buffer can refuse connections up front
+    // instead of trying to allocate off-task later.
+    for (auto& s : g_slots) {
+        if (s.sendQueueBuf)
+            continue;
+        s.sendQueueBuf = static_cast<uint8_t*>(
+            heap_caps_malloc(TCP_SEND_QUEUE_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+        if (!s.sendQueueBuf)
+            s.sendQueueBuf = static_cast<uint8_t*>(malloc(TCP_SEND_QUEUE_BYTES));
+        if (s.sendQueueBuf)
+            s.sendQueue.init(s.sendQueueBuf, TCP_SEND_QUEUE_BYTES);
+    }
 }
 
 void tcpTransportService() {
@@ -134,18 +167,28 @@ void tcpTransportService() {
             }
         }
         if (freeIdx < 0) {
+            RLOG_WARN("TCP", "event=connect_rejected reason=tcp_slots_full");
             incoming.stop(); // no room; refuse
         } else {
             TcpSlot& s = g_slots[freeIdx];
-            s.client = incoming;
-            s.client.setNoDelay(true);
-            s.lastActivityMs = millis();
-            s.lastInboundMs = millis();
-            if (transportRegisterClient(&g_transport, Carrier::Tcp, &s.id)) {
-                s.registered = true;
-                RLOG_INFO("TCP", "event=connect slot=%d", freeIdx);
+            if (!s.sendQueueBuf) {
+                RLOG_WARN("TCP", "event=connect_rejected reason=no_queue_buffer slot=%d", freeIdx);
+                incoming.stop();
             } else {
-                s.client.stop();
+                s.client = incoming;
+                s.client.setNoDelay(true);
+                s.lastActivityMs = millis();
+                s.lastInboundMs = millis();
+                // Nothing from a previous connection on this slot may survive
+                // into this one.
+                s.sendQueue.clear();
+                if (transportRegisterClient(&g_transport, Carrier::Tcp, &s.id)) {
+                    s.registered = true;
+                    RLOG_INFO("TCP", "event=connect slot=%d", freeIdx);
+                } else {
+                    RLOG_WARN("TCP", "event=connect_rejected reason=registry_full slot=%d", freeIdx);
+                    s.client.stop();
+                }
             }
         }
     }
@@ -158,6 +201,26 @@ void tcpTransportService() {
             RLOG_INFO("TCP", "event=disconnect");
             closeSlot(s);
             continue;
+        }
+        // Drain any queued outbound bytes before reading inbound, bounded so
+        // one congested client can't starve the pass for every slot.
+        {
+            const int socket = s.client.fd();
+            const auto drained = s.sendQueue.drain(
+                [&](const uint8_t* bytes, size_t count) -> ptrdiff_t {
+                    const int n = ::send(socket, bytes, count, MSG_DONTWAIT);
+                    if (n >= 0)
+                        return n;
+                    return (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) ? -1 : -2;
+                },
+                TCP_SEND_DRAIN_BYTES_PER_PASS);
+            if (drained.fatal) {
+                RLOG_INFO("TCP", "event=disconnect reason=send_queue_fatal");
+                closeSlot(s);
+                continue;
+            }
+            if (drained.bytesWritten > 0)
+                s.lastActivityMs = millis();
         }
         int avail = s.client.available();
         if (avail > 0) {

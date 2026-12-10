@@ -37,7 +37,14 @@ public enum RinaCommand: Sendable {
     /// `playback` is the firmware's `DEFAULT_PLAYBACK`-style string
     /// (`"idle"|"paused"|"scroll"|"auto"`), not the `SET_FRAME` binary enum —
     /// `apply_saved_face` reads it via `cstr(d, p, "playback", DEFAULT_PLAYBACK)`.
-    case applySavedFace(index: Int, reason: String?, playback: String?)
+    /// `index` selects the face by its cached list position (unsafe once
+    /// another client may have reordered the board's saved-faces list); `id`
+    /// (RinaLink v1.3) resolves it by stable id instead — 404 `face_not_found`
+    /// if missing. `expectedGen`/`expectedBootId` (v1.3) make the apply
+    /// conditional: 409 `faces_conflict`/`boot_mismatch` with no side effects
+    /// when they don't match the board's current saved-faces generation/boot.
+    case applySavedFace(index: Int?, id: String? = nil, reason: String?, playback: String?,
+                         expectedGen: Int? = nil, expectedBootId: String? = nil)
     case button(button: String)
     case terminateOtherActivities(targetMode: String?)
     case resetBatteryMin
@@ -79,7 +86,9 @@ public enum RinaCommand: Sendable {
     /// Enters/re-anchors group-timed scroll playback: `atUs` is this board's
     /// own `esp_timer_get_time()` latch point, `bootId` must match the
     /// board's current boot, `startFrame` defaults to 0, `loop` defaults to `true`.
-    case groupStart(atUs: Int64, bootId: String, intervalMs: Int, startFrame: Int?, loop: Bool?)
+    /// `timelineId` (RinaLink v1.3): the board rejects with 409
+    /// `timeline_mismatch` if its currently-loaded scroll timeline differs.
+    case groupStart(atUs: Int64, bootId: String, intervalMs: Int, startFrame: Int?, loop: Bool?, timelineId: String? = nil)
 
     public var name: String {
         switch self {
@@ -167,10 +176,13 @@ public enum RinaCommand: Sendable {
         case .stopScroll(let restoreAuto, let clear):
             if let restoreAuto { fields["restoreAuto"] = restoreAuto }
             if let clear { fields["clear"] = clear }
-        case .applySavedFace(let index, let reason, let playback):
-            fields["index"] = index
+        case .applySavedFace(let index, let id, let reason, let playback, let expectedGen, let expectedBootId):
+            if let index { fields["index"] = index }
+            if let id { fields["id"] = id }
             if let reason { fields["reason"] = reason }
             if let playback { fields["playback"] = playback }
+            if let expectedGen { fields["expectedGen"] = expectedGen }
+            if let expectedBootId { fields["expectedBootId"] = expectedBootId }
         case .button(let button):
             fields["button"] = button
         case .terminateOtherActivities(let targetMode):
@@ -211,12 +223,13 @@ public enum RinaCommand: Sendable {
             if let ttlMs { fields["ttlMs"] = ttlMs }
         case .clockSample:
             break
-        case .groupStart(let atUs, let bootId, let intervalMs, let startFrame, let loop):
+        case .groupStart(let atUs, let bootId, let intervalMs, let startFrame, let loop, let timelineId):
             fields["atUs"] = atUs
             fields["bootId"] = bootId
             fields["intervalMs"] = intervalMs
             if let startFrame { fields["startFrame"] = startFrame }
             if let loop { fields["loop"] = loop }
+            if let timelineId { fields["timelineId"] = timelineId }
         }
         return fields
     }
