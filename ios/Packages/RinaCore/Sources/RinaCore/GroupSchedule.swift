@@ -19,7 +19,8 @@ public enum GroupSchedule {
         intervalMs: Int,
         startFrame: Int? = nil,
         loop: Bool? = nil,
-        viewportXs: [Key: Int] = [:]
+        viewportXs: [Key: Int] = [:],
+        timelineId: String? = nil
     ) -> [Key: RinaCommand] {
         var out: [Key: RinaCommand] = [:]
         for (key, estimator) in estimators {
@@ -27,7 +28,7 @@ public enum GroupSchedule {
                   let atUs = estimator.boardTime(forPhone: phoneStartUs) else { continue }
             out[key] = .groupStart(
                 atUs: atUs, bootId: bootId, intervalMs: intervalMs, startFrame: startFrame, loop: loop,
-                viewportX: viewportXs[key]
+                viewportX: viewportXs[key], timelineId: timelineId
             )
         }
         return out
@@ -46,11 +47,13 @@ public enum GroupSchedule {
         loop: Bool? = nil,
         estimators: [Key: ClockOffsetEstimator],
         bootIds: [Key: String],
-        viewportXs: [Key: Int] = [:]
+        viewportXs: [Key: Int] = [:],
+        timelineId: String? = nil
     ) -> [Key: RinaCommand] {
         startCommands(
             phoneStartUs: phoneAnchorUs, estimators: estimators, bootIds: bootIds,
-            intervalMs: intervalMs, startFrame: startFrame, loop: loop, viewportXs: viewportXs
+            intervalMs: intervalMs, startFrame: startFrame, loop: loop, viewportXs: viewportXs,
+            timelineId: timelineId
         )
     }
 

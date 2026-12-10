@@ -17,6 +17,10 @@ public enum BoardEvent: Sendable {
     case power(PowerStatus)
     case wifi(WifiStatus)
     case wifiScan(WifiScanReply)
+    /// The board's saved-faces generation (`renderer.facesGen`) changed to a
+    /// value this connection had not already recorded from its own face-op
+    /// replies — i.e. some other client mutated the saved-faces document.
+    case facesGenerationChanged(Int)
 }
 
 /// A locally reachable carrier for the same physical board. The handshake
@@ -782,6 +786,7 @@ public final class BoardConnection {
         // another client may have mutated the document while we were away.
         facesGen = nil
         boardFacesGeneration = nil
+        ownFacesGen = nil
         facesReadFlight?.task.cancel()
         facesReadFlight = nil
     }
@@ -838,6 +843,10 @@ public final class BoardConnection {
         // pointlessly (and would mask a future fallback source change).
         if let value = decoded.power { power = value }
         if let value = decoded.wifi { wifi = value }
+        if let gen = decoded.renderer?.facesGen, gen != facesGen {
+            facesGen = gen
+            emit(.facesGenerationChanged(gen))
+        }
         emit(.status(merged))
         arbiter.boardReported(self)
     }
@@ -1299,6 +1308,7 @@ public final class BoardConnection {
                 let page = frame.payload.suffix(from: frame.payload.index(frame.payload.startIndex, offsetBy: 4))
                 if page.isEmpty, !frame.isMore, offset == 0, let cache = reusableCache, frameGen == cache.gen {
                     facesGen = Int(frameGen)
+                    ownFacesGen = Int(frameGen)
                     return cache.data
                 }
                 reusableCache = nil
@@ -1330,6 +1340,7 @@ public final class BoardConnection {
         try checkSubmission(generation: generation, carrier: carrier)
         if let gen {
             facesGen = Int(gen)
+            ownFacesGen = Int(gen)
             if let boardKey, let bootId {
                 verifiedFacesCache = (boardKey, bootId, gen, result)
             }
@@ -1530,23 +1541,65 @@ public final class BoardConnection {
         return reply
     }
 
-    public func saveFaces(document: FaceDocument) async throws {
+    /// Uploads the whole saved-faces document. The conditional-write metadata
+    /// (`faces_conditional_v1`) is sent by default; when `expectedGen` is
+    /// non-nil and the board supports `.facesGen`, it is sent explicitly so
+    /// the board can reject with 409 `faces_conflict`/`boot_mismatch` (no side
+    /// effects) if another client has mutated the document since that
+    /// generation was read, instead of silently clobbering it.
+    public func saveFaces(document: FaceDocument, expectedGen: Int? = nil) async throws {
         faceWritesInFlight += 1
         defer { faceWritesInFlight -= 1 }
         let data = try document.encoded()
-        let meta = try await faceWriteMetadata()
-        _ = try await uploadBlob(kind: .faces, meta: meta, data: data)
+        var meta = try await faceWriteMetadata()
+        // Never send `expectedGen` without `expectedBootId`: a bare
+        // generation number means nothing across a board reboot.
+        if let expectedGen, supports(.facesGen), let bootId {
+            meta["expectedGen"] = expectedGen
+            meta["expectedBootId"] = bootId
+        }
+        let replyData = try await uploadBlob(kind: .faces, meta: meta, data: data)
         facesMutationRevision &+= 1
         facesReadFlight = nil
-        facesGen = nil
+        if let reply = try? JSONDecoder().decode(FaceOpReply.self, from: replyData), let gen = reply.gen {
+            lastFaceOpGenMatchedExpectation = ownFacesGen.map { gen == $0 + 1 } ?? false
+            facesGen = gen
+            ownFacesGen = gen
+        } else {
+            // Firmware reported no generation for this upload: the next
+            // reader must re-read rather than trust a stale generation, and
+            // a previous in-sync verdict must never be inherited.
+            facesGen = nil
+            ownFacesGen = nil
+            lastFaceOpGenMatchedExpectation = false
+        }
     }
 
     // MARK: Incremental saved-face commands (§7.2)
 
-    /// Generation of the library this connection last read or wrote. Whether
-    /// a caller may apply a write in place is decided per shown library
-    /// (`FaceLibraryModel.continuesShownLibrary`), not here.
-    private var facesGen: Int?
+    /// Set after every face-op reply: whether the reply's `gen` matched the
+    /// caller's locally tracked "expected next gen" (no other client mutated
+    /// `saved_faces.json` concurrently), so callers can apply their optimistic
+    /// local mutation instead of re-fetching the whole document via `getFaces()`.
+    /// Whether a caller may apply a write in place is additionally decided per
+    /// shown library (`FaceLibraryModel.continuesShownLibrary`), not here.
+    public private(set) var lastFaceOpGenMatchedExpectation = true
+    /// The saved-faces generation this connection last observed, from ANY
+    /// source — its own face-op/BLOB_END replies, `getFaces()`, or a status
+    /// push (`renderer.facesGen`) reflecting another client's write. `nil`
+    /// until the first of those arrives. This is deliberately NOT what
+    /// `lastFaceOpGenMatchedExpectation` compares against: a status push that
+    /// races an in-flight own mutation could otherwise make an unrelated
+    /// generation jump look like "our own next gen" by coincidence.
+    public private(set) var facesGen: Int?
+    /// The saved-faces generation this connection last observed from its OWN
+    /// reads/writes only (`getFaces()`, its own face-op replies, its own
+    /// `saveFaces()` BLOB_END reply) — never from a status push. This is the
+    /// baseline `lastFaceOpGenMatchedExpectation` and `expectedGen` callers
+    /// compare/send against, so a concurrent status push reporting another
+    /// client's write can never be mistaken for "the very next gen after our
+    /// own last read/write".
+    private var ownFacesGen: Int?
     /// The board's latest saved-faces generation as reported by status. It
     /// only invalidates the loaded library; write conditions still use the
     /// generation of the document the caller actually read (`facesGen`).
@@ -1624,7 +1677,20 @@ public final class BoardConnection {
         // library. Existing waiters finish/cancel independently; new readers
         // must start a fresh transaction rather than joining that older flight.
         facesReadFlight = nil
-        if let gen = reply.gen { facesGen = gen }
+        // The reply's generation is the only evidence that nobody else mutated
+        // `saved_faces.json` between our read and this write. Without it — no
+        // `gen` field at all, or none observed for this carrier — there is no
+        // basis for that claim, so callers must reload rather than apply an
+        // optimistic in-place mutation. Firmware that does not report `gen`
+        // therefore always takes the reload path, by design: a silently stale
+        // library is worse than a redundant fetch.
+        if let gen = reply.gen {
+            lastFaceOpGenMatchedExpectation = ownFacesGen.map { gen == $0 + 1 } ?? false
+            facesGen = gen
+            ownFacesGen = gen
+        } else {
+            lastFaceOpGenMatchedExpectation = false
+        }
         return reply
     }
 

@@ -83,6 +83,12 @@ struct BlobSession {
     bool facesConditional = false;
     uint32_t facesExpectedGen = 0;
     String facesExpectedBootId;
+    // Multi-client precondition (docs/RINALINK_PROTOCOL_V1.md §10): the
+    // savedFacesGeneration() value in effect when BLOB_BEGIN{kind:"faces"}
+    // was accepted, regardless of whether the client itself sent an
+    // expectedGen. Checked again at BLOB_END so a concurrent face op that
+    // landed mid-upload aborts the stale full-replace instead of clobbering it.
+    uint32_t facesBaseGeneration = 0;
 
     // scroll_bitmap (§7.1): the raw bitmap bytes are staged here. At BLOB_END
     // scrollSessionPublishReplace() copies them into the live bitmap buffer and
@@ -112,6 +118,7 @@ struct BlobSession {
         facesConditional = false;
         facesExpectedGen = 0;
         facesExpectedBootId = "";
+        facesBaseGeneration = 0;
         if (bitmapBuf) {
             heap_caps_free(bitmapBuf);
             bitmapBuf = nullptr;
@@ -659,6 +666,7 @@ static void buildStatusJson(JsonDocument& d, bool lite) {
     r["ledRefreshUs"] = leddrv::lastRefreshUs();
     r["ledRefreshMaxUs"] = leddrv::maxRefreshUs();
     r["ledRefreshFail"] = leddrv::refreshFailCount();
+    r["facesGen"] = savedFacesGeneration();
     addFace(r);
     addScroll(r);
     if (!lite) {
@@ -739,6 +747,31 @@ static uint16_t cScrollInterval(JsonDocument& d, JsonVariant p) {
                                    (int)MAX_SCROLL_INTERVAL_MS);
     return runtimeState().scrollIntervalMs;
 }
+// Multi-client precondition (docs/RINALINK_PROTOCOL_V1.md §10) shared by faces
+// BLOB_BEGIN and apply_saved_face: an optional expectedGen (u32) is checked
+// against savedFacesGeneration() only when the caller supplies it, in which
+// case expectedBootId (string) must also match boardBootId(). On mismatch
+// this sends the 409 itself and returns false; callers must not have
+// performed any side effect yet.
+static bool checkFacesGenPrecondition(ClientSlot& c, uint8_t seq, JsonDocument& d, JsonVariant p) {
+    JsonVariant genSrc = (!p.isNull() && !p["expectedGen"].isNull())
+        ? static_cast<JsonVariant>(p["expectedGen"])
+        : static_cast<JsonVariant>(d["expectedGen"]);
+    if (genSrc.isNull())
+        return true;
+    const char* bootId = cstr(d, p, "expectedBootId", "");
+    if (strcmp(bootId, boardBootId()) != 0) {
+        sendErrorReply(c, seq, 409, "boot_mismatch");
+        return false;
+    }
+    const uint32_t expectedGen = genSrc.as<uint32_t>();
+    if (expectedGen != savedFacesGeneration()) {
+        sendErrorReply(c, seq, 409, "faces_conflict");
+        return false;
+    }
+    return true;
+}
+
 static void reply(JsonDocument& d) {
     d["ok"] = true;
     // Always present so B1/B2 can resolve the slot. autoFaceId matches addFace:
@@ -835,6 +868,8 @@ static void handleWifiCmd(ClientSlot& c, uint8_t seq, const char* cmd, JsonDocum
 }
 
 static void handleGetInfo(ClientSlot& c, uint8_t seq) {
+    // Multi-client audit v1.3 added two more caps entries (faces_gen,
+    // group_timeline); bumped from 768 to keep headroom.
     DynamicJsonDocument out(1024);
     out["ok"] = true;
     out["device"] = "RinaChanBoard";
@@ -875,6 +910,9 @@ static void handleGetInfo(ClientSlot& c, uint8_t seq) {
     caps.add("faces_conditional_v1");
     caps.add("faces_snapshot_v1");
     caps.add("faces_conditional_read_v1");
+    // Multi-client audit v1.3 (docs/RINALINK_PROTOCOL_V1.md §10).
+    caps.add("faces_gen");
+    caps.add("group_timeline");
     sendJsonReply(c, msg::CMD, seq, out);
 }
 
@@ -1488,7 +1526,25 @@ static void handleCmd(ClientSlot& c, uint8_t seq, const uint8_t* payload, uint16
         }
         const uint64_t atUs = cu64(d, p, "atUs", 0);
         const uint16_t frameCount = runtimeState().scrollFrameCount;
-        if (frameCount > 0 && static_cast<uint32_t>(startFrame) > static_cast<uint32_t>(frameCount - 1)) {
+        if (frameCount == 0) {
+            ++runtimeState().commandsRejected;
+            sendErrorReply(c, seq, 409, "no_timeline");
+            return;
+        }
+        // Optional target-timeline check (docs/RINALINK_PROTOCOL_V1.md §10): a
+        // group leader may echo back the timelineId it means to start so a
+        // follower that already replaced its timeline underneath the leader's
+        // stale command rejects it instead of starting the wrong scroll.
+        // Checked before startFrame range so a stale command against the wrong
+        // timeline is reported as a timeline mismatch, not an unrelated 400.
+        const char* timelineId = cstr(d, p, "timelineId", "");
+        if (timelineId[0] != '\0' &&
+            strcmp(timelineId, scrollSessionSnapshot().scrollTimelineId) != 0) {
+            ++runtimeState().commandsRejected;
+            sendErrorReply(c, seq, 409, "timeline_mismatch");
+            return;
+        }
+        if (static_cast<uint32_t>(startFrame) > static_cast<uint32_t>(frameCount - 1)) {
             RLOG_WARN("GROUP", "event=start_rejected client=%s#%u reason=start_frame got_boot=- ivl=%d start=%d frames=%u",
                       CL_ARGS(c), intervalMs, startFrame, static_cast<unsigned>(frameCount));
             ++runtimeState().commandsRejected;
@@ -1733,6 +1789,15 @@ static void handleCmd(ClientSlot& c, uint8_t seq, const uint8_t* payload, uint16
         }
         touchRuntimeState();
     } else if (strcmp(cmd, "apply_saved_face") == 0) {
+        // Multi-client audit (docs/RINALINK_PROTOCOL_V1.md §10): every
+        // validation below must run before any side effect (stopFirmwareScroll
+        // / setMode / scrollSessionSetRestoreAuto / applySavedFaceIndex), so a
+        // rejected request leaves scroll/playback/mode untouched.
+        if (!checkFacesGenPrecondition(c, seq, d, p)) {
+            ++runtimeState().commandsRejected;
+            touchRuntimeStateSlow();
+            return;
+        }
         // A saved face `id` (when present) pins the apply to a specific face
         // rather than its position in the list: another client's reorder or
         // delete between this client's list refresh and its tap would
@@ -1756,7 +1821,7 @@ static void handleCmd(ClientSlot& c, uint8_t seq, const uint8_t* payload, uint16
                 if (foundIndex < 0) {
                     ok = false;
                     errCode = 404;
-                    err = String("saved face not found: ") + idIn;
+                    err = "face_not_found";
                 } else {
                     stopFirmwareScroll(false, false, false);
                     setMode("manual", false);
@@ -2309,6 +2374,14 @@ static void handleBlobBegin(ClientSlot& c, uint8_t seq, const uint8_t* payload, 
         c.blob.bitmapViewportX = (uint16_t)viewportX;
         g_activeScrollBlobSlot = selfSlot;
     } else if (strcmp(kind, "faces") == 0) {
+        // Multi-client precondition (docs/RINALINK_PROTOCOL_V1.md §10): checked
+        // before allocating the buffer, and before recording facesBaseGeneration,
+        // so a stale/mismatched request never claims the blob session at all.
+        if (!checkFacesGenPrecondition(c, seq, d, JsonVariant())) {
+            ++runtimeState().commandsRejected;
+            resetBlob(c);
+            return;
+        }
         JsonVariant noPayload;
         if (!checkFacesWriteVersion(c, seq, d, noPayload)) { resetBlob(c); return; }
         if (totalBytes > MAX_FACES_DOCUMENT_BYTES) {
@@ -2331,6 +2404,9 @@ static void handleBlobBegin(ClientSlot& c, uint8_t seq, const uint8_t* payload, 
         c.blob.facesBuf = buf;
         c.blob.facesCap = totalBytes;
         c.blob.expectedOffset = 0;
+        // Recorded regardless of whether expectedGen was sent, so BLOB_END can
+        // always detect a concurrent faces write that landed mid-upload.
+        c.blob.facesBaseGeneration = savedFacesGeneration();
     } else {
         resetBlob(c);
         sendErrorReply(c, seq, 400, "unknown blob kind");
@@ -2520,6 +2596,16 @@ static void handleBlobEnd(ClientSlot& c, uint8_t seq, const uint8_t* payload, ui
             sendErrorReply(c, seq, 400, err);
             return;
         }
+        // Multi-client precondition (docs/RINALINK_PROTOCOL_V1.md §10): if
+        // another client's face op landed while this full-replace upload was
+        // in flight, the base generation this client staged against is now
+        // stale -- reject instead of clobbering the concurrent write, with no
+        // file write and the generation counter unchanged.
+        if (savedFacesGeneration() != c.blob.facesBaseGeneration) {
+            resetBlob(c);
+            sendErrorReply(c, seq, 409, "faces_conflict");
+            return;
+        }
         size_t written = writeSavedFaces(doc, err);
         if (written == 0) {
             resetBlob(c);
@@ -2534,6 +2620,7 @@ static void handleBlobEnd(ClientSlot& c, uint8_t seq, const uint8_t* payload, ui
         RLOG_INFO("BLOB", "event=end client=%s#%u kind=faces bytes=%u conditional=%d dur_ms=%lu",
                   CL_ARGS(c), static_cast<unsigned>(written), c.blob.facesConditional ? 1 : 0,
                   (unsigned long)(millis() - blobEndMs0));
+        out["gen"] = savedFacesGeneration();
         resetBlob(c);
         sendJsonReply(c, msg::BLOB_END, seq, out);
     }

@@ -1028,7 +1028,8 @@ public final class BoardGroupCoordinator {
                 commands = GroupSchedule.startCommands(
                     phoneStartUs: startUs, estimators: ests, bootIds: bootIds, intervalMs: intervalMs,
                     startFrame: startingFrame, loop: loop,
-                    viewportXs: viewportXs(order: group.members, mode: mode, layout: layout)
+                    viewportXs: viewportXs(order: group.members, mode: mode, layout: layout),
+                    timelineId: timelineId
                 )
 
                 // H5: every online member must have a `group_start` command (a valid
@@ -1059,6 +1060,9 @@ public final class BoardGroupCoordinator {
                             try await captured.session.connection.withOutput(token) {
                                 _ = try await captured.session.connection.requestReliable(cmd)
                             }
+                        } catch let linkError as RinaLinkError where linkError.code == 409 && linkError.error == "timeline_mismatch" {
+                            self.memberStatus[captured.member.physicalBoardID] = .error("时间线不一致")
+                            throw linkError
                         } catch {
                             self.memberStatus[captured.member.physicalBoardID] = .error(RinaErrorText.message(for: error))
                             throw error
@@ -1430,7 +1434,7 @@ public final class BoardGroupCoordinator {
         let commands = GroupSchedule.reanchorCommands(
             phoneAnchorUs: sendAnchor.phoneUs, startFrame: sendAnchor.startFrame, intervalMs: sendAnchor.intervalMs,
             loop: sendAnchor.loop, estimators: estimators.filter { participants[$0.key] != nil }, bootIds: bootIds,
-            viewportXs: currentViewportXs()
+            viewportXs: currentViewportXs(), timelineId: playState.timelineId
         )
         var failedParticipantIDs: [String] = []
         for (id, participant) in participants {
@@ -1443,6 +1447,9 @@ public final class BoardGroupCoordinator {
                 }
                 guard playEpoch == epoch, controlGeneration == gen else { return } // N3/B1: before writing memberStatus
                 memberStatus[id] = .playing
+            } catch let linkError as RinaLinkError where linkError.code == 409 && linkError.error == "timeline_mismatch" {
+                guard playEpoch == epoch, controlGeneration == gen else { return }
+                memberStatus[id] = .error("时间线不一致")
             } catch {
                 guard playEpoch == epoch, controlGeneration == gen else { return } // N3/B1: before writing memberStatus
                 // Member-scoped re-anchor failure: recorded rather than
@@ -1604,7 +1611,7 @@ public final class BoardGroupCoordinator {
                   let cmd = GroupSchedule.reanchorCommands(
                     phoneAnchorUs: sendAnchor.phoneUs, startFrame: sendAnchor.startFrame, intervalMs: sendAnchor.intervalMs,
                     loop: sendAnchor.loop, estimators: [id: estimator], bootIds: [id: bootId],
-                    viewportXs: currentViewportXs()
+                    viewportXs: currentViewportXs(), timelineId: playState.timelineId
                   )[id]
             else {
                 guard playEpoch == epoch, controlGeneration == gen else { return } // N3/B1
@@ -1622,6 +1629,9 @@ public final class BoardGroupCoordinator {
                 member: member, session: session, generation: session.connection.connectionGeneration,
                 bootId: bootId, token: token
             )
+        } catch let linkError as RinaLinkError where linkError.code == 409 && linkError.error == "timeline_mismatch" {
+            guard playEpoch == epoch, controlGeneration == gen else { return }
+            memberStatus[id] = .error("时间线不一致")
         } catch {
             guard playEpoch == epoch, controlGeneration == gen else { return } // N3/B1
             memberStatus[id] = .error(RinaErrorText.message(for: error))
@@ -1967,7 +1977,7 @@ public final class BoardGroupCoordinator {
         let commands = GroupSchedule.reanchorCommands(
             phoneAnchorUs: next.phoneUs, startFrame: next.startFrame, intervalMs: next.intervalMs,
             loop: next.loop, estimators: estimators.filter { participants[$0.key] != nil }, bootIds: bootIds,
-            viewportXs: currentViewportXs()
+            viewportXs: currentViewportXs(), timelineId: playState.timelineId
         )
 
         // Send `group_start` to every participant in parallel.
@@ -1985,6 +1995,10 @@ public final class BoardGroupCoordinator {
                         guard self.playEpoch == epoch, self.controlGeneration == gen else { return false } // N3/B1
                         self.memberStatus[id] = .playing
                         return true
+                    } catch let linkError as RinaLinkError where linkError.code == 409 && linkError.error == "timeline_mismatch" {
+                        guard self.playEpoch == epoch, self.controlGeneration == gen else { return false }
+                        self.memberStatus[id] = .error("时间线不一致")
+                        return false
                     } catch {
                         guard self.playEpoch == epoch, self.controlGeneration == gen else { return false } // N3/B1
                         self.memberStatus[id] = .error(RinaErrorText.message(for: error))
@@ -2013,13 +2027,16 @@ public final class BoardGroupCoordinator {
                   let cmd = GroupSchedule.reanchorCommands(
                     phoneAnchorUs: next.phoneUs, startFrame: next.startFrame, intervalMs: next.intervalMs,
                     loop: next.loop, estimators: [id: estimator], bootIds: [id: participant.bootId],
-                    viewportXs: currentViewportXs()
+                    viewportXs: currentViewportXs(), timelineId: playState.timelineId
                   )[id] else { continue }
             guard playEpoch == epoch, controlGeneration == gen, !isPaused else { return } // B1
             do {
                 try await participant.session.connection.withOutput(participant.token) {
                     _ = try await participant.session.connection.requestReliable(cmd)
                 }
+            } catch let linkError as RinaLinkError where linkError.code == 409 && linkError.error == "timeline_mismatch" {
+                guard playEpoch == epoch, controlGeneration == gen else { return }
+                memberStatus[id] = .error("时间线不一致")
             } catch {
                 guard playEpoch == epoch, controlGeneration == gen else { return } // N3/B1
                 memberStatus[id] = .error(RinaErrorText.message(for: error))
@@ -2383,7 +2400,7 @@ public final class BoardGroupCoordinator {
         guard isPaused, activeGroupID == group.id,
               let epoch = activeEpoch, playEpoch == epoch,
               let revision = activeRevision,
-              let anchor = currentAnchor, playState != nil else { return }
+              let anchor = currentAnchor, let playState else { return }
         guard let liveGroup = store.groups.first(where: { $0.id == group.id }),
               liveGroup.layoutRevision == revision else { return }
 
@@ -2459,7 +2476,7 @@ public final class BoardGroupCoordinator {
             let commands = GroupSchedule.reanchorCommands(
                 phoneAnchorUs: phoneStart, startFrame: pausedFrame, intervalMs: intervalMs,
                 loop: loop, estimators: estimators.filter { participants[$0.key] != nil }, bootIds: bootIds,
-                viewportXs: currentViewportXs()
+                viewportXs: currentViewportXs(), timelineId: playState.timelineId
             )
 
             var anyAccepted = false
@@ -2486,6 +2503,9 @@ public final class BoardGroupCoordinator {
                           connection.output.isCurrent(participant.token) else { continue }
                     memberStatus[id] = .playing
                     anyAccepted = true
+                } catch let linkError as RinaLinkError where linkError.code == 409 && linkError.error == "timeline_mismatch" {
+                    guard playEpoch == epoch, controlGeneration == gen else { return }
+                    memberStatus[id] = .error("时间线不一致")
                 } catch {
                     guard playEpoch == epoch, controlGeneration == gen else { return }
                     memberStatus[id] = .error(RinaErrorText.message(for: error))

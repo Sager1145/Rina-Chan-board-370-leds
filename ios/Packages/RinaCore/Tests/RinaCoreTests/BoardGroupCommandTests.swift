@@ -51,5 +51,14 @@ final class BoardGroupCommandTests: XCTestCase {
         let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any]
         XCTAssertEqual(obj?["startFrame"] as? Int, 12)
         XCTAssertEqual(obj?["loop"] as? Bool, false)
+        XCTAssertNil(obj?["timelineId"])
+    }
+
+    func testGroupStartEncodesTimelineIdWhenPresent() throws {
+        let data = try RinaCommand.groupStart(
+            atUs: 1, bootId: "b", intervalMs: 80, startFrame: nil, loop: nil, timelineId: "tl-42"
+        ).encode()
+        let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        XCTAssertEqual(obj?["timelineId"] as? String, "tl-42")
     }
 }

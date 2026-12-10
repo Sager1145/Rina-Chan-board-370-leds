@@ -73,6 +73,13 @@ final class FaceLibraryModel {
     /// Only an explicitly confirmed rename in this app may advance an editor baseline.
     private var confirmedRenames: [String: (before: FaceExpectation, after: FaceExpectation, bootId: String?, gen: Int?)] = [:]
     private var boardSaveBusy = false
+    /// The board's saved-faces generation (`BoardConnection.facesGen`) as of
+    /// the last successful `getFaces()`/mutation that populated `faceDocument`
+    /// — the "base version" an id-based `apply`/import makes its request
+    /// conditional on (RinaLink v1.3 `expectedGen`). `nil` whenever
+    /// `faceDocument` doesn't reflect a known board generation (including on
+    /// legacy firmware that never reports one).
+    private(set) var boardDocumentGen: Int?
 
     var isLoading = false
     var isSaving = false
@@ -322,6 +329,7 @@ final class FaceLibraryModel {
         faceDocument = FaceDocument()
         boardGeneration = nil
         confirmedRenames.removeAll()
+        boardDocumentGen = nil
     }
 
     #if DEBUG
@@ -428,6 +436,7 @@ final class FaceLibraryModel {
         let revision = boardLoadRevision
         if boardGeneration != generation || boardID != currentBoardID {
             faceDocument = FaceDocument()
+            boardDocumentGen = nil
         }
         isLoading = true
         defer {
@@ -464,6 +473,7 @@ final class FaceLibraryModel {
             boardGeneration = generation
             boardBootId = readBoot
             boardFacesGen = readGen
+            boardDocumentGen = connection.facesGen
             boardReadFailed = false
             clearStandingError()
             return true
@@ -513,6 +523,11 @@ final class FaceLibraryModel {
     // MARK: Apply
 
     @discardableResult
+    func apply(_ face: SavedFace, connection: BoardConnection) async -> Bool {
+        await apply(face, from: .board, connection: connection)
+    }
+
+    @discardableResult
     func apply(_ face: SavedFace, from location: FaceLibraryLocation, connection: BoardConnection) async -> Bool {
         errorMessage = nil
         operationMessage = nil
@@ -537,10 +552,6 @@ final class FaceLibraryModel {
                     errorMessage = NSLocalizedString("面板已更换，请重新选择表情", comment: "saved face belongs to another board")
                     return false
                 }
-                guard let index = cachedBoardSortedFaces.firstIndex(where: { $0.id == face.id }) else {
-                    errorMessage = NSLocalizedString("表情已不存在，请刷新列表", comment: "saved face no longer exists")
-                    return false
-                }
                 // Several boards are sent the bitmap: an id means a face in
                 // one board's own library, and theirs are not kept alike.
                 let shared = !connection.arbiter.goesToThisBoardAlone(connection)
@@ -553,8 +564,24 @@ final class FaceLibraryModel {
                 defer { output.detach() }
                 if let frame {
                     try await output.send(frame, playback: .idle, reason: "board_saved_face")
+                } else if connection.supports(.facesGen) {
+                    // Resolved by stable id + generation, not a cached list
+                    // position: safe even if another client reordered the
+                    // board's saved-faces list since it was last read.
+                    let expectedGen = boardDocumentGen
+                    // Never send `expectedGen` without `expectedBootId`: a bare
+                    // generation number means nothing across a board reboot.
+                    let sendExpectedGen = connection.bootId != nil ? expectedGen : nil
+                    try await output.command(.applySavedFace(
+                        index: nil, id: face.id, reason: nil, playback: nil,
+                        expectedGen: sendExpectedGen,
+                        expectedBootId: sendExpectedGen != nil ? connection.bootId : nil))
                 } else {
-                    try await output.command(.applySavedFace(index: index, id: face.id, reason: nil, playback: nil))
+                    guard let index = cachedBoardSortedFaces.firstIndex(where: { $0.id == face.id }) else {
+                        errorMessage = NSLocalizedString("表情已不存在，请刷新列表", comment: "saved face no longer exists")
+                        return false
+                    }
+                    try await output.command(.applySavedFace(index: index, id: nil, reason: nil, playback: nil))
                 }
             }
             operationMessage = NSLocalizedString("已发送表情", comment: "saved face applied successfully")
@@ -564,9 +591,11 @@ final class FaceLibraryModel {
         } catch {
             // A 404 here means the id/index this apply targeted is already
             // gone from the board's list (another client deleted or
-            // reordered it): reload the stale list and surface the board's
-            // own message, same as every other face op's stale-state error.
-            if let linkError = error as? RinaLinkError, linkError.code == 404 {
+            // reordered it), and a 409 means another client mutated the
+            // library (or the board rebooted) since it was read: reload the
+            // stale list and surface the board's own message, same as every
+            // other face op's stale-state error.
+            if let linkError = error as? RinaLinkError, linkError.code == 404 || linkError.code == 409 {
                 await handleFaceOpError(error, connection: connection)
                 return false
             }
@@ -750,6 +779,7 @@ final class FaceLibraryModel {
                 }
                 faceDocument = document
                 boardFacesGen = gen
+                boardDocumentGen = connection.facesGen
             } else {
                 guard await reload(connection: connection) else {
                     errorMessage = NSLocalizedString("结果待确认：请连接原面板后再次保存以核对", comment: "face save needs readback")
@@ -930,6 +960,7 @@ final class FaceLibraryModel {
                     faceDocument.faces[index].name = clean
                     faceDocument.faces[index].updatedAt = timestamp()
                     boardFacesGen = gen
+                    boardDocumentGen = connection.facesGen
                 } else {
                     await reload(connection: connection)
                 }
@@ -1016,6 +1047,7 @@ final class FaceLibraryModel {
                 if let gen = continuesShownLibrary(reply, connection, since: revision) {
                     faceDocument.faces.removeAll { $0.id == face.id }
                     boardFacesGen = gen
+                    boardDocumentGen = connection.facesGen
                 } else {
                     await reload(connection: connection)
                 }
@@ -1158,6 +1190,7 @@ final class FaceLibraryModel {
                 if let gen = continuesShownLibrary(reply, connection, since: revision) {
                     assignOrders(defaults: defaultFaces, users: newUserOrder, in: &faceDocument)
                     boardFacesGen = gen
+                    boardDocumentGen = connection.facesGen
                 } else {
                     return await reload(connection: connection)
                 }
@@ -1189,6 +1222,7 @@ final class FaceLibraryModel {
             if let gen = continuesShownLibrary(reply, connection, since: revision) {
                 assignOrders(defaults: [], users: newOrder, in: &faceDocument)
                 boardFacesGen = gen
+                boardDocumentGen = connection.facesGen
             } else {
                 return await reload(connection: connection)
             }
@@ -1313,9 +1347,14 @@ final class FaceLibraryModel {
             }
             let revision = boardLoadRevision
             do {
-                try await connection.saveFaces(document: decoded)
+                try await connection.saveFaces(document: decoded, expectedGen: boardDocumentGen)
                 guard boardStillShown(connection, since: revision) else { return }
                 await reload(connection: connection)
+            } catch let linkError as RinaLinkError where linkError.code == 409 {
+                guard boardStillShown(connection, since: revision) else { return }
+                await reload(connection: connection)
+                errorMessage = NSLocalizedString("表情库已被其他设备修改，未覆盖；列表已刷新",
+                                                 comment: "faces import refused because the board library changed")
             } catch {
                 guard boardStillShown(connection, since: revision) else { return }
                 errorMessage = String(
@@ -1396,6 +1435,25 @@ final class FaceLibraryModel {
         }
         report(result, action: .copy)
         return result
+    }
+
+    /// Called for `BoardConnection.BoardEvent.facesGenerationChanged` while
+    /// this model is showing `connection`'s board: some other client mutated
+    /// the saved-faces document, so the cached `faceDocument` (and any face
+    /// index a caller might still be holding onto) may now be stale. Reloads
+    /// only when the model is actually displaying this connection and the new
+    /// generation actually differs from what it has cached — a redundant
+    /// reload after our own mutation's reply already updated `boardDocumentGen`
+    /// would just be wasted work.
+    func handleFacesGenerationChanged(_ gen: Int, connection: BoardConnection) async {
+        // Also reloads when this model's initial load for `connection` never
+        // completed (`boardGeneration` still nil) but it was the one that
+        // was attempted — otherwise a generation-change push arriving before
+        // the first successful `getFaces()` would be silently dropped.
+        guard boardGeneration == connection.connectionGeneration
+                || (boardGeneration == nil && boardLoadTargetGeneration == connection.connectionGeneration),
+              gen != boardDocumentGen else { return }
+        await reload(connection: connection)
     }
 
     // MARK: Helpers
