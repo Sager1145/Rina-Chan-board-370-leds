@@ -36668,6 +36668,50 @@
           }
         }
       }
+    },
+    "面板上的滚动文字已更换，请重新发送" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The scrolling text on the board has changed. Send it again."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ボード上のスクロールテキストが変更されました。もう一度送信してください"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "面板上的捲動文字已更換，請重新傳送"
+          }
+        }
+      }
+    },
+    "面板上的表情库已被其他设备改动，请刷新后重试" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Another device changed the expression library on the board. Refresh and try again."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "別のデバイスがボードの表情ライブラリを変更しました。更新してからもう一度お試しください"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "面板上的表情庫已被其他裝置改動，請重新整理後再試一次"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

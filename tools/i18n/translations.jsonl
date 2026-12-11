@@ -1561,3 +1561,5 @@
 {"k": "忽略板间间隔", "en": "Ignore the gap between boards", "hant": "忽略板間間隔", "ja": "ボード間の間隔を無視"}
 {"k": "静态显示中不能修改布局，请先切换到滚动并停止。", "en": "The layout can’t be changed while static text is shown. Switch to Scrolling and stop first.", "hant": "靜態顯示中不能修改佈局，請先切換到捲動並停止。", "ja": "静止表示中はレイアウトを変更できません。スクロールに切り替えて停止してください。"}
 {"k": "面板固件过旧，请先更新固件", "en": "The board’s firmware is too old. Update the firmware first.", "hant": "面板韌體過舊，請先更新韌體", "ja": "ボードのファームウェアが古すぎます。先に更新してください"}
+{"k": "面板上的表情库已被其他设备改动，请刷新后重试", "en": "Another device changed the expression library on the board. Refresh and try again.", "hant": "面板上的表情庫已被其他裝置改動，請重新整理後再試一次", "ja": "別のデバイスがボードの表情ライブラリを変更しました。更新してからもう一度お試しください"}
+{"k": "面板上的滚动文字已更换，请重新发送", "en": "The scrolling text on the board has changed. Send it again.", "hant": "面板上的捲動文字已更換，請重新傳送", "ja": "ボード上のスクロールテキストが変更されました。もう一度送信してください"}

@@ -285,6 +285,9 @@ public enum RinaErrorText {
         BoardRule(.exact("boot_mismatch")) { _ in
             NSLocalizedString("面板已重启，请重新同步后重试", comment: "board error: boot_mismatch")
         },
+        BoardRule(.exact("faces_conflict")) { _ in
+            NSLocalizedString("面板上的表情库已被其他设备改动，请刷新后重试", comment: "board error: faces_conflict")
+        },
         BoardRule(.ends(": saved_faces.json not found or unreadable")) { _ in
             NSLocalizedString("面板上的表情库文件无法读取", comment: "board error: saved_faces.json not found or unreadable")
         },
@@ -346,7 +349,7 @@ public enum RinaErrorText {
         BoardRule(.exact("saved face apply failed")) { _ in
             NSLocalizedString("面板无法显示这个表情", comment: "board error: saved face apply failed")
         },
-        BoardRule(.exact("unknown face id")) { _ in
+        BoardRule(.exact("unknown face id"), .exact("face_not_found")) { _ in
             NSLocalizedString("面板上找不到这个表情，可能已被删除", comment: "board error: unknown face id")
         },
         BoardRule(.exact("face id already exists")) { _ in
@@ -425,6 +428,9 @@ public enum RinaErrorText {
         },
         BoardRule(.exact("no_timeline")) { _ in
             NSLocalizedString("面板上没有可播放的滚动文字，请重新发送", comment: "board error: no_timeline")
+        },
+        BoardRule(.exact("timeline_mismatch")) { _ in
+            NSLocalizedString("面板上的滚动文字已更换，请重新发送", comment: "board error: timeline_mismatch")
         },
 
         // Blob transfer
